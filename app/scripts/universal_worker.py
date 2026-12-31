@@ -446,6 +446,23 @@ def shader_design_parser():
     return parser
 
 
+def catalog_places():
+    """Where a person does each catalog task, or why only the command line has it (catalog_places.json)."""
+    data = json.loads(Path(__file__).with_name('catalog_places.json').read_text(encoding='utf-8'))
+    rows = {}
+    for key in ('places', 'commandLineOnly'):
+        for entry in data[key]:
+            for task in entry['tasks']:
+                if task in rows:
+                    raise ValueError(f'catalog_places.json names {task} twice')
+                rows[task] = (
+                    {'module': entry['module'], 'place': entry['place']}
+                    if key == 'places'
+                    else {'commandLineOnly': entry['reason']}
+                )
+    return rows
+
+
 def catalog():
     # The binary distribution ships the catalog generated from StudioGUI at build time.
     if not (rut_paths.ROOT / 'modules/ReMDL/studio/source').is_dir():
@@ -487,75 +504,36 @@ def catalog():
             actions=parser_actions(capture_parser(lambda: material_buffer([]))),
         )
     )
-    import pcf_pipeline
-
     groups.append(
         dict(id='packing', label='Asset Packing', actions=parser_actions(capture_parser(lambda: packing([]))))
     )
-    import source_bloom, source_customization, source_exposure
-    from formats.menu_scene_lighting.main import build_parser as menu_lighting_parser
-    from foundation.runtime_diagnostics.runtime_diagnostics import build_parser as runtime_parser
-
-    for key, label, parser in [
-        ('menu-lighting', 'Menu Scene Lighting', menu_lighting_parser),
-        ('runtime-diagnostics', 'RSGD / RSCPUD & Engine Capacity', runtime_parser),
-    ]:
-        groups.append(dict(id=key, label=label, game_system=True, actions=parser_actions(parser())))
-    groups.append(
-        dict(
-            id='source-bloom',
-            label='Source Bloom Shader',
-            game_system=True,
-            actions=parser_actions(capture_parser(lambda: source_bloom.main([]))),
-        )
-    )
-    groups.append(
-        dict(
-            id='source-customization',
-            label='Source Camo & Materials',
-            game_system=True,
-            actions=parser_actions(capture_parser(source_customization.main)),
-        )
-    )
-
-    auxiliary = [dict(id='particles', label='Particle Pipeline', actions=parser_actions(pcf_pipeline.parser()))]
-    # In the order of the work. The other actions read files that only the map and native tools write.
-    user_actions = ('inspect', 'convert', 'pack', 'dependencies', 'census', 'validate')
-    groups.append(
-        dict(
-            id='particles',
-            label='Particle Pipeline',
-            game_system=True,
-            actions=sorted(
-                (item for item in auxiliary[-1]['actions'] if item['id'] in user_actions),
-                key=lambda item: user_actions.index(item['id']),
-            ),
-        )
-    )
-    import universal_maps
-
-    auxiliary.append(dict(id='maps', label='Map Pipeline', actions=parser_actions(universal_maps.parser())))
-    groups.append(
-        dict(
-            id='maps',
-            label='Map Conversion',
-            game_system=True,
-            actions=[item for item in auxiliary[-1]['actions'] if item['id'] == 'convert-installed'],
-        )
-    )
-    groups.append(
-        dict(
-            id='source-exposure',
-            label='Source Exposure Shaders',
-            game_system=True,
-            actions=parser_actions(capture_parser(lambda: source_exposure.main([]))),
-        )
-    )
-    # Appended last: the GUI addresses the earlier groups by position.
+    # The GUI addresses the groups above by position.
     groups.append(dict(id='shader-design', label='Shader design', actions=parser_actions(shader_design_parser())))
     import camo_mod
 
     groups.append(dict(id='camos', label='Camos', actions=parser_actions(capture_parser(camo_mod.main))))
+
+    # Tasks without a form of their own: a module runs them from the open item, or only the command line does.
+    import pcf_pipeline, source_bloom, source_customization, source_exposure, universal_maps
+    from formats.menu_scene_lighting.main import build_parser as menu_lighting_parser
+    from foundation.runtime_diagnostics.runtime_diagnostics import build_parser as runtime_parser
+
+    auxiliary = [
+        dict(id=key, label=label, actions=parser_actions(parser))
+        for key, label, parser in [
+            ('menu-lighting', 'Menu Scene Lighting', menu_lighting_parser()),
+            ('runtime-diagnostics', 'RSGD / RSCPUD & Engine Capacity', runtime_parser()),
+            ('source-bloom', 'Source Bloom Shader', capture_parser(lambda: source_bloom.main([]))),
+            ('source-exposure', 'Source Exposure Shaders', capture_parser(lambda: source_exposure.main([]))),
+            ('source-customization', 'Source Camo & Materials', capture_parser(source_customization.main)),
+            ('particles', 'Particle Pipeline', pcf_pipeline.parser()),
+            ('maps', 'Map Pipeline', universal_maps.parser()),
+        ]
+    ]
+    places = catalog_places()
+    for group in groups + auxiliary:
+        for action in group['actions']:
+            action.update(places.get(f"{group['id']}/{action['id']}", {}))
     for group in groups + auxiliary:
         group['label'] = game_display_name(group['label'])
         for action in group['actions']:

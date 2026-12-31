@@ -1,0 +1,70 @@
+{
+  "schema": "resource-catalog-places-v1",
+  "about": "Where a person does each task of the command line catalog. Every task is named once: in places with its module, or in commandLineOnly with the reason. tests/catalog_places_tests.py fails for a task that is missing here.",
+  "places": [
+    {"module": "RePort", "place": "Packages", "tasks": ["porting/plan", "porting/port", "porting/pack", "porting/validate", "porting/dependencies"]},
+    {"module": "RePort", "place": "Models", "tasks": ["models/run"]},
+    {"module": "RePort", "place": "Shaders", "tasks": ["shaders/run"]},
+    {"module": "RePort", "place": "Materials", "tasks": ["materials/batch", "materials/convert"]},
+    {"module": "RePort", "place": "Output, TF|2 to S3 map delivery", "tasks": ["maps/tf2-s3-delivery"]},
+    {"module": "RePort", "place": "Add, An installed TF|2 map", "tasks": ["maps/installed-maps", "maps/convert-installed"]},
+    {"module": "RePort", "place": "Add, The light of a TF|2 menu map", "tasks": ["menu-lighting/run"]},
+    {"module": "ReMDL", "place": "The list of model tasks", "tasks": [
+      "studio/compile", "studio/compile-rig", "studio/compile-animation", "studio/decompile", "studio/decompile-animation",
+      "studio/collision-export", "studio/collision-simplify", "studio/bvh-mixed-create", "studio/bvh-export", "studio/bvh-inspect",
+      "studio/ragdoll-create", "studio/qc", "studio/sequence-create", "studio/weightlist-create", "studio/bodygroup-create",
+      "studio/texturegroup-create", "studio/materials-create", "studio/model-metadata", "studio/sequence-metadata",
+      "studio/-definebones", "studio/normalize-animation"]},
+    {"module": "ReMDL", "place": "Compile model, with models to append", "tasks": ["studio/append"]},
+    {"module": "ReInterface", "place": "Game RUI, Tools", "tasks": [
+      "rui/inspect", "rui/jobs", "rui/recompile", "rui/decompile-batch", "rui/recompile-batch", "rui/validate-batch"]},
+    {"module": "ReInterface", "place": "Game RUI, the open RUI", "tasks": [
+      "rui/list", "rui/decompile", "rui/bundle", "rui/export-script", "rui/export-callback-template", "rui/preview-bindings",
+      "rui/preview-live"]},
+    {"module": "ReShader", "place": "Parameters", "tasks": ["material-buffer/run"]},
+    {"module": "ReShader", "place": "The shader designer", "tasks": ["shader-design/features", "shader-design/families", "shader-design/compose"]},
+    {"module": "ReShader", "place": "File, TF|2 light for Season 3", "tasks": ["source-bloom/from-games", "source-exposure/from-games"]},
+    {"module": "ReDesign", "place": "The material designer", "tasks": ["materials/create"]},
+    {"module": "ReDesign", "place": "Camos", "tasks": ["camos/mod"]},
+    {"module": "RePackage", "place": "The open package", "tasks": ["packing/run"]},
+    {"module": "ReIgnite", "place": "File, Open PCF of TF|2", "tasks": ["particles/port"]},
+    {"module": "ReBuild", "place": "Live test in the compile panel", "tasks": ["maps/install-published"]},
+    {"module": "ReDeploy", "place": "Plugins, the row and ticket of a plugin", "tasks": [
+      "runtime-diagnostics/build", "runtime-diagnostics/install", "runtime-diagnostics/configure", "runtime-diagnostics/settings",
+      "runtime-diagnostics/status"]},
+    {"module": "ReEngineer", "place": "Runtime, Read a capture", "tasks": ["runtime-diagnostics/inspect", "runtime-diagnostics/report"]},
+    {"module": "ReEngineer", "place": "Runtime, Export the SDK pak repair", "tasks": ["runtime-diagnostics/sdk-accessor"]}
+  ],
+  "commandLineOnly": [
+    {"reason": "RePort checks added files with porting/plan, the same work under another name.", "tasks": ["porting/inspect"]},
+    {"reason": "ReArmory ports weapons in its own window. This one reads a request file written by hand.", "tasks": ["porting/weapon"]},
+    {"reason": "Gives the assets of a finished package graph new GUIDs, from manifests and a namespace that only its maker knows.", "tasks": ["porting/privatize"]},
+    {"reason": "Measures the texture converter for tests and does not make anything for a mod.", "tasks": ["porting/compare-textures"]},
+    {"reason": "Makes an audio mod from finished packages and script folders, for scripts that build mods.", "tasks": ["porting/sounds"]},
+    {"reason": "Reads a rules file (recolor_rules) that the makers of the bundled mods write.", "tasks": ["porting/recolor"]},
+    {"reason": "RePort packs everything of 1 run into 1 RPAK. This one joins the manifests of separate command line runs.", "tasks": ["porting/merge"]},
+    {"reason": "ReSearch exports the selected assets of an open package.", "tasks": ["porting/extract"]},
+    {"reason": "Lists what the command line supports, for scripts.", "tasks": ["porting/capabilities", "maps/capabilities"]},
+    {"reason": "Takes the callback, target and counterpart files of a RUI by path. The makers of the bundled mods know them.", "tasks": ["rui/convert-retail"]},
+    {"reason": "Takes packages, target files and hashes by path. File, TF|2 light for Season 3 in ReShader finds them in the installed games.", "tasks": ["source-bloom/build", "source-exposure/build"]},
+    {"reason": "Writes 1 loose part of a camo. Camos in ReDesign makes all parts and the package at once.", "tasks": [
+      "source-customization/palette", "source-customization/model", "source-customization/material"]},
+    {"reason": "1 step of particles/port, which ReIgnite runs for Open PCF of TF|2.", "tasks": [
+      "particles/inspect", "particles/census", "particles/convert", "particles/dependencies", "particles/pack", "particles/validate"]},
+    {"reason": "Studies or tests the particle converter and does not make anything for a mod.", "tasks": [
+      "particles/native-fields", "particles/compile-operators", "particles/compare"]},
+    {"reason": "Reads files that only the map tools write, and runs as a step of a map conversion.", "tasks": [
+      "particles/model-events", "particles/link-events", "particles/source-map", "particles/source-map-providers",
+      "particles/source-map-bootstrap", "maps/convert-materials", "maps/convert-tf2",
+      "maps/prepare-editor-preview", "maps/deliver", "maps/delivery-profile", "maps/color-correction-assets",
+      "maps/convert-color-correction", "maps/prepare-color-correction", "maps/assemble-color-correction", "maps/prepare-audio",
+      "maps/assemble-particles", "maps/assemble-audio", "maps/cubemap-assets", "maps/environment-assets", "maps/assemble-cubemaps",
+      "maps/convert-environment", "maps/assemble-sky", "maps/convert-tf2-s3-entities", "maps/bootstrap-player-spawns",
+      "maps/bind-source-lighting", "maps/prepare-source-test", "maps/package-source-test", "maps/assemble-scene",
+      "maps/assemble-environment", "maps/assemble-render-native32", "maps/assemble-render", "maps/bind-render",
+      "maps/prepare-collision-base", "maps/preserve-render", "maps/bootstrap-entities", "maps/native-class-facts", "maps/bind-entities",
+      "maps/inspect-entities", "maps/serialize-props", "maps/isolate-package", "maps/apply-collision", "maps/inspect", "maps/recover",
+      "maps/resolve", "maps/bind-materials", "maps/plan-models", "maps/bind-models"]},
+    {"reason": "Repairs map mods made by older versions. New conversions write the right names.", "tasks": ["maps/repair-audio-names"]}
+  ]
+}

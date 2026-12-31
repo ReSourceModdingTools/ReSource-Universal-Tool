@@ -261,7 +261,10 @@ class FakeSame:
     """theme and the snow step are other sounds in the target, steps and the dirt step are the same."""
 
     def __init__(self, *_):
-        self.rows = {name: None for name in Sounds.TARGET}
+        self.rows, self.failed = {name: None for name in Sounds.TARGET}, False
+
+    def basis(self):
+        return []
 
     def why(self, name):
         return 'other recordings' if name in ('theme', 'human_jog_snow') else ''
@@ -327,8 +330,9 @@ class Sounds(unittest.TestCase):
             mock.patch.object(port_sounds, 'stock_guids', lambda install: self.STOCK),
             mock.patch.object(port_sounds, 'settings_layouts', lambda *_: LAYOUT),
             mock.patch.object(sound_names, 'game_texts', texts),
+            mock.patch.object(port_sounds, 'kept', lambda kind, roots, bound, make: make()),
             mock.patch('miles_v13_import.LegacyBank', FakeBank),
-            mock.patch('miles_v13_import.export_map_events') as export,
+            mock.patch.object(port_sounds, '_export') as export,
             mock.patch('miles_same_sound.SameSounds', FakeSame),
             mock.patch('universal_map_audio_names.miles_inventory', lambda *_: [('general.mbnk', n) for n in self.TARGET]),
         ):
@@ -429,9 +433,8 @@ class Sounds(unittest.TestCase):
     def test_the_animations_of_a_model_of_the_game_are_heard(self):
         self.text('gun.txt', '"viewmodel" "mdl/Weapons/gun/ptpov_gun.rmdl"\n')
         with (
-            mock.patch.object(port_sounds.sound_references, 'model_sequences', return_value=[(b'', '0xaa')]) as asked,
+            mock.patch.object(port_sounds.sound_references, 'model_sounds', return_value=['gone', 'nowhere']) as asked,
             mock.patch.object(port_sounds, 'stock_packages', return_value=[]),
-            mock.patch.object(port_sounds, 'sequence_rows', lambda data: [(0, 0, 0, n) for n in ('gone', 'nowhere', '')]),
         ):
             report, _ = self.deliver(scripts=[self.mod])
         self.assertEqual(asked.call_args.args[0], {'weapons/gun/ptpov_gun'})

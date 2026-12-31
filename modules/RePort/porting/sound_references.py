@@ -62,24 +62,46 @@ def followed(folders, source, target):
     return said, files, models, absent
 
 
-def model_sequences(models, packages):
-    """[(rseq bytes, GUID)] of the models that the packages of the game have, each sequence once."""
-    from port_sounds import _inventory, _native
+def model_sounds(models, packages):
+    """The names of the sounds in the sequences of the models that the packages of the game have, in the order of the packages."""
+    from kept_sounds import digest, kept
+    import port_sounds
+    from resource_model.concurrency import ProgramPool
+    from resource_model.format_profiles import studio
 
     if not models or not packages:
         return []
-    owners = {}
-    for row in _inventory(packages, '--type', 'mdl_'):
-        if _model(row['asset_name']) in models:
-            owners.setdefault(row['file_name'], set()).add(row['guid'])
-    found = {}
-    for package in packages:
-        if guids := sorted(owners.get(Path(package).name, ())):
+
+    def listed():
+        rows = {}
+        for row in port_sounds._inventory(packages, '--type', 'mdl_'):
+            rows.setdefault(row['file_name'], []).append((_model(row['asset_name']), row['guid']))
+        return rows
+
+    stamps = port_sounds._stamps(packages)
+    owners = kept('sound-models', [(__file__, '_model')], stamps, listed)
+    form = [digest((port_sounds.HERE / 'sound_events.json').read_bytes()),
+            *(studio(field, 7) for field in ('seqdesc_event_stride', 'seqdesc_event_name_size'))]
+
+    def names(item):
+        """{sequence: its sounds} of the wanted models in 1 package."""
+        package, stamp, guids = item
+
+        def read():
             with rut_scratch.TemporaryDirectory() as work:
                 out = Path(work) / 'rig'
-                _native(['export', package, *(part for guid in guids for part in ('--guid', guid)), '--rig-animations', '--out', out])
-                known = {row['asset_name'].casefold(): row['guid'] for row in _inventory([package], '--type', 'aseq')}
-                for path in sorted(out.rglob('*.rseq')):
-                    name = path.relative_to(out).as_posix().casefold()
-                    found.setdefault(name, (path.read_bytes(), known.get(name)))
-    return list(found.values())
+                port_sounds._native(
+                    ['export', package, *(part for guid in guids for part in ('--guid', guid)), '--rig-animations', '--out', out])
+                return {path.relative_to(out).as_posix().casefold(): [text for *_, text in port_sounds.sequence_rows(path.read_bytes()) if text]
+                        for path in sorted(out.rglob('*.rseq'))}
+
+        return kept('sound-sequences', [(port_sounds.__file__, 'sequence_rows')], [stamp, guids, *form], read)
+
+    work = [(package, stamp, guids) for package, stamp in zip(packages, stamps)
+            if (guids := sorted({guid for name, guid in owners.get(Path(package).name, ()) if name in models}))]
+    found = {}
+    with ProgramPool(name='model sounds') as pool:
+        for sequences in pool.map(names, work):
+            for name, texts in sequences.items():
+                found.setdefault(name, texts)
+    return [text for texts in found.values() for text in texts]

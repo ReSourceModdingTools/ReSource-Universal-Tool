@@ -187,9 +187,7 @@ EmbeddedEditor &map_editor()
     return editor;
 }
 
-HWND editorCloseOwner = nullptr;
-std::chrono::steady_clock::time_point editorCloseDeadline;
-constexpr UINT_PTR editorCloseTimer = 0x52534545;
+bool editorClosing = false; // RUT waits for the editor to close
 float editorRibbonBottom = 0;
 
 // The Win32 container messages used by the bundled Tk 9.0.4 runtime.
@@ -247,7 +245,7 @@ const wchar_t *editor_container_class(bool tk)
 void EmbeddedEditor::draw(bool launchAllowed)
 {
     running();
-    if (editorCloseOwner)
+    if (editorClosing)
         return;
 
     const auto viewport = ImGui::GetMainViewport();
@@ -449,34 +447,29 @@ void update_embedded_editor_visibility(int page)
 // "ReSource.EditorClosePrompt" while it asks the user about unsaved work, "ReSource.EditorCloseDeclined" when the
 // user chose to keep working. The host waits only while that question is open; an editor that cannot answer
 // (no window yet or any more, or Windows reports it hung) is ended, so a requested close always completes.
-void poll_embedded_editor_close()
+CloseAnswer poll_embedded_editor_close()
 {
-    if (!editorCloseOwner)
-        return;
     auto &editor = map_editor();
     if (!editor.running())
     {
-        const auto owner = std::exchange(editorCloseOwner, nullptr);
-        KillTimer(owner, editorCloseTimer);
-        PostMessageW(owner, WM_CLOSE, 0, 0);
-        return;
+        editorClosing = false;
+        return CloseAnswer::Done;
     }
     if (editor.surface && RemovePropW(editor.surface, L"ReSource.EditorCloseDeclined"))
     {
-        KillTimer(editorCloseOwner, editorCloseTimer);
-        editorCloseOwner = nullptr;
+        editorClosing = false;
         editor.closePosted = false;
-        universal_closing_declined();
-        return;
+        return CloseAnswer::Stopped;
     }
     if (!editor.process)
-        return; // still launching: the next poll sees the process
+        return CloseAnswer::Waiting; // still launching: the next poll sees the process
     editor.close();
     if (editor.surface && GetPropW(editor.surface, L"ReSource.EditorClosePrompt"))
-        return;
+        return CloseAnswer::Waiting;
     const auto child = editor.window();
     if (!child || IsHungAppWindow(child))
-        TerminateProcess(editor.process, 1); // a later poll sees the exit and closes the owner
+        TerminateProcess(editor.process, 1); // a later poll sees the exit
+    return CloseAnswer::Waiting;
 }
 
 bool request_embedded_editor_close(HWND owner)
@@ -485,10 +478,8 @@ bool request_embedded_editor_close(HWND owner)
         return true;
     if (map_editor().surface)
         RemovePropW(map_editor().surface, L"ReSource.EditorCloseDeclined");
-    editorCloseOwner = owner;
-    SetTimer(owner, editorCloseTimer, 100, nullptr);
-    poll_embedded_editor_close();
-    return false;
+    editorClosing = true;
+    return close_later(owner, poll_embedded_editor_close);
 }
 
 // Closing the host ends its child editors: by then their own close was answered or they stopped responding.

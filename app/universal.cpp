@@ -2,7 +2,6 @@
 #define NOMINMAX
 #include <windows.h>
 #include "formats/parallel_open.hpp"
-#include "foundation/close_questions.hpp"
 #include "foundation/dialogs.hpp"
 #include "foundation/job_log.hpp"
 #include "foundation/runtime_settings.hpp"
@@ -3438,13 +3437,48 @@ bool universal_internal::sequence_confirm_close(HWND owner)
     return skit::save(u, false) && !u.dirty;
 }
 static CloseQuestions closeQuestions;
+static HWND closeOwner = nullptr;
+constexpr UINT_PTR closeTimer = 0x52534545; // answers also arrive while the window is minimized and draws nothing
+bool universal_internal::close_later(HWND owner, std::function<CloseAnswer()> poll)
+{
+    closeOwner = owner;
+    SetTimer(owner, closeTimer, 100, nullptr);
+    return closeQuestions.later(std::move(poll));
+}
+bool universal_internal::close_when_saved(HWND owner, std::function<CloseAnswer()> poll)
+{
+    if (IsIconic(owner))
+        ShowWindow(owner, SW_RESTORE); // the page starts the save, and may need a file name
+    return close_later(owner, [poll = std::move(poll), page = state().page] {
+        return state().workspace && state().page == page ? poll() : CloseAnswer::Stopped;
+    });
+}
+static void poll_closing()
+{
+    if (!closeOwner)
+        return;
+    if (closeQuestions.settled())
+        PostMessageW(closeOwner, WM_CLOSE, 0, 0);
+    if (!closeQuestions.waiting())
+    {
+        KillTimer(closeOwner, closeTimer);
+        closeOwner = nullptr;
+    }
+}
+bool universal_editor_timer(UINT_PTR timer)
+{
+    if (timer != closeTimer)
+        return false;
+    if (!GImGui->WithinFrameScope) // a file dialog opened by a page also runs timers; its answer comes first
+        poll_closing();
+    return true;
+}
 /* Every module that can hold unsaved work has 1 function here. It asks Save / Don't save / Cancel with a message box
    and returns false to keep RUT open. */
 bool universal_request_editor_close(HWND owner)
 {
-    ui::tutorial::stop();         // puts the user's own work back in the modules, so that they are asked about it
-    poll_embedded_editor_close(); // an answer of ReBuild that ended the closing before this one
-    /* ReBuild asks in its own window: it answers later by closing RUT again, so every other module comes first. */
+    ui::tutorial::stop(); // puts the user's own work back in the modules, so that they are asked about it
+    /* ReBuild asks in its own window, so every other module comes first. */
     return closeQuestions.pass(
                std::size(kShellModules),
                [owner](std::size_t i) {
@@ -3453,10 +3487,6 @@ bool universal_request_editor_close(HWND owner)
                },
                rsr::dialogs::messages) &&
            request_embedded_editor_close(owner);
-}
-void universal_internal::universal_closing_declined()
-{
-    closeQuestions.end();
 }
 void universal_persist_for_exit()
 {
@@ -3952,7 +3982,7 @@ bool universal_capture_page(const std::string &name)
 void universal_navigation()
 {
     auto &s = state();
-    poll_embedded_editor_close();
+    poll_closing();
     if (!s.loaded)
         load(s);
     {

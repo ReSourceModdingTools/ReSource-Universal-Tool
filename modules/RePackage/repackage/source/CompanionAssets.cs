@@ -41,7 +41,16 @@ internal static class CompanionAssets
             var guidIndex = columns.IndexOf("GUID");
             if (nameIndex < 0 || guidIndex < 0)
                 throw new InvalidDataException("Texture list requires name and GUID columns.");
-            textures = JsonSerializer.SerializeToElement(table.GetProperty("rows").EnumerateArray().Select(row =>
+            JsonElement rows = table.GetProperty("rows");
+            int at = 0;
+            foreach (JsonElement row in rows.EnumerateArray())
+            {
+                if (row.ValueKind != JsonValueKind.Array || row.GetArrayLength() != columns.Count ||
+                    row[nameIndex].ValueKind != JsonValueKind.String || row[guidIndex].ValueKind != JsonValueKind.String)
+                    throw new InvalidDataException($"Row {at} of the texture list needs {columns.Count} values, with text for name and GUID.");
+                ++at;
+            }
+            textures = JsonSerializer.SerializeToElement(rows.EnumerateArray().Select(row =>
                 new {name = row[nameIndex].GetString(), guid = row[guidIndex].GetString()}));
         }
         else textures = Array(root, "textures", ushort.MaxValue);

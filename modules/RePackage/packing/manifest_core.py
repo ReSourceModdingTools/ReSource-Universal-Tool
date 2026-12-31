@@ -26,6 +26,7 @@ TYPE_RULES = {row['type']: row for row in PROFILE['types']}
 TYPES = list(TYPE_RULES)
 ORDER = {t: i for i, t in enumerate(TYPES)}
 EXT = {t: row['ext'] for t, row in TYPE_RULES.items()}
+JSON_TYPES = {t for t, row in TYPE_RULES.items() if '.json' in (row['ext'], *row.get('alternate_ext', []))}
 ROOT_DIRS = {row['root_dir'].lower() for row in PROFILE['types'] if row.get('root_dir')}
 TYPE_DIRS = ROOT_DIRS | {row['type'].lower() for row in PROFILE['types'] if not row.get('root_dir')}
 SIDECAR_OF = {
@@ -484,7 +485,9 @@ def add(state, paths, *, declared='', _known_sources=None):
             # A sidecar may carry its own inner suffix (name.references.json describes name.rmdl).
             stems = [f.with_suffix('')] + ([f.with_suffix('').with_suffix('')] if f.with_suffix('').suffix else [])
             siblings = (stem.with_name(stem.name + x) for stem in stems for x in SIDECAR_OF[ext])
-            f = next((s for s in siblings if s.is_file() and (not kind or kind == detect(s))), f)
+            # A damaged asset has no kind either: a file that is no asset cannot be its owner.
+            own = {kind} if kind else set(TYPES) if ext in PACKABLE_EXTS else set(TYPES) | {''}
+            f = next((s for s in siblings if s.is_file() and detect(s) in own), f)
         if not f.is_file():
             state['messages'].append('Companion has no matching main file: ' + str(f))
             continue
@@ -495,11 +498,14 @@ def add(state, paths, *, declared='', _known_sources=None):
         key = _source_key(f)
         if key in known:
             continue
+        said = ''
         try:
-            t = declared or detect(f)
+            t = declared
+            if not t:
+                info = asset_inspection.inspect(f)
+                t, said = info['type'] if info['verified'] else '', info.get('said', '')
         except Exception as ex:
             state['messages'].append(str(ex))
-            t = ''
         if not t and ext in FINISHED_EXTS:
             state['messages'].append('This is a finished package. Export its assets in ReSearch first: ' + str(f))
             continue
@@ -507,7 +513,7 @@ def add(state, paths, *, declared='', _known_sources=None):
             # No profiled RPAK type reads this format (Source models, images, VTF/VMT, ...).
             state['messages'].append('Convert before packing: ' + str(f))
             continue
-        if not t and ext == '.json' and _is_json(f):
+        if not t and ext == '.json' and said not in JSON_TYPES and _is_json(f):
             # Exports also hold JSON that only describes an asset or the export itself. A damaged file may have been an
             # asset, so it stays in the list with its error.
             state['messages'].append('Not added, this file only holds information: ' + str(f))
@@ -540,7 +546,7 @@ def add(state, paths, *, declared='', _known_sources=None):
                 table = fields
                 deps = table.get('dependencies', [])
                 if len(deps) != 1:
-                    raise ValueError('Expected one UIMG atlas dependency')
+                    raise ValueError("'dependencies' has to name 1 atlas picture")
                 guid = int(deps[0], 16)
                 atlas = f.with_suffix('.atlas.dds')
                 if not atlas.is_file():
@@ -1000,6 +1006,10 @@ def problems(state, *, map_io=map, view=None):
         if e['_type'] not in TYPES:
             errors.append(tag + 'RePackage cannot pack this type')
             return key, errors
+        # These files hold the fields of 1 version of the type as they are.
+        made, needed = info.get('source_version'), info['output_version']
+        if rule(e['_type'], 'fields_of_version') and made is not None and needed is not None and made != needed:
+            errors.append(tag + f'This {e["_type"]} is version {str(made)[:40]}. The chosen game reads version {needed}')
         key = norm.lower()
         if not isinstance(e.get('fields', {}), dict):
             errors.append(tag + 'The extra settings are not valid')

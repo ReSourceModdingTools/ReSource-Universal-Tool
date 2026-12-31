@@ -925,7 +925,7 @@ def titanfall_2_widgets(desk):
         desk.put('ui/case.ruip', bytes(broken))
         error = work(desk, saved(kept), 'failed')
         assert said in error and 'ui/case' in error, error[-500:]
-    print('   ', work(desk, {**saved(kept), 'version': 8}, 'check')[:400])
+    assert 'cannot be packed for the chosen game' in work(desk, {**saved(kept), 'version': 8}, 'check')
 
 
 @case
@@ -963,6 +963,86 @@ def a_damaged_shader(desk):
     desk.put('shader/one.msw', head + bytes(code))
     told = work(desk, data, 'failed')
     assert 'does not fit its checksum' in told and 'shader/one' in told, told[-600:]
+
+
+def small_files():
+    """1 file of each type that is saved as JSON, the way ReSearch writes it."""
+    numbers = 'pixelScaleX1 pixelScaleX2 pixelScaleY brightness contrast waveOffset waveScale waveSpeed wavePeriod bloomAdd pixelFlicker'
+    head = {'schema': 'resource-companion-v1', 'guid': '0x1111111111111111'}
+    return {
+        'rlcd': {**head, 'type': 'rlcd', 'version': 0, 'data': {**dict.fromkeys(numbers.split(), 0.5), 'doBloomLuminance': False}},
+        'txls': {**head, 'type': 'txls', 'version': 1, 'guid': '0x2222222222222222',
+                 'data': {'columns': ['Index', 'Name', 'GUID'], 'rows': [['0', 'case_a', '0x000000000000000a'], ['1', 'case_b', '0x000000000000000b']]}},
+        'rson': {'schema': 'resource-structured-asset-v1', 'asset_type': 'rson', 'version': 1, 'guid': '0x3333333333333333', 'data': ['one', 'two']},
+        'mt4a': {'_type': 'mt4a', 'materials': ['0x000000000000000c'] + [None] * 9},
+        'hsys': {'_type': 'hsys', 'version': 5, 'slots': ['0x0000000000000000'] * 26},
+    }
+
+
+@case
+def a_wrong_field_is_named(desk):
+    """F9 F13 F15 F19 F20 F21"""
+    good = small_files()
+    paths = {t: desk.put(f'small/{t}.json', data) for t, data in good.items()}
+    kept = desk.folder / 'small.json'
+    desk.drive(drop(list(paths.values())), READY, desk.names('small'), save_as(kept), {'click': 'Build RPAK'}, BUILT)
+    data = saved(kept)
+    assert sorted(t for t, _ in entries(kept)) == sorted(good)
+    assert sorted(a['type'] for a in desk.listed('small')['assets']) == sorted(good)
+    # Check names every one of these at once: they are in the files themselves.
+    wrong = {
+        'rlcd': ({'version': 7}, 'This rlcd is version 7. The chosen game reads version 0'),
+        'txls': ({'data': {'columns': ['Index', 'Name', 'GUID'], 'rows': 1}}, "says it is txls, but 'data/rows' is missing or wrong"),
+        'rson': ({'guid': 'none'}, "'guid' is no GUID: none"),
+        'mt4a': ({'materials': 'none'}, "says it is mt4a, but 'materials' is missing or wrong"),
+        'hsys': ({'version': 2}, 'This hsys is version 2. The chosen game reads version 5'),
+    }
+    for t, (change, _) in wrong.items():
+        desk.put(f'small/{t}.json', {**good[t], **change})
+    told = work(desk, data, 'check')
+    for t, (_, said) in wrong.items():
+        assert any(said in line and f'{t}.json' in line for line in told.splitlines()), (t, told[-1500:])
+    # A damaged file that is dropped is listed with its error and does not take the others with it.
+    shutil.rmtree(desk.workspace)
+    desk.drive(drop(list(paths.values())), {'wait': 4}, {'wait': {'disabled': 'Build RPAK'}}, {'picture': 'damaged'})
+    session = saved(desk.workspace / 'projects/packing-native/session.json')
+    assert len(session['entries']) == len(good), session
+    # Subtitles are a table next to their .json from ReSearch. The row is named, and not the .json.
+    table = desk.put('subtitles/case.csv', b'"hash","subtitle"\n"0000000a","One"\n"nohash","Two"\n')
+    desk.put('subtitles/case.json', {'type': 'subt', 'guid': '0x4444444444444444', 'columns': ['hash', 'subtitle'], 'rows': []})
+    shutil.rmtree(desk.workspace)
+    desk.drive(drop([table]), {'wait': 4}, {'picture': 'subtitles'})
+    state = saved(desk.workspace / 'projects/packing-native/session.json')
+    assert any('case.csv' in line and 'Subtitle 2 needs a hash' in line for line in state['errors']), state
+    # What only the packer can tell ends the build with the file and the field.
+    for t, data_of, said in (
+        ('rlcd', {**good['rlcd'], 'data': {**good['rlcd']['data'], 'contrast': 'high'}}, "'contrast' requires"),
+        ('txls', {**good['txls'], 'data': {**good['txls']['data'], 'rows': [['0', 'case_a']]}}, 'Row 0 of the texture list needs 3 values'),
+        ('mt4a', {**good['mt4a'], 'materials': [-1]}, 'A GUID must be'),
+        ('hsys', {**good['hsys'], 'slots': []}, 'has exactly 26 slots; found 0'),
+    ):
+        for other, content in good.items():
+            desk.put(f'small/{other}.json', data_of if other == t else content)
+        told = work(desk, data, 'failed')
+        assert any(said in line and f'({t})' in line for line in told.splitlines()), (t, told[-800:])
+
+
+@case
+def assets_with_the_same_stored_name(desk):
+    """G of a pack with 2 materials that hold 1 name: the files of both come out, and pack to the same GUIDs again."""
+    shutil.copytree(EXAMPLES / 'links', desk.assets, dirs_exist_ok=True)
+    material = desk.assets / 'material/tutorial/crate.json'
+    for part in ('.json', '.uber'):
+        material.with_name('other' + part).write_bytes(material.with_suffix(part).read_bytes())
+    desk.drive(drop([desk.assets]), READY, desk.names('same'), {'click': 'Build RPAK'}, BUILT)
+    guids = {a['guid'] for a in desk.listed('same')['assets'] if a['type'] == 'matl'}
+    assert len(guids) == 2
+    again = Desk(desk.exe, desk.folder / 'again')
+    subprocess.run([str(desk.exe), 'export', str(desk.out / 'same.rpak'), '--type', 'matl', '--out', str(again.assets / 'x')], check=True, capture_output=True)
+    names = sorted(p.stem for p in again.assets.rglob('*.json') if p.parent.name == 'tutorial')
+    assert len(names) == 2 and names[0].startswith('0x') and names[0] in guids, names
+    again.drive(drop([again.assets / 'x']), READY, again.names('same'), {'click': 'Build RPAK'}, BUILT)
+    assert {a['guid'] for a in again.listed('same')['assets'] if a['type'] == 'matl'} == guids
 
 
 def main():

@@ -62,8 +62,10 @@ internal static class Program
                 Build(args);
             return 0;
         }
-        catch (Exception error) when (IsInputError(error))
+        catch (Exception error)
         {
+            if (!IsInputError(error.InnerException ?? error))
+                Console.Error.WriteLine(error); // The last line is what the user reads.
             Console.Error.WriteLine($"RePackage: {error.Message}");
             return 1;
         }
@@ -400,7 +402,7 @@ internal static class Program
                     break;
             }
         }
-        catch (Exception error) when (IsInputError(error))
+        catch (Exception error) when (error is not OutOfMemoryException)
         {
             throw new InvalidDataException($"'{input.Path}' ({input.Type}): {error.Message}", error);
         }

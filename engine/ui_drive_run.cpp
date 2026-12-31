@@ -761,16 +761,14 @@ class Run
         for (fs::directory_iterator it(workspace / "logs", ec), end; !ec && it != end; it.increment(ec))
         {
             Json d;
-            const auto text = read_text(it->path() / "status.json");
+            const auto [text, state] = job_log::read_status_file(it->path());
             if (text.empty() || d.Parse(text.data(), text.size()).HasParseError() || !d.IsObject())
                 continue;
             Job j;
             j.id = shown(it->path().filename());
             j.tool = text_at(d, "tool");
             j.title = text_at(d, "title");
-            const auto born = d.FindMember("birth");
-            j.state = job_log::state_now(it->path(), text_at(d, "state"), unsigned(number_at(d, "pid", 0)),
-                                         born != d.MemberEnd() && born->value.IsUint64() ? born->value.GetUint64() : 0);
+            j.state = state;
             j.error = text_at(d, "error");
             j.last = text_at(d, "last");
             j.done = number_at(d, "done", 0);

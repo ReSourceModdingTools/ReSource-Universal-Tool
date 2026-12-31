@@ -227,15 +227,45 @@ struct Pulse
 };
 struct Core;
 
-std::string state_now(const fs::path &log_folder, std::string state, unsigned long pid, std::uint64_t born)
+StatusFile read_status_file(const fs::path &log_folder)
 {
-    if (state != "running" && state != "still")
-        return state;
-    const auto runs = birth(pid);
-    if (runs && (!born || born == runs))
-        return state;
+    StatusFile out;
+    for (bool gone = false;; gone = true)
+    {
+        out = {};
+        // Shared in every way, so the job can put its next status in place meanwhile.
+        const HANDLE file = CreateFileW((log_folder / "status.json").c_str(), GENERIC_READ,
+                                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                                        FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+            return out;
+        LARGE_INTEGER size{};
+        DWORD got = 0;
+        if (GetFileSizeEx(file, &size))
+            out.text.resize(std::size_t(size.QuadPart));
+        const bool read = ReadFile(file, out.text.data(), DWORD(out.text.size()), &got, nullptr) != 0;
+        CloseHandle(file);
+        out.text.resize(read ? got : 0);
+        rapidjson::Document value;
+        value.Parse(out.text.c_str());
+        if (value.HasParseError() || !value.IsObject())
+            return out;
+        const auto state = value.FindMember("state"), number = value.FindMember("pid"), made = value.FindMember("birth");
+        if (state != value.MemberEnd() && state->value.IsString())
+            out.state = state->value.GetString();
+        if (out.state != "running" && out.state != "still")
+            return out;
+        const auto runs = number != value.MemberEnd() && number->value.IsUint() ? birth(number->value.GetUint()) : 0;
+        if (runs && (made == value.MemberEnd() || !made->value.IsUint64() || !made->value.GetUint64() ||
+                     made->value.GetUint64() == runs))
+            return out;
+        // The process wrote its end before it left: what was read while it still ran says nothing about that.
+        if (gone)
+            break;
+    }
     std::error_code problem;
-    return fs::exists(log_folder / "cancelled", problem) ? "cancelled" : "crashed";
+    out.state = fs::exists(log_folder / "cancelled", problem) ? "cancelled" : "crashed";
+    return out;
 }
 namespace
 {
@@ -686,8 +716,11 @@ struct Core
             std::ofstream file(staged, std::ios::binary);
             file.write(text.GetString(), std::streamsize(text.GetSize()));
         }
-        // Readers see the old or the new file. Windows refuses for a moment while somebody reads.
-        for (int i = 0; i < 20 && !MoveFileExW(staged.c_str(), place.c_str(), MOVEFILE_REPLACE_EXISTING); ++i)
+        // Readers see the old or the new file. Windows refuses for a moment while somebody reads: the next status is
+        // soon there, but nothing comes after the end of the job, so that one waits as long as rut_scratch.replace.
+        for (const auto began = Clock::now();
+             !MoveFileExW(staged.c_str(), place.c_str(), MOVEFILE_REPLACE_EXISTING) &&
+             Clock::now() - began < (*end ? std::chrono::milliseconds(30000) : std::chrono::milliseconds(200));)
             Sleep(10);
         std::error_code ec;
         fs::remove(staged, ec);

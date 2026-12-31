@@ -102,8 +102,12 @@ template <class T> T result_of(std::future<T> &task)
         waits_for(pulse());
     return task.get();
 }
-// The state a status.json tells, or "cancelled" or "crashed" when its process is gone and never wrote an end.
-std::string state_now(const std::filesystem::path &log_folder, std::string state, unsigned long pid, std::uint64_t born);
+// A status.json and the state it tells, or "cancelled" or "crashed" when its process is gone and never wrote an end.
+struct StatusFile
+{
+    std::string text, state;
+};
+StatusFile read_status_file(const std::filesystem::path &log_folder);
 void close(); // the program ends on purpose: work that still runs in it is cancelled, not lost
 
 // A thread that helps with the work of another: use the Place of that one.

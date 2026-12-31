@@ -166,13 +166,12 @@ Status read_status(const std::string &id)
 {
     Status out;
     out.id = id;
-    std::string text;
+    const auto [text, state] = rsr::job_log::read_status_file(folder(id));
     rapidjson::Document value;
-    if (!read_from(folder(id) / "status.json", 0, text) || value.Parse(text.data(), text.size()).HasParseError() ||
-        !value.IsObject())
+    if (text.empty() || value.Parse(text.data(), text.size()).HasParseError() || !value.IsObject())
         return out;
     out.title = text_of(value, "title");
-    out.state = text_of(value, "state");
+    out.state = state;
     out.step = text_of(value, "step");
     out.last = text_of(value, "last");
     out.error = text_of(value, "error");
@@ -187,7 +186,6 @@ Status read_status(const std::string &id)
     out.total = (long long)number_of(value, "total");
     out.finished = (long long)number_of(value, "finished");
     out.failed = (long long)number_of(value, "failed");
-    out.state = rsr::job_log::state_now(folder(id), out.state, out.pid, out.birth);
     if (const auto rows = value.FindMember("items"); out.live() && rows != value.MemberEnd() && rows->value.IsArray())
         for (const auto &row : rows->value.GetArray())
             if (row.IsObject())

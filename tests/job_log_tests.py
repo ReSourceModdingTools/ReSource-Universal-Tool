@@ -7,9 +7,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'foundation/scripts'))
@@ -169,6 +171,30 @@ time.sleep(60)
         last = (folder / 'job.log').read_text(encoding='utf-8').splitlines()[-1]
         self.assertIn('\tcrashed\t', last)
         self.assertIn('"j.vtf"', last)
+
+    def test_end_written_between_the_look_and_the_question(self):
+        """The status is read while the job runs, then the job writes its end and leaves: it is done, not crashed."""
+        folder = self.space / 'logs' / '20260101-000000-demo-1'
+        folder.mkdir(parents=True)
+        value = {'state': 'running', 'pid': 1, 'birth': 1, 'step': '', 'updated_unix': 0}
+        (folder / 'status.json').write_text(json.dumps(value), encoding='utf-8')
+
+        class Left:
+            def birth(self, pid):
+                (folder / 'status.json').write_text(json.dumps(value | {'state': 'done'}), encoding='utf-8')
+                return None
+
+        with mock.patch.object(log, '_Processes', Left):
+            self.assertEqual(log.read(folder)['state'], 'done')
+
+    def test_end_waits_for_a_reader(self):
+        """Somebody reads the status for longer than a passing look: the end of the job still gets there."""
+        path = self.space / 'status.json'
+        path.write_text('{}', encoding='utf-8')
+        reader = open(path, encoding='utf-8')
+        threading.Timer(1, reader.close).start()
+        self.assertTrue(log._atomic(path, {'state': 'done'}, last=True))
+        self.assertEqual(json.loads(path.read_text(encoding='utf-8')), {'state': 'done'})
 
     def test_job_the_user_stopped(self):
         job = self.begin('''

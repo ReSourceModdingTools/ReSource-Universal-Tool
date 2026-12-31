@@ -832,7 +832,7 @@ class _Owner:
 
     latest, still, items, alive = 0.0, 0.0, (), ()
 
-    def status(self, now):
+    def status(self, now, last=False):
         state = self.state
         running = [
             {
@@ -880,7 +880,7 @@ class _Owner:
             'error': self.error,
             'log': str(self.folder / LOG),
         }
-        _atomic(self.folder / STATUS, value)
+        _atomic(self.folder / STATUS, value, last)
 
     error, said = None, ''
 
@@ -911,16 +911,17 @@ class _Owner:
             write('ended', f'the job is done after {took}, {self.state.finished} items, {len(self.state.failed)} failed')
         self.read(now)
         self.still, self.items, self.alive = 0.0, [], []
-        self.status(now)
+        self.status(now, last=True)
         return failed
 
 
-def _atomic(path, value):
-    """Readers see the old or the new file. Windows refuses for a moment while somebody reads: the next look writes it."""
+def _atomic(path, value, last=False):
+    """Readers see the old or the new file. Windows refuses for a moment while somebody reads: the next look writes it.
+    last: nothing is written after this one, so it waits for the reader."""
     staged = path.with_name(f'{path.name}.{os.getpid()}')
     try:
         staged.write_text(json.dumps(value, indent=1), encoding='utf-8')
-        rut_scratch.replace(staged, path, patience=0.2)
+        rut_scratch.replace(staged, path, **({} if last else {'patience': 0.2}))
         return True
     except OSError:
         with contextlib.suppress(OSError):
@@ -985,8 +986,9 @@ def job(tool, args=(), listed=False):
 # ---------------------------------------------------------------- earlier jobs
 
 
-def read(path):
-    """The status of a job as it is now. A job whose process is gone without an end has crashed, unless the user stopped it."""
+def read(path, gone=False):
+    """The status of a job as it is now. A job whose process is gone without an end has crashed, unless the user stopped it.
+    gone: its process was seen to be gone before this look."""
     path = Path(path)
     try:
         value = json.loads((path / STATUS).read_text(encoding='utf-8'))
@@ -1005,6 +1007,8 @@ def read(path):
     if value['state'] in ('running', 'still'):
         birth = _Processes().birth(value['pid'])
         if birth is None or value.get('birth') not in (None, birth):
+            if not gone:  # it wrote its end before it left: what was read while it still ran says nothing about that
+                return read(path, gone=True)
             state = State()
             with contextlib.suppress(OSError):
                 state.feed((path / LOG).read_bytes())
@@ -1029,7 +1033,7 @@ def settle(path):
                 os.write(handle, f'{_stamp()}\t{value["state"]}\t{value["pid"]}\t{value["error"] or "the user stopped the job"}\n'.encode('utf-8', 'replace'))
             finally:
                 os.close(handle)
-        _atomic(path / STATUS, value)
+        _atomic(path / STATUS, value, last=True)
     return value
 
 

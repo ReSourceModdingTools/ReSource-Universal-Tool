@@ -2,113 +2,109 @@
 // Included inside EfctEditorWorkspace after universal_efct_workshop.inl.
 constexpr float kAsideWidth = 456;
 
-// ---- plates ----------------------------------------------------------------------------------------------------------
+// ---- settings --------------------------------------------------------------------------------------------------------
 struct Cell
 {
     std::string label;
-    bool wide = false, changed = false;
-    float height = 54;
-    std::function<void(ImVec2 at, float w)> draw; // the value, below the label
-    std::function<void()> reset;                  // shown as an R when set
+    bool wide = false, changed = false; // wide: the value goes below its name
+    float height = 40;
+    std::function<void(ImVec2 at, float w)> draw; // the value, beside its name; the first line is 26 high
+    std::function<void()> reset;                  // in the right click menu when set
     std::function<void()> tooltip;
+    std::function<std::string()> copy;
+    std::function<void(const std::string &)> paste;
 };
-void cell_text(ImVec2 at, float w, const std::string &value, Face face = Face::Saira, ImU32 color = kInk)
+constexpr float kLabelWidth = 154, kLabelWidthSmall = 136;
+// The dark box behind a value that can be typed or dragged.
+void value_box(ImVec2 at, float w)
 {
-    text_within(type(face, face == Face::Mono ? 16.f : 21.f), at, 25 * sc(), at.x + w, color, value);
+    const float u = sc();
+    fill({at.x - 8 * u, at.y - 4 * u}, {at.x + w, at.y + 29 * u}, rgb(0x17191d), 4 * u);
 }
-// Text field without a frame, in the ink of the plate.
-template <class Input> bool cell_input(ImVec2 at, float w, Input &&input_, float px = 16, Face face = Face::Mono)
+void cell_text(ImVec2 at, float w, const std::string &value, Face face = Face::Body, ImU32 color = kText)
+{
+    text_within(type(face, face == Face::Mono ? 16.f : 18.f), at, 25 * sc(), at.x + w, color, value);
+}
+// Text field in the box of a value.
+template <class Input> bool cell_input(ImVec2 at, float w, Input &&input_, float px = 18, Face face = Face::Body)
 {
     const auto t = type(face, px);
     const float u = sc();
     ImGui::PushFont(t.font, t.size);
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {4 * u, (25 * u - t.size) * .5f});
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {8 * u, (33 * u - t.size) * .5f});
     ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0);
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, rgb(0x1d1e20, 18));
-    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, rgb(0x1d1e20, 34));
-    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, rgb(0xffffff, 130));
-    ImGui::PushStyleColor(ImGuiCol_Text, kInk);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4 * u);
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, rgb(0x17191d));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, rgb(0x1b1d22));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, rgb(0x121417));
+    ImGui::PushStyleColor(ImGuiCol_Text, kText);
     ImGui::PushStyleColor(ImGuiCol_TextSelectedBg, rgb(0xe0773c, 130));
-    ImGui::PushStyleColor(ImGuiCol_InputTextCursor, kInk);
-    ImGui::SetCursorScreenPos({at.x - 4 * u, at.y});
-    ImGui::SetNextItemWidth(w + 4 * u);
+    ImGui::PushStyleColor(ImGuiCol_InputTextCursor, kText);
+    ImGui::SetCursorScreenPos({at.x - 8 * u, at.y - 4 * u});
+    ImGui::SetNextItemWidth(w + 8 * u);
     const bool changed = input_();
     ImGui::PopStyleColor(6);
-    ImGui::PopStyleVar(2);
+    ImGui::PopStyleVar(3);
     ImGui::PopFont();
     return changed;
 }
+// Name on the left, value on the right. A name that does not fit gets its own line. Right click resets, copies, pastes.
 void plate_cells(Column &c, std::vector<Cell> &cells)
 {
-    const float u = sc();
-    struct Placed
+    const float u = sc(), label = (c.w < 380 * u ? kLabelWidthSmall : kLabelWidth) * u;
+    for (std::size_t i = 0; i < cells.size(); ++i)
     {
-        std::size_t index;
-        float x, y, w, h;
-    };
-    std::vector<Placed> placed;
-    const float half = c.w * .5f;
-    float y = c.p.y;
-    for (std::size_t i = 0; i < cells.size();)
-    {
-        const bool pair = !cells[i].wide && i + 1 < cells.size() && !cells[i + 1].wide;
-        const float h = (pair ? std::max(cells[i].height, cells[i + 1].height) : cells[i].height) * u;
-        placed.push_back({i, c.p.x, y, pair ? half : c.w, h});
-        if (pair)
-            placed.push_back({i + 1, c.p.x + half, y, c.w - half, h});
-        i += pair ? 2 : 1;
-        y += h;
-    }
-    const ImVec2 a = c.p, b{c.p.x + c.w, y};
-    bone(sheet_shape(a, b, 0, 0, 16 * u), a, b);
-    for (const auto &p : placed)
-    {
-        auto &cell = cells[p.index];
-        const ImVec2 at{p.x, p.y}, end{p.x + p.w, p.y + p.h};
-        ImGui::PushID(int(p.index));
-        if (cell.changed)
-            fill(at, {end.x, std::min(end.y, b.y - (end.y >= b.y && end.x >= b.x ? 16 * u : 0))}, kGoldWash);
-        if (p.y > a.y)
-            fill(at, {end.x, at.y + 2 * u}, kInk);
-        if (p.x > a.x)
-            fill(at, {at.x + 2 * u, end.y}, kInk);
-        const float pad = 14 * u, reset = cell.reset ? 38 * u : 0;
-        text_within(body(16), {at.x + pad, at.y + 6 * u}, 20 * u, end.x - 6 * u - reset, kInkDim, cell.label);
-        ImGui::SetCursorScreenPos({at.x + pad, at.y + 6 * u});
-        ImGui::Dummy({std::max(1.f, p.w - pad - reset), 20 * u});
+        auto &cell = cells[i];
+        const bool stacked = cell.wide || (!cell.label.empty() && width(body(18), cell.label) > label - 10 * u);
+        const ImVec2 at = c.p, end{c.p.x + c.w, c.p.y + (cell.height + (stacked ? 28 : 0)) * u};
+        ImGui::PushID(int(i));
+        ImGui::SetCursorScreenPos(at);
+        ImGui::Dummy({std::max(1.f, stacked ? c.w : label - 8 * u), (stacked ? 28 : 40) * u});
         if (cell.tooltip)
             cell.tooltip();
-        cell.draw({at.x + pad, at.y + 26 * u}, p.w - pad - 8 * u - reset);
-        if (cell.reset)
+        const auto name = body(18);
+        text_within(name, {at.x, at.y}, (stacked ? 28 : 40) * u, stacked ? end.x : at.x + label - 6 * u, kText, cell.label);
+        if (cell.changed) // gold: changed from the default
         {
-            const ImVec2 r{end.x - 36 * u, at.y + 13 * u};
-            if (area("reset", r, {r.x + 28 * u, r.y + 28 * u}))
+            const float w = std::min(width(name, cell.label), (stacked ? c.w : label - 6 * u));
+            const float y = at.y + (stacked ? 26 : 32) * u;
+            fill({at.x, y}, {at.x + w, y + 2 * u}, kGold);
+        }
+        if (stacked)
+            cell.draw({at.x + 8 * u, at.y + 32 * u}, c.w - 8 * u);
+        else
+            cell.draw({at.x + label + 8 * u, at.y + 7 * u}, c.w - label - 8 * u);
+        if ((cell.reset || cell.copy) && ImGui::IsMouseHoveringRect(at, end) && ImGui::IsWindowHovered() &&
+            ImGui::IsMouseReleased(ImGuiMouseButton_Right))
+            ImGui::OpenPopup("value");
+        if (ImGui::BeginPopup("value"))
+        {
+            if (ImGui::MenuItem("Reset to default", nullptr, false, bool(cell.reset)))
                 cell.reset();
-            fill(r, {r.x + 28 * u, r.y + 28 * u}, hovered() ? rgb(0x34363a) : kInk, 3 * u);
-            text(semi(16), {r.x + (28 * u - width(semi(16), "R")) * .5f, r.y}, 28 * u, kHot, "R");
-            if (hovered())
-                ImGui::SetTooltip("Reset to default");
+            if (cell.copy && ImGui::MenuItem("Copy value"))
+                ImGui::SetClipboardText(cell.copy().c_str());
+            const char *clip = cell.paste ? ImGui::GetClipboardText() : nullptr;
+            if (cell.paste && ImGui::MenuItem("Paste value", nullptr, false, clip && *clip))
+                cell.paste(clip);
+            ImGui::EndPopup();
         }
         ImGui::PopID();
+        c.p.y = end.y;
     }
-    c.p.y = y;
 }
+// What the settings below belong to: a picture, its name and where it sits.
 void plate_band(Column &c, const std::string &title, const std::string &sub, const std::function<void(ImVec2, ImVec2)> &picture)
 {
     const float u = sc();
-    const ImVec2 a = c.p, b{c.p.x + c.w, c.p.y + 80 * u};
-    fill(sheet_shape(a, b, 12 * u, 0, 0), kAccent);
-    float x = a.x + 16 * u;
+    const ImVec2 a = c.p, b{c.p.x + c.w, c.p.y + 56 * u};
+    float x = a.x;
     if (picture)
     {
-        picture({a.x + 12 * u, a.y}, {a.x + 112 * u, b.y});
-        // Slanted right edge and the cut corner, painted back over the picture.
-        dl()->AddTriangleFilled({a.x + 112 * u + 1, a.y}, {a.x + 112 * u + 1, b.y}, {a.x + 96 * u, b.y}, kAccent);
-        dl()->AddTriangleFilled({a.x + 12 * u, a.y}, {a.x + 24 * u, a.y}, {a.x + 12 * u, a.y + 12 * u}, kAccent);
-        x = a.x + 124 * u;
+        picture(a, {a.x + 48 * u, a.y + 48 * u});
+        x = a.x + 60 * u;
     }
-    text_within(saira(23), {x, a.y + 16 * u}, 28 * u, b.x - 8 * u, kOnAccent, title);
-    text_within(body(16), {x, a.y + 44 * u}, 22 * u, b.x - 8 * u, kOnAccentDim, sub);
+    text_within(saira(21), {x, a.y}, 26 * u, b.x, kText, title);
+    text_within(body(16), {x, a.y + 26 * u}, 22 * u, b.x, kDim, sub);
     c.p.y = b.y;
 }
 std::string number_text(double v)
@@ -130,18 +126,64 @@ std::string field_value_text(const ee::FieldSchema &f, const ee::Value &v)
         return {};
     }
 }
-// Colour cells whose picker is open, by ImGui id.
-std::set<ImGuiID> &open_pickers()
+// Colours whose picker is open, by the data they are in and their place in it.
+std::set<std::pair<const void *, std::uint32_t>> &open_pickers()
 {
-    static std::set<ImGuiID> ids;
+    static std::set<std::pair<const void *, std::uint32_t>> ids;
     return ids;
 }
-// One editable field as a plate cell. Reader and writer abstract an operator payload from an element header.
-Cell field_cell(const ee::FieldSchema &f, std::function<ee::Value()> read, std::function<void(const ee::Value &)> write,
+// A value as text for the clipboard, and back. Numbers are split by spaces or commas.
+std::string value_to_text(const ee::Value &v)
+{
+    if (v.kind == ee::FieldKind::String)
+        return v.s;
+    const int count = v.kind == ee::FieldKind::Vec3 ? 3 : v.kind == ee::FieldKind::Vec4 || v.kind == ee::FieldKind::Rgba8 ? 4 : 1;
+    std::string out;
+    for (int i = 0; i < count; ++i)
+        out += (i ? " " : "") + format("%.9g", v.f[i]);
+    return out;
+}
+bool value_from_text(const std::string &text, ee::Value &v)
+{
+    if (v.kind == ee::FieldKind::String)
+    {
+        v.s = text;
+        return true;
+    }
+    const int count = v.kind == ee::FieldKind::Vec3 ? 3 : v.kind == ee::FieldKind::Vec4 || v.kind == ee::FieldKind::Rgba8 ? 4 : 1;
+    const char *at = text.c_str();
+    double next[4]{};
+    for (int i = 0; i < count; ++i)
+    {
+        while (*at == ' ' || *at == ',' || *at == '\t')
+            ++at;
+        char *end = nullptr;
+        next[i] = std::strtod(at, &end);
+        if (end == at || !std::isfinite(next[i]))
+            return false;
+        at = end;
+    }
+    std::copy(next, next + count, v.f);
+    if (v.kind == ee::FieldKind::Bool)
+        v.f[0] = v.f[0] != 0;
+    if (v.kind == ee::FieldKind::Rgba8)
+        for (double &x : v.f)
+            x = std::clamp(std::round(x), 0., 255.);
+    return true;
+}
+using FieldWrite = std::function<void(const ee::Value &)>;
+bool field_value(const ee::FieldSchema &f, const ee::Value &value, const FieldWrite &write, const std::string &prefix,
+                 const Bytes *raw, const FieldDoc *doc, ImVec2 at, float w);
+bool picker_open(const ee::FieldSchema &f, const void *data)
+{
+    return f.kind == ee::FieldKind::Rgba8 && open_pickers().contains({data, f.offset});
+}
+// One editable field with its name. Reader and writer abstract an operator payload from an element header.
+Cell field_cell(const ee::FieldSchema &f, std::function<ee::Value()> read, FieldWrite write,
                 std::optional<ee::Value> fallback, const Bytes *raw, std::string prefix, const FieldDoc *doc, float columnW)
 {
     Cell cell;
-    cell.label = f.name;
+    cell.label = plain_name(f.name);
     cell.tooltip = [&f, doc] { field_tooltip(f, doc); };
     ee::Value value;
     try
@@ -151,17 +193,15 @@ Cell field_cell(const ee::FieldSchema &f, std::function<ee::Value()> read, std::
     catch (const std::exception &x)
     {
         cell.draw = [why = std::string(x.what())](ImVec2 at, float w) {
-            cell_text(at, w, "unreadable", Face::Saira, kRed);
+            cell_text(at, w, "Not readable", Face::Body, kErr);
             ImGui::SetCursorScreenPos(at);
             ImGui::Dummy({std::max(1.f, w), 25 * sc()});
             tip(why.c_str());
         };
         return cell;
     }
-    const float u = sc();
-    const auto shown = field_value_text(f, value);
-    const bool number = !shown.empty();
-    cell.wide = !number || std::max(width(body(16), f.name), width(saira(21), shown)) > columnW * .5f - 26 * u;
+    // A colour and a text need more room than half of a narrow panel has.
+    cell.wide = f.kind == ee::FieldKind::String && columnW < 300 * sc();
     cell.changed = fallback && !same_value(value, *fallback);
     if (cell.changed && f.editable)
         cell.reset = [&f, write, prefix, back = *fallback] {
@@ -175,141 +215,169 @@ Cell field_cell(const ee::FieldSchema &f, std::function<ee::Value()> read, std::
                 ui().error = x.what();
             }
         };
-    const ImGuiID pickerId = ImGui::GetID((f.name + std::to_string(f.offset)).c_str());
-    if (f.kind == ee::FieldKind::Rgba8 && open_pickers().contains(pickerId))
-        cell.height = 54 + 250;
-    cell.draw = [&f, value, write, prefix, raw, doc, pickerId, shown](ImVec2 at, float w) mutable {
-        const float u = sc();
-        bool changed = false, done = false;
-        ee::Value v = value;
-        const ImU32 ink = f.editable ? kInk : kInkDim;
-        ImGui::BeginDisabled(!f.editable);
-        const auto drag = [&](const char *id, const std::string &label, ImVec2 p, float dw, auto &&run) {
-            const bool hit = drag_text(id, label, p, dw, 25 * u, saira(21), ink, run);
-            done |= ImGui::IsItemDeactivatedAfterEdit();
-            return hit;
-        };
-        switch (f.kind)
-        {
-        case ee::FieldKind::Float: {
-            float x = float(v.f[0]);
-            if (drag("##value", shown, at, w, [&](const char *id) {
-                    return ImGui::DragFloat(id, &x, std::max(.001f, std::fabs(x) * .01f), 0, 0, "%.5g");
-                }))
+    if (picker_open(f, raw))
+        cell.height += 250;
+    cell.copy = [value] { return value_to_text(value); };
+    if (f.editable)
+        cell.paste = [&f, value, write, prefix](const std::string &text) {
+            auto v = value;
+            if (!value_from_text(text, v))
             {
-                v.f[0] = x;
-                changed = true;
+                ui().error = "The copied text is not a value for " + plain_name(f.name) + ".";
+                return;
             }
-            break;
-        }
-        case ee::FieldKind::Int: {
-            int x = int(v.f[0]);
-            if (drag("##value", shown, at, w, [&](const char *id) { return ImGui::DragInt(id, &x, .2f); }))
-            {
-                v.f[0] = x;
-                changed = true;
-            }
-            break;
-        }
-        case ee::FieldKind::UInt: {
-            std::uint32_t x = std::uint32_t(v.f[0]);
-            if (drag("##value", shown, at, w,
-                     [&](const char *id) { return ImGui::DragScalar(id, ImGuiDataType_U32, &x, .2f); }))
-            {
-                v.f[0] = x;
-                changed = true;
-            }
-            break;
-        }
-        case ee::FieldKind::Bool:
-            if (area("##value", at, {at.x + w, at.y + 25 * u}, f.editable))
-            {
-                v.f[0] = v.f[0] != 0 ? 0 : 1;
-                changed = done = true;
-            }
-            if (hovered())
-                fill({at.x - 4 * u, at.y}, {at.x + w, at.y + 25 * u}, rgb(0x1d1e20, 26), 3 * u);
-            cell_text(at, w, shown, Face::Saira, ink);
-            break;
-        case ee::FieldKind::Vec3:
-        case ee::FieldKind::Vec4: {
-            const int count = f.kind == ee::FieldKind::Vec4 ? 4 : 3;
-            const float part = (w - 8 * u * float(count - 1)) / float(count);
-            for (int i = 0; i < count; ++i)
-            {
-                float x = float(v.f[i]);
-                const char *ids[] = {"##x", "##y", "##z", "##w"};
-                if (drag(ids[i], format("%.4g", x), {at.x + float(i) * (part + 8 * u), at.y}, part, [&](const char *id) {
-                        return ImGui::DragFloat(id, &x, std::max(.01f, std::fabs(x) * .01f), 0, 0, "%.4g");
-                    }))
-                {
-                    v.f[i] = x;
-                    changed = true;
-                }
-            }
-            break;
-        }
-        case ee::FieldKind::Rgba8: {
-            float c[4];
-            for (int i = 0; i < 4; ++i)
-                c[i] = float(v.f[i] / 255.);
-            const ImVec2 swatch{at.x, at.y + 3 * u};
-            if (area("##swatch", swatch, {swatch.x + 56 * u, swatch.y + 18 * u}, f.editable))
-            {
-                if (!open_pickers().erase(pickerId))
-                    open_pickers().insert(pickerId);
-            }
-            fill(swatch, {swatch.x + 56 * u, swatch.y + 18 * u}, IM_COL32(int(v.f[0]), int(v.f[1]), int(v.f[2]), 255));
-            dl()->AddRect(swatch, {swatch.x + 56 * u, swatch.y + 18 * u}, kInk, 0, 0, 2 * u);
-            changed = cell_input({at.x + 70 * u, at.y}, w - 70 * u, [&] {
-                return ImGui::ColorEdit4("##value", c,
-                                         ImGuiColorEditFlags_NoSmallPreview | ImGuiColorEditFlags_NoPicker |
-                                             ImGuiColorEditFlags_DisplayHex | ImGuiColorEditFlags_Uint8 |
-                                             ImGuiColorEditFlags_NoOptions);
-            });
-            done = ImGui::IsItemDeactivatedAfterEdit();
-            if (open_pickers().contains(pickerId))
-            {
-                ImGui::SetCursorScreenPos({at.x, at.y + 32 * u});
-                ImGui::SetNextItemWidth(std::min(w, 256 * u));
-                changed |= ImGui::ColorPicker4("##picker", c,
-                                               ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_NoSidePreview |
-                                                   ImGuiColorEditFlags_NoInputs);
-                done |= ImGui::IsItemDeactivatedAfterEdit();
-            }
-            if (changed)
-                for (int i = 0; i < 4; ++i)
-                    v.f[i] = std::round(std::clamp(c[i], 0.f, 1.f) * 255.);
-            break;
-        }
-        case ee::FieldKind::String:
-            changed = cell_input(at, w, [&] { return ImGui::InputText("##value", &v.s); });
-            done = ImGui::IsItemDeactivatedAfterEdit();
-            break;
-        default: {
-            auto hex = raw ? hex_bytes(*raw, f.offset, std::min<std::uint32_t>(f.size, 32)) : std::string();
-            cell_text(at, w, hex.empty() ? "Not readable" : hex, Face::Mono, kInkDim);
-            ImGui::SetCursorScreenPos(at);
-            ImGui::Dummy({std::max(1.f, w), 25 * u});
-        }
-        }
-        field_tooltip(f, doc);
-        RSR_TUT_TARGET_N("reignite.field.", f.name);
-        ImGui::EndDisabled();
-        if (changed)
             try
             {
                 write(v);
-                live_change(prefix + "Edit " + f.name);
+                commit(prefix + "Edit " + f.name);
             }
             catch (const std::exception &x)
             {
                 ui().error = x.what();
             }
-        if (done)
-            commit(prefix + "Edit " + f.name);
+        };
+    cell.draw = [&f, value, write, prefix, raw, doc](ImVec2 at, float w) {
+        field_value(f, value, write, prefix, raw, doc, at, w);
     };
     return cell;
+}
+// The control for 1 value: drag or type a number, tick a switch, pick a colour. True while it changes.
+bool field_value(const ee::FieldSchema &f, const ee::Value &value, const FieldWrite &write, const std::string &prefix,
+                 const Bytes *raw, const FieldDoc *doc, ImVec2 at, float w)
+{
+    const float u = sc();
+    bool changed = false, done = false;
+    ee::Value v = value;
+    const ImU32 ink = f.editable ? kText : kDim;
+    const auto shown = field_value_text(f, value);
+    const std::pair<const void *, std::uint32_t> pickerId{raw, f.offset};
+    ImGui::PushID(int(f.offset));
+    ImGui::BeginDisabled(!f.editable);
+    const auto drag = [&](const char *id, const std::string &label, ImVec2 p, float dw, auto &&run) {
+        value_box(p, dw);
+        const bool hit = drag_text(id, label, p, dw - 6 * u, 25 * u, body(18), ink, run);
+        done |= ImGui::IsItemDeactivatedAfterEdit();
+        return hit;
+    };
+    switch (f.kind)
+    {
+    case ee::FieldKind::Float: {
+        float x = float(v.f[0]);
+        if (drag("##value", shown, at, w, [&](const char *id) {
+                return ImGui::DragFloat(id, &x, std::max(.001f, std::fabs(x) * .01f), 0, 0, "%.5g");
+            }))
+        {
+            v.f[0] = x;
+            changed = true;
+        }
+        break;
+    }
+    case ee::FieldKind::Int: {
+        int x = int(v.f[0]);
+        if (drag("##value", shown, at, w, [&](const char *id) { return ImGui::DragInt(id, &x, .2f); }))
+        {
+            v.f[0] = x;
+            changed = true;
+        }
+        break;
+    }
+    case ee::FieldKind::UInt: {
+        std::uint32_t x = std::uint32_t(v.f[0]);
+        if (drag("##value", shown, at, w,
+                 [&](const char *id) { return ImGui::DragScalar(id, ImGuiDataType_U32, &x, .2f); }))
+        {
+            v.f[0] = x;
+            changed = true;
+        }
+        break;
+    }
+    case ee::FieldKind::Bool:
+        if (check("##value", shown.c_str(), {at.x - 12 * u, at.y - 6 * u}, v.f[0] != 0, f.editable, 36, ink, 18))
+        {
+            v.f[0] = v.f[0] != 0 ? 0 : 1;
+            changed = done = true;
+        }
+        break;
+    case ee::FieldKind::Vec3:
+    case ee::FieldKind::Vec4: {
+        const int count = f.kind == ee::FieldKind::Vec4 ? 4 : 3;
+        const float part = (w - 14 * u * float(count - 1)) / float(count);
+        for (int i = 0; i < count; ++i)
+        {
+            float x = float(v.f[i]);
+            const char *ids[] = {"##x", "##y", "##z", "##w"};
+            if (drag(ids[i], format("%.4g", x), {at.x + float(i) * (part + 14 * u), at.y}, part, [&](const char *id) {
+                    return ImGui::DragFloat(id, &x, std::max(.01f, std::fabs(x) * .01f), 0, 0, "%.4g");
+                }))
+            {
+                v.f[i] = x;
+                changed = true;
+            }
+        }
+        break;
+    }
+    case ee::FieldKind::Rgba8: {
+        float c[4];
+        for (int i = 0; i < 4; ++i)
+            c[i] = float(v.f[i] / 255.);
+        const ImVec2 swatch{at.x - 8 * u, at.y - 4 * u}, corner{swatch.x + 48 * u, swatch.y + 33 * u};
+        if (area("##swatch", swatch, corner, f.editable))
+        {
+            if (!open_pickers().erase(pickerId))
+                open_pickers().insert(pickerId);
+        }
+        fill(swatch, corner, IM_COL32(int(v.f[0]), int(v.f[1]), int(v.f[2]), 255), 4 * u);
+        dl()->AddRect(swatch, corner, kLine, 4 * u);
+        if (w > 160 * u)
+            changed = cell_input({at.x + 54 * u, at.y}, w - 54 * u, [&] {
+            return ImGui::ColorEdit4("##value", c,
+                                     ImGuiColorEditFlags_NoSmallPreview | ImGuiColorEditFlags_NoPicker |
+                                         ImGuiColorEditFlags_DisplayHex | ImGuiColorEditFlags_Uint8 |
+                                         ImGuiColorEditFlags_NoOptions);
+        });
+        done = w > 160 * u && ImGui::IsItemDeactivatedAfterEdit();
+        if (open_pickers().contains(pickerId))
+        {
+            ImGui::SetCursorScreenPos({at.x, at.y + 36 * u});
+            ImGui::SetNextItemWidth(std::min(w, 256 * u));
+            changed |= ImGui::ColorPicker4("##picker", c,
+                                           ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_NoSidePreview |
+                                               ImGuiColorEditFlags_NoInputs);
+            done |= ImGui::IsItemDeactivatedAfterEdit();
+        }
+        if (changed)
+            for (int i = 0; i < 4; ++i)
+                v.f[i] = std::round(std::clamp(c[i], 0.f, 1.f) * 255.);
+        break;
+    }
+    case ee::FieldKind::String:
+        changed = cell_input(at, w, [&] { return ImGui::InputText("##value", &v.s); });
+        done = ImGui::IsItemDeactivatedAfterEdit();
+        break;
+    default: {
+        auto hex = raw ? hex_bytes(*raw, f.offset, std::min<std::uint32_t>(f.size, 32)) : std::string();
+        cell_text(at, w, hex.empty() ? "Not readable" : hex, Face::Mono, kDim);
+        ImGui::SetCursorScreenPos(at);
+        ImGui::Dummy({std::max(1.f, w), 25 * u});
+    }
+    }
+    field_tooltip(f, doc);
+    RSR_TUT_TARGET_N("reignite.field.", f.name);
+    ImGui::EndDisabled();
+    ImGui::PopID();
+    if (changed)
+        try
+        {
+            write(v);
+            live_change(prefix + "Edit " + f.name);
+        }
+        catch (const std::exception &x)
+        {
+            ui().error = x.what();
+        }
+    if (done)
+        commit(prefix + "Edit " + f.name);
+    return changed;
 }
 // A block of ordinary ImGui content inside the column.
 template <class Body> void raw_block(Column &c, Body &&content)
@@ -377,19 +445,19 @@ std::vector<Cell> element_cells(int d, int e, bool name)
     auto field = [&s, d, e]() -> EfctElement & { return s.docs[std::size_t(d)].def.elements[std::size_t(e)]; };
     std::vector<Cell> cells;
     if (name)
-        cells.push_back({"Name", true, false, 54, [=](ImVec2 at, float w) {
-                             if (cell_input(at, w, [&] { return ImGui::InputText("##name", &field().name); }, 21, Face::Saira))
+        cells.push_back({"Name", false, false, 40, [=](ImVec2 at, float w) {
+                             if (cell_input(at, w, [&] { return ImGui::InputText("##name", &field().name); }))
                                  live_change("Edit Name");
                              done("Name");
                          }});
-    cells.push_back({"Material", true, false, 54, [=](ImVec2 at, float w) {
+    cells.push_back({"Material", false, false, 40, [=](ImVec2 at, float w) {
                          if (cell_input(at, w, [&] { return ImGui::InputText("##material", &field().material); }))
                              live_change("Edit Material");
                          done("Material");
                      }});
-    cells.push_back({"Max particles", false, false, 54, [=](ImVec2 at, float w) {
+    cells.push_back({"Max particles", false, false, 40, [=](ImVec2 at, float w) {
                          auto &el = field();
-                         if (drag_text("##max", grouped(std::size_t(el.maximum_particles)), at, w, 25 * sc(), saira(21), kInk,
+                         if (drag_text("##max", grouped(std::size_t(el.maximum_particles)), at, w, 25 * sc(), body(18), kText,
                                        [&](const char *id) {
                                            // A signed 32-bit number in the file, so -1 is refused and not a count of 4 billion.
                                            const std::int32_t least = 0, most = std::numeric_limits<std::int32_t>::max();
@@ -407,7 +475,7 @@ std::vector<Cell> element_cells(int d, int e, bool name)
                 ++flags;
                 on += ee::read_header(f, field()).f[0] != 0;
             }
-    cells.push_back({"Switches", false, false, 54, [flags, on](ImVec2 at, float w) {
+    cells.push_back({"Switches", false, false, 40, [flags, on](ImVec2 at, float w) {
                          if (area("flags", at, {at.x + w, at.y + 25 * sc()}))
                          {
                              ui().propTab = PropElement;
@@ -677,7 +745,7 @@ void operator_sheet(Column &c, const PackageSet &set, int d, int e, int g, int o
     if (os)
         cells = cells_of(os->fields, &op.payload, true);
     if (cells.empty() && os)
-        cells.push_back({"Settings", true, false, 54, [](ImVec2 at, float w) { cell_text(at, w, "This operator has none"); }});
+        cells.push_back({"Settings", false, false, 40, [](ImVec2 at, float w) { cell_text(at, w, "This operator has none"); }});
     plate_cells(c, cells);
     ImGui::PopID();
     for (const auto &[offset, value] : op.payload_strings)
@@ -814,14 +882,14 @@ void effect_sheet(Column &c, int d)
                        kit::draw_icon(dl(), kit::Icon::Bolt, centre(a, b), 36 * sc(), kDim);
                });
     std::vector<Cell> cells;
-    cells.push_back({"Name", true, false, 54, [&def, d](ImVec2 at, float w) {
+    cells.push_back({"Name", false, false, 40, [&def, d](ImVec2 at, float w) {
                          if (cell_input(at, w, [&] { return ImGui::InputText("##name", &def.name); }))
                              live_change("Rename effect");
                          if (ImGui::IsItemDeactivatedAfterEdit())
                              commit(d, "Rename effect");
                      }});
-    cells.push_back({"Elements", false, false, 54, [n = def.elements.size()](ImVec2 at, float w) { cell_text(at, w, grouped(n)); }});
-    cells.push_back({"Operators", false, false, 54, [ops](ImVec2 at, float w) { cell_text(at, w, grouped(ops)); }});
+    cells.push_back({"Elements", false, false, 40, [n = def.elements.size()](ImVec2 at, float w) { cell_text(at, w, grouped(n)); }});
+    cells.push_back({"Operators", false, false, 40, [ops](ImVec2 at, float w) { cell_text(at, w, grouped(ops)); }});
     ImGui::PushID("effect-cells");
     plate_cells(c, cells);
     ImGui::PopID();
@@ -856,7 +924,7 @@ void effect_sheet(Column &c, int d)
     if (fold(c, "effect-advanced", "Advanced", "", false, kDim))
     {
         std::vector<Cell> id;
-        id.push_back({"Asset ID", true, false, 54, [&def, d](ImVec2 at, float w) {
+        id.push_back({"Asset ID", false, false, 40, [&def, d](ImVec2 at, float w) {
                              if (cell_input(at, w, [&] {
                                      return ImGui::InputScalar("##guid", ImGuiDataType_U64, &def.guid, nullptr, nullptr, "%016llX",
                                                                ImGuiInputTextFlags_CharsHexadecimal);
@@ -1336,7 +1404,7 @@ void save_sheet(const State &st)
                                kit::draw_icon(dl(), kit::Icon::Bolt, centre(a, b), 36 * u, kDim);
                        });
             std::vector<Cell> cells;
-            cells.push_back({"Source package", true, false, 54, [&](ImVec2 at, float w) {
+            cells.push_back({"Source package", false, false, 40, [&](ImVec2 at, float w) {
                                  ImGui::BeginDisabled(asking);
                                  cell_input(at, w - 92 * u, [&] { return ImGui::InputText("##source", &s.patchSource); });
                                  RSR_TUT_TARGET("reignite.patch.source");

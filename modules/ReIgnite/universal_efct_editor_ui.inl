@@ -1024,6 +1024,7 @@ void auto_packages(const State &st)
     if (s.compiled && !s.compilePending && !s.compiler.valid() && set.get() != s.compiledSet)
         schedule_compile();
 }
+#include "universal_efct_layout.inl"
 #include "universal_efct_pictures.inl"
 // Takes the result of a finished package save.
 void collect_save()

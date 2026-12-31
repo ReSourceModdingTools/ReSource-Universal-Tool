@@ -108,6 +108,7 @@
   "actuation/bodies_core.cpp",
   "actuation/face_layer.cpp",
   "actuation/clip_reader.cpp",
+  "actuation/model_fit.cpp",
   "member/planner_moves.cpp",
   "member/planner_body.cpp",
   "knowledge/vulnerability_core.cpp",
@@ -247,6 +248,7 @@
    "actuation/bodies_core.cpp",
    "actuation/face_layer.cpp",
    "actuation/clip_reader.cpp",
+   "actuation/model_fit.cpp",
    "member/planner_moves.cpp",
    "member/planner_body.cpp",
    "knowledge/vulnerability_core.cpp",
@@ -285,7 +287,8 @@
    "../../tests/npc_intellect_stealth_tests.cpp",
    "../../tests/npc_intellect_security_tests.cpp",
    "../../tests/npc_intellect_breach_tests.cpp",
-   "../../tests/npc_intellect_ropes_tests.cpp"
+   "../../tests/npc_intellect_ropes_tests.cpp",
+   "../../tests/npc_intellect_fit_tests.cpp"
   ]
  },
  "includes": [

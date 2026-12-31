@@ -601,7 +601,7 @@ bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, P
                              {"format", "about", "leg_fallback", "leg_fallback_combat",
                               "salute_condition", "can_shoot_condition", "friend_in_way_condition", "grenade_schedule", "melee_schedule", "long_bursts", "aim_model",
                               "patrol_turns", "salute", "captain", "turn_schedule", "fighting_leg", "script_jobs",
-                              "disabled_clips", "hit_rules", "deadly_events", "body_event", "body_bones", "priorities",
+                              "disabled_clips", "hit_rules", "deadly_events", "body_event", "body_bones", "spare_actions", "priorities",
                               "corner", "ended_clips_fade", "alert_idle", "own_behavior", "mechanical_lacks",
                               "height_point", "upright"},
                              "actuation", problems);
@@ -703,6 +703,7 @@ bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, P
     read.deadly_events = texts(document, "deadly_events");
     text(document, "body_event", read.body_event);
     read.body_bones = texts(document, "body_bones");
+    read.spare_actions = texts(document, "spare_actions");
     const Json* const captain = member(document, "captain");
     if (!captain)
     {

@@ -41,6 +41,11 @@ std::string clip_record_name(const ClipLayout& layout, const void* record)
     return text_at(record, layout.name);
 }
 
+std::string clip_record_activity(const ClipLayout& layout, const void* record)
+{
+    return text_at(record, layout.activity);
+}
+
 bool clip_record_loops(const ClipLayout& layout, const void* record)
 {
     return (value<std::uint32_t>(record, layout.flags) & static_cast<std::uint32_t>(layout.loops)) != 0;
@@ -64,15 +69,19 @@ int bone_count(const ClipLayout& layout, const void* model)
     return std::max(0, value<int>(model, layout.bone_count));
 }
 
+std::string bone_name(const ClipLayout& layout, const void* model, int number)
+{
+    const unsigned char* const first = bytes(model) + value<int>(model, layout.bones);
+    return small_letters(text_at(first + static_cast<std::size_t>(number) * layout.bone_size, layout.bone_name));
+}
+
 std::vector<int> bones_named(const ClipLayout& layout, const void* model, const std::vector<std::string>& parts)
 {
     std::vector<int> out;
     const int count = bone_count(layout, model);
-    const unsigned char* const first = bytes(model) + value<int>(model, layout.bones);
     for (int i = 0; i < count; ++i)
     {
-        const std::string name =
-            small_letters(text_at(first + static_cast<std::size_t>(i) * layout.bone_size, layout.bone_name));
+        const std::string name = bone_name(layout, model, i);
         if (std::any_of(parts.begin(), parts.end(), [&](const std::string& part) {
                 return !part.empty() && name.find(small_letters(part)) != name.npos;
             }))
@@ -87,7 +96,7 @@ void read_clip_record(const ClipLayout& layout, const void* record, const std::v
     const auto flags = value<std::uint32_t>(record, layout.flags);
     out.loop = (flags & static_cast<std::uint32_t>(layout.loops)) != 0;
     out.additive = (flags & static_cast<std::uint32_t>(layout.additive)) != 0;
-    out.activity = text_at(record, layout.activity);
+    out.activity = clip_record_activity(layout, record);
     out.activity_weight = value<int>(record, layout.activity_weight);
 
     const int modifiers = value<int>(record, layout.modifiers);

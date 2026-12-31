@@ -2,6 +2,7 @@
 // 1 step at a time and writes the report. Steps about files, jobs and starting or closing RUT are done here.
 #include "engine/ui_drive_internal.hpp"
 #include "foundation/core.hpp"
+#include "foundation/job_log.hpp"
 #include "foundation/map_vpk_source.hpp"
 #include "foundation/runtime_settings.hpp"
 #include "foundation/universal.hpp"
@@ -718,7 +719,9 @@ class Run
             j.id = shown(it->path().filename());
             j.tool = text_at(d, "tool");
             j.title = text_at(d, "title");
-            j.state = text_at(d, "state");
+            const auto born = d.FindMember("birth");
+            j.state = job_log::state_now(it->path(), text_at(d, "state"), unsigned(number_at(d, "pid", 0)),
+                                         born != d.MemberEnd() && born->value.IsUint64() ? born->value.GetUint64() : 0);
             j.error = text_at(d, "error");
             j.last = text_at(d, "last");
             j.done = number_at(d, "done", 0);

@@ -603,7 +603,8 @@ def stopping_a_build(desk):
     before = {p.name: p.read_bytes() for p in desk.out.iterdir()}
     path = desk.folder / 'slow.json'
     path.write_text(json.dumps(listing(desk, files, compressLevel=22)), encoding='utf-8')
-    for stop in ([*menu('Package', 'Cancel build'), {'wait': {'text': 'Build cancelled'}}, READY, {'picture': 'cancelled'}],
+    for stop in ([*menu('Package', 'Cancel build'), {'wait': {'text': 'Build cancelled'}},
+                  {'wait': {'job': {'tool': 'packing', 'state': 'cancelled'}}, 'timeout': 30}, READY, {'picture': 'cancelled'}],
                  [{'close': True}, {'wait': {'closed': True}, 'timeout': 30}]):  # fmt: skip
         shutil.rmtree(desk.workspace)
         desk.drive({'keys': 'Ctrl+O'}, {'answer': {'path': slashed(path)}}, {'wait': 1}, READY, {'click': 'Build RPAK'}, {'wait': 1}, stop)

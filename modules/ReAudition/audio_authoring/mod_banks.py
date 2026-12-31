@@ -56,13 +56,19 @@ def _with_rows(project, rows, count):
     return bytes(data)
 
 
-def _place(game, work, name, needs):
-    """(banks to look in, project with a free row, whether the game has this bank already) for a new bank."""
+def stock_banks(game):
+    """The names of the banks the game itself lists."""
     import port_sounds
 
+    listing = Path(game) / 'platform/scripts/audio/banks.rson'
+    return port_sounds.BANK_NAME.findall(port_sounds._uncommented(listing))
+
+
+def _place(game, work, name, needs):
+    """(banks to look in, project with a free row, whether the game has this bank already) for a new bank."""
     work.mkdir(parents=True, exist_ok=True)
     installed = game / PROJECT
-    stock = port_sounds.BANK_NAME.findall(port_sounds._uncommented(game / 'platform/scripts/audio/banks.rson'))
+    stock = stock_banks(game)
     names, project = bank_names(installed), installed
     known = name + '_audio' in names
     if known:

@@ -146,7 +146,7 @@ class ShippedModels(unittest.TestCase):
 
                 def change(data, path):
                     if path.suffix == '.mdl':
-                        animations, count, table = struct.unpack_from('<3i', data, 0xb8)
+                        animations, count, table = struct.unpack_from('<3i', data, 0xbc)
                         sequence = next(table + 232 * i for i in range(count)
                                         if struct.unpack_from('<i', data, table + 232 * i + 0x44)[0] == 3)
                         grid = sequence + struct.unpack_from('<i', data, sequence + 0x3c)[0]

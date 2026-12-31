@@ -493,6 +493,78 @@ void loader_part(Ui &u, State &s_, Pen &pen)
     pen.line(type(Face::Body, 16), 21 * s, col("small"), txt("fixLoaderNote"));
     pen.rule(16, 16);
 }
+/* What the plugin keeps in its settings file, each changed where it is shown. */
+void plugin_settings(State &s_, const replug::Plugin &x, Pen &pen)
+{
+    auto &p = replug::view();
+    const float s = sc();
+    const auto fine = type(Face::Body, 16), body = type(Face::Body, 18);
+    const bool enabled = !locked(p);
+    if (p.settingPlugin != x.name)
+    {
+        p.settingPlugin = x.name;
+        p.typed.clear();
+    }
+    text(type(Face::Semi, 18), pen.p, 28 * s, ui::tok().text, txt("pluginSettings"));
+    pen.p.y += 32 * s;
+    if (x.settings.empty())
+    {
+        pen.line(fine, 21 * s, col("small"), txt("pluginSettingsLater"));
+        pen.p.y += 10 * s;
+        return;
+    }
+    auto set = [&](const replug::Setting &v, int value) {
+        value = std::max(value, v.low);
+        if (v.bounded)
+            value = std::min(value, v.high);
+        p.typed.erase(v.key);
+        if (value != v.value)
+            replug::change(p, s_, {"settings", x.name, v.key + "=" + std::to_string(value)},
+                           fmt(txt("pluginSettingsSaving"), {{"plugin", plugin_title(x)}}));
+    };
+    for (const auto &v : x.settings)
+    {
+        ImGui::PushID(v.key.c_str());
+        const float h = 32 * s;
+        if (v.choices.empty() && v.bounded && v.low == 0 && v.high == 1)
+        {
+            bool on = v.value != 0;
+            if (check("##on", v.label, on, pen.p, h, enabled))
+                set(v, v.value ? 0 : 1);
+        }
+        else
+        {
+            const float w = v.choices.empty() ? 96 * s : pen.w * .56f;
+            fit(fine, pen.p, h, pen.p.x + pen.w - w - 10 * s, col("small"), v.label);
+            ImGui::SetCursorScreenPos({pen.p.x + pen.w - w, pen.p.y});
+            ImGui::PushFont(body.font, body.size);
+            ImGui::SetNextItemWidth(w);
+            ImGui::BeginDisabled(!enabled);
+            if (v.choices.empty())
+            {
+                const auto typed = p.typed.find(v.key);
+                int value = typed == p.typed.end() ? v.value : typed->second;
+                if (ImGui::InputInt("##number", &value, 0))
+                    p.typed[v.key] = value;
+                if (ImGui::IsItemDeactivatedAfterEdit())
+                    set(v, value);
+            }
+            else if (ImGui::BeginCombo("##choice", size_t(v.value) < v.choices.size() ? v.choices[size_t(v.value)].c_str() : ""))
+            {
+                for (int i = 0; i < int(v.choices.size()); ++i)
+                    if (ImGui::Selectable(v.choices[size_t(i)].c_str(), i == v.value))
+                        set(v, i);
+                ImGui::EndCombo();
+            }
+            ImGui::EndDisabled();
+            ImGui::PopFont();
+        }
+        pen.p.y += h + 6 * s;
+        ImGui::PopID();
+    }
+    pen.line(fine, 21 * s, col("small"), txt("pluginSettingsNote"));
+    pen.p.y += 10 * s;
+}
 void plugin_ticket(Ui &u, State &s_, const replug::Plugin &x, Pen &pen)
 {
     auto &p = replug::view();
@@ -533,6 +605,25 @@ void plugin_ticket(Ui &u, State &s_, const replug::Plugin &x, Pen &pen)
         }
         pen.p.y += 44 * s;
     }
+    if (const auto *with = bundled_with(p, x.name))
+    {
+        if (x.otherThanBuilt && installable(with))
+        {
+            pen.line(fine, 21 * s, col("small"), txt("pluginOther"));
+            pen.p.y += 6 * s;
+            if (wide_button("##update-plugin", txt("pluginUpdate"), pen.p, pen.w, primary(), !locked(u)))
+                install_bundled(s_, *with);
+            pen.p.y += 44 * s;
+        }
+        if (with->canBuild)
+        {
+            if (wide_button("##build-plugin", txt(with->notBuilt ? "pluginBuild" : "pluginBuildAgain"), pen.p, pen.w, quiet(), !locked(u)))
+                replug::build(p, s_, x.name, fmt(txt("pluginBuilding"), {{"plugin", title}}));
+            pen.p.y += 44 * s;
+        }
+    }
+    if (x.hasSettings)
+        plugin_settings(s_, x, pen);
     const float each = (pen.w - 12 * s) * .5f;
     const ImVec2 at = pen.p;
     if (wide_button("##remove-plugin", label_of("historyActions", "uninstall"), at, each, quiet(), x.removable && !locked(u)))
@@ -600,17 +691,29 @@ void validate_part(Ui &u, Pen &pen)
     }
     pen.rule(12, 16);
 }
-void plugin_notice(Pen &pen)
+void plugin_notice(State &s_, Pen &pen)
 {
     auto &p = replug::view();
     if (p.notice.text.empty() && p.notice.title.empty())
         return;
     const auto title = p.notice.refused.empty() ? p.notice.title : p.notice.title + ": " + p.notice.refused;
     const float h = plate::caution(pen.p, pen.w, col("gold"), title, p.notice.text, true);
+    const auto needs = p.notice.needs;
     if (area("##plugin-notice", pen.p, {pen.p.x + pen.w, pen.p.y + h}))
         p.notice = {};
     tip(txt("dismiss").c_str());
     pen.p.y += h + 18 * sc();
+    if (const V *choose = needs.empty() ? nullptr : pm("buildFolders", needs.c_str()))
+    {
+        if (wide_button("##build-folder", text_of(choose), pen.p, pen.w, primary(), !locked(p)))
+            if (const auto folder = pick(true); !folder.empty())
+            {
+                const auto dll = p.building;
+                const auto *with = bundled_with(p, dll);
+                replug::build(p, s_, dll, fmt(txt("pluginBuilding"), {{"plugin", with ? with->label : dll}}), needs, folder);
+            }
+        pen.p.y += 54 * sc();
+    }
 }
 void add_list(Ui &u, State &s_, Pen &pen);
 void side(Ui &u, State &s_, ImVec2 size)
@@ -629,7 +732,7 @@ void side(Ui &u, State &s_, ImVec2 size)
         draw();
         pen.p.y = ImGui::GetCursorScreenPos().y;
     };
-    plugin_notice(pen);
+    plugin_notice(s_, pen);
     if (offering(u))
     {
         ticketed([&] { offer_ticket(u, s_, pen.p, pen.w); });
@@ -803,9 +906,15 @@ void add_list(Ui &u, State &s_, Pen &pen)
             }
             ImGui::PushID(b.label.c_str());
             const bool can = installable(&b);
-            const auto label = b.installed ? txt("bundledInstalled") : can ? txt("bundledInstall") : txt("pluginNotBuilt");
-            if (add_row(pen, b.label, txt("kindPlugin"), b.about, faint, label, !b.installed && can, !locked(u)))
-                install_bundled(s_, b);
+            const bool build = !can && b.notBuilt && b.canBuild;
+            const auto label = b.installed ? txt("bundledInstalled") : can ? txt("bundledInstall") : txt(build ? "pluginBuild" : "pluginNotBuilt");
+            if (add_row(pen, b.label, txt("kindPlugin"), b.about, faint, label, !b.installed && (can || build), !locked(u)))
+            {
+                if (build)
+                    replug::build(replug::view(), s_, b.files[0], fmt(txt("pluginBuilding"), {{"plugin", b.label}}));
+                else
+                    install_bundled(s_, b);
+            }
             ImGui::PopID();
             ++shown;
         }

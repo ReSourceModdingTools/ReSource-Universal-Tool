@@ -56,12 +56,28 @@ def config():
     return json.loads(p.read_text(encoding='utf-8')) if p.exists() else {}
 
 
+def configure(values):
+    """Remember build folders for the next build."""
+    data = config() | {key: str(value) for key, value in values.items() if value}
+    (ROOT / 'tool-settings.json').write_text(json.dumps(data, indent=2), encoding='utf-8')
+    return data
+
+
+class MissingFolder(ValueError):
+    """A folder nobody named and RUT did not find. needs: the option that names it, None for a plain argument."""
+
+    def __init__(self, needs, message):
+        super().__init__(message)
+        self.needs = needs
+
+
 def required_path(value, description):
+    needs = description.split()[0].lstrip('-') if description.startswith('--') else None
     if not value:
-        raise ValueError(f'{description} is required; pass the explicit option or configure it first')
+        raise MissingFolder(needs, f'{description} is required; pass the explicit option or configure it first')
     p = Path(value).expanduser().resolve()
     if not p.exists():
-        raise ValueError(f'{description} not found: {p}')
+        raise MissingFolder(needs, f'{description} not found: {p}')
     return p
 
 
@@ -92,12 +108,12 @@ def toolchain(args):
     if not version:
         versions = [
             p.name
-            for p in (kit / 'Include').iterdir()
+            for p in (kit / 'Include').glob('*')
             if (p / 'um/Windows.h').exists() and (kit / 'Lib' / p.name / 'um/x64/kernel32.lib').exists()
         ]
         version = max(versions, key=version_key) if versions else None
     if not version:
-        raise ValueError('No complete Windows SDK version found')
+        raise MissingFolder('windows-sdk-root', f'No complete Windows SDK version found in {kit}')
     include = [
         msvc / 'include',
         *[kit / 'Include' / version / x for x in ('ucrt', 'shared', 'um', 'winrt')],
@@ -341,10 +357,15 @@ def inspect_capture(args):
     return emit(result)
 
 
+def read_settings(root, component):
+    """The settings file the plugin keeps in the game, and what it says; empty until the plugin ran once."""
+    path = Path(root) / 'platform' / COMPONENTS[component][0] / 'settings.json'
+    return path, json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+
+
 def settings(args):
     root, _ = game_layout(args.game, args.game_root)
-    path = root / 'platform' / COMPONENTS[args.component][0] / 'settings.json'
-    values = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+    path, values = read_settings(root, args.component)
     if args.values:
         for assignment in args.values:
             key, sep, raw = assignment.partition('=')
@@ -512,15 +533,8 @@ def build_parser():
     for key in ('sdk-source', 'msvc-root', 'windows-sdk-root', 'windows-sdk-version'):
         c.add_argument('--' + key)
 
-    def save(a):
-        data = config()
-        for key in ('sdk_source', 'msvc_root', 'windows_sdk_root', 'windows_sdk_version'):
-            if getattr(a, key):
-                data[key] = str(getattr(a, key))
-        (ROOT / 'tool-settings.json').write_text(json.dumps(data, indent=2), encoding='utf-8')
-        return emit(data)
-
-    c.set_defaults(handler=save)
+    keys = ('sdk_source', 'msvc_root', 'windows_sdk_root', 'windows_sdk_version')
+    c.set_defaults(handler=lambda a: emit(configure({key: getattr(a, key) for key in keys})))
     return p
 
 

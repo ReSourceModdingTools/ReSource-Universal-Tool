@@ -1,6 +1,7 @@
 /* RePlug module: native plugins of a game (approved layout brand/module_layouts/replug_d and its _refused, _running
    and _noloader states). A plugin is a cartridge in a rack that the plugin loader powers, in load order.
-   Every value comes from the worker (`plugins list`, `history`, `install`, `remove`, `rollback`, `voices`; universal_replug.py);
+   Every value comes from the worker (`plugins list`, `history`, `install`, `remove`, `rollback`, `voices`, `build`,
+   `settings`; universal_replug.py);
    the worker makes every check again before it changes a file and journals each change. Sizes are the mockup's CSS
    pixels at UI scale 1. The rack, the cartridges and the side panel are painted objects with fixed colours; the header
    and status bar use the theme. */
@@ -19,17 +20,28 @@ enum class Running
     No,
     Yes
 };
+struct Setting // a number the plugin keeps in its settings file in the game
+{
+    std::string key, label;
+    std::vector<std::string> choices; // named from 0 up; empty: a plain number, or on and off when it is 0 to 1
+    int low = 0, high = 0, value = 0;
+    bool bounded = false;
+};
 struct Plugin
 {
     std::string name, path, state, owner, problem;
     bool replaced = false, leavesList = false, removable = false;
     std::string label, about; // from the plugin.json of a plugin that comes with RUT
+    bool otherThanBuilt = false; // RUT has another build of it
+    bool hasSettings = false;    // settings can still be empty: the plugin writes them when the game runs
+    std::vector<Setting> settings;
 };
 struct Bundled // a plugin that comes with RUT
 {
     std::string label, about;
     std::vector<std::string> files; // empty: a source template RUT builds when it needs it
     bool installed = false, notBuilt = false;
+    bool canBuild = false; // its source comes with RUT
     std::vector<std::string> sources; // the DLLs an install takes, prerequisites first; empty: not offered
     // Voice lines ported from Titanfall 2 for a plugin that speaks; hasSource: that game was found.
     bool hasVoices = false, voicesInstalled = false, hasSource = false;
@@ -51,6 +63,7 @@ struct Change
 struct Notice // shown on the caution plate
 {
     std::string title, text, refused; // refused: the DLL that did not go in
+    std::string needs;                // the folder option only the user can answer, see build()
 };
 struct Ui
 {
@@ -62,6 +75,9 @@ struct Ui
     std::future<Run> listJob, historyJob, changeJob;
     std::future<bool> runJob;
     std::string changeText;
+    std::string building;                 // the DLL the last build was asked for
+    std::string settingPlugin;            // whose settings are being typed
+    std::map<std::string, int> typed;     // setting key to the number typed so far
     std::string folder;   // set by ReDeploy; empty: the game folder of Settings
     std::string selected; // plugin name
     Running running = Running::Unknown;
@@ -116,6 +132,7 @@ bool result(const Run &r, J &d, Notice &n)
         n.title = field(first, "title");
         n.text = field(first, "reason");
         n.refused = field(first, "plugin");
+        n.needs = field(first, "needs");
         if (n.title.empty())
             n.text = field(first, "message");
         else
@@ -148,15 +165,28 @@ Game read_game(const V &d)
     }
     if (const V *rows = member(d, "plugins"); rows && rows->IsArray())
         for (const auto &row : rows->GetArray())
+        {
             g.plugins.push_back({field(row, "name"), shown_path(field(row, "path")), field(row, "state"),
                                  field(row, "owner"), field(row, "remove_problem"), flag(row, "replaced_file"),
                                  flag(row, "leaves_list"), flag(row, "removable"),
-                                 field(row, "label"), field(row, "about")});
+                                 field(row, "label"), field(row, "about"), flag(row, "other_than_built")});
+            const V *settings = member(row, "settings");
+            if (!settings || !settings->IsArray())
+                continue;
+            g.plugins.back().hasSettings = true;
+            for (const auto &x : settings->GetArray())
+            {
+                auto whole = [&](const char *key) { const V *v = member(x, key); return v && v->IsInt() ? v->GetInt() : 0; };
+                const V *high = member(x, "high");
+                g.plugins.back().settings.push_back({field(x, "key"), field(x, "label"), strings(x, "choices"), whole("low"),
+                                                     whole("high"), whole("value"), high && high->IsInt()});
+            }
+        }
     if (const V *rows = member(d, "bundled"); rows && rows->IsArray())
         for (const auto &row : rows->GetArray())
         {
             Bundled b{field(row, "label"), field(row, "about"), strings(row, "files"), flag(row, "installed"),
-                      flag(row, "not_built"), strings(row, "sources")};
+                      flag(row, "not_built"), flag(row, "can_build"), strings(row, "sources")};
             if (const V *v = member(row, "voices"); v && v->IsObject())
             {
                 b.hasVoices = true;
@@ -244,6 +274,22 @@ void install(Ui &u, State &s)
     files.insert(files.begin(), "install");
     change(u, s, std::move(files), label);
 }
+/* Compiles a plugin whose source comes with RUT. option and folder answer what the last try was missing. */
+void build(Ui &u, State &s, const std::string &dll, const std::string &label, const std::string &option = {},
+           const std::string &folder = {})
+{
+    if (locked(u))
+        return;
+    if (option == "sdk-source")
+        s.values["replug/sdk"] = folder; // the folder New plugin builds with
+    std::vector<std::string> a{"build", dll};
+    if (const auto &sdk = s.values["replug/sdk"]; !sdk.empty())
+        a.insert(a.end(), {"--sdk-source", sdk});
+    if (!option.empty() && option != "sdk-source")
+        a.insert(a.end(), {"--" + option, folder});
+    u.building = dll;
+    change(u, s, std::move(a), label);
+}
 void open_folder(Ui &u, State &s, const std::string &folder)
 {
     u.folder = folder;
@@ -298,6 +344,7 @@ void poll(Ui &u, State &s)
         {
             if (n.title.empty())
                 n.title = u.installing ? "Installation failed" : "Change failed";
+            u.typed.clear(); // the fields show what the file says
             if (!u.installing)
                 n.refused.clear();
             u.notice = std::move(n);

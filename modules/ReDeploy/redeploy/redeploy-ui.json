@@ -321,6 +321,11 @@
       "value": "size"
     }
   ],
+  "buildFolders": {
+    "sdk-source": "Choose SDK folder",
+    "msvc-root": "Choose C++ compiler folder",
+    "windows-sdk-root": "Choose Windows SDK folder"
+  },
   "detailTabs": [
     {
       "key": "files",
@@ -652,6 +657,15 @@
     "pluginRestores": "Remove puts the older file back that this plugin replaced.",
     "pluginMany": "{n} plugins",
     "pluginNotBuilt": "Not built yet",
+    "pluginBuild": "Build",
+    "pluginBuildAgain": "Build again",
+    "pluginBuilding": "Building {plugin}",
+    "pluginOther": "RUT has another build of this plugin than the game.",
+    "pluginUpdate": "Install RUT's build",
+    "pluginSettings": "Settings",
+    "pluginSettingsNote": "Used the next time the game starts.",
+    "pluginSettingsLater": "Start the game once with this plugin. Its settings are listed here after that.",
+    "pluginSettingsSaving": "Saving the settings of {plugin}",
     "openFolder": "Open folder",
     "voicesMissing": "No voices yet",
     "voicesAbout": "This plugin can speak with the voices of your own Titanfall 2.",

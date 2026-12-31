@@ -6,6 +6,8 @@ plugins remove   --game DIR NAME.dll [NAME.dll ...]
 plugins history  --game DIR
 plugins rollback --game DIR --transaction ID
 plugins voices   --game DIR NAME.dll [--source DIR]
+plugins build    --game DIR NAME.dll [--sdk-source DIR] [--msvc-root DIR] [--windows-sdk-root DIR]   (compiles only)
+plugins settings --game DIR NAME.dll KEY=NUMBER [KEY=NUMBER ...]
 
 Where plugins live, how they are listed and what they must export comes from the game profile
 (foundation/runtime_diagnostics/game-profiles.json). Its components say which plugins go in a subfolder and are loaded
@@ -61,12 +63,14 @@ HISTORY = Store(f'{STATE}/history', 'plugins-', 'resource-universal-plugins-tran
 class Refused(ValueError):
     """A change RUT does not make: what happened to which plugin, and why."""
 
-    def __init__(self, plugin, outcome, reason):
-        self.title, self.reason, self.plugin = f'{plugin} {outcome}', reason, plugin
+    def __init__(self, plugin, outcome, reason, needs=None):
+        """needs: the option of a folder only the user can name."""
+        self.title, self.reason, self.plugin, self.needs = f'{plugin} {outcome}', reason, plugin, needs
         super().__init__(f'{self.title}. {reason}')
 
 
 UNFIT, KEPT_OUT, KEPT_IN = 'does not fit', 'was not installed', 'was not removed'
+UNBUILT, UNSET = 'was not built', 'keeps its settings'
 
 
 class Layout:
@@ -226,6 +230,90 @@ def _built(files, folder):
     return {_dll_name(f): ROOT / folder / f for f in files if (ROOT / folder / f).is_file()} if folder else {}
 
 
+def _diagnostics():
+    """The build and settings of the plugins whose source comes with RUT."""
+    if str(ROOT) not in sys.path:
+        sys.path.append(str(ROOT))
+    from foundation.runtime_diagnostics import runtime_diagnostics
+
+    return runtime_diagnostics
+
+
+def _component(name):
+    """(tool, component) of a plugin RUT compiles from source, or (tool, None)."""
+    tool = _diagnostics()
+    return tool, next((key for key, row in tool.COMPONENTS.items() if row[2].lower() == _dll_name(name)), None)
+
+
+def _can_build(files, folder):
+    """RUT has the source of every DLL and compiles it to the folder the plugin is installed from."""
+    if not files or not folder:
+        return False
+    for name in files:
+        tool, key = _component(name)
+        if not key or (ROOT / folder).resolve() != tool.ROOT / 'build':
+            return False
+        source, main_file, _ = tool.COMPONENTS[key]
+        if not any((f / main_file).is_file() for f in tool.rut_paths.folders(source)):
+            return False
+    return True
+
+
+def build(game, names, folders):
+    """Compile plugins that come with RUT as source. The game is not changed."""
+    from plugin_scaffold import Refused as NoSdk, find_sdk
+
+    layout, built = Layout(game), []
+    for name in names:
+        info = next((i for i in bundled_plugins()[0] if _dll_name(name) in map(_dll_name, i['files'])), None)
+        if not info or not _can_build([name], info['binaries']):
+            raise Refused(name, UNBUILT, 'RUT has no source for it.')
+        tool, key = _component(name)
+        asked = {k: folders.get(k) for k in ('sdk_source', 'msvc_root', 'windows_sdk_root')}
+        try:
+            asked['sdk_source'] = find_sdk(asked['sdk_source'] or tool.config().get('sdk_source'), layout.root)
+            with contextlib.redirect_stdout(sys.stderr):
+                tool.build(argparse.Namespace(component=key, out=None, windows_sdk_version=None, **asked))
+        except NoSdk as error:
+            raise Refused(info['label'], UNBUILT, error.row['reason'], 'sdk-source') from error
+        except (ValueError, OSError, RuntimeError) as error:
+            raise Refused(info['label'], UNBUILT, str(error), getattr(error, 'needs', None)) from error
+        tool.configure(asked)
+        built.append(dict(name=name, label=info['label']))
+    return dict(ok=True, built=built)
+
+
+def _settings_of(layout, name):
+    """The settings a plugin keeps in the game, named and bounded by the profile; None when it has none."""
+    known = layout.components.get(name.lower())
+    if not known or not known[1].get('settings'):
+        return None
+    key, row = known
+    _, values = _diagnostics().read_settings(layout.root, key)
+    out = []
+    for setting, (low, high) in row['settings'].items():
+        label = row.get('settingLabels', {}).get(setting, setting)
+        choices = label['choices'] if isinstance(label, dict) else []
+        if isinstance(values.get(setting), int):
+            out.append(dict(key=setting, label=label['label'] if choices else label, choices=choices,
+                            low=low, high=high, value=int(values[setting])))
+    return out
+
+
+def set_settings(game, name, assignments):
+    layout = Layout(game)
+    if _settings_of(layout, name) is None:
+        raise Refused(name, UNSET, 'It has no settings file.')
+    if _running(layout.root):
+        raise Refused(name, UNSET, 'The game is running and writes its own settings when it closes. Close it first.')
+    tool = _diagnostics()
+    game_id = next(k for k, g in tool.GAMES.items() if g['executable'] == layout.game['executable'])
+    component = layout.components[name.lower()][0]
+    with contextlib.redirect_stdout(sys.stderr):
+        tool.settings(argparse.Namespace(game=game_id, game_root=layout.root, component=component, values=assignments))
+    return dict(ok=True, settings=_settings_of(layout, name))
+
+
 def _foreign_loader(layout):
     """There is a plugin loader that neither RUT nor the standalone installer put in."""
     if not layout.loader or not layout.loader.is_file() or layout.loader.name.lower() in _receipt(layout):
@@ -240,6 +328,7 @@ def _offer(layout, bundled):
         folder = info.pop('binaries')
         found = _built(info['files'], folder)
         info['not_built'] = bool(folder) and len(found) < len(info['files'])
+        info['can_build'] = _can_build(info['files'], folder)
         built.update(found)
 
     def collect(name, into, asked=()):
@@ -861,6 +950,15 @@ def listing(game):
             except Exception as error:  # the list must show without the voice tool
                 warnings.append(f"The voices of {info['label']} could not be checked: {error}")
     _offer(layout, bundled)
+    ours = {_dll_name(Path(s).name): Path(s) for info in bundled for s in info['sources']}
+    for row in plugins:
+        mine, there = ours.get(_dll_name(row['name'])), layout.root / row['path']
+        row['other_than_built'] = bool(mine and there.is_file() and _sha(mine) != _sha(there))
+        try:
+            row['settings'] = _settings_of(layout, row['name'])
+        except (ValueError, OSError) as error:  # the list must show without them
+            row['settings'] = None
+            warnings.append(f"The settings of {row['label'] or row['name']} could not be read: {error}")
     if layout.loads_one and len(direct) > 1:
         warnings.append(
             f'The SDK loads only 1 of the {len(direct)} DLLs in {shown(layout.direct)}: ' + ', '.join(direct)
@@ -919,6 +1017,8 @@ def parser():
         ('history', 'Plugin changes that can be rolled back', None),
         ('rollback', 'Undo a plugin change', None),
         ('voices', 'Add the voice lines of installed plugins from Titanfall 2', 'Plugin DLL name'),
+        ('build', 'Compile plugins that come with RUT as source, without installing them', 'Plugin DLL name'),
+        ('settings', 'Change the settings a plugin keeps in the game', 'Plugin DLL name, then key=number'),
     ):
         action = actions.add_parser(name, help=text)
         action.add_argument('--game', required=True, help='Installed game folder')
@@ -928,6 +1028,10 @@ def parser():
             action.add_argument('--transaction', required=True)
         if name == 'voices':
             action.add_argument('--source', help='Titanfall 2 folder, when RUT does not find it')
+        if name == 'build':
+            action.add_argument('--sdk-source', help='Source folder of the SDK, when RUT does not find it')
+            action.add_argument('--msvc-root', help='Folder of 1 version of the Microsoft C++ compiler')
+            action.add_argument('--windows-sdk-root', help='Windows SDK folder, such as Windows Kits/10')
     return result
 
 
@@ -944,6 +1048,10 @@ def main(args):
             value = remove(opts.game, opts.plugins)
         elif opts.action == 'voices':
             value = voices(opts.game, opts.plugins, opts.source)
+        elif opts.action == 'build':
+            value = build(opts.game, opts.plugins, vars(opts))
+        elif opts.action == 'settings':
+            value = set_settings(opts.game, opts.plugins[0], opts.plugins[1:])
         elif opts.action == 'rollback':
             value = rollback(opts.game, opts.transaction)
         else:
@@ -951,7 +1059,7 @@ def main(args):
     except (ValueError, OSError, RuntimeError) as error:
         row = dict(message=str(error))
         if isinstance(error, Refused):
-            row.update(title=error.title, reason=error.reason, plugin=error.plugin)
+            row.update(title=error.title, reason=error.reason, plugin=error.plugin, needs=error.needs)
         value = dict(ok=False, errors=[row])
     print(json.dumps(value))
     return 0 if value['ok'] else 1

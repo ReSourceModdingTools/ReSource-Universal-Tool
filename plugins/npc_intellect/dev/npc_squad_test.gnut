@@ -279,6 +279,8 @@ void function NpcSpawn_Settle_Thread( entity npc, string aiType, string role, st
 	npc.EndSignal( "OnDeath" )
 	if ( state != "" )
 		npc.EnableNPCFlag( NPC_IGNORE_ALL | NPC_DISABLE_SENSING ) // until he is as he shall be
+	if ( npc.GetClassName() == "npc_soldier" && aiType != npc.GetClassName() )
+		NpcTest_Call( "outfit.keep_body", { soldier = npc } ) // his kind was chosen, and its body with it
 	NpcSpawn_Arm( npc, aiType, weapon )
 
 	string captain = NpcSpawn_CaptainRole( aiType, role )

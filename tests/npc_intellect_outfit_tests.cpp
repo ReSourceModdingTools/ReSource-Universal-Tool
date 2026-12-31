@@ -378,6 +378,7 @@ void script_tests()
     Registry registry;
     Problems problems;
     std::string worn;
+    Handle kept = kNoHandle;
     register_outfit(
         registry, book,
         [&](Handle soldier, const std::string& role, std::string& error) {
@@ -391,13 +392,20 @@ void script_tests()
             error = skin == "none" ? "no such skin" : "";
             return error.empty();
         },
-        [](Handle) { return std::string("mdl/test/imc_grunt_rifle.rmdl"); }, &problems);
+        [](Handle) { return std::string("mdl/test/imc_grunt_rifle.rmdl"); },
+        [&](Handle soldier, std::string&) {
+            kept = soldier;
+            return true;
+        },
+        &problems);
     check(problems.empty(), "outfit: the registry takes every entry");
     const auto soldier = [] { return Value::object().set("soldier", Value::ent(kGiver)); };
     std::string error;
     Value out;
     check(registry.call("outfit.assign", soldier().set("role", Value::str("medic")), out, error),
           "outfit: script gives a role");
+    check(registry.call("outfit.keep_body", soldier(), out, error) && kept == kGiver,
+          "outfit: script lets a man keep his body");
     check(!registry.call("outfit.assign", soldier().set("role", Value::str("no_such_role")), out, error) &&
               !error.empty(),
           "outfit: script gets a reason for a role nobody wrote");
@@ -542,39 +550,112 @@ void joining_body_tests()
         book.draw(one, everything, kernel.stream("outfit", who), outfit, look, role);
         return look;
     };
+    // The user's list of 2026-12-31 and the Militia's own colors: class, side and the only body of the class.
+    const std::map<std::pair<std::string, std::string>, std::string> list = {
+        {{"rifleman", "imc_grunt_"}, "tf1_imc_rifleman"},
+        {{"comms", "imc_grunt_"}, "tf1_imc_captain"},
+        {{"demolitionist", "imc_grunt_"}, "tf1_imc_anti_titan"},
+        {{"shotgunner", "imc_grunt_"}, "tf1_gray_militia_rifleman"},
+        {{"medic", "imc_grunt_"}, "tf1_gray_militia_captain"},
+        {{"sniper", "imc_grunt_"}, "tf1_imc_marksman"},
+        {{"rifleman", "mlt_grunt_"}, "tf1_militia_rifleman"},
+        {{"comms", "mlt_grunt_"}, "tf1_militia_captain"},
+        {{"demolitionist", "mlt_grunt_"}, "tf1_militia_anti_titan"},
+        {{"sniper", "mlt_grunt_"}, "tf1_militia_marksman"},
+    };
+    std::map<std::pair<std::string, std::string>, std::string> joined;
     for (const BodyRow& row : settings.bodies)
+        if (!row.type.empty())
+            joined[{row.role, row.beside.front()}] += row.id;
+    check(joined == list, "outfit: every class of the list has its body of Titanfall 1 and no other");
+    for (const auto& [place, id] : list)
     {
-        if (row.type.empty())
-            continue; // only for whoever has the body already
-        double others = 1;
-        for (const BodyRow& other : settings.bodies)
-            if (other.role == row.role && other.beside == row.beside)
-                others += other.share;
-        constexpr int men = 3000;
-        int first = 0, keep = 0;
-        bool sides = true, right = true;
+        const auto& [role, side] = place;
+        const char* const model = side == "imc_grunt_" ? imc : militia;
+        bool all = true, named = true;
         std::set<std::string> skins;
-        for (int i = 0; i < men; i++)
+        std::size_t wanted = 0;
+        for (int i = 0; i < 500; i++)
         {
-            const Appearance look = look_of(row.beside.front() == "imc_grunt_" ? imc : militia, row.role);
-            keep += look.bodies.empty();
-            for (const OtherBody& body : look.bodies)
-            {
-                sides = sides && body.row->beside == row.beside && body.row->role == row.role;
-                right = right && body.skins.size() == body.row->skins.size();
-            }
-            if (!look.bodies.empty() && look.bodies.front().row->id == row.id)
-            {
-                ++first;
-                if (!look.bodies.front().skins.empty())
-                    skins.insert(look.bodies.front().skins.front());
-            }
+            const Appearance look = look_of(model, role);
+            const bool right = look.bodies.size() == 1 && look.bodies.front().row->id == id;
+            all = all && right;
+            if (!right)
+                continue;
+            wanted = look.bodies.front().row->skins.size();
+            named = named && look.bodies.front().skins.size() == wanted;
+            if (wanted > 0)
+                skins.insert(look.bodies.front().skins.front());
         }
-        check(std::abs(first - men * row.share / others) < men * 0.05 && std::abs(keep - men / others) < men * 0.05,
-              ("outfit: the body joins the others as variety, " + row.id).c_str());
-        check(sides && right, ("outfit: only bodies of his side and role, " + row.id).c_str());
-        check(skins.size() == row.skins.size(), ("outfit: every skin of the body appears, " + row.id).c_str());
+        check(all, ("outfit: nobody of the class keeps the old look, " + id).c_str());
+        check(named && skins.size() == wanted, ("outfit: every skin of the body appears, " + id).c_str());
     }
+    // Drawn by chance, whatever class comes out.
+    std::set<std::string> seen;
+    bool chance_right = true;
+    for (const char* const model : {imc, militia})
+        for (int i = 0; i < 2000; i++)
+        {
+            const Appearance look = look_of(model, "");
+            const auto body = list.find({outfit.role, model == imc ? "imc_grunt_" : "mlt_grunt_"});
+            chance_right = chance_right && (body == list.end() ? look.bodies.empty()
+                                                              : look.bodies.size() == 1 &&
+                                                                    look.bodies.front().row->id == body->second);
+            if (body != list.end())
+                seen.insert(body->second);
+        }
+    check(chance_right && seen.size() == list.size(), "outfit: also those of a squad drawn by chance wear the bodies");
+    // Without the model the old look is still named.
+    check(!look_of(imc, "comms").swap.empty(), "outfit: a level without the body has the old look of the class");
+    // Rows that do not replace share the men with those who keep their own.
+    OutfitSettings shares = settings;
+    for (BodyRow& row : shares.bodies)
+        row.replaces = false;
+    book.configure(shares);
+    int first = 0;
+    constexpr int men = 3000;
+    for (int i = 0; i < men; i++)
+        first += !look_of(imc, "comms").bodies.empty();
+    check(std::abs(first - men / 2) < men * 0.05, "outfit: a body with a share of 1 goes to every second man");
+    book.configure(settings);
+
+    // A man whose spawned body names his class.
+    const auto spawned = [&](const char* model, const std::string& role, bool keeps) {
+        Recruit one = recruit(++who);
+        one.squad = kNoSquad;
+        one.model = model;
+        one.body = book.body_of(model, {});
+        one.keeps_body = keeps;
+        Appearance look;
+        book.draw(one, everything, kernel.stream("outfit", who), outfit, look, role);
+        check(look.swap.empty(), "outfit: a body that names a class is not swapped for a look");
+        return look.bodies.empty() ? std::string() : look.bodies.front().row->id;
+    };
+    const char* const shotgun = "models/humans/grunts/imc_grunt_shotgun.rmdl";
+    check(spawned(shotgun, "", false) == "tf1_gray_militia_rifleman" && outfit.role == "shotgunner",
+          "outfit: the Shotgunner of Titanfall 2 gives way to the one of the list");
+    check(spawned(shotgun, "", true).empty() && outfit.role == "shotgunner",
+          "outfit: a Shotgunner whose body was chosen keeps it");
+    check(spawned("models/humans/grunts/imc_grunt_lmg.rmdl", "", false).empty() && outfit.role == "lmg" &&
+              spawned("models/humans/grunts/imc_grunt_smg.rmdl", "", false).empty() && outfit.role == "smg" &&
+              spawned("models/humans/grunts/mlt_grunt_shotgun.rmdl", "", false).empty() &&
+              outfit.role == "shotgunner",
+          "outfit: a class without another body keeps the one it has");
+
+    // A second role starts from the look he had before the first.
+    OwnLooks looks;
+    const OwnLooks::Look own{imc, std::string("Blackout")};
+    looks.gave(1, own, "mdl/test/imc_grunt_battle_rifle.rmdl");
+    const OwnLooks::Look later = looks.of(1, {"mdl/test/imc_grunt_battle_rifle.rmdl", std::string()});
+    check(later.model == imc && later.skin == "Blackout", "outfit: a later role knows the look he had of his own");
+    check(looks.of(1, {"mdl/test/other.rmdl", {}}).model == "mdl/test/other.rmdl",
+          "outfit: a model somebody else gave him since is his own");
+    looks.copied(1, "mdl/test/imc_grunt_battle_rifle.rmdl", "mdl/test/copy.rmdl");
+    check(looks.of(1, {"mdl/test/copy.rmdl", {}}).model == imc, "outfit: a copy with other skins hides the same look");
+    looks.gave(1, own, imc);
+    check(looks.of(1, {"mdl/test/copy.rmdl", {}}).model == "mdl/test/copy.rmdl",
+          "outfit: whoever has his own look again hides nothing");
+
     bool none = true;
     for (int i = 0; i < 200; i++)
         none = none && look_of("mdl/test/somebody.rmdl", "rifleman").bodies.empty();

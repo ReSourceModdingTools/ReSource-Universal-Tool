@@ -176,6 +176,18 @@ class EngineHands
     {
         return false;
     }
+    // The lowest his model holds the attachment in the clip, as a share of the height it begins with. False when nobody
+    // can say.
+    virtual bool clip_lowest(Handle, const std::string&, const std::string& /*point*/, double /*step*/,
+                             double& /*share*/) const
+    {
+        return false;
+    }
+    // Whether he can walk there. Also true where nobody can say.
+    virtual bool way_clear(const Vec3& /*from*/, const Vec3& /*to*/) const
+    {
+        return true;
+    }
     virtual bool stop_clip(Handle npc) = 0;
     // The clip that has just begun goes on from so many seconds in, for him and for whoever sees him. The seconds it
     // really jumped.
@@ -681,6 +693,7 @@ class ActuationCore final : public Actuation, public ClipHands
     bool play_clip(const ClipPart& part, const double* yaw, bool hold_death, std::string& error) override;
     bool clip_begins(Handle npc, const std::string& sequence, Vec3& offset, double& turn) const override;
     bool clip_carries(Handle npc, const std::string& sequence, double seconds, Vec3& out) const override;
+    bool may_play(const ClipPart& part, const double* yaw, std::string& error) const override;
     bool play_parts(const std::vector<ClipPart>& parts, const Vec3& at, double yaw, bool hold_death,
                     std::string& error) override;
     // The scripts kept a hit from killing him.

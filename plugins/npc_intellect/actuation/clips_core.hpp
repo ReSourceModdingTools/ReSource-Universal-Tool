@@ -100,6 +100,7 @@ struct ModelClip
     std::string name; // as the game knows it
     int sequence = -1;
     double blend_s = 0; // into the place it is played around, 0: clip_blend_s
+    bool passes = false; // walls, people and the ground do not stop him in it
 };
 
 struct ClipWish
@@ -321,6 +322,11 @@ struct ActuationSettings
     bool ended_clips_fade = true; // a clip that stands at its end fades into the next one as well
     double reaction_blend_s = 0; // what he did before is gone so soon from under a clip that shows a hit
     double reaction_skip_s = 0;  // such a clip begins so far in, past the moment before anything moves
+    double way_step_s = 0;  // the way and the height of a clip are looked at this often
+    double way_spare = 0;   // a clip that wants so much further than the world lets him is played all the same
+    std::string height_point; // attachment of the models that tells how high he holds himself
+    double upright_least = 0; // share of the height a clip begins with. One that goes lower lays him down
+    std::vector<std::string> upright; // actions of "priorities" that never lay a standing man down
     std::string leg_fallback; // a schedule
     std::string leg_fallback_combat;
     std::string salute_condition;

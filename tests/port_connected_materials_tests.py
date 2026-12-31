@@ -113,6 +113,26 @@ class Connected(unittest.TestCase):
         self.assertIn('models/dev/ball: The shader NoSuchShader has no Season 3 conversion.', warning)
         self.assertIn('no source material provider', porting_core.fallback_warning({}, 'models/dev/ball', 'rgdc'))
 
+    def panel(self, *lines, shader='UnlitGeneric'):
+        keys = ('"$basetexture" "vgui/mark"', '"$translucent" "1"', '"$vertexcolor" "1"', '"$vertexalpha" "1"', '"$ignorez" "1"', *lines)
+        found = port_materials.inspect_material(
+            self.vmt('vgui/mark', f'"{shader}"\n{{\n' + '\n'.join(keys) + '\n}\n'), self.root, draw_family='rgdu')
+        return found.get('parameters') if found['supported'] else None
+
+    def test_an_image_of_a_panel_keeps_its_opacity_and_cutoff(self):
+        self.assertEqual(self.panel(), {'SINGLE_PANEL': 1, 'opacity': 1})
+        self.assertEqual(self.panel('"$alpha" "0"'), {'SINGLE_PANEL': 1, 'opacity': 0})
+        self.assertEqual(self.panel('"$alphatest" "1"', '"$alphatestreference" "0.1"')['ALPHA_TEST'], 0.1)
+        self.assertIsNone(self.panel('"$additive" "1"', '"$bumpmap" "vgui/other"'))
+
+    def test_an_image_of_a_panel_can_turn(self):
+        turn = '"TextureTransform"\n{\n"rotateVar" "$angle"\n"%s" "$mark"\n"resultVar" "$basetexturetransform"\n}\n'
+        steps = '"$angle" "0"\n"Proxies"\n{\n"LinearRamp"\n{\n"rate" "90"\n"initialValue" "0"\n"resultVar" "$angle"\n}\n%s}'
+        found = self.panel(steps % turn.replace('"%s" "$mark"\n', ''))
+        self.assertEqual(found['TURNING_PANEL'], 1)
+        self.assertTrue(found['visual_program'])
+        self.assertIsNone(self.panel(steps % (turn % 'translateVar')))
+
     def test_a_template_brings_its_texture_animation(self):
         export, files = self.root / 'export', {}
         for name, kind, version in (('material/a.json', 'matl', 15), ('texture_anim/b.txan', 'txan', 1), ('model/c.rmdl', 'mdl_', 10)):

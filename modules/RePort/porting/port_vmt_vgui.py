@@ -1,4 +1,4 @@
-"""Compile the bounded two-layer scrolling VGUI RGDU material profile."""
+"""Compile VGUI materials of 1 image or of 2 layers for the flat panels of Season 3 (RGDU)."""
 
 from hashlib import sha256
 import json
@@ -16,6 +16,56 @@ FLAGS = {"$translucent", "$vertexcolor", "$vertexalpha", "$ignorez", "$no_fullbr
 SCRIPT_UV_CONTRACT = "rgdu-script-uv-v1"
 SCRIPT_UV_COOKIE = 0x31565556  # VUV1
 APPROXIMATION = "Compatible two-layer VGUI modulation with authored transforms and source textures."
+
+
+IMAGE_FLAGS = {"$translucent", "$vertexcolor", "$vertexalpha", "$ignorez"}
+# Settings that change nothing on a panel: it is always drawn at full brightness and never fades with the distance.
+IMAGE_PLAIN = {"$no_fullbright", "$use_in_fillrate_mode", "$shadersrgbread360", "$nofog"}
+IMAGE_NOTE = "This image is drawn by a panel of the game's menus or HUD (VGUI)."
+
+
+def is_panel_image(parsed):
+    """1 image that takes its color and opacity from the panel and is drawn over everything."""
+    return (
+        parsed["shader"] in {"basic", "unlitgeneric"}
+        and "$texture2" not in parsed["values"]
+        and all(parsed["values"].get(flag) == "1" for flag in IMAGE_FLAGS)
+    )
+
+
+def _inspect_image(parsed):
+    from port_vmt_visual_math import OPERATORS, UV_SINKS, VisualMath, number, references
+
+    values = parsed["values"]
+    scratch = references(parsed["proxies"])
+    known = IMAGE_FLAGS | IMAGE_PLAIN | scratch | {"$basetexture", "$alpha", "$alphatest", "$alphatestreference", "$additive"}
+    if parsed["other_blocks"] or values.keys() - known:
+        raise ValueError("A panel image has no conversion for: " + ", ".join(sorted({*values.keys() - known, *parsed["other_blocks"]})))
+    if not values.get("$basetexture") or values.get("$additive", "0") != "0":
+        raise ValueError("A panel image needs a texture and must not be additive.")
+    opacity = number(values.get("$alpha", "1"))
+    if not 0 <= opacity <= 1:
+        raise ValueError("The opacity of a panel image must be from 0 to 1.")
+    result = {"SINGLE_PANEL": 1, "opacity": opacity}
+    if values.get("$alphatest", "0") == "1":
+        result["ALPHA_TEST"] = number(values.get("$alphatestreference", "0.5"))
+    if not parsed["proxies"]:
+        return result
+    *steps, transform = parsed["proxies"]
+    fields = {key: value.casefold() for key, value in transform["values"].items()}
+    if (
+        transform["name"] != "texturetransform"
+        or fields.keys() != {"rotatevar", "resultvar"}
+        or fields["resultvar"] != "$basetexturetransform"
+        or any(step["name"] not in OPERATORS for step in steps)
+    ):
+        raise ValueError("A panel image can only turn around its middle.")
+    visual = VisualMath(values, {}, scratch, {})
+    for step in steps:
+        visual.apply(step["name"], step["values"])
+    visual.bind(UV_SINKS[1, "rotation"], visual.read(fields["rotatevar"]))
+    result.update(TURNING_PANEL=1, visual_program=visual.finish())
+    return result
 
 
 def uses_builtin_white(parsed):
@@ -189,6 +239,8 @@ def _inspect_script_uv(parsed):
 
 
 def inspect_vgui(parsed, *, runtime_proxy_contract=None):
+    if is_panel_image(parsed):
+        return _inspect_image(parsed)
     if any(proxy["name"] == "scriptmodify" for proxy in parsed["proxies"]):
         if runtime_proxy_contract != SCRIPT_UV_CONTRACT:
             raise ValueError("A script of the running game moves the texture of this panel (ScriptModify).")
@@ -262,6 +314,7 @@ def _wrapper(folder, transform, sampling=()):
     values = dict(transform) if isinstance(transform, dict) else dict(zip(names, transform))
     values.update(sampling)
     program = values.pop("visual_program", None)
+    values.pop("opacity", None)  # A constant of the material.
     if "ROTATION_RATE" in values:
         values["ROTATE_LAYER"] = 1
     preamble = "".join(f"#define {name} ({value:.17g})\n" for name, value in values.items()).encode("ascii")
@@ -350,6 +403,12 @@ def convert_vgui(
     ):
         raise ValueError(f"The Season 3 material {template.stem} does not have the draw state that a panel needs.")
     constants = template.with_suffix(".uber").read_bytes()
+    image = isinstance(transform, dict) and bool(transform.get("SINGLE_PANEL"))
+    if image:
+        constants = bytearray(constants)
+        struct.pack_into("<3f", constants, 356, 1, 1, 1)
+        struct.pack_into("<f", constants, 144, transform["opacity"])
+        constants = bytes(constants)
     textures = {}
     sampling = {}
     builtin_white = uses_builtin_white(parsed)
@@ -361,7 +420,7 @@ def convert_vgui(
         folder = Path(temp)
         for slot, field in LAYERS.items():
             materials._cancel(cancel)
-            if slot == "0" and builtin_white:
+            if slot == "0" and builtin_white or slot == "1" and image:
                 continue
             found = materials._texture_path(source, parsed["values"][field], source_root)
             info = inspect_vtf_frames(found)
@@ -374,11 +433,12 @@ def convert_vgui(
             textures[slot].write_bytes(vtf_to_dds(found.read_bytes(), name=found))
             if slot == "0":
                 state.update(width=info["width"], height=info["height"])
-        state.update({"$textures": {slot: ROLES[slot] for slot in textures}, "$textureTypes": ROLES})
+        roles = {"0": ROLES["0"]} if image else ROLES
+        state.update({"$textures": {slot: ROLES[slot] for slot in textures}, "$textureTypes": roles})
         manifest = save_project(
             destination, package_name, material_name, state, constants, _wrapper(folder, transform, sampling), textures
         )
-    warnings = [APPROXIMATION]
+    warnings = [IMAGE_NOTE if image else APPROXIMATION]
     if builtin_white:
         warnings.append("VGUI depth uses the selected S3 UI draw state.")
     if isinstance(transform, dict) and any(
@@ -388,7 +448,7 @@ def convert_vgui(
 
         warnings.append(NOISE_WARNING)
     receipt = {
-        "route": "rgdu-vgui-two-layer",
+        "route": "rgdu-vgui-image" if image else "rgdu-vgui-two-layer",
         "source": str(source),
         "source_values": parsed["values"],
         "source_proxy_metadata": parsed["proxies"],

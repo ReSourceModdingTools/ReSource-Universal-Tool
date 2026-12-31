@@ -413,6 +413,25 @@ def _inspect_parsed(parsed, policy, *, draw_family, vertex_color_stream, runtime
             return result
         from port_vmt_surface_model import PROFILE as LIT_SURFACE, SHADERS as LIT_SHADERS, inspect_surface
 
+        from port_vmt_vgui import is_panel_image
+
+        if draw_family == 'rgdu' and (is_panel_image(parsed) or parsed['shader'] not in {'basic', *LIT_SHADERS}):
+            from port_vmt_vgui import APPROXIMATION as VGUI_APPROXIMATION, IMAGE_NOTE, SCRIPT_UV_CONTRACT, inspect_vgui
+
+            _check(policy == 'compatible', 'Strict material policy requires original VGUI composite pixel equivalence.')
+            parameters = inspect_vgui(parsed, runtime_proxy_contract=runtime_proxy_contract)
+            result.update(
+                supported=True,
+                profile='rgdu-vgui-two-layer',
+                parameters=parameters,
+                draw_family=draw_family,
+                notes=[IMAGE_NOTE if is_panel_image(parsed) else VGUI_APPROXIMATION],
+                required_texture_refs=_references(parsed),
+                template='vgui/damageindicator_3d' if parsed['values'].get('$additive') == '1' else 'vgui/btn_bg_over',
+            )
+            if isinstance(parameters, dict) and parameters.get('SCRIPT_UV'):
+                result['runtime_proxy_contract'] = SCRIPT_UV_CONTRACT
+            return result
         if parsed['shader'] in LIT_SHADERS:
             _check(policy == 'compatible', 'Strict material policy requires the original lit pixel behavior.')
             surface = inspect_surface(parsed)
@@ -438,23 +457,6 @@ def _inspect_parsed(parsed, policy, *, draw_family, vertex_color_stream, runtime
                 draw_family=draw_family or 'sknp',
                 required_texture_refs=_references(parsed),
             )
-            return result
-        if draw_family == 'rgdu':
-            from port_vmt_vgui import APPROXIMATION as VGUI_APPROXIMATION, SCRIPT_UV_CONTRACT, inspect_vgui
-
-            _check(policy == 'compatible', 'Strict material policy requires original VGUI composite pixel equivalence.')
-            parameters = inspect_vgui(parsed, runtime_proxy_contract=runtime_proxy_contract)
-            result.update(
-                supported=True,
-                profile='rgdu-vgui-two-layer',
-                parameters=parameters,
-                draw_family=draw_family,
-                notes=[VGUI_APPROXIMATION],
-                required_texture_refs=_references(parsed),
-                template='vgui/damageindicator_3d' if parsed['values'].get('$additive') == '1' else 'vgui/btn_bg_over',
-            )
-            if isinstance(parameters, dict) and parameters.get('SCRIPT_UV'):
-                result['runtime_proxy_contract'] = SCRIPT_UV_CONTRACT
             return result
         if draw_family == 'wldu':
             from port_vmt_world_grid import WARNING, inspect_world_grid

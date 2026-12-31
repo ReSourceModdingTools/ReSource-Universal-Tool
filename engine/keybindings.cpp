@@ -1423,21 +1423,10 @@ Page &page()
 }
 std::filesystem::path pick_json(bool save)
 {
-    // Extended-length buffer: the common dialog returns paths beyond MAX_PATH when long paths are enabled.
-    std::wstring storage(32768, L'\0');
-    if (save)
-        storage.replace(0, 16, L"keybindings.json");
-    wchar_t *buffer = storage.data();
-    OPENFILENAMEW o{};
-    o.lStructSize = sizeof(o);
-    o.hwndOwner = GetActiveWindow();
-    o.lpstrFilter = L"Keybinding presets (*.json)\0*.json\0All files\0*.*\0";
-    o.lpstrFile = buffer;
-    o.nMaxFile = DWORD(storage.size());
-    o.lpstrDefExt = L"json";
-    o.Flags = OFN_NOCHANGEDIR | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
-    return (save ? rsr::dialogs::save_file(&o) : rsr::dialogs::open_file(&o)) ? std::filesystem::path(buffer)
-                                                                : std::filesystem::path{};
+    return rsr::dialogs::choose_one({.types = L"Keybinding presets (*.json)\0*.json\0All files\0*.*\0",
+                                     .extension = L"json",
+                                     .start = save ? L"keybindings.json" : L"",
+                                     .save = save});
 }
 void report_status(const Report &rep, std::string_view what)
 {

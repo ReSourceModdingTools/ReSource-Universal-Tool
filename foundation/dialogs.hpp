@@ -1,4 +1,6 @@
 #pragma once
+#include <filesystem>
+#include <vector>
 // The 1 way RUT opens a Windows message box or a file or folder dialog. Take these instead of the Windows calls:
 // "ui-drive" answers every one of them from its script, and tests/dialog_calls_tests.py finds a direct call.
 struct HWND__;
@@ -24,4 +26,18 @@ long create_open(IFileOpenDialog **dialog);
 long create_open(IFileDialog **dialog);
 long create_save(IFileSaveDialog **dialog);
 long create_save(IFileDialog **dialog);
+// Asks for a file or folder. Every module takes this; the calls above are for what it cannot ask.
+struct Choice
+{
+    const wchar_t *title = nullptr;     // empty: the title Windows gives
+    const wchar_t *types = nullptr;     // name\0pattern\0 pairs, ended by one more \0; empty: every file
+    const wchar_t *extension = nullptr; // added to a saved name that has none
+    std::filesystem::path start;        // the folder to open in, or a file: its folder and name
+    bool folder = false, save = false, multiple = false;
+    HWND__ *owner = nullptr; // empty: the active window of RUT
+};
+// Nothing when the person cancelled. When Windows cannot show the window or name the choice, it says so in a message.
+std::vector<std::filesystem::path> choose(const Choice &choice);
+// The same for 1 file or folder: an empty path when the person cancelled.
+std::filesystem::path choose_one(const Choice &choice);
 }

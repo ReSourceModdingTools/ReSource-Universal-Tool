@@ -1458,16 +1458,11 @@ void view_config_source(App &a)
     {
         if (ImGui::SmallButton("Open file..."))
         {
-            std::array<wchar_t, 32768> file{};
-            OPENFILENAMEW dialog{sizeof(dialog)};
-            dialog.hwndOwner = a.window;
-            dialog.lpstrFilter = L"Weapon config (*.txt)\0*.txt\0All files\0*.*\0\0";
-            dialog.lpstrFile = file.data();
-            dialog.nMaxFile = DWORD(file.size());
-            dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-            if (rsr::dialogs::open_file(&dialog))
+            if (const auto file = rsr::dialogs::choose_one(
+                    {.types = L"Weapon config (*.txt)\0*.txt\0All files\0*.*\0", .owner = a.window});
+                !file.empty())
             {
-                v.loose = file.data();
+                v.loose = file;
                 v.selection = path_text(v.loose);
                 try
                 {

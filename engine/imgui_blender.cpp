@@ -31,39 +31,11 @@ namespace
 {
 fs::path executable_dialog()
 {
-    std::array<wchar_t, 32768> file{};
-    OPENFILENAMEW dialog{sizeof(dialog)};
-    dialog.hwndOwner = static_cast<HWND>(ImGui::GetMainViewport()->PlatformHandleRaw);
-    dialog.lpstrFilter = L"Blender executable (*.exe)\0*.exe\0\0";
-    dialog.lpstrFile = file.data();
-    dialog.nMaxFile = static_cast<DWORD>(file.size());
-    dialog.Flags = OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
-    return rsr::dialogs::open_file(&dialog) ? fs::path(file.data()) : fs::path{};
+    return rsr::dialogs::choose_one({.title = L"Choose Blender", .types = L"Blender executable (*.exe)\0*.exe\0"});
 }
 fs::path folder_dialog()
 {
-    IFileOpenDialog *dialog = nullptr;
-    if (FAILED(rsr::dialogs::create_open(&dialog)))
-        throw Error("Windows could not open its folder window. Try again.");
-    struct Release
-    {
-        IFileOpenDialog *value;
-        ~Release() { value->Release(); }
-    } release{dialog};
-    dialog->SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR);
-    if (dialog->Show(static_cast<HWND>(ImGui::GetMainViewport()->PlatformHandleRaw)) != S_OK)
-        return {};
-    IShellItem *item = nullptr;
-    if (FAILED(dialog->GetResult(&item)))
-        throw Error("Windows did not give the chosen folder. Try again.");
-    PWSTR path = nullptr;
-    const auto result = item->GetDisplayName(SIGDN_FILESYSPATH, &path);
-    item->Release();
-    if (FAILED(result))
-        throw Error("The chosen folder is not on a disk. Choose another one.");
-    fs::path selected(path);
-    CoTaskMemFree(path);
-    return selected;
+    return rsr::dialogs::choose_one({.folder = true});
 }
 void save_path(const fs::path &file, std::string_view value)
 {

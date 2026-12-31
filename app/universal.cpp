@@ -387,25 +387,8 @@ std::vector<std::string> split(const std::string &s)
 }
 std::string pick(bool folder, bool save)
 {
-    wchar_t p[32768]{};
-    if (folder)
-    {
-        BROWSEINFOW b{};
-        b.lpszTitle = L"Select folder";
-        b.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
-        auto id = rsr::dialogs::browse_folder(&b);
-        if (!id)
-            return {};
-        auto ok = SHGetPathFromIDListW(id, p);
-        CoTaskMemFree(id);
-        return ok ? path_text(fs::path(p), false) : "";
-    }
-    OPENFILENAMEW o{sizeof(o)};
-    o.lpstrFile = p;
-    o.nMaxFile = 32768;
-    o.lpstrFilter = L"All files\0*.*\0\0";
-    o.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
-    return (save ? rsr::dialogs::save_file(&o) : rsr::dialogs::open_file(&o)) ? path_text(fs::path(p), false) : "";
+    const auto path = rsr::dialogs::choose_one({.title = folder ? L"Select folder" : nullptr, .folder = folder, .save = save});
+    return path.empty() ? std::string{} : path_text(path, false);
 }
 void tip(const char *s)
 {

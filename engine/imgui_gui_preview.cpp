@@ -165,17 +165,13 @@ void animation_audio_controls(App &a)
             ImGui::TextWrapped("Bank: %s", path_text(a.animation_bank).c_str());
         if (ImGui::SmallButton("Select audio bank..."))
         {
-            std::array<wchar_t, 32768> file{};
-            OPENFILENAMEW dialog{sizeof(dialog)};
-            dialog.hwndOwner = a.window;
-            dialog.lpstrFilter = L"Miles bank (*.mbnk)\0*.mbnk\0\0";
-            dialog.lpstrFile = file.data();
-            dialog.nMaxFile = DWORD(file.size());
-            dialog.Flags = OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
-            if (rsr::dialogs::open_file(&dialog))
+            if (const auto file = rsr::dialogs::choose_one({.title = L"Choose the sound bank",
+                                                            .types = L"Miles bank (*.mbnk)\0*.mbnk\0",
+                                                            .owner = a.window});
+                !file.empty())
             {
                 a.animation_audio.clear();
-                a.animation_bank = file.data();
+                a.animation_bank = file;
                 a.animation_audio_key += ":" + path_text(a.animation_bank);
             }
         }

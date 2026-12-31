@@ -226,17 +226,11 @@ void choose_codec(App &a)
 {
     if (a.busy)
         return;
-    std::array<wchar_t, 32768> file{};
-    OPENFILENAMEW d{sizeof(d)};
-    d.hwndOwner = a.window;
-    d.lpstrFilter = L"Miles decoder (*.dll)\0*.dll\0\0";
-    d.lpstrTitle = L"Choose the Miles decoder of your game";
-    d.lpstrFile = file.data();
-    d.nMaxFile = DWORD(file.size());
-    d.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-    if (!rsr::dialogs::open_file(&d))
+    const auto file = rsr::dialogs::choose_one(
+        {.title = L"Choose the Miles decoder of your game", .types = L"Miles decoder (*.dll)\0*.dll\0", .owner = a.window});
+    if (file.empty())
         return;
-    set_audio_codec_path(file.data());
+    set_audio_codec_path(file);
     a.preferences.audio_codec = path_text(audio_codec_path(), false);
     if (!a.preferences_failed)
         save_preferences_preserving_roam(a.settings_path, a.preferences);
@@ -248,17 +242,11 @@ void choose_oodle(App &a)
 {
     if (a.busy)
         return;
-    std::array<wchar_t, 32768> file{};
-    OPENFILENAMEW d{sizeof(d)};
-    d.hwndOwner = a.window;
-    d.lpstrFilter = L"Oodle library (*.dll)\0*.dll\0\0";
-    d.lpstrTitle = L"Choose the Oodle library of your game";
-    d.lpstrFile = file.data();
-    d.nMaxFile = DWORD(file.size());
-    d.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-    if (!rsr::dialogs::open_file(&d))
+    const auto file = rsr::dialogs::choose_one(
+        {.title = L"Choose the Oodle library of your game", .types = L"Oodle library (*.dll)\0*.dll\0", .owner = a.window});
+    if (file.empty())
         return;
-    set_wrap_oodle_library(file.data());
+    set_wrap_oodle_library(file);
     a.preferences.wrap_codec = path_text(wrap_oodle_library(), false);
     if (!a.preferences_failed)
         save_preferences_preserving_roam(a.settings_path, a.preferences);
@@ -333,21 +321,8 @@ namespace
 fs::path pick_one_file(HWND owner, const wchar_t *title, const wchar_t *filter, const wchar_t *extension, bool saving,
                        const fs::path &initial = {})
 {
-    std::array<wchar_t, 32768> file{};
-    const auto start = initial.wstring();
-    if (start.size() < file.size())
-        std::copy(start.begin(), start.end(), file.begin());
-    OPENFILENAMEW dialog{sizeof(dialog)};
-    dialog.hwndOwner = owner;
-    dialog.lpstrTitle = title;
-    dialog.lpstrFilter = filter;
-    dialog.lpstrDefExt = extension;
-    dialog.lpstrFile = file.data();
-    dialog.nMaxFile = DWORD(file.size());
-    dialog.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | (saving ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
-    if (!(saving ? rsr::dialogs::save_file(&dialog) : rsr::dialogs::open_file(&dialog)))
-        return {};
-    return file.data();
+    return rsr::dialogs::choose_one(
+        {.title = title, .types = filter, .extension = extension, .start = initial, .save = saving, .owner = owner});
 }
 }
 void preview_descriptor_dialog(App &a, bool saving)
@@ -748,19 +723,15 @@ void sequences_builder_section(App &a)
 }
 void snapshot(App &a)
 {
-    std::array<wchar_t, 32768> file{};
-    OPENFILENAMEW dialog{sizeof(dialog)};
-    dialog.hwndOwner = a.window;
-    dialog.lpstrTitle = L"Save preview PNG";
-    dialog.lpstrFilter = L"PNG image (*.png)\0*.png\0\0";
-    dialog.lpstrDefExt = L"png";
-    dialog.lpstrFile = file.data();
-    dialog.nMaxFile = DWORD(file.size());
-    dialog.Flags = OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR;
-    if (!rsr::dialogs::save_file(&dialog))
+    const auto file = rsr::dialogs::choose_one({.title = L"Save preview PNG",
+                                                .types = L"PNG image (*.png)\0*.png\0",
+                                                .extension = L"png",
+                                                .save = true,
+                                                .owner = a.window});
+    if (file.empty())
         return;
-    save_scene_preview_png(a.scene, file.data());
-    a.message("Saved preview: " + path_text(file.data()));
+    save_scene_preview_png(a.scene, file);
+    a.message("Saved preview: " + path_text(file));
 }
 void custom_palette_contents(App &a)
 {

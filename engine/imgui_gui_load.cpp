@@ -200,37 +200,11 @@ void filter(App &a)
         a.visible.push_back(i);
     }
 }
-// The common item dialog returns every selected file without a fixed-size name buffer, so selecting any number of
-// packages works (the legacy OPENFILENAME buffer silently returned nothing once the joined names overflowed it).
 std::vector<fs::path> pick_files(HWND owner)
 {
-    std::vector<fs::path> out;
-    ComPtr<IFileOpenDialog> dialog;
-    if (FAILED(rsr::dialogs::create_open(&dialog)))
-        throw Error("Windows could not open its file window. Try again.");
-    DWORD options = 0;
-    dialog->GetOptions(&options);
-    dialog->SetOptions(options | FOS_ALLOWMULTISELECT | FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR);
-    const COMDLG_FILTERSPEC filters[] = {{L"Assets (*.rpak;*.vpk;*.mbnk;*.wav)", L"*.rpak;*.vpk;*.mbnk;*.wav"},
-                                         {L"All files", L"*.*"}};
-    dialog->SetFileTypes(UINT(std::size(filters)), filters);
-    if (dialog->Show(owner) != S_OK)
-        return out;
-    ComPtr<IShellItemArray> items;
-    DWORD count = 0;
-    if (FAILED(dialog->GetResults(&items)) || FAILED(items->GetCount(&count)))
-        throw Error("Windows did not give the chosen files. Try again.");
-    out.reserve(count);
-    for (DWORD i = 0; i < count; ++i)
-    {
-        ComPtr<IShellItem> item;
-        PWSTR raw = nullptr;
-        if (FAILED(items->GetItemAt(i, &item)) || FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &raw)))
-            throw Error("A chosen file is not on a disk. Copy it to a folder first.");
-        out.emplace_back(raw);
-        CoTaskMemFree(raw);
-    }
-    return out;
+    return rsr::dialogs::choose({.types = L"Assets (*.rpak;*.vpk;*.mbnk;*.wav)\0*.rpak;*.vpk;*.mbnk;*.wav\0All files\0*.*\0",
+                                 .multiple = true,
+                                 .owner = owner});
 }
 // Modern folder picker. Each purpose remembers its last folder in the settings directory, so the dialog
 // reopens there instead of at the drive root.
@@ -254,39 +228,9 @@ fs::path pick_folder(HWND owner, const wchar_t *title, const fs::path &remember)
         {
         }
     }
-    IFileOpenDialog *dialog = nullptr;
-    if (FAILED(rsr::dialogs::create_open(&dialog)))
-        throw Error("Windows could not open its folder window. Try again.");
-    struct Release
-    {
-        IFileOpenDialog *value;
-        ~Release() { value->Release(); }
-    } release{dialog};
-    DWORD options = 0;
-    dialog->GetOptions(&options);
-    dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR | FOS_PATHMUSTEXIST);
-    dialog->SetTitle(title);
-    if (!start.empty())
-    {
-        IShellItem *folder = nullptr;
-        if (SUCCEEDED(SHCreateItemFromParsingName(start.c_str(), nullptr, IID_PPV_ARGS(&folder))))
-        {
-            dialog->SetFolder(folder);
-            folder->Release();
-        }
-    }
-    if (dialog->Show(owner) != S_OK)
+    const auto selected = rsr::dialogs::choose_one({.title = title, .start = start, .folder = true, .owner = owner});
+    if (selected.empty())
         return {};
-    IShellItem *item = nullptr;
-    if (FAILED(dialog->GetResult(&item)))
-        throw Error("Windows did not give the chosen folder. Try again.");
-    PWSTR raw = nullptr;
-    const auto hr = item->GetDisplayName(SIGDN_FILESYSPATH, &raw);
-    item->Release();
-    if (FAILED(hr))
-        throw Error("The chosen folder is not on a disk. Choose another one.");
-    fs::path selected(raw);
-    CoTaskMemFree(raw);
     if (!remember.empty())
     {
         try

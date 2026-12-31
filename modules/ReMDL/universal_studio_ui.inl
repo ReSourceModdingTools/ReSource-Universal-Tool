@@ -2958,7 +2958,11 @@ void studio_tutorial_prepare(State &s, StudioPageUi &v, const std::string &reque
         else if (name == "axes")
             v.axes = on, view = true;
         else if (name == "bones")
+        {
             v.bones = on, view = true;
+            if (!on)
+                v.inspect = 0; // Bone inspect draws the bones too, so they are off only without it, as in the checkbox
+        }
         else if (name == "shading")
             v.shading = SceneShading(std::atoi(text.c_str())), view = true;
         else if (name == "names")
@@ -3043,7 +3047,7 @@ void studio_tutorial_states(State &s, StudioPageUi &v)
     RSR_TUT_STATE("remdl.props_hidden", !v.props);
     RSR_TUT_STATE("remdl.maximized", v.maximized);
     RSR_TUT_STATE("remdl.flying", !v.orbit);
-    RSR_TUT_STATE("remdl.bones_shown", v.bones && v.sceneModel);
+    RSR_TUT_STATE("remdl.bones_shown", (v.bones || v.inspect == 1) && v.sceneModel);
     RSR_TUT_STATE("remdl.bone_chosen", v.inspect == 1 && v.bone > 0);
     RSR_TUT_STATE("remdl.lod_other", v.lod > 0);
     RSR_TUT_STATE("remdl.skin_other", v.skin > 0);

@@ -60,7 +60,7 @@ bool coordinates(const char *label, Vec3 &p)
     auto shown = std::string(label);
     if (auto p = shown.find("##"); p != shown.npos)
         shown.resize(p);
-    ImGui::TextUnformatted(shown.c_str());
+    rsr::ui::prop_label(shown.c_str());
     double values[] = {p.x, p.y, p.z};
     ImGui::SetNextItemWidth(-1);
     bool changed = ImGui::InputScalarN((std::string("##") + label).c_str(), ImGuiDataType_Double, values, 3, nullptr,
@@ -71,8 +71,8 @@ bool coordinates(const char *label, Vec3 &p)
 }
 bool scalar(const char *label, double &value)
 {
-    ImGui::TextUnformatted(label);
-    ImGui::SetNextItemWidth(-1);
+    rsr::ui::prop_label(label);
+    ImGui::SetNextItemWidth(-FLT_MIN);
     return ImGui::InputDouble((std::string("##") + label).c_str(), &value, 0, 0, "%.3f");
 }
 const ZiplinePair *selected(Editor &editor, const MapZiplinePanelState &state)

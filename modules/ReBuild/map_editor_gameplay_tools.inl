@@ -435,11 +435,27 @@ inline void next_settings(State &s, const char *title, const std::string &armed,
     }
     ImGui::PopID();
 }
+// Every frame of the NPC pane, whichever part is open: the viewport keeps its rings and links.
+inline void npc_track(State &s)
+{
+    tools().npc_frame = ImGui::GetFrameCount();
+    refresh(s);
+}
+// Cover for every wall of the map.
+inline void cover_panel(State &s, bool can_edit)
+{
+    kit::section_title("Cover");
+    tk::hint("Adds cover points along the walls of the selected floors, or of every floor when none is selected.");
+    if (draw_map_cover_candidate_panel(s.editor, s.cover_candidates, can_edit))
+    {
+        set_map_compile_ai_graph_enabled(true);
+        changed(s);
+        rebuild_and_focus(s, false);
+    }
+}
 inline void npc_panel(State &s, ID3D11Device *device, bool can_edit)
 {
     auto &t = tools();
-    t.npc_frame = ImGui::GetFrameCount();
-    refresh(s);
     tk::hint("Pick a tile, then click in the viewport. Esc stops placing.");
     tk::presets("npcs");
     next_settings(s, "Settings of the next one", t.npc_armed, t.npc_settings, true, can_edit);
@@ -461,17 +477,12 @@ inline void npc_panel(State &s, ID3D11Device *device, bool can_edit)
         }
         ImGui::EndDisabled();
         links_list(s, id, can_edit);
-        if (tk::advanced("npc-keys", "NPC properties"))
+        draw_ai_senses_panel(s, id);
+        ImGui::PushID("npc-keys");
+        const bool more = kit::section_header("More settings", -1, false);
+        ImGui::PopID();
+        if (more)
             engine_keys(s, id, can_edit);
-    }
-    if (panel_ui::group("Cover"))
-    {
-        if (draw_map_cover_candidate_panel(s.editor, s.cover_candidates, can_edit))
-        {
-            set_map_compile_ai_graph_enabled(true);
-            changed(s);
-            rebuild_and_focus(s, false);
-        }
     }
     // What can be placed comes last, under every setting.
     tk::search("##npc-search", t.npc_search, "Search NPCs and points");

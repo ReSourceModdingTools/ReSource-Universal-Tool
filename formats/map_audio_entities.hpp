@@ -27,6 +27,8 @@ struct AudioField
     std::string_view source{};
     // What the game does with the value, shown under the field.
     std::string_view note{};
+    // Rarely needed: shown in the panel's last fold.
+    bool more{};
 };
 // Roles of the classes in foundation/profiles/rebuild/audio-entities.json.
 enum class AudioRole
@@ -153,7 +155,10 @@ struct MapAudioPanelState
     std::future<AudioEventCatalog> catalog_job;
     AudioEventCatalog catalog;
     bool catalog_started{};
-    std::string browse_key, browse_filter;
+    std::string browse_key; // the key the open list fills; the list takes the whole panel while it is open
+    std::string browse_filter;
+    bool browse_top{};  // the panel shows other content, so it starts at its top
+    bool whole_map{};   // the tab with what belongs to the whole map, not to 1 sound
     int browse_source{}, browse_repeat{}; // sound events or soundscapes; every event, loops, one shot or used here
     std::string browse_group;             // first word of the event names shown; empty shows all
     // Loudness over time of the events the sound list has shown, decoded 1 at a time while they are in view.

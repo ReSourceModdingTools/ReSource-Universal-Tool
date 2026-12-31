@@ -15,6 +15,13 @@ enum class Mode
     Draw,
     Insert
 };
+// 1 row of a list of what the map holds.
+struct ListRow
+{
+    ObjectId id{};
+    std::string name, detail;
+    int path{-1};
+};
 struct Tool
 {
     int frame = -10;
@@ -32,6 +39,8 @@ struct Tool
     bool playing{};
     double time{};
     ObjectId played{};
+    std::vector<ListRow> rows;  // the paths of the map and what follows them
+    std::vector<int> component; // which path a node belongs to, by node
 };
 Tool &tool()
 {
@@ -41,6 +50,7 @@ Tool &tool()
 bool active() { return tool().frame >= ImGui::GetFrameCount() - 1; }
 bool escape_busy() { return active() && (tool().mode != Mode::None || gt::tools().pick != gt::Pick::None); }
 
+void list_paths();
 void refresh_graph(const State &s)
 {
     auto &t = tool();
@@ -51,6 +61,7 @@ void refresh_graph(const State &s)
     t.plans.clear();
     t.numbers.clear();
     t.texts.clear();
+    list_paths();
 }
 const path::PathPlan &plan_of(ObjectId id)
 {
@@ -88,6 +99,64 @@ int follower_on(const path::PathGraph &g, int node)
             if (std::find(nodes.begin(), nodes.end(), first) != nodes.end())
                 return int(i);
     return -1;
+}
+std::string node_caption(const path::Node &n)
+{
+    const auto name = path::value(n.properties, "targetname");
+    return name.empty() ? path::catalog().nodes[std::size_t(n.type)].label + " " + std::to_string(n.id) : name;
+}
+// Every path of the map with what follows it, then everything that has no path.
+void list_paths()
+{
+    auto &t = tool();
+    const auto &g = t.graph;
+    t.rows.clear();
+    t.component.assign(g.nodes.size(), -1);
+    std::vector<int> first, count;
+    for (std::size_t i = 0; i < g.nodes.size(); ++i)
+    {
+        if (t.component[i] >= 0)
+            continue;
+        const auto nodes = connected(g, int(i));
+        int start = int(i);
+        for (const int n : nodes)
+        {
+            t.component[std::size_t(n)] = int(first.size());
+            if (g.nodes[std::size_t(n)].previous.empty())
+                start = n;
+        }
+        first.push_back(start);
+        count.push_back(int(nodes.size()));
+    }
+    const auto nodes_text = [&](int path) {
+        const int n = count[std::size_t(path)];
+        return std::to_string(n) + (n == 1 ? " node" : " nodes");
+    };
+    std::vector<bool> followed(first.size());
+    std::vector<ListRow> alone;
+    for (const auto &f : g.followers)
+    {
+        if (f.lead >= 0)
+            continue; // a car is part of its train
+        const auto &type = type_of(f);
+        const auto name = path::value(f.properties, "targetname");
+        const int path = f.first.empty() ? -1 : t.component[std::size_t(f.first.front())];
+        ListRow row{f.id, name.empty() ? type.label + " " + std::to_string(f.id) : name,
+                    name.empty() ? std::string() : type.label, path};
+        if (path >= 0)
+            followed[std::size_t(path)] = true;
+        const auto more = path >= 0 ? nodes_text(path) : type.node >= 0 ? std::string("no path") : std::string();
+        if (!more.empty())
+            row.detail += (row.detail.empty() ? "" : ", ") + more;
+        (path >= 0 ? t.rows : alone).push_back(std::move(row));
+    }
+    for (std::size_t i = 0; i < first.size(); ++i)
+        if (!followed[i])
+        {
+            const auto &n = g.nodes[std::size_t(first[i])];
+            t.rows.push_back({n.id, node_caption(n), nodes_text(int(i)) + ", nothing follows it", int(i)});
+        }
+    t.rows.insert(t.rows.end(), std::make_move_iterator(alone.begin()), std::make_move_iterator(alone.end()));
 }
 
 // ------------------------------------------------------------------ document changes
@@ -555,11 +624,19 @@ void key_row(State &s, ObjectId id, const path::Properties &properties, const pa
     }
     ImGui::PopID();
 }
-void key_rows(State &s, ObjectId id, const path::Properties &properties, const std::vector<std::string> &keys)
+bool any_key(const std::vector<std::string> &keys, bool more)
+{
+    return std::any_of(keys.begin(), keys.end(), [&](const auto &key) {
+        const auto *info = path::catalog().key(key);
+        return info && info->more == more;
+    });
+}
+// The settings most paths need, or the rare ones.
+void key_rows(State &s, ObjectId id, const path::Properties &properties, const std::vector<std::string> &keys, bool more)
 {
     const auto revision = s.editor.revision();
     for (const auto &key : keys)
-        if (const auto *info = path::catalog().key(key))
+        if (const auto *info = path::catalog().key(key); info && info->more == more)
         {
             key_row(s, id, properties, *info);
             // properties belong to the graph of the old revision; the next frame has the new one.
@@ -572,11 +649,6 @@ std::string seconds(double v)
     char text[32];
     std::snprintf(text, sizeof text, "%.1f s", v);
     return text;
-}
-std::string node_caption(const path::Node &n)
-{
-    const auto name = path::value(n.properties, "targetname");
-    return name.empty() ? path::catalog().nodes[std::size_t(n.type)].label + " " + std::to_string(n.id) : name;
 }
 void begin_draw(State &s, ObjectId last, ObjectId follower)
 {
@@ -599,6 +671,98 @@ const path::FollowerType *picked_kind()
             return &f;
         }
     return nullptr;
+}
+// The picture of a kind, drawn from its data: the path in the accent colour, what moves in the text colour.
+void kind_picture(const path::FollowerType &kind, ImVec2 lo, ImVec2 hi)
+{
+    const auto &c = kit::tok();
+    auto *d = ImGui::GetWindowDrawList();
+    const float scale = std::max(0.f, std::min((hi.x - lo.x) / 100, (hi.y - lo.y) / 60)), wide = std::max(1.f, scale * 2.5f);
+    const ImVec2 at{(lo.x + hi.x - 100 * scale) * .5f, (lo.y + hi.y - 60 * scale) * .5f};
+    std::vector<ImVec2> points;
+    for (const auto &stroke : kind.picture)
+    {
+        points.clear();
+        for (std::size_t i = 0; i + 1 < stroke.points.size(); i += 2)
+            points.push_back({at.x + stroke.points[i] * scale, at.y + stroke.points[i + 1] * scale});
+        if (stroke.role == "node")
+        {
+            for (const auto p : points)
+                d->AddCircleFilled(p, scale * 3.5f, c.accent);
+            continue;
+        }
+        if (points.size() < 2)
+            continue;
+        if (stroke.role == "body")
+        {
+            d->AddConcavePolyFilled(points.data(), int(points.size()), c.text);
+            continue;
+        }
+        const bool detail = stroke.role == "detail";
+        d->AddPolyline(points.data(), int(points.size()), detail ? c.dim : c.accent, 0, detail ? wide * .7f : wide);
+        if (stroke.role != "arrow")
+            continue;
+        const auto a = points[points.size() - 2], b = points.back();
+        const float l = std::hypot(b.x - a.x, b.y - a.y), head = scale * 5;
+        if (l <= 0)
+            continue;
+        const float x = (b.x - a.x) / l * head, y = (b.y - a.y) / l * head;
+        d->AddTriangleFilled({b.x + x, b.y + y}, {b.x - y, b.y + x}, {b.x + y, b.y - x}, c.accent);
+    }
+}
+// The kinds as picture blocks. A click picks the kind for the next step. node: only kinds that follow this type.
+void kind_blocks(const char *id, const path::FollowerType *now, bool on_path, int node = -1)
+{
+    std::vector<const path::FollowerType *> kinds;
+    for (const auto &f : path::catalog().followers)
+        if (f.untested.empty() && (f.node >= 0) == on_path && (node < 0 || f.node == node))
+            kinds.push_back(&f);
+    // The game's own movers first.
+    std::stable_partition(kinds.begin(), kinds.end(), [](const auto *f) { return f->runtime == "stock"; });
+    place_ui::grid(
+        id, 3, kinds.size(),
+        [&](std::size_t i) { return place_ui::GridCell{kinds[i]->label.c_str(), kinds[i]->about.c_str()}; },
+        [&](std::size_t i) { return now == kinds[i]; },
+        [&](std::size_t i, ImVec2 lo, ImVec2 hi) { kind_picture(*kinds[i], lo, hi); },
+        [&](std::size_t i, bool clicked) {
+            if (clicked)
+                tool().kind = kinds[i]->id;
+        });
+}
+// What the map already holds. A click selects it and moves the camera to it.
+void list_rows(State &s, const char *title, const std::vector<ListRow> &rows, const std::function<bool(const ListRow &)> &current,
+               const char *none)
+{
+    if (!kit::section_header(title, int(rows.size()), true))
+        return;
+    if (rows.empty())
+        tk::hint(none);
+    const float height = ImGui::GetFrameHeight() + studio_px(4), gap = studio_px(6);
+    ObjectId chosen{};
+    ImGui::PushID(title);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, gap});
+    ImGuiListClipper clip;
+    clip.Begin(int(rows.size()), height + gap);
+    while (clip.Step())
+        for (int i = clip.DisplayStart; i < clip.DisplayEnd; ++i)
+        {
+            const auto &row = rows[std::size_t(i)];
+            ImGui::PushID(i);
+            if (ImGui::InvisibleButton("row", {std::max(1.f, ImGui::GetContentRegionAvail().x), height}))
+                chosen = row.id;
+            const auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
+            place_ui::row_text(lo, hi, ImGui::IsItemHovered(), row.name, row.detail, nullptr);
+            if (current(row))
+                ImGui::GetWindowDrawList()->AddRect(lo, hi, kit::tok().accent, studio_px(5), 0, studio_px(2));
+            tk::tip("Select it and move the camera to it");
+            ImGui::PopID();
+        }
+    ImGui::PopStyleVar();
+    ImGui::PopID();
+    if (!chosen)
+        return;
+    gt::select(s, chosen);
+    rebuild_and_focus(s, true, chosen);
 }
 void kind_combo(const path::FollowerType *now, const std::function<void(const path::FollowerType &)> &pick, int node)
 {
@@ -665,20 +829,34 @@ void playback(ObjectId id, const path::PathPlan &plan)
     if (plan.estimate)
         tk::hint("Estimate. The game simulates this one, so times differ a little.");
 }
+void rare_rows(State &s, ObjectId id, const path::Properties &properties, const std::vector<std::string> &keys, bool can_edit)
+{
+    if (!any_key(keys, true) || !kit::section_header("More settings", -1, false))
+        return;
+    ImGui::BeginDisabled(!can_edit);
+    key_rows(s, id, properties, keys, true);
+    ImGui::EndDisabled();
+}
 void follower_panel(State &s, const path::Follower &f, bool can_edit)
 {
     auto &t = tool();
     const auto &type = type_of(f);
     const auto revision = s.editor.revision();
     const bool car = f.lead >= 0;
-    kit::section_title(car ? "Train car" : type.label.c_str());
+    const auto name = path::value(f.properties, "targetname");
+    kit::section_title(!name.empty() ? name.c_str() : car ? "Train car" : type.label.c_str());
     ImGui::BeginDisabled(!can_edit);
-    if (car)
-        key_rows(s, f.id, f.properties, type.car_keys);
-    else if (!type.untested.empty())
+    if (!car && !type.untested.empty())
         tk::hint(type.untested.c_str());
-    else
+    else if (!car)
     {
+        // Without its path it stands still, so that comes first.
+        if (type.node >= 0 && f.first.empty() && t.mode == Mode::None)
+        {
+            tk::hint(type.path_optional ? "It has no path, so it stays where it is." : "It has no path yet, so it does not move.");
+            if (kit::primary_button("Draw path", kit::Icon::Edit, {-FLT_MIN, 0}, can_edit))
+                begin_draw(s, 0, f.id);
+        }
         kind_combo(&type, [&](const path::FollowerType &to) {
             change(s, [&](Document &d) {
                 auto *e = gt::entity(d, f.id);
@@ -687,19 +865,16 @@ void follower_panel(State &s, const path::Follower &f, bool can_edit)
                 return e != nullptr;
             });
         }, type.node);
-        if (s.editor.revision() == revision)
-            key_rows(s, f.id, f.properties, type.keys);
     }
-    if (s.editor.revision() == revision && !car && type.untested.empty())
+    const auto &keys = car ? type.car_keys : type.keys;
+    const bool settings = car || type.untested.empty();
+    if (settings && s.editor.revision() == revision)
+        key_rows(s, f.id, f.properties, keys, false);
+    if (s.editor.revision() == revision && !car && type.untested.empty() && type.children == "cars")
     {
-        if (type.node >= 0 && f.first.empty() && ImGui::Button("Draw path", {-FLT_MIN, 0}))
-            begin_draw(s, 0, f.id);
-        if (type.children == "cars")
-        {
-            if (ImGui::Button("Add car", {-FLT_MIN, 0}))
-                add_car(s, f.id);
-            tk::tip("Adds a car behind the last one with the same model");
-        }
+        if (kit::secondary_button("Add car", kit::Icon::Plus, {-FLT_MIN, 0}, can_edit))
+            add_car(s, f.id);
+        tk::tip("Adds a car behind the last one with the same model");
     }
     ImGui::EndDisabled();
     // Any change above replaces the graph f lives in on the next frame.
@@ -710,6 +885,16 @@ void follower_panel(State &s, const path::Follower &f, bool can_edit)
     playback(lead, plan);
     issue_rows(s, plan);
     gt::links_list(s, f.id, can_edit);
+    if (settings && s.editor.revision() == revision)
+        rare_rows(s, f.id, f.properties, keys, can_edit);
+}
+// The first node of the path this one is on.
+int path_start(const path::PathGraph &g, int node)
+{
+    std::set<int> seen{node};
+    while (!g.nodes[std::size_t(node)].previous.empty() && seen.insert(g.nodes[std::size_t(node)].previous.front()).second)
+        node = g.nodes[std::size_t(node)].previous.front();
+    return node;
 }
 void node_panel(State &s, int index, bool can_edit)
 {
@@ -725,61 +910,29 @@ void node_panel(State &s, int index, bool can_edit)
         for (const auto &f : path::catalog().followers)
             if (f.node == n.type && (!type || f.runtime == "stock"))
                 type = &f;
+    const bool idle = t.mode == Mode::None && type && type->untested.empty();
+    if (idle && on < 0)
+    {
+        kit::section_title("3. Put it on the path");
+        tk::hint("Nothing follows this path yet.");
+        const auto *kind = picked_kind();
+        if (!kind || kind->node != n.type)
+            kind = type;
+        ImGui::BeginDisabled(!can_edit);
+        kind_blocks("follow", kind, true, n.type);
+        if (const auto *now = path::catalog().follower(t.kind); now && now->node == n.type)
+            kind = now;
+        // The node is selected; the new follower must not try to carry it.
+        if (kit::primary_button(("Add " + kind->label).c_str(), kit::Icon::Plus, {-FLT_MIN, 0}, can_edit))
+            make_follower(s, *kind, g.nodes[std::size_t(path_start(g, index))].id);
+        ImGui::EndDisabled();
+        if (stale())
+            return;
+    }
     kit::section_title(node_caption(n).c_str());
     ImGui::BeginDisabled(!can_edit);
     if (type)
-        key_rows(s, n.id, n.properties, type->node_keys);
-    if (!stale() && type && type->untested.empty())
-    {
-        const bool replaces = info.first_link_only && !n.next.empty();
-        if (!replaces && ImGui::Button(n.next.empty() ? "Continue from here" : "Add a branch", {-FLT_MIN, 0}))
-            begin_draw(s, n.id, 0);
-        if (n.next.empty())
-        {
-            int first = index;
-            std::set<int> seen{index};
-            while (!g.nodes[std::size_t(first)].previous.empty() &&
-                   seen.insert(g.nodes[std::size_t(first)].previous.front()).second)
-                first = g.nodes[std::size_t(first)].previous.front();
-            if (first != index)
-            {
-                if (ImGui::Button("Close the loop", {-FLT_MIN, 0}))
-                {
-                    const auto a = n.id, b = g.nodes[std::size_t(first)].id;
-                    change(s, [&](Document &d) {
-                        link_nodes(d, a, b);
-                        return true;
-                    });
-                }
-                tk::tip("Links this node to the first one");
-            }
-        }
-        if (!stale() && ImGui::Button("Insert a node", {-FLT_MIN, 0}))
-        {
-            t.mode = Mode::Insert;
-            s.status = "Click a path where the new node goes. Esc cancels.";
-        }
-        if (!stale() && (!n.next.empty() || !n.previous.empty()) && ImGui::Button("Reverse path", {-FLT_MIN, 0}))
-            reverse_path(s, index);
-        if (!stale() && on < 0)
-        {
-            tk::hint("Nothing follows this path yet");
-            const auto *kind = picked_kind();
-            if (!kind || kind->node != n.type)
-                kind = type;
-            kind_combo(kind, [&](const path::FollowerType &f) { t.kind = f.id; }, n.type);
-            if (ImGui::Button(("Add " + kind->label).c_str(), {-FLT_MIN, 0}))
-            {
-                int first = index;
-                std::set<int> seen{index};
-                while (!g.nodes[std::size_t(first)].previous.empty() &&
-                       seen.insert(g.nodes[std::size_t(first)].previous.front()).second)
-                    first = g.nodes[std::size_t(first)].previous.front();
-                // The node is selected; the new follower must not try to carry it.
-                make_follower(s, *kind, g.nodes[std::size_t(first)].id);
-            }
-        }
-    }
+        key_rows(s, n.id, n.properties, type->node_keys, false);
     ImGui::EndDisabled();
     if (stale())
         return;
@@ -800,17 +953,109 @@ void node_panel(State &s, int index, bool can_edit)
         }
         tk::tip("Only for the playback. The game picks a branch at random unless a node names the mover.");
     }
+    if (idle)
+    {
+        kit::section_title("Change the path");
+        const bool replaces = info.first_link_only && !n.next.empty();
+        if (!replaces && kit::secondary_button(n.next.empty() ? "Continue from here" : "Add a branch", kit::Icon::Plus,
+                                               {-FLT_MIN, 0}, can_edit))
+            begin_draw(s, n.id, 0);
+        if (kit::secondary_button("Insert a node", kit::Icon::Target, {-FLT_MIN, 0}, can_edit))
+        {
+            t.mode = Mode::Insert;
+            s.status = "Click a path where the new node goes. Esc cancels.";
+        }
+        if (const int first = path_start(g, index); n.next.empty() && first != index)
+        {
+            if (kit::secondary_button("Close the loop", kit::Icon::Link, {-FLT_MIN, 0}, can_edit))
+            {
+                const auto a = n.id, b = g.nodes[std::size_t(first)].id;
+                change(s, [&](Document &d) {
+                    link_nodes(d, a, b);
+                    return true;
+                });
+            }
+            tk::tip("Links this node to the first one");
+        }
+        if (!stale() && (!n.next.empty() || !n.previous.empty()) &&
+            kit::secondary_button("Reverse path", kit::Icon::Refresh, {-FLT_MIN, 0}, can_edit))
+            reverse_path(s, index);
+        if (stale())
+            return;
+    }
     if (on >= 0)
     {
         const auto id = g.followers[std::size_t(leader(g, on))].id;
         const auto &plan = plan_of(id);
+        playback(id, plan);
         for (const auto &a : plan.arrivals)
             if (a.node == index && plan.playable)
                 tk::hint(("Reached after " + seconds(a.time)).c_str());
-        playback(id, plan);
         issue_rows(s, plan);
     }
     gt::links_list(s, n.id, can_edit);
+    if (type && !stale())
+        rare_rows(s, n.id, n.properties, type->node_keys, can_edit);
+}
+// Drawing: what the mouse does in the viewport, and how to end it.
+void drawing_step(State &s)
+{
+    auto &t = tool();
+    const bool draw = t.mode == Mode::Draw;
+    kit::section_title(draw ? "2. Draw the path" : "Insert a node");
+    kit::hint_box(draw ? "Click in the viewport to add a node. Click a node that is already there to join it. Esc finishes."
+                       : "Click a path in the viewport where the new node goes. Esc cancels.",
+                  kit::Tone::Accent, kit::Icon::Target);
+    if (kit::primary_button(draw ? "Finish path" : "Cancel", draw ? kit::Icon::Check : kit::Icon::Close, {-FLT_MIN, 0}))
+    {
+        t.mode = Mode::None;
+        s.status.clear();
+    }
+    if (draw)
+        tk::toggle("Keep the height of the last node", t.keep_height, "New nodes stay level instead of landing on the ground");
+}
+// Nothing of a path is selected: pick a kind, then draw or place it.
+void start_steps(State &s, bool can_edit)
+{
+    auto &t = tool();
+    ImGui::BeginDisabled(!can_edit);
+    const auto *kind = picked_kind();
+    kit::section_title("1. What follows the path");
+    kind_blocks("moving", kind, true);
+    kit::section_title("Or what moves without a path");
+    kind_blocks("standing", kind, false);
+    kind = picked_kind(); // a click above changed it
+    if (kind)
+    {
+        bool fixed = false;
+        const bool chosen = (!selected_entities(s, fixed).empty() || fixed) && !kind->bodiless;
+        const bool draws = kind->node >= 0;
+        kit::section_title(draws ? "2. Draw the path" : "2. Put it in the map");
+        if (chosen)
+            tk::hint(("The selected objects become the " + rsr::lower(kind->label) + " or are carried by it.").c_str());
+        else if (draws)
+            tk::hint("Click Draw path, then click in the viewport for each node. Esc finishes.");
+        const auto place = [&](bool main) {
+            const auto label = chosen ? std::string("Make the selection move") : "Add " + kind->label;
+            if (main ? kit::primary_button(label.c_str(), kit::Icon::Plus, {-FLT_MIN, 0}, can_edit)
+                     : kit::secondary_button(label.c_str(), kit::Icon::Plus, {-FLT_MIN, 0}, can_edit))
+                make_follower(s, *kind, 0);
+            tk::tip(chosen ? "The selected objects become the mover or are carried by it" : "Placed in front of the camera");
+        };
+        if (!draws || chosen)
+            place(true);
+        if (draws)
+        {
+            if (chosen ? kit::secondary_button("Draw path", kit::Icon::Edit, {-FLT_MIN, 0}, can_edit)
+                       : kit::primary_button("Draw path", kit::Icon::Edit, {-FLT_MIN, 0}, can_edit))
+                begin_draw(s, 0, 0);
+            tk::toggle("Keep the height of the last node", t.keep_height,
+                       "New nodes stay level instead of landing on the ground");
+            if (!chosen && kind->path_optional)
+                place(false);
+        }
+    }
+    ImGui::EndDisabled();
 }
 void panel(State &s, bool can_edit)
 {
@@ -823,32 +1068,22 @@ void panel(State &s, bool can_edit)
         tk::hint("path-followers.json is missing next to the program, so paths cannot be edited");
         return;
     }
-    tk::hint("Draw a path, then give it something that follows it");
     const auto id = gt::selected_entity(s);
     const int follower = id ? t.graph.follower(id) : -1, node = id ? t.graph.node(id) : -1;
-    ImGui::BeginDisabled(!can_edit);
-    if (follower < 0 && node < 0)
+    if (t.mode != Mode::None)
+        drawing_step(s);
+    else if (follower < 0 && node < 0)
+        start_steps(s, can_edit);
+    else
     {
-        const auto *kind = picked_kind();
-        kind_combo(kind, [&](const path::FollowerType &f) { t.kind = f.id; }, -1);
-        bool fixed = false;
-        const bool chosen = (!selected_entities(s, fixed).empty() || fixed) && !(kind && kind->bodiless);
-        if (kind && (chosen || kind->node < 0 || kind->path_optional))
+        if (kit::secondary_button("New path", kit::Icon::Plus, {-FLT_MIN, 0}, can_edit))
         {
-            if (ImGui::Button(chosen ? "Make the selection move" : ("Add " + kind->label).c_str(), {-FLT_MIN, 0}))
-                make_follower(s, *kind, 0);
-            tk::tip(chosen ? "The selected objects become the mover or are carried by it" : "Placed in front of the camera");
+            s.editor.clear_selection();
+            selection_changed(s);
+            return;
         }
-        if (kind && kind->node >= 0 && t.mode == Mode::None && ImGui::Button("Draw path", {-FLT_MIN, 0}))
-            begin_draw(s, 0, 0);
+        tk::tip("Start another path. What is selected stays as it is.");
     }
-    if (t.mode != Mode::None && ImGui::Button(t.mode == Mode::Draw ? "Finish path" : "Cancel", {-FLT_MIN, 0}))
-    {
-        t.mode = Mode::None;
-        s.status.clear();
-    }
-    tk::toggle("Keep the height of the last node", t.keep_height, "New nodes stay level instead of landing on the ground");
-    ImGui::EndDisabled();
     // An edit above leaves the graph 1 revision behind; the next frame shows the new state.
     if (t.revision != s.editor.revision())
         return;
@@ -856,6 +1091,14 @@ void panel(State &s, bool can_edit)
         follower_panel(s, t.graph.followers[std::size_t(follower)], can_edit);
     else if (node >= 0)
         node_panel(s, node, can_edit);
+    if (t.revision != s.editor.revision())
+        return;
+    const int on = follower >= 0 ? leader(t.graph, follower) : -1;
+    const auto shown = on >= 0 ? t.graph.followers[std::size_t(on)].id : ObjectId{};
+    const int path = node >= 0 ? t.component[std::size_t(node)] : -1;
+    list_rows(s, "Paths in this map", t.rows,
+              [&](const ListRow &row) { return shown ? row.id == shown : path >= 0 && row.path == path; },
+              "None yet. Follow the steps above to make the first one.");
 }
 
 // ------------------------------------------------------------------ viewport

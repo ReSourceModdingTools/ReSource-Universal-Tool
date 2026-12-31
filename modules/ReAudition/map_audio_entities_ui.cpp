@@ -25,7 +25,13 @@ struct AudioCache
 {
     const Editor *editor{};
     std::uint64_t revision{~std::uint64_t{0}};
-    std::vector<std::pair<ObjectId, std::string>> audio, volumes, targets;
+    std::vector<std::pair<ObjectId, std::string>> volumes, targets;
+    struct Row
+    {
+        ObjectId id;
+        std::string name, sound; // sound: the event it plays, when it has one
+    };
+    std::vector<Row> audio;
     std::vector<audio_zones::Definition> soundscapes; // defined in this map
     std::unordered_map<std::uint64_t, int> used;      // entities that play each event, by sound id
 };
@@ -58,17 +64,22 @@ const AudioCache &audio_cache(const Editor &editor)
         if (const auto *spec = find_audio_entity(cls))
         {
             std::set<std::uint64_t> heard;
+            std::string sound;
             for (const auto &key : spec->event_keys)
                 if (const auto event = e.property(key); !event.empty())
-                    heard.insert(point_audio::sound_id(key == audio_client_event_key(cls)
-                                                           ? point_audio::client_name(event)
-                                                           : std::string_view(event)));
+                {
+                    const auto name = key == audio_client_event_key(cls) ? point_audio::client_name(event)
+                                                                         : std::string_view(event);
+                    heard.insert(point_audio::sound_id(name));
+                    if (sound.empty())
+                        sound = name;
+                }
             for (const auto id : heard)
                 ++c.used[id];
             auto label = e.property("targetname");
             if (label.empty())
                 label = cls;
-            c.audio.emplace_back(e.id, std::move(label));
+            c.audio.push_back({e.id, std::move(label), std::move(sound)});
         }
         if (audio_role_is(cls, AudioRole::Volume))
         {
@@ -83,9 +94,8 @@ const AudioCache &audio_cache(const Editor &editor)
 bool xyz(const char *label, Vec3 &v)
 {
     double a[] = {v.x, v.y, v.z};
-    ImGui::TextUnformatted(label);
-    ImGui::SetNextItemWidth(-1);
-    if (!ImGui::InputScalarN((std::string("##") + label).c_str(), ImGuiDataType_Double, a, 3, nullptr, nullptr, "%.3f"))
+    rsr::ui::prop_label(label);
+    if (!ImGui::InputScalarN((std::string("##") + label).c_str(), ImGuiDataType_Double, a, 3, nullptr, nullptr, "%.6g"))
         return false;
     v = {a[0], a[1], a[2]};
     return true;
@@ -150,34 +160,54 @@ void poll_catalog(MapAudioPanelState &s)
     }
 }
 #include "map_audio_pickers.inl"
-// The key a pick in the sound list fills; empty when the class plays no event of its own.
-std::string event_target(const MapAudioPanelState &s)
+// The field the open list of sounds, environments or soundscapes fills; null when no list is open.
+const AudioField *browsed_field(const MapAudioPanelState &s)
 {
-    std::string first;
-    if (const auto *spec = find_audio_entity(s.draft.classname))
+    if (const auto *spec = find_audio_entity(s.draft.classname); spec && !s.browse_key.empty())
         for (const auto &f : spec->fields)
-            if (f.kind == AudioFieldKind::Event)
-            {
-                std::string key(audio_field_key(s.draft, f));
-                if (key == s.browse_key)
-                    return key;
-                if (first.empty())
-                    first = std::move(key);
-            }
-    return first;
+            if (audio_field_key(s.draft, f) == s.browse_key)
+                return &f;
+    return nullptr;
+}
+// The class has a field of this name; keys kept from other games have none, and no list.
+bool browse_opens(const MapAudioPanelState &s, std::string_view key)
+{
+    const auto *spec = find_audio_entity(s.draft.classname);
+    return spec && std::any_of(spec->fields.begin(), spec->fields.end(),
+                               [&](const auto &f) { return audio_field_key(s.draft, f) == key; });
+}
+bool browsable(const AudioField &f)
+{
+    return f.kind == AudioFieldKind::Event || !f.source.empty();
+}
+// The sound a soundscape of this map or of the game stands for: its loop event.
+std::string soundscape_loop(const MapAudioPanelState &s, const Editor &editor, std::string_view name)
+{
+    for (const auto &d : audio_cache(editor).soundscapes)
+        if (lower(d.name) == lower(std::string(name)) && !d.loop.empty())
+            return d.loop;
+    const auto *d = s.library.soundscape(name);
+    return d ? d->loop : std::string();
+}
+void browse(MapAudioPanelState &s, std::string_view key)
+{
+    s.browse_key = key;
+    s.browse_filter.clear();
+    s.browse_top = true;
 }
 // A missing key stays absent until edited, including legacy event aliases.
 void edit_field(MapAudioPanelState &s, const AudioField &f, const Editor *editor = nullptr,
                 std::span<const std::string_view> choices = {})
 {
-    auto key = audio_field_key(s.draft, f);
+    namespace kit = rsr::ui;
+    const std::string key(audio_field_key(s.draft, f));
     auto &props = s.draft.properties;
     auto it = std::find_if(props.begin(), props.end(), [&](const auto &kv) { return kv.first == key; });
     std::string v = it == props.end() ? std::string(f.initial) : it->second;
-    ImGui::PushID(f.key.data());
-    ImGui::TextUnformatted(f.label.data());
-    ImGui::SetNextItemWidth(-1);
+    ImGui::PushID(f.key.data(), f.key.data() + f.key.size());
+    kit::prop_label(std::string(f.label).c_str());
     bool changed = false;
+    const float side = kit::met().icon_button + ImGui::GetStyle().ItemSpacing.x;
     if (!choices.empty())
     {
         if (ImGui::BeginCombo("##choice", v.empty() ? "Engine default" : v.c_str()))
@@ -203,68 +233,83 @@ void edit_field(MapAudioPanelState &s, const AudioField &f, const Editor *editor
             changed = true;
         }
     }
+    else if (editor && f.kind == AudioFieldKind::Target)
+    {
+        // Typed, or picked from the names in the map with the arrow of the same row.
+        ImGui::SetNextItemWidth(-(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x));
+        changed = ImGui::InputText("##value", &v);
+        ImGui::SameLine(0, ImGui::GetStyle().ItemInnerSpacing.x);
+        if (ImGui::BeginCombo("##targets", "", ImGuiComboFlags_NoPreview | ImGuiComboFlags_PopupAlignLeft))
+        {
+            const auto &targets = audio_cache(*editor).targets;
+            if (targets.empty())
+                ImGui::TextDisabled("Nothing in this map has a name yet");
+            for (const auto &[id, name] : targets)
+                if (ImGui::Selectable((name + "##" + std::to_string(id)).c_str(), v == name))
+                {
+                    v = name;
+                    changed = true;
+                }
+            ImGui::EndCombo();
+        }
+    }
+    else if (editor && browsable(f) && browse_opens(s, key))
+    {
+        const bool event = f.kind == AudioFieldKind::Event, sound = event || f.source == "soundscape";
+        ImGui::SetNextItemWidth(-side * (sound ? 2 : 1));
+        changed = ImGui::InputText("##value", &v);
+        ImGui::SameLine();
+        if (kit::icon_button("##browse", kit::Icon::Search, "Choose from the game's list"))
+            browse(s, key);
+        if (sound)
+        {
+            ImGui::SameLine();
+            if (event)
+                play_button(s, v, key == audio_client_event_key(s.draft.classname));
+            else
+                play_button(s, soundscape_loop(s, *editor, v));
+        }
+    }
     else
         changed = ImGui::InputText("##value", &v);
-    if (editor && f.kind == AudioFieldKind::Target && ImGui::BeginCombo("##targets", "Choose named entity"))
-    {
-        for (const auto &[id, name] : audio_cache(*editor).targets)
-        {
-            if (ImGui::Selectable((name + "##" + std::to_string(id)).c_str(), v == name))
-            {
-                v = name;
-                changed = true;
-            }
-        }
-        ImGui::EndCombo();
-    }
     if (changed)
     {
         value(s.draft, key) = v;
         s.dirty = true;
     }
     note(f.note);
-    if (editor && !f.source.empty())
+    // The client copies these names of an emitter and of a volume into 64 bytes.
+    const bool copied = key == audio_client_event_key(s.draft.classname) ||
+                        (audio_role_is(s.draft.classname, AudioRole::Volume) &&
+                         (browsable(f) || f.kind == AudioFieldKind::Target || key == "targetname"));
+    if (copied && v.size() > 63)
+        note("The game reads only the first 63 characters of this name.");
+    ImGui::PopID();
+}
+// The chosen sound as in the list: play button, waveform, whether it loops. A click opens the list.
+void chosen_sound(MapAudioPanelState &s, const AudioField &f, const Editor &editor)
+{
+    namespace kit = rsr::ui;
+    const std::string key(audio_field_key(s.draft, f)), v = value_or_empty(s.draft, key);
+    ImGui::PushID(f.key.data(), f.key.data() + f.key.size());
+    kit::section_title("Sound");
+    if (!v.empty())
     {
-        const bool browsing = s.browse_key == key;
-        const bool rooms = f.source == "environment";
-        if (rsr::ui::secondary_button(rooms ? "Choose environment" : "Choose soundscape", rsr::ui::Icon::Search,
-                                      {-FLT_MIN, 0}))
-        {
-            s.browse_key = browsing ? std::string() : std::string(key);
-            s.browse_filter.clear();
-        }
-        const auto &project = audio_cache(*editor).soundscapes;
-        if (std::string chosen; s.browse_key == key && source_browser(s, f.source, v, project, chosen))
-        {
-            v = value(s.draft, key) = chosen;
-            s.dirty = true;
-            s.browse_key.clear();
-        }
-        source_facts(s, f.source, v, project);
+        const std::string event(key == audio_client_event_key(s.draft.classname) ? point_audio::client_name(v)
+                                                                                 : std::string_view(v));
+        const auto &used = audio_cache(editor).used;
+        const auto at = used.find(point_audio::sound_id(event));
+        if (sound_card(s, v, event, at == used.end() ? 0 : at->second, true, ImGui::GetContentRegionAvail().x,
+                       sound_card_height()))
+            browse(s, key);
+        point_transport(s);
+        if (!audio_event_playback(s, event) && !s.catalog.names.empty() && !s.catalog_job.valid() &&
+            !s.catalog.index.matches.contains(point_audio::sound_id(event)))
+            note("This event is not in the installed sound banks.");
     }
-    if (f.kind == AudioFieldKind::Event)
-    {
-        play_button(s, v, key == audio_client_event_key(s.draft.classname));
-        // The sound list at the bottom of the panel fills 1 key: the first, or the one chosen here.
-        if (const auto *spec = find_audio_entity(s.draft.classname);
-            spec && std::count_if(spec->fields.begin(), spec->fields.end(),
-                                  [](const auto &x) { return x.kind == AudioFieldKind::Event; }) > 1)
-        {
-            ImGui::SameLine();
-            if (rsr::ui::icon_button("##browse", rsr::ui::Icon::Search, "Fill this one from the sound list below",
-                                     event_target(s) == key))
-                s.browse_key = key;
-        }
-        if (key == audio_client_event_key(s.draft.classname) && v.size() > 63)
-        {
-            ImGui::SameLine();
-            rsr::ui::status_dot(rsr::ui::Tone::Warn);
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("The game reads only the first 63 characters of this name.");
-        }
-        event_facts(s, key == audio_client_event_key(s.draft.classname) ? point_audio::client_name(v)
-                                                                        : std::string_view(v));
-    }
+    if (kit::secondary_button(v.empty() ? "Choose a sound" : "Choose another sound", kit::Icon::Search, {-FLT_MIN, 0}))
+        browse(s, key);
+    note(f.note);
     ImGui::PopID();
 }
 #include "map_audio_point_ui.inl"
@@ -281,14 +326,146 @@ void inspect(Editor &editor, MapAudioPanelState &s)
     if (inspect_audio_entity(editor.document(), id, d, e))
     {
         s.profile = nullptr;
+        s.browse_key.clear();
+        s.browse_top = true;
         s.draft = std::move(d);
         s.inspected = id;
         s.revision = editor.revision();
         s.dirty = false;
-        s.status = "Loaded audio entity.";
+        s.status.clear();
     }
     else
         s.status = e;
+}
+// Key of the sound the kind cannot do without and does not have yet; empty when nothing is missing.
+std::string missing_choice(const MapAudioPanelState &s)
+{
+    const auto *spec = find_audio_entity(s.draft.classname);
+    if (!spec || spec->require_any.empty() ||
+        std::any_of(spec->require_any.begin(), spec->require_any.end(),
+                    [&](auto key) { return !value_or_empty(s.draft, key).empty(); }))
+        return {};
+    return std::string(spec->require_any.front());
+}
+// The list of what a field can hold, with a play button beside everything that can be heard.
+bool choose_list(const Editor &editor, MapAudioPanelState &s, const AudioField &f, std::string &chosen)
+{
+    namespace kit = rsr::ui;
+    const bool sound = f.kind == AudioFieldKind::Event, rooms = f.source == "environment";
+    const auto current = value_or_empty(s.draft, s.browse_key);
+    kit::section_title(sound ? "Choose a sound" : rooms ? "Choose an environment" : "Choose a soundscape");
+    const bool back = kit::secondary_button("Back to the settings", kit::Icon::ChevronLeft, {-FLT_MIN, 0});
+    if (!rooms)
+        point_transport(s);
+    note(s.status);
+    const bool picked = sound ? event_browser(s, audio_cache(editor).used, current, chosen)
+                              : source_browser(s, f.source, current, audio_cache(editor).soundscapes, chosen);
+    if (back)
+    {
+        s.browse_key.clear();
+        s.browse_top = true;
+        return false;
+    }
+    return picked;
+}
+void bank_file(MapAudioPanelState &s)
+{
+    namespace kit = rsr::ui;
+    const auto *spec = find_audio_entity(s.draft.classname);
+    note("Opens 1 Miles bank, plays its events and gives one to the sound being set up.");
+    {
+            ImGui::SetNextItemWidth(-1);
+            ImGui::InputTextWithHint("##audio-bank", "Path to a .mbnk file", &s.bank_path);
+            ImGui::BeginDisabled(s.bank_job.valid() || s.preview_job.valid());
+            if (kit::secondary_button("Load bank", kit::Icon::Folder, {-FLT_MIN, 0}))
+            {
+                auto path = path_utf8(s.bank_path);
+                s.bank_job = std::async(std::launch::async,
+                                        [path] { return std::make_shared<Package>(open_audio_package(path)); });
+            }
+            ImGui::EndDisabled();
+            ImGui::SetNextItemWidth(-1);
+            ImGui::InputTextWithHint("##filter-events", "Filter events", &s.event_filter);
+            if (s.bank && ImGui::BeginListBox("##audio-events", {-1, ImGui::GetFrameHeightWithSpacing() * 6}))
+            {
+                ImGuiListClipper clip;
+                std::vector<std::size_t> rows;
+                for (auto i : s.event_indices)
+                    if (s.event_filter.empty() ||
+                        lower(s.bank->assets[i].name).find(lower(s.event_filter)) != std::string::npos)
+                        rows.push_back(i);
+                clip.Begin(int(rows.size()));
+                while (clip.Step())
+                    for (int r = clip.DisplayStart; r < clip.DisplayEnd; ++r)
+                    {
+                        auto i = rows[std::size_t(r)];
+                        if (ImGui::Selectable((s.bank->assets[i].name + "##" + std::to_string(i)).c_str(),
+                                              s.event_index == i))
+                            s.event_index = i;
+                    }
+                ImGui::EndListBox();
+            }
+            bool selected = s.bank && s.event_index < s.bank->assets.size();
+            kit::prop_label("Variant seed");
+            ImGui::InputScalar("##variant-seed", ImGuiDataType_U32, &s.variant_seed);
+            ImGui::BeginDisabled(!selected || s.preview_job.valid() || s.bank_job.valid());
+            if (kit::secondary_button("Play the selected event", kit::Icon::Play, {-FLT_MIN, 0}))
+                preview(s, s.event_index);
+            ImGui::EndDisabled();
+            if (spec)
+                for (const auto &field : spec->fields)
+                    if (field.kind == AudioFieldKind::Event)
+                    {
+                        auto key = audio_field_key(s.draft, field);
+                        ImGui::BeginDisabled(!selected);
+                        if (kit::secondary_button("Use for the sound being set up", kit::Icon::Check, {-FLT_MIN, 0}))
+                        {
+                            s.whole_map = false;
+                            s.browse_top = true;
+                            value(s.draft, key) = s.bank->assets[s.event_index].name;
+                            s.dirty = true;
+                        }
+                        ImGui::EndDisabled();
+                    }
+    }
+}
+// What belongs to the map and not to 1 sound.
+void whole_map(Editor &editor, MapAudioPanelState &s, bool can_edit, MapAudioAction &action)
+{
+    namespace kit = rsr::ui;
+    point_transport(s);
+    note(s.status);
+    // A copy: a pick below can change the map.
+    const auto rows = audio_cache(editor).audio;
+    if (kit::section_header("Sounds in this map", int(rows.size()), true))
+    {
+        if (rows.empty())
+            note("None yet");
+        const int row = pick_rows(
+            s, rows.size(), true,
+            [&](std::size_t i) {
+                return std::tuple(rows[i].name, rows[i].sound,
+                                  std::string(repeat_text(audio_event_playback(s, rows[i].sound))),
+                                  s.inspected == rows[i].id);
+            },
+            [&](std::size_t i) {
+                if (!rows[i].sound.empty())
+                    note(rows[i].sound);
+            });
+        if (row >= 0)
+        {
+            s.dirty = false;
+            editor.select(rows[std::size_t(row)].id);
+            action = MapAudioAction::Selected;
+            inspect(editor, s);
+            s.placing = s.whole_map = false;
+        }
+    }
+    if (draw_audio_zones(editor, s, can_edit))
+        action = MapAudioAction::Changed;
+    point_references(editor, s);
+    if (kit::section_header("Sound bank file", -1, false))
+        bank_file(s);
 }
 }
 const MilesEventPlayback *audio_event_playback(const MapAudioPanelState &s, std::string_view event)
@@ -445,7 +622,7 @@ MapAudioAction draw_map_audio_panel(Editor &editor, MapAudioPanelState &s, Vec3 
             s.status = e.what();
         }
     }
-    point_transport(s);
+    poll_waves(s);
     // Follow the selection: a selected audio entity opens here for editing.
     if (editor.selection().size() == 1 && editor.selection().front() != s.inspected && !s.dirty)
     {
@@ -454,7 +631,7 @@ MapAudioAction draw_map_audio_panel(Editor &editor, MapAudioPanelState &s, Vec3 
         if (inspect_audio_entity(editor.document(), editor.selection().front(), probe, error))
         {
             inspect(editor, s);
-            s.placing = false;
+            s.placing = s.whole_map = false;
         }
     }
     if (s.inspected &&
@@ -473,6 +650,42 @@ MapAudioAction draw_map_audio_panel(Editor &editor, MapAudioPanelState &s, Vec3 
             action = MapAudioAction::Selected;
         }
     };
+    if (std::exchange(s.browse_top, false))
+        ImGui::SetScrollY(0);
+    if (!browsed_field(s))
+    {
+        const char *const tabs[] = {"Sound", "Whole map"};
+        int tab = s.whole_map;
+        if (kit::segmented("##audio-tab", &tab, tabs, 2, nullptr, nullptr, ImGui::GetContentRegionAvail().x))
+            s.whole_map = tab == 1;
+    }
+    if (s.whole_map)
+    {
+        whole_map(editor, s, can_edit, action);
+        ImGui::PopID();
+        return action;
+    }
+    if (const auto *field = browsed_field(s))
+    {
+        // The list takes the whole panel, so it is never below the settings.
+        std::string chosen;
+        if (choose_list(editor, s, *field, chosen) && can_edit)
+        {
+            value(s.draft, s.browse_key) = chosen;
+            s.browse_key.clear();
+            s.browse_top = true;
+            if (s.inspected)
+                s.dirty = true; // Apply changes writes it to the selected entity
+            else if (field->kind == AudioFieldKind::Event || missing_choice(s).empty())
+            {
+                if (value_or_empty(s.draft, "targetname").empty())
+                    value(s.draft, "targetname") = "audio_" + std::to_string(editor.document().next_id);
+                arm();
+            }
+        }
+        ImGui::PopID();
+        return action;
+    }
     // Type tiles: picking a type arms placement at once. Point classes follow the cursor as the editor's shared
     // hologram (the host takes the armed draft); volume classes are drawn as a box in the viewport. Picking the
     // type of the entity being edited places another one with its settings.
@@ -511,10 +724,22 @@ MapAudioAction draw_map_audio_panel(Editor &editor, MapAudioPanelState &s, Vec3 
     }
     ImGui::EndDisabled();
     spec = find_audio_entity(s.draft.classname);
-    ImGui::TextDisabled("%s", s.inspected            ? "Editing the selected entity. Drag its handles in the viewport."
-                              : s.placing            ? "Drag a box in the viewport. Esc cancels."
-                              : spec && spec->volume ? "Pick a type or a sound, then drag a box in the viewport."
-                                                     : "Pick a type or a sound, then click in the viewport.");
+    // A kind that needs a sound starts with the choice of the sound; there is nothing to place before that.
+    if (s.placing && !s.inspected)
+        if (const auto key = missing_choice(s); !key.empty())
+        {
+            s.placing = false;
+            s.browse_key = key;
+            if (browsed_field(s))
+                browse(s, key);
+            else
+                s.browse_key.clear();
+        }
+    if (spec)
+    {
+        kit::section_title(std::string(spec->label).c_str());
+        note(s.inspected ? "Editing the selected entity. Drag its handles in the viewport." : spec->description);
+    }
     if (spec && !spec->note.empty())
     {
         kit::hint_box(std::string(spec->note).c_str(), kit::Tone::Warn, kit::Icon::Info);
@@ -526,12 +751,8 @@ MapAudioAction draw_map_audio_panel(Editor &editor, MapAudioPanelState &s, Vec3 
                 std::string name;
                 for (const auto &[key, text] : s.draft.properties)
                     if (key == f.key)
-                        name = lower(text);
-                for (const auto &d : audio_cache(editor).soundscapes)
-                    if (lower(d.name) == name)
-                        loop = d.loop;
-                if (const auto *d = s.library.soundscape(name); d && loop.empty())
-                    loop = d->loop;
+                        name = text;
+                loop = soundscape_loop(s, editor, name);
             }
         const auto *zone = audio_role_class(AudioRole::Volume);
         if (kit::secondary_button("Draw a volume with this sound", kit::Icon::Plus, {-FLT_MIN, 0},
@@ -549,10 +770,42 @@ MapAudioAction draw_map_audio_panel(Editor &editor, MapAudioPanelState &s, Vec3 
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && loop.empty())
             ImGui::SetTooltip("Choose a soundscape that has a loop event first");
     }
-    edit_field(s, {"targetname", "Name", "", AudioFieldKind::Text});
+    const auto fields = spec ? spec->fields : std::span<const AudioField>{};
+    // The settings that matter for this kind, or for the use picked below; the others are in the last fold.
+    const auto main_field = [&](const AudioField &f) {
+        return s.profile
+                   ? std::find(s.profile->focus.begin(), s.profile->focus.end(), f.key) != s.profile->focus.end()
+                   : !f.more;
+    };
+    const auto linked = [&](const AudioField &f) {
+        return s.draft.linked_volume && f.key == audio_keys().floor_link;
+    };
+    if (spec && spec->volume)
+    {
+        kit::prop_label("Used for");
+        if (ImGui::BeginCombo("##audio-profile", s.profile ? s.profile->label.data() : "Any use"))
+        {
+            if (ImGui::Selectable("Any use", !s.profile))
+                s.profile = nullptr;
+            for (const auto &p : audio_profiles())
+                if (p.classname == spec->classname && ImGui::Selectable(p.label.data(), s.profile == &p))
+                    s.profile = &p;
+            ImGui::EndCombo();
+        }
+        if (s.profile)
+            note(s.profile->help);
+    }
+    // 1. What is heard.
+    for (const auto &f : fields)
+        if (f.kind == AudioFieldKind::Event && main_field(f))
+            chosen_sound(s, f, editor);
+    if (audio_role_is(s.draft.classname, AudioRole::Emitter))
+        client_sound(s);
+    // 2. The few settings of the kind.
+    kit::section_title("Settings");
     if (audio_role_is(s.draft.classname, AudioRole::Floor))
     {
-        ImGui::TextUnformatted("Linked soundscape volume");
+        kit::prop_label("Volume");
         std::string caption = "Choose a volume...";
         const auto &cache = audio_cache(editor);
         if (s.draft.linked_volume)
@@ -565,13 +818,12 @@ MapAudioAction draw_map_audio_panel(Editor &editor, MapAudioPanelState &s, Vec3 
                     break;
                 }
         }
-        ImGui::SetNextItemWidth(-1);
         if (ImGui::BeginCombo("##floor-volume", caption.c_str()))
         {
             if (ImGui::Selectable("Unlinked", !s.draft.linked_volume))
             {
                 s.draft.linked_volume = 0;
-                value(s.draft, "link_to_guid_0").clear();
+                value(s.draft, audio_keys().floor_link).clear();
                 s.dirty = true;
             }
             for (const auto &[id, name] : cache.volumes)
@@ -584,111 +836,129 @@ MapAudioAction draw_map_audio_panel(Editor &editor, MapAudioPanelState &s, Vec3 
             }
             ImGui::EndCombo();
         }
+        note("The soundscape volume this floor belongs to.");
     }
-    auto engine_field = [](const AudioField &f) {
-        return f.key.find("guid") != std::string_view::npos;
-    };
-    if (spec && spec->volume)
-    {
-        kit::prop_label("Show");
-        if (ImGui::BeginCombo("##audio-profile", s.profile ? s.profile->label.data() : "All properties"))
+    bool any = audio_role_is(s.draft.classname, AudioRole::Floor);
+    for (const auto &f : fields)
+        if (f.kind != AudioFieldKind::Event && main_field(f) && !linked(f))
         {
-            if (ImGui::Selectable("All properties", !s.profile))
-                s.profile = nullptr;
-            for (const auto &p : audio_profiles())
-                if (p.classname == spec->classname && ImGui::Selectable(p.label.data(), s.profile == &p))
-                    s.profile = &p;
-            ImGui::EndCombo();
-        }
-        if (s.profile && ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", s.profile->help.data());
-    }
-    if (spec)
-        for (const auto &f : spec->fields)
-        {
-            if (s.profile &&
-                std::find(s.profile->focus.begin(), s.profile->focus.end(), f.key) == s.profile->focus.end())
-                continue;
-            if (engine_field(f) || (s.draft.linked_volume && f.key == "link_to_guid_0"))
-                continue;
+            any = true;
             edit_field(s, f, &editor);
         }
-    if (audio_role_is(s.draft.classname, AudioRole::Emitter))
-        point_properties(s, &editor);
-    if (kit::section_header(spec && spec->volume ? "Size and flags" : "Position and flags", -1, false))
+    if (!any)
+        note(fields.empty() ? "This kind has no settings of its own." : "This use has no settings besides the sound.");
+    const bool path = audio_role_is(s.draft.classname, AudioRole::Emitter) && has_sound_path(s);
+    if (path)
+        sound_path(s);
+    // 3. Into the map.
+    const auto finish = [&](const char *id) {
+        ImGui::PushID(id);
+        std::string why;
+        const bool valid = validate_audio_entity_draft(s.draft, why);
+        const bool stale = s.inspected && s.revision != editor.revision();
+        if (!valid)
+        {
+            ImGui::PushStyleColor(ImGuiCol_Text, kit::tone_color(kit::Tone::Warn));
+            ImGui::TextWrapped("%s", why.c_str());
+            ImGui::PopStyleColor();
+        }
+        if (s.inspected && s.dirty)
+        {
+            if (kit::primary_button("Apply changes", kit::Icon::Check, {-FLT_MIN, 0}, can_edit && valid && !stale))
+            {
+                if (edit_audio_entity(editor, s.inspected, s.draft, s.revision, why))
+                {
+                    inspect_audio_entity(editor.document(), s.inspected, s.draft, why);
+                    s.revision = editor.revision();
+                    s.dirty = false;
+                    s.status = "Audio entity updated.";
+                    action = MapAudioAction::Changed;
+                }
+                else
+                    s.status = why;
+            }
+            if (stale)
+                note("The map changed since this entity was opened here.");
+            if (kit::secondary_button("Reload from map", kit::Icon::Refresh, {-FLT_MIN, 0}))
+            {
+                s.dirty = false;
+                inspect(editor, s);
+            }
+        }
+        else if (!s.inspected)
+        {
+            if (kit::primary_button("Place in the map", kit::Icon::Plus, {-FLT_MIN, 0}, can_edit && valid))
+            {
+                value(s.draft, "targetname") = "audio_" + std::to_string(editor.document().next_id);
+                arm();
+            }
+            note(s.placing              ? "Drag a box in the viewport. Esc cancels."
+                 : spec && spec->volume ? "Then drag a box in the viewport. Esc cancels."
+                                        : "Then click in the viewport. Esc cancels.");
+        }
+        ImGui::PopID();
+    };
+    finish("finish");
+    note(s.status);
+    // 4. Everything rare, in 1 fold.
+    if (kit::section_header("More settings", -1, false))
     {
+        edit_field(s, {"targetname", "Name", "", AudioFieldKind::Text});
+        for (const auto &f : fields)
+            if (f.kind == AudioFieldKind::Event || (!main_field(f) && !linked(f)))
+            {
+                // Its picture and list are above; here its name can be typed.
+                auto row = f;
+                if (f.kind == AudioFieldKind::Event)
+                    row.label = "Event name";
+                edit_field(s, row, &editor);
+            }
+        for (const auto &f : fields)
+        {
+            const auto text = value_or_empty(s.draft, audio_field_key(s.draft, f));
+            if (text.empty() || !browsable(f))
+                continue;
+            ImGui::PushID(f.key.data(), f.key.data() + f.key.size());
+            if (f.kind == AudioFieldKind::Event)
+            {
+                kit::section_title("How this sound plays");
+                event_facts(s, audio_field_key(s.draft, f) == audio_client_event_key(s.draft.classname)
+                                   ? point_audio::client_name(text)
+                                   : std::string_view(text));
+                note("Set by the sound event. A map entity cannot change these values.");
+            }
+            else
+            {
+                kit::section_title(f.source == "environment" ? "What this environment does"
+                                                             : "What this soundscape does");
+                source_facts(s, f.source, text, audio_cache(editor).soundscapes);
+            }
+            ImGui::PopID();
+        }
+        if (!path && audio_role_is(s.draft.classname, AudioRole::Emitter))
+            sound_path(s);
+        kit::section_title(spec && spec->volume ? "Size" : "Position");
         if (spec && spec->volume)
         {
-            s.dirty |= xyz("Minimum bounds", s.draft.minimum);
-            s.dirty |= xyz("Maximum bounds", s.draft.maximum);
+            s.dirty |= xyz("From", s.draft.minimum);
+            s.dirty |= xyz("To", s.draft.maximum);
         }
         else
         {
             s.dirty |= xyz("Position", s.draft.origin);
-            if (ImGui::Button("Use camera position", {-1, 0}))
+            if (kit::secondary_button("Use camera position", kit::Icon::Camera, {-FLT_MIN, 0}))
             {
                 s.draft.origin = camera;
                 s.dirty = true;
             }
-            edit_field(s, {"angles", "Angles (pitch yaw roll)", "0 0 0", AudioFieldKind::Text});
+            edit_field(s, {"angles", "Angles", "0 0 0", AudioFieldKind::Text, {}, "Pitch, yaw and roll in degrees."});
         }
         edit_field(s, {"spawnflags", "Spawn flags", "0", AudioFieldKind::Integer});
-    }
-    std::string why;
-    const bool valid = validate_audio_entity_draft(s.draft, why);
-    const bool stale = s.inspected && s.revision != editor.revision();
-    if (s.inspected && s.dirty)
-    {
-        if (!valid)
-            ImGui::TextColored({1, .72f, .3f, 1}, "%s", why.c_str());
-        ImGui::BeginDisabled(!can_edit || !valid || stale);
-        if (kit::primary_button("Apply changes", kit::Icon::Check, {-FLT_MIN, 0}))
+        if (audio_role_is(s.draft.classname, AudioRole::Emitter))
+            other_emitter_keys(s, &editor);
+        if (spec && spec->volume)
         {
-            if (edit_audio_entity(editor, s.inspected, s.draft, s.revision, why))
-            {
-                inspect_audio_entity(editor.document(), s.inspected, s.draft, why);
-                s.revision = editor.revision();
-                s.dirty = false;
-                s.status = "Audio entity updated.";
-                action = MapAudioAction::Changed;
-            }
-            else
-                s.status = why;
-        }
-        ImGui::EndDisabled();
-        if (stale && ImGui::Button("Reload from map", {-FLT_MIN, 0}))
-        {
-            s.dirty = false;
-            inspect(editor, s);
-        }
-    }
-    if (draw_audio_zones(editor, s, can_edit))
-        action = MapAudioAction::Changed;
-    const auto entries = audio_cache(editor).audio;
-    if (kit::section_header("Audio entities in this map", int(entries.size()), false))
-    {
-        for (const auto &[id, name] : entries)
-        {
-            auto label = name + "##audio-" + std::to_string(id);
-            if (ImGui::Selectable(label.c_str(), s.inspected == id))
-            {
-                editor.select(id);
-                action = MapAudioAction::Selected;
-                inspect(editor, s);
-            }
-        }
-    }
-    ImGui::PushID("audio-advanced");
-    const bool advanced = kit::section_header("Advanced", -1, false);
-    ImGui::PopID();
-    if (advanced)
-    {
-        if (spec)
-            for (const auto &f : spec->fields)
-                if (engine_field(f) && !(s.draft.linked_volume && f.key == "link_to_guid_0"))
-                    edit_field(s, f, &editor);
-        if (spec && spec->volume && ImGui::TreeNode("Trigger filters and script flags"))
-        {
+            kit::section_title("Trigger filters and script flags");
             if (auto trigger = find_trigger_class(spec->classname))
                 for (const auto &field : trigger->fields)
                 {
@@ -701,21 +971,24 @@ MapAudioAction draw_map_audio_panel(Editor &editor, MapAudioPanelState &s, Vec3 
                         field.kind == TriggerFieldKind::Boolean ? AudioFieldKind::Boolean : AudioFieldKind::Text;
                     edit_field(s, {field.key, field.label, "", kind}, nullptr, field.choices);
                 }
-            ImGui::TreePop();
         }
-        if (ImGui::TreeNode("All properties and outputs"))
+        kit::section_title("All properties and outputs");
         {
             int remove = -1;
             for (std::size_t i = 0; i < s.draft.properties.size(); ++i)
             {
                 ImGui::PushID(int(i));
-                ImGui::SetNextItemWidth(-28);
+                // Key and value on 1 row.
+                const float gap = ImGui::GetStyle().ItemSpacing.x,
+                            room = ImGui::GetContentRegionAvail().x - kit::met().icon_button - gap * 2;
+                ImGui::SetNextItemWidth(std::max(1.f, room * .45f));
                 s.dirty |= ImGui::InputText("##key", &s.draft.properties[i].first);
                 ImGui::SameLine();
-                if (ImGui::SmallButton("X"))
-                    remove = int(i);
-                ImGui::SetNextItemWidth(-1);
+                ImGui::SetNextItemWidth(std::max(1.f, room * .55f));
                 s.dirty |= ImGui::InputText("##rawvalue", &s.draft.properties[i].second);
+                ImGui::SameLine();
+                if (kit::icon_button("##remove", kit::Icon::Trash, "Remove this property"))
+                    remove = int(i);
                 ImGui::PopID();
             }
             if (remove >= 0)
@@ -723,98 +996,14 @@ MapAudioAction draw_map_audio_panel(Editor &editor, MapAudioPanelState &s, Vec3 
                 s.draft.properties.erase(s.draft.properties.begin() + remove);
                 s.dirty = true;
             }
-            if (ImGui::Button("Add property / output"))
+            if (kit::secondary_button("Add a property or output", kit::Icon::Plus, {-FLT_MIN, 0}))
             {
                 s.draft.properties.emplace_back("OnUser1", "");
                 s.dirty = true;
             }
-            ImGui::TreePop();
         }
-        point_references(editor, s);
-        if (ImGui::TreeNode("Sound bank file"))
-        {
-            ImGui::SetNextItemWidth(-1);
-            ImGui::InputTextWithHint("##audio-bank", "Path to a .mbnk file", &s.bank_path);
-            ImGui::BeginDisabled(s.bank_job.valid() || s.preview_job.valid());
-            if (ImGui::Button("Load bank", {-1, 0}))
-            {
-                auto path = path_utf8(s.bank_path);
-                s.bank_job = std::async(std::launch::async,
-                                        [path] { return std::make_shared<Package>(open_audio_package(path)); });
-            }
-            ImGui::EndDisabled();
-            ImGui::SetNextItemWidth(-1);
-            ImGui::InputTextWithHint("##filter-events", "Filter events", &s.event_filter);
-            if (s.bank && ImGui::BeginListBox("##audio-events", {-1, ImGui::GetFrameHeightWithSpacing() * 6}))
-            {
-                ImGuiListClipper clip;
-                std::vector<std::size_t> rows;
-                for (auto i : s.event_indices)
-                    if (s.event_filter.empty() ||
-                        lower(s.bank->assets[i].name).find(lower(s.event_filter)) != std::string::npos)
-                        rows.push_back(i);
-                clip.Begin(int(rows.size()));
-                while (clip.Step())
-                    for (int r = clip.DisplayStart; r < clip.DisplayEnd; ++r)
-                    {
-                        auto i = rows[std::size_t(r)];
-                        if (ImGui::Selectable((s.bank->assets[i].name + "##" + std::to_string(i)).c_str(),
-                                              s.event_index == i))
-                            s.event_index = i;
-                    }
-                ImGui::EndListBox();
-            }
-            bool selected = s.bank && s.event_index < s.bank->assets.size();
-            kit::prop_label("Variant seed");
-            ImGui::InputScalar("##variant-seed", ImGuiDataType_U32, &s.variant_seed);
-            ImGui::BeginDisabled(!selected || s.preview_job.valid() || s.bank_job.valid());
-            if (ImGui::Button("Play selected"))
-                preview(s, s.event_index);
-            ImGui::EndDisabled();
-            ImGui::SameLine();
-            if (ImGui::Button("Stop"))
-            {
-                s.discard_preview = s.preview_job.valid();
-                if (s.player)
-                    s.player->stop();
-                s.pending_reference.clear();
-            }
-            if (spec)
-                for (const auto &field : spec->fields)
-                    if (field.kind == AudioFieldKind::Event)
-                    {
-                        auto key = audio_field_key(s.draft, field);
-                        ImGui::BeginDisabled(!selected);
-                        if (ImGui::Button((std::string("Use as ") + field.label.data()).c_str(), {-1, 0}))
-                        {
-                            value(s.draft, key) = s.bank->assets[s.event_index].name;
-                            s.dirty = true;
-                        }
-                        ImGui::EndDisabled();
-                    }
-            ImGui::TreePop();
-        }
-        // New entities are placed by picking their type above (cursor hologram or box draw), not at typed positions.
-    }
-    if (!s.status.empty())
-        note(s.status);
-    // Everything there is to pick from comes last, in the pane's own scrolling region.
-    if (const auto key = event_target(s); !key.empty())
-    {
-        ImGui::Separator();
-        std::string chosen;
-        if (event_browser(s, audio_cache(editor).used, value_or_empty(s.draft, key), chosen) && can_edit)
-        {
-            value(s.draft, key) = chosen;
-            if (s.inspected)
-                s.dirty = true; // Apply changes writes it to the selected entity
-            else
-            {
-                if (value_or_empty(s.draft, "targetname").empty())
-                    value(s.draft, "targetname") = "audio_" + std::to_string(editor.document().next_id);
-                arm();
-            }
-        }
+        if (s.inspected && s.dirty)
+            finish("finish-more");
     }
     ImGui::PopID();
     return action;

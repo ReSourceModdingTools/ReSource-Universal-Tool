@@ -313,6 +313,7 @@ void navmesh_panel(State &s, ID3D11Device *device = nullptr)
     }
     if (preview.succeeded && preview.hulls && !preview.hulls->empty())
     {
+        kit::section_title("In the viewport");
         tk::toggle("Show in viewport", view.show, "Draw the walkable area over the map");
         tk::toggle("Battle locations", view.cells, "Draw the points NPCs with location scoring can fight from");
         view.hull = std::clamp(view.hull, 0, int(preview.hulls->size()) - 1);
@@ -333,11 +334,15 @@ void navmesh_panel(State &s, ID3D11Device *device = nullptr)
             tk::tip("Which NPC size the viewport shows");
         }
     }
+    kit::section_title("In the map");
     ImGui::BeginDisabled(set.ai_graph);
     tk::toggle("Include in build", set.navmesh,
                set.ai_graph ? "The AI node graph needs it" : "Build the NavMesh with the map");
     ImGui::EndDisabled();
-    if (tk::advanced("navmesh"))
+    ImGui::PushID("navmesh");
+    const bool more = kit::section_header("More settings", -1, false);
+    ImGui::PopID();
+    if (more)
     {
         double slope = set.nav_slope;
         if (tk::value("Max slope", "##slope", slope, .5, 0, 89.9, "%.1f deg", "Steepest ground NPCs can walk on"))

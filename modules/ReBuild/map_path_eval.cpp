@@ -137,6 +137,7 @@ Catalog read_catalog()
             k.type = rb_profile::text(m.value, "type", "text");
             k.fallback = rb_profile::text(m.value, "default");
             k.on = rb_profile::text(m.value, "on", "1");
+            k.more = flag(m.value, "more");
             if (rb_profile::member(&m.value, "above"))
                 k.above = rb_profile::real(m.value, "above", 0);
             if (rb_profile::member(&m.value, "from"))
@@ -172,6 +173,18 @@ Catalog read_catalog()
             FollowerType f;
             f.id = rb_profile::text(v, "id");
             f.label = rb_profile::text(v, "label");
+            f.about = rb_profile::text(v, "about");
+            if (const auto *picture = rb_profile::member(&v, "picture"); picture && picture->IsArray())
+                for (const auto &row : picture->GetArray())
+                {
+                    if (!row.IsArray() || row.Empty())
+                        continue;
+                    PictureStroke stroke{std::string(rb_profile::text(row[0])), {}};
+                    for (rapidjson::SizeType i = 1; i < row.Size(); ++i)
+                        if (row[i].IsNumber())
+                            stroke.points.push_back(row[i].GetFloat());
+                    f.picture.push_back(std::move(stroke));
+                }
             f.editorclass = rb_profile::text(v, "editorclass");
             f.untested = rb_profile::text(v, "untested");
             f.runtime = rb_profile::text(v, "runtime");

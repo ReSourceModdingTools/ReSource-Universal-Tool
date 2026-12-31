@@ -11,84 +11,26 @@ namespace rsr::map
 {
 namespace
 {
-void assign(MapAudioPanelState &s, std::string_view key, const std::string &value)
-{
-    s.dirty = true;
-    for (auto &[k, v] : s.draft.properties)
-        if (k == key)
-        {
-            v = value;
-            return;
-        }
-    s.draft.properties.emplace_back(key, value);
-}
 void field(const char *label, std::string &text)
 {
-    ImGui::TextUnformatted(label);
-    ImGui::SetNextItemWidth(-1);
+    rsr::ui::prop_label(label);
     ImGui::PushID(label);
     ImGui::InputText("##input", &text);
     ImGui::PopID();
 }
-}
-
-bool draw_audio_zones(Editor &editor, MapAudioPanelState &s, bool can_edit)
+void wrapped(const char *text)
 {
-    const auto &cls = s.draft.classname;
-    const bool point = cls == "env_soundscape" || cls == "env_soundscape_triggerable";
-    const bool environment = cls == "trigger_soundscape" || cls == "ambient_generic";
-    if (!point && !environment && cls != "env_soundscape_proxy")
-        return false;
-    if (!rsr::ui::section_header("Map soundscapes and listener test", -1, false))
-        return false;
-    ImGui::PushID("rb_audio_zones");
+    rsr::ui::push_font_small();
+    ImGui::PushStyleColor(ImGuiCol_Text, rsr::ui::tok().dim);
+    ImGui::TextWrapped("%s", text);
+    ImGui::PopStyleColor();
+    rsr::ui::pop_font();
+}
+bool definitions_editor(Editor &editor, MapAudioPanelState &s, bool can_edit)
+{
+    namespace kit = rsr::ui;
     auto &p = s.zones;
     bool changed = false;
-    field("Read the game's lists from another scripts/audio folder", p.folder);
-    ImGui::BeginDisabled(s.library_job.valid());
-    if (ImGui::Button(p.folder.empty() ? "Read the game's lists again" : "Read this folder"))
-        read_audio_library(s);
-    ImGui::EndDisabled();
-    for (const auto &problem : s.library.problems)
-        ImGui::TextWrapped("%s", problem.c_str());
-    if (!s.library_job.valid() && (!p.environments.empty() || !p.stock.empty()))
-        ImGui::TextWrapped("%zu environments and %zu soundscapes from %s", p.environments.size(), p.stock.size(),
-                           path_text(s.library.folder).c_str());
-    if (cls == "trigger_soundscape")
-    {
-        ImGui::TextWrapped(
-            "Higher priority wins. At equal priority the smaller sum of box dimensions wins for environments. Fade distance affects events. The client uses play_event first, then soundscape_name.");
-        for (const auto &[key, value] : s.draft.properties)
-            if ((key == "play_event" || key == "environment" || key == "soundscape_name" || key == "soundscape" ||
-                 key == "targetname") &&
-                value.size() > 63)
-                ImGui::TextWrapped("The client keeps only 63 bytes of %s.", key.c_str());
-        if (ImGui::TreeNode("Listener preview"))
-        {
-            ImGui::TextWrapped(
-                "Saved static boxes, assuming all active. Event targets rise by up to 0.5 per second and fall by up to 0.25 per second. Playback and legacy environment fallbacks are excluded.");
-            if (ImGui::InputFloat3("Listener XYZ", p.listener))
-                p.report.clear();
-            if (ImGui::Button("Calculate target gains"))
-            {
-                try
-                {
-                    p.report = audio_zones::preview(editor.document(), {p.listener[0], p.listener[1], p.listener[2]},
-                                                    p.environments);
-                }
-                catch (const std::exception &e)
-                {
-                    p.report = e.what();
-                }
-                p.report_revision = editor.revision();
-            }
-            if (p.report_revision == editor.revision() && !p.report.empty())
-                ImGui::TextWrapped("%s", p.report.c_str());
-            ImGui::TreePop();
-        }
-    }
-    if (cls == "env_soundscape_proxy")
-        ImGui::TextWrapped("Use the main point's entity name for the proxy target.");
     std::vector<audio_zones::Definition> rows;
     try
     {
@@ -97,14 +39,13 @@ bool draw_audio_zones(Editor &editor, MapAudioPanelState &s, bool can_edit)
     catch (const std::exception &e)
     {
         ImGui::TextWrapped("%s", e.what());
-        ImGui::PopID();
         return false;
     }
-    ImGui::TextUnformatted("Project scripts");
-    ImGui::SetNextItemWidth(-1);
-    if (ImGui::BeginCombo("##project", p.original.empty() ? "New definition" : p.original.c_str()))
+    wrapped("Ambient sound made for this map. A soundscape made here is in the list of soundscapes of the Sound tab.");
+    kit::prop_label("Edit");
+    if (ImGui::BeginCombo("##project", p.original.empty() ? "New soundscape" : p.original.c_str()))
     {
-        if (ImGui::Selectable("New definition"))
+        if (ImGui::Selectable("New soundscape"))
         {
             p.original.clear();
             p.draft = {};
@@ -118,9 +59,10 @@ bool draw_audio_zones(Editor &editor, MapAudioPanelState &s, bool can_edit)
             }
         ImGui::EndCombo();
     }
-    if (point && !p.original.empty() && ImGui::Button("Use saved name on point"))
-        assign(s, "soundscape", p.original);
-    if (!p.installed.empty() && ImGui::BeginCombo("##copy", "Copy installed settings into draft"))
+    field("Name", p.draft.name);
+    if (!p.installed.empty())
+        kit::prop_label("Start from");
+    if (!p.installed.empty() && ImGui::BeginCombo("##copy", "A soundscape of the game"))
     {
         for (const auto &row : p.installed)
         {
@@ -133,30 +75,27 @@ bool draw_audio_zones(Editor &editor, MapAudioPanelState &s, bool can_edit)
         }
         ImGui::EndCombo();
     }
-    field("Definition name", p.draft.name);
-    ImGui::Checkbox("Automatic DSP", &p.draft.automatic);
-    if (!p.draft.automatic)
-        ImGui::TextWrapped("DSP 0 writes only the DSP setting. Clear the loop before saving.");
-    ImGui::BeginDisabled(!p.draft.automatic);
-    field("Automatic DSP mix (0 to 1)", p.draft.mix);
-    ImGui::EndDisabled();
-    field("Loop event (optional)", p.draft.loop);
+    field("Loop event", p.draft.loop);
+    wrapped("The Miles event that repeats. Optional.");
     if (p.draft.automatic && s.bank && s.event_index < s.bank->assets.size() &&
-        ImGui::Button("Use selected Miles event as loop"))
+        kit::secondary_button("Use the event selected in the bank file", kit::Icon::Check, {-FLT_MIN, 0}))
         p.draft.loop = s.bank->assets[s.event_index].name;
-    ImGui::TextWrapped(
-        "Saving updates the project. Renames update placed points. Compile writes a map script and leaves the stock manifest intact. Use names unique across installed scripts.");
+    kit::prop_label("Automatic DSP");
+    ImGui::Checkbox("##automatic", &p.draft.automatic);
+    if (!p.draft.automatic)
+        wrapped("DSP 0 writes only the DSP setting. Clear the loop event before saving.");
+    ImGui::BeginDisabled(!p.draft.automatic);
+    field("DSP mix", p.draft.mix);
+    ImGui::EndDisabled();
+    wrapped("DSP mix goes from 0 to 1. A new name also changes the soundscapes already placed in the map.");
     const bool exists = !p.original.empty();
     const bool conflict = std::any_of(p.stock.begin(), p.stock.end(),
                                       [&](const auto &name) { return lower(name) == lower(p.draft.name); });
     if (conflict)
-        ImGui::TextWrapped("This name occurs in the installed script. Choose a unique name.");
-    ImGui::BeginDisabled(!can_edit || conflict);
-    const bool save = ImGui::Button(exists ? "Update definition" : "Create definition");
-    ImGui::EndDisabled();
-    ImGui::BeginDisabled(!can_edit || !exists);
-    const bool remove = ImGui::Button("Remove unused definition");
-    ImGui::EndDisabled();
+        ImGui::TextWrapped("The game already has a soundscape with this name. Choose another name.");
+    const bool save = kit::secondary_button(exists ? "Save soundscape" : "Create soundscape", kit::Icon::Check,
+                                            {-FLT_MIN, 0}, can_edit && !conflict);
+    const bool remove = exists && kit::secondary_button("Remove soundscape", kit::Icon::Trash, {-FLT_MIN, 0}, can_edit);
     if (save || remove)
     {
         const auto before = editor.revision();
@@ -164,7 +103,7 @@ bool draw_audio_zones(Editor &editor, MapAudioPanelState &s, bool can_edit)
         changed = audio_zones::update(editor, p, remove, s.status);
         if (changed)
         {
-            if (point && !old.empty())
+            if (audio_role_is(s.draft.classname, AudioRole::Soundscape) && !old.empty())
                 for (auto &[key, v] : s.draft.properties)
                     if (key == "soundscape" && lower(v) == lower(old))
                         v = remove ? std::string{} : p.draft.name;
@@ -174,8 +113,57 @@ bool draw_audio_zones(Editor &editor, MapAudioPanelState &s, bool can_edit)
                 p.draft = {};
             p.original = p.draft.name;
             p.revision = editor.revision();
-            s.status = remove ? "Removed soundscape definition." : "Saved soundscape definition.";
+            s.status = remove ? "Removed the soundscape." : "Saved the soundscape.";
         }
+    }
+    return changed;
+}
+}
+
+bool draw_audio_zones(Editor &editor, MapAudioPanelState &s, bool can_edit)
+{
+    namespace kit = rsr::ui;
+    ImGui::PushID("rb_audio_zones");
+    auto &p = s.zones;
+    bool changed = false;
+    if (kit::section_header("Soundscapes of this map", -1, false))
+        changed = definitions_editor(editor, s, can_edit);
+    if (kit::section_header("Listener test", -1, false))
+    {
+        wrapped("What a listener at 1 position hears from the soundscape volumes of the saved map.");
+        kit::prop_label("Position");
+        if (ImGui::InputFloat3("##listener", p.listener))
+            p.report.clear();
+        if (kit::secondary_button("Calculate", kit::Icon::Play, {-FLT_MIN, 0}))
+        {
+            try
+            {
+                p.report = audio_zones::preview(editor.document(), {p.listener[0], p.listener[1], p.listener[2]},
+                                                p.environments);
+            }
+            catch (const std::exception &e)
+            {
+                p.report = e.what();
+            }
+            p.report_revision = editor.revision();
+        }
+        if (p.report_revision == editor.revision() && !p.report.empty())
+            ImGui::TextWrapped("%s", p.report.c_str());
+        wrapped("Assumes that every volume is active. A sound rises by up to 0.5 per second and falls by up to 0.25 per "
+                "second. Moving volumes, playback and older environment names are left out.");
+    }
+    if (kit::section_header("Lists read from the game", -1, false))
+    {
+        field("Folder", p.folder);
+        wrapped("Empty reads the installed game. A scripts/audio folder of another game or mod can be used instead.");
+        if (kit::secondary_button(p.folder.empty() ? "Read the game's lists again" : "Read this folder",
+                                  kit::Icon::Refresh, {-FLT_MIN, 0}, !s.library_job.valid()))
+            read_audio_library(s);
+        for (const auto &problem : s.library.problems)
+            ImGui::TextWrapped("%s", problem.c_str());
+        if (!s.library_job.valid() && (!p.environments.empty() || !p.stock.empty()))
+            ImGui::TextWrapped("%zu environments and %zu soundscapes from %s", p.environments.size(), p.stock.size(),
+                               path_text(s.library.folder).c_str());
     }
     ImGui::PopID();
     return changed;

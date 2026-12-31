@@ -1,5 +1,6 @@
 // Included in map_audio_entities_ui.cpp. Searchable lists of what the installed game ships, and what each entry does.
 void preview_reference(MapAudioPanelState &, std::string_view, bool);
+void point_transport(MapAudioPanelState &);
 void poll_library(MapAudioPanelState &s)
 {
     if (!s.library_started)
@@ -131,13 +132,9 @@ void event_facts(MapAudioPanelState &s, std::string_view event)
             note("This event is not in the installed sound banks.");
         return;
     }
-    rsr::ui::chip(repeat_text(play), play->loops ? rsr::ui::Tone::Ok : rsr::ui::Tone::Neutral, play->loops,
-                  play->loops  ? "The event repeats until it is stopped"
-                  : play->plays ? "The event plays and ends"
-                                : "The event starts no sound of its own");
-    if (!ImGui::TreeNode("How this sound plays"))
-        return;
-    note("Set by the sound event. A map entity cannot change these values.");
+    fact("Repeats", play->loops   ? "Loops until it is stopped"
+                    : play->plays ? "One shot, plays and ends"
+                                  : "The event starts no sound of its own");
     if (play->plays)
     {
         if (!play->loops && play->repeats > 1)
@@ -153,7 +150,6 @@ void event_facts(MapAudioPanelState &s, std::string_view event)
     fact("Heard up to", play->max_distance ? number_text(*play->max_distance) + " units" : "No limit in the event");
     if (play->external)
         note("It also starts an event of another bank, which is not counted here.");
-    ImGui::TreePop();
 }
 void controllers(const char *title, const audio_zones::Environment::Controllers &rows)
 {
@@ -198,14 +194,15 @@ void library_status(MapAudioPanelState &s)
     for (const auto &problem : s.library.problems)
         note(problem);
 }
-// A clipped, scrolling list of rows: an optional play button, the name and a short state at the right edge.
+// A clipped list of rows in the pane's own scrolling: an optional play button, the name and a short state at the right
+// edge.
 template <class Row, class Hover>
 int pick_rows(MapAudioPanelState &s, std::size_t count, bool playable, Row &&row, Hover &&hover)
 {
     int picked = -1;
     const float step = std::max(ImGui::GetFrameHeight(), playable ? rsr::ui::met().icon_button : 0.f) +
                        ImGui::GetStyle().ItemSpacing.y;
-    if (ImGui::BeginChild("rows", {0, step * std::min(8.f, std::max(1.f, float(count)))}))
+    ImGui::PushID("rows");
     {
         ImGuiListClipper clip;
         clip.Begin(int(count), step);
@@ -246,7 +243,7 @@ int pick_rows(MapAudioPanelState &s, std::size_t count, bool playable, Row &&row
                 ImGui::PopID();
             }
     }
-    ImGui::EndChild();
+    ImGui::PopID();
     return picked;
 }
 bool contains(const std::string &text, const std::string &lowered)
@@ -304,6 +301,10 @@ void poll_waves(MapAudioPanelState &s)
         return out;
     });
 }
+float sound_card_height()
+{
+    return rsr::ui::met().icon_button + ImGui::GetTextLineHeight() * 2 + rsr::ui::met().space_xs * 3;
+}
 // 1 sound: Play or Stop, its waveform, its name and what is known about it. True when it was picked.
 bool sound_card(MapAudioPanelState &s, const std::string &name, const std::string &event, int used, bool selected,
                 float width, float height)
@@ -358,7 +359,6 @@ bool sound_card(MapAudioPanelState &s, const std::string &name, const std::strin
 bool event_browser(MapAudioPanelState &s, const std::unordered_map<std::uint64_t, int> &used, const std::string &current,
                    std::string &chosen)
 {
-    poll_waves(s);
     namespace kit = rsr::ui;
     bool picked = false;
     ImGui::PushID("event-browser");
@@ -458,12 +458,19 @@ bool event_browser(MapAudioPanelState &s, const std::unordered_map<std::uint64_t
         return s.browse_source ? loops[shown[i]].loop : s.catalog.names[shown[i]];
     };
     note(std::to_string(shown.size()) + (s.browse_source ? " soundscapes with a sound" : " sound events"));
+    // A name of a bank that is not installed here is still a valid choice.
+    if (shown.empty() && !s.browse_source && !s.browse_filter.empty() && !s.catalog_job.valid() &&
+        kit::secondary_button("Use the typed name", kit::Icon::Check, {-FLT_MIN, 0}))
+    {
+        chosen = s.browse_filter;
+        picked = true;
+    }
     // Cards in the pane's own window: no second scrollbar, and only the rows in view are drawn.
     const auto &style = ImGui::GetStyle();
     const float room = ImGui::GetContentRegionAvail().x;
     const int columns = std::max(1, int((room + style.ItemSpacing.x) / (kit::met().label_w * 1.5f + style.ItemSpacing.x)));
     const float width = (room - style.ItemSpacing.x * (columns - 1)) / columns,
-                height = kit::met().icon_button + ImGui::GetTextLineHeight() * 2 + kit::met().space_xs * 3;
+                height = sound_card_height();
     const auto selected = current.empty() ? 0 : point_audio::sound_id(current);
     ImGuiListClipper clip;
     clip.Begin(int((shown.size() + std::size_t(columns) - 1) / std::size_t(columns)), height + style.ItemSpacing.y);

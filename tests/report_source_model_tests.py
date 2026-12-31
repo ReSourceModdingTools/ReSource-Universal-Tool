@@ -6,6 +6,7 @@ import tempfile
 import types
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'modules/RePort/porting'), str(ROOT / 'foundation/scripts')]
@@ -80,6 +81,47 @@ class Materials(unittest.TestCase):
             absent = []
             names = model_material_names(model, root / 'models/x.mdl', absent=absent)
             self.assertEqual((names, absent), (['b/skin', 'a/gone'], ['gone']))
+
+
+class AnimationFiles(unittest.TestCase):
+    def test_file_that_only_names_other_animation_files(self):
+        """Its own clips and those of the files it uses all arrive, 1 rig per file with clips."""
+        import port_model_includes as includes
+        import resource_model.animations
+        import resource_model.rig_bundle
+        import resource_model.rigs
+        import resource_model.source_project
+
+        clips = {b'list': [], b'walk': ['walk'], b'runs': ['run', 'stop']}
+
+        def rig(source, *, asset_name, workers, backend):
+            names = [f'animseq/{Path(source).stem}/{x}.rseq' for x in clips[Path(source).read_bytes()]]
+            receipt = {
+                'rig': asset_name,
+                'sequences': [{'path': x} for x in names],
+                'packaging_contract': {'rig': {'$sequences': names}},
+            }
+            return {asset_name: b'rig', **dict.fromkeys(names, b'clip'), 'conversion.json': b'{}'}, receipt
+
+        with tempfile.TemporaryDirectory() as folder:
+            files = [Path(folder, x + '.mdl') for x in ('list', 'walk', 'runs')]
+            for file in files:
+                file.write_bytes(file.stem.encode())
+            found = {'a': files[1], 'b': files[2]}
+            with (
+                patch.object(resource_model.source_project, 'resolve_libraries', lambda source, absent: found),
+                patch.object(resource_model.animations, 'model_sequence_names', clips.__getitem__),
+                patch.object(resource_model.rig_bundle, 'convert_rig_bundle', rig),
+                patch.object(resource_model.rigs, 'parse_skeleton', lambda data: types.SimpleNamespace(bones=[])),
+            ):
+                result = includes.convert_animation_library(files[0], Path(folder, 'out'), {}, 'ports/list_1')
+                rigs = [x['$sequences'] for x in result['entries'] if x['_type'] == 'arig']
+                self.assertEqual(rigs, [['animseq/walk/walk.rseq'], ['animseq/runs/run.rseq', 'animseq/runs/stop.rseq']])
+                self.assertEqual(len(result['files']), 5)
+                self.assertTrue(all(Path(x).is_file() for x in result['files']))
+                found.clear()
+                with self.assertRaisesRegex(ValueError, 'has no animations'):
+                    includes.convert_animation_library(files[0], Path(folder, 'none'), {}, 'ports/list_1')
 
 
 if __name__ == '__main__':

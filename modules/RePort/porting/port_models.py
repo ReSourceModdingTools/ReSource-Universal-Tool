@@ -1845,16 +1845,15 @@ def convert_model(
             raise ValueError('Model collision mapping does not apply to an animation-only library')
         if animation_projects:
             raise ValueError('Converted-project reuse is not validated by the original converter candidate')
-        from port_model_includes import convert_animation_library
+        from port_model_includes import convert_animation_library, library_folder
 
         source = Path(source).resolve()
         digest = hashlib.sha256(source.read_bytes()).hexdigest()
-        stem = re.sub('[^a-z0-9_]', '_', source.stem.casefold()).strip('_') or 'library'
         return convert_animation_library(
             source,
             destination,
             dependencies or {},
-            'ports/' + stem + '_' + digest[:8],
+            'ports/' + library_folder(source, digest),
             emit=emit,
             cancel=cancel,
             workers=workers,

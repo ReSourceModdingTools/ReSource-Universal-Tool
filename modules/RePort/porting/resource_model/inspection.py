@@ -377,11 +377,15 @@ def inspect_source_model(path, *, root=None, physics_mode=None, collision_tolera
                     result.setdefault('included_animation_companions', []).append({'identity': identity, **ani_record})
         except (OSError, ValueError) as error:
             diagnostic('library_resolution_failed', error)
+        if result['role'] == 'animation-library' and not result['sequences'] and not result['included_models']:
+            diagnostic('no_animations', 'It has no animations, and none of the animation files it uses was found.')
         result['companions'] = list(dict.fromkeys(physical))
         diagnostic('conversion_not_executed', result['validation_scope'], 'info')
         result['supported'] = not any(row['severity'] == 'error' for row in result['diagnostics'])
         kind = 'Animation file' if result['role'] == 'animation-library' else 'Model'
         result['note'] = f"{kind} with {counted(result['bones'], 'bone')} and {counted(result['sequences'], 'animation')}."
+        if result['included_models']:
+            result['note'] += f" It uses the animations of {counted(len(result['included_models']), 'more file')}."
     except (OSError, ValueError, UnicodeError, struct.error) as error:
         diagnostic('invalid_or_unsupported_source', error)
     if not result['supported']:

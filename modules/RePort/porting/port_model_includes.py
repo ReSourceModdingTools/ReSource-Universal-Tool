@@ -7,6 +7,7 @@ separate, read-only metadata logic with its original format attribution.
 from pathlib import Path
 import hashlib
 import json
+import re
 import shutil
 import struct
 
@@ -92,13 +93,20 @@ def reuse_animation_library(source, destination, projects, emit=None):
     return None
 
 
+def library_folder(source, digest):
+    """The folder of the files made from an animation file, the same for every port that needs it."""
+    stem = re.sub('[^a-z0-9_]', '_', Path(source).stem.casefold()).strip('_') or 'library'
+    return stem + '_' + digest[:8]
+
+
 def convert_animation_library(
     source, destination, dependencies, namespace, emit=None, cancel=None, *, workers=1, backend=None, notes=()
 ):
-    """Convert a standalone local animation library with original native writers."""
+    """Convert an animation file, and the animation files it uses, with original native writers."""
     from resource_model.bundle import asset_path, publish_bundle
     from resource_model.rig_bundle import convert_rig_bundle
     from resource_model.rigs import parse_skeleton
+    from resource_model.animations import model_sequence_names
     from resource_model.source_project import resolve_libraries
 
     source = Path(source).resolve(strict=True)
@@ -110,24 +118,34 @@ def convert_animation_library(
         raise ValueError('Choose a new animation library destination')
     if cancel is not None and cancel.is_set():
         raise InterruptedError('Cancelled before library conversion')
-    if resolve_libraries(source, absent=[]):
-        raise ValueError(
-            'This file has only animations and uses other animation files. Port the model that uses it instead.'
+    # A file can hold clips, name other files that hold them, or both. Each file with clips becomes its own rig.
+    rows, outputs, rigs, digests = [], {}, [], {}
+    for file in dict.fromkeys((source, *resolve_libraries(source, absent=[]).values())):
+        original = file.read_bytes()
+        digests[file] = hashlib.sha256(original).hexdigest()
+        if not model_sequence_names(original):
+            continue
+        folder = namespace if file == source else 'ports/' + library_folder(file, digests[file])
+        rig = 'animrig/' + folder + '/rig/' + file.stem + '.rrig'
+        if rig in rigs:
+            continue
+        rigs.append(rig)
+        written, receipt = convert_rig_bundle(file, asset_name=rig, workers=workers, backend=backend)
+        written.pop('conversion.json', None)
+        outputs.update(written)
+        rows += [{'_type': 'aseq', '_path': row['path']} for row in receipt['sequences']]
+        rows.append(
+            {'_type': 'arig', '_path': receipt['rig'], '$sequences': receipt['packaging_contract']['rig']['$sequences']}
         )
-    original = source.read_bytes()
-    digest = hashlib.sha256(original).hexdigest()
-    skeleton = parse_skeleton(original)
-    rig = 'animrig/' + namespace + '/rig/' + source.stem + '.rrig'
-    outputs, receipt = convert_rig_bundle(source, asset_name=rig, workers=workers, backend=backend)
-    rows = [{'_type': 'aseq', '_path': row['path']} for row in receipt['sequences']]
-    rows.append(
-        {'_type': 'arig', '_path': receipt['rig'], '$sequences': receipt['packaging_contract']['rig']['$sequences']}
-    )
+    if not rigs:
+        raise ValueError(f'{source.name} has no animations, and none of the animation files it uses was found.')
+    digest = digests[source]
+    skeleton = parse_skeleton(source.read_bytes())
     assets = destination / 'assets'
     result = {
-        'files': [str(assets / name) for name in outputs if name != 'conversion.json'],
+        'files': [str(assets / name) for name in outputs],
         'entries': rows,
-        'rig_route': receipt['rig'],
+        'rig_route': rigs[0],
         'assets_dir': str(assets),
         'manifest': str(destination / 'build.json'),
         'source_sha256': digest,
@@ -158,7 +176,7 @@ def convert_animation_library(
     payloads = {'assets/' + name: raw for name, raw in outputs.items()}
     payloads['build.json'] = (json.dumps(build, indent=2) + '\n').encode()
     payloads['model-conversion.json'] = (json.dumps(result, indent=2) + '\n').encode()
-    if hashlib.sha256(source.read_bytes()).hexdigest() != digest:
+    if any(hashlib.sha256(file.read_bytes()).hexdigest() != digest for file, digest in digests.items()):
         raise ValueError('Original library changed during conversion')
     if cancel is not None and cancel.is_set():
         raise InterruptedError('Cancelled before library publication')

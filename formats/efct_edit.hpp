@@ -230,6 +230,8 @@ Bytes efct_head(std::uint32_t page, std::uint32_t offset);
 // Standalone RPak8 containing only these EFCT assets: head segment (flags 0x40, align 8) and data
 // segment (flags 0x43, align 16) like effects.rpak; head pages of <=4095 heads, data pages per
 // kEfctDataPageLimit.
+// Throws with the names of 2 effects that have 1 asset ID, or of an effect without one.
+void check_asset_ids(std::span<const EfctDefinition>);
 Bytes write_rpak(std::span<const EfctDefinition>);
 void save_rpak(std::span<const EfctDefinition>, const std::filesystem::path &);
 // Templates: modules/RePort/porting/efct_templates/*.json (resource-efct-pack-v1 documents).

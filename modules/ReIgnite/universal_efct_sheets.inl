@@ -1232,10 +1232,12 @@ void open_sheet(const State &st)
         clip.End();
         c->p.y = std::max(c->p.y, top + float(shown.size()) * 78 * u);
     }
-    const int hit = action_bar({{"Open", s.assetPick >= 0, true}, {"Close"}});
+    // Open acts on a row of the list as it is now, never on one the filter hides.
+    const bool picked = std::ranges::binary_search(shown, s.assetPick);
+    const int hit = action_bar({{"Open", picked, true}, {"Close"}});
     if (hit == 1)
         close_dock();
-    if ((open || hit == 0) && s.assetPick >= 0)
+    if ((open || hit == 0) && picked)
     {
         const auto ref = s.efctAssets[std::size_t(s.assetPick)];
         s.dock.clear();

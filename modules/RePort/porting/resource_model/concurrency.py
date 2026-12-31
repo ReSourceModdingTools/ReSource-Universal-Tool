@@ -151,10 +151,8 @@ def program_peak(pid):
 
 
 def limit_root():
-    """The process whose whole tree has to stay below the memory limit, or None without a limit. Without a named one it is the
-    process of the first pool: the pools of the programs it starts see the same limit and the same tree, not 1 limit each."""
-    if os.environ.get('RESOURCE_UNIVERSAL_RAM_LIMIT_MIB') is None:
-        return None
+    """The process whose whole tree has to stay below the memory limit. Without a named one it is this process: the pools of
+    the programs it starts see the same tree, not 1 limit each."""
     root = int(os.environ.setdefault('RESOURCE_UNIVERSAL_RAM_ROOT', str(os.getpid())))
     if not process_memory(root):  # it has ended, and this program goes on without it
         os.environ['RESOURCE_UNIVERSAL_RAM_ROOT'] = str(root := os.getpid())
@@ -162,11 +160,19 @@ def limit_root():
 
 
 def free_memory():
-    """Bytes that new work can take: what the system has, and within a limit what the tree of the limit leaves."""
-    free, root = _available_memory(), limit_root()
-    if root is None:
-        return free
-    left = int(os.environ['RESOURCE_UNIVERSAL_RAM_LIMIT_MIB']) * MIB - tree_memory(root)
+    """Bytes that new work can take: what the system has, and what the limit leaves to the tree of limit_root.
+
+    RESOURCE_UNIVERSAL_RAM_LIMIT_MIB sets the limit. Without it a tree gets half of the memory that it could have: what is
+    free now and what it has itself, at most what is installed. The other half stays for everything else on the machine, and
+    the limit follows when other programs take memory or give it back.
+    """
+    free, limit = _available_memory(), os.environ.get('RESOURCE_UNIVERSAL_RAM_LIMIT_MIB')
+    if limit is None and free is None:
+        return None
+    used = tree_memory(limit_root())
+    if limit is None:
+        return min(free + used, _installed_memory() or free + used) // 2 - used
+    left = int(limit) * MIB - used
     return left if free is None else min(free, left)
 
 
@@ -303,7 +309,8 @@ class MeasuredPool(ProcessPoolExecutor):
         self._room = threading.Condition()
         self._running = 0
         self._reading = None, 0.0
-        self._most, self._measured, self._limited = 0, False, limit_root() is not None
+        self._most, self._measured = 0, False
+        limit_root()
 
     def start(self, workers):
         """Have this many workers ready, started in the background."""
@@ -330,8 +337,8 @@ class MeasuredPool(ProcessPoolExecutor):
         # Only a yes may come from the last reading: a no would keep a job waiting for memory that is free again.
         if reading is not None and start < until and self._enough(*reading):
             return True
-        if self._limited and not self._measured:
-            return False  # What a job needs is known when the first one has ended. Without a limit the whole system is there for it.
+        if not self._measured:
+            return False  # What a job needs is known when the first one has ended.
         children = child_processes()
         used = [(tree_memory(pid, children), own[1]) for pid in list(self._processes or ()) if (own := process_memory(pid))]
         reading = used, free_memory()
@@ -508,7 +515,8 @@ def available_workers():
     return count
 
 
-def _available_memory():
+def _memory_status():
+    """(installed bytes, free bytes), or None when the system does not tell."""
     try:
         if os.name == 'nt':
             import ctypes
@@ -536,10 +544,20 @@ def _available_memory():
             if ctypes.WinDLL('kernel32').GlobalMemoryStatusEx(ctypes.byref(status)):
                 # Windows refuses an allocation when either runs out, and memory a process has
                 # reserved but not touched yet counts only against the second.
-                return min(status.avail_phys, status.avail_page)
-        return os.sysconf('SC_AVPHYS_PAGES') * os.sysconf('SC_PAGE_SIZE')
+                return status.total_phys, min(status.avail_phys, status.avail_page)
+        return tuple(os.sysconf(name) * os.sysconf('SC_PAGE_SIZE') for name in ('SC_PHYS_PAGES', 'SC_AVPHYS_PAGES'))
     except (ValueError, OSError, AttributeError):
         return None
+
+
+def _available_memory():
+    status = _memory_status()
+    return status and status[1]
+
+
+def _installed_memory():
+    status = _memory_status()
+    return status and status[0]
 
 
 def available_memory():

@@ -7,6 +7,10 @@ Names come from conversion bindings, never from map-specific lookup tables.
 import json
 import os
 from pathlib import Path, PurePosixPath
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_scratch  # noqa: E402
 
 SCHEMA = 'resource-map-editor-assets-v1'
 
@@ -90,7 +94,7 @@ def prepare(document, profile, package):
     temporary = output.with_name(output.name + '.tmp-' + str(os.getpid()))
     try:
         temporary.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
-        os.replace(temporary, output)
+        rut_scratch.replace(temporary, output)
     finally:
         temporary.unlink(missing_ok=True)
     return dict(

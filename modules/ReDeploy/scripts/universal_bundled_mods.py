@@ -221,6 +221,10 @@ def _check_settings(folder):
 
 def make(mod, game, sources, work, report):
     """Make everything a bundled mod installs, below a new folder work/output. Installs and staged packages both come from here."""
+    tf2port._porter_modules()
+    from resource_model.concurrency import limit_root
+
+    limit_root()  # the memory limit counts everything the build starts, whoever calls this
     output, scratch = work / 'output', work / 'work'
     output.mkdir()
     scratch.mkdir()

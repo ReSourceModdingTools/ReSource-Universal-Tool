@@ -19,6 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+import rut_scratch  # noqa: E402
 
 
 import bisect
@@ -1511,7 +1512,7 @@ def _write_json(path, value):
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         partial.write_text(json.dumps(value), encoding="utf-8")
-        os.replace(partial, path)
+        rut_scratch.replace(partial, path, patience=2)
         return True
     except OSError:
         try:

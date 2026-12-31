@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+import rut_scratch  # noqa: E402
 
 
 import rut_paths
@@ -99,17 +100,7 @@ def write(p, value):
     p.parent.mkdir(parents=True, exist_ok=True)
     temp = p.with_suffix(p.suffix + '.tmp')
     temp.write_text(json.dumps(value, ensure_ascii=True, indent=2), encoding='utf-8')
-    # Windows refuses to replace a file another process is reading (sharing violation).
-    # Readers hold the file only for one read, so retry the atomic replace until it lands.
-    deadline = time.monotonic() + 5
-    while True:
-        try:
-            os.replace(temp, p)
-            return
-        except PermissionError:
-            if time.monotonic() >= deadline:
-                raise
-            time.sleep(0.001)
+    rut_scratch.replace(temp, p, patience=5)
 
 
 class Image:

@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+import rut_scratch  # noqa: E402
 
 
 from array import array
@@ -238,7 +239,7 @@ class EvidenceStore:
             try:
                 with os.fdopen(handle, 'w', encoding='utf-8') as output:
                     json.dump(previous, output, indent=2)
-                os.replace(name, target)
+                rut_scratch.replace(name, target)
             finally:
                 if os.path.exists(name):
                     os.unlink(name)

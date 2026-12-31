@@ -82,13 +82,20 @@ void header_bar(const State &st)
     pak.icon = kit::Icon::Upload;
     float right = bar.x + total - 16 * u;
     const float pakW = push_width("Save into RPak", pak), jsonW = push_width("Save JSON", json);
-    right -= pakW;
-    if (push("save-rpak", "Save into RPak", {right, y}, {pakW, box}, pak, can_save_into()))
-        save_into_rpak(st);
-    tip("Replaces the same effects in a package you choose, or adds them.");
-    right -= jsonW + 8 * u;
-    if (push("save-json", "Save JSON", {right, y}, {jsonW, box}, json, has_doc()))
-        save_json(false);
+    // Where the menus leave no room for a button, its command is in the File menu.
+    if (right - pakW > x)
+    {
+        right -= pakW;
+        if (push("save-rpak", "Save into RPak", {right, y}, {pakW, box}, pak, can_save_into()))
+            save_into_rpak(st);
+        tip("Replaces the same effects in a package you choose, or adds them.");
+    }
+    if (right - jsonW - 8 * u > x)
+    {
+        right -= jsonW + 8 * u;
+        if (push("save-json", "Save JSON", {right, y}, {jsonW, box}, json, has_doc()))
+            save_json(false);
+    }
     right -= 12 * u;
     line(right);
     right -= 8 * u + box;

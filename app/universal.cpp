@@ -1039,6 +1039,9 @@ void select_action(State &s, unsigned nextIndex)
         // Systems outputs are separate destinations. A palette input is a list, not a model.
         if (s.page == GameSystemsPage && (k == "output" || k == "out" || k == "source" || k == "component"))
             continue;
+        // The files go with you to the next task; the name of what the last one made does not.
+        if (k == "name")
+            continue;
         if (known && s.values.contains(previous + k) && !s.values.contains(next + k))
             s.values[next + k] = s.values[previous + k];
     }

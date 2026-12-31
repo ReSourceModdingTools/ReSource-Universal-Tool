@@ -87,6 +87,8 @@ std::string rml_asset_name(const std::string &path)
     for (auto &c : stem)
         if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'))
             c = '_';
+    if (!stem.empty() && (stem[0] < 'a' || stem[0] > 'z'))
+        stem = "m_" + stem;
     return stem;
 }
 bool rml_valid_name(const std::string &n)
@@ -316,9 +318,12 @@ void rml_load_result(ReportMaterialsLane &l)
 void rml_select_source(State &s, ReportMaterialsLane &l, int convert, const std::string &path)
 {
     RmlActionScope scope(s, convert);
+    /* A name RUT took from the last file follows the selection; a name that was typed in stays. */
+    const auto before = shader_field(s, "source") ? shader_value(s, "source") : std::string{};
     if (shader_field(s, "source"))
         shader_value(s, "source") = path;
-    if (shader_field(s, "material") && shader_value(s, "material").empty())
+    if (shader_field(s, "material") && (shader_value(s, "material").empty() ||
+                                        (!before.empty() && shader_value(s, "material") == rml_asset_name(before))))
         shader_value(s, "material") = rml_asset_name(path);
     auto &rows = s.prepared[ReportMaterialsPage];
     for (size_t i = 0; i < rows.size(); ++i)
@@ -386,7 +391,7 @@ void rml_describe(State &s, ReportMaterialsLane &l, int convert)
     const auto source = shader_field(s, "source") ? shader_value(s, "source") : std::string{};
     if (source.empty())
     {
-        s.error = "Select a TF|2 material to inspect";
+        s.error = "Select a material in the list first";
         return;
     }
     J req;
@@ -408,14 +413,52 @@ void rml_routes(State &s, ReportMaterialsLane &l)
     write(path, "{}");
     rml_enqueue(s, l, "routes", {"shader-native", "routes", path_text(path, false)});
 }
+fs::path rml_output_root()
+{
+    return rsr::workspace_root() / "projects" / "materials";
+}
+/* A new folder of its own below RUT's materials folder, for a run without a chosen output. */
+std::string rml_new_output(const std::string &name)
+{
+    std::error_code ec;
+    auto folder = rml_output_root() / path_utf8(name);
+    for (int n = 2; fs::exists(folder, ec); ++n)
+        folder = rml_output_root() / path_utf8(name + "_" + std::to_string(n));
+    return path_text(folder, false);
+}
 void rml_convert(State &s, ReportMaterialsLane &l, int convert)
 {
     RmlActionScope scope(s, convert);
+    /* Empty fields are filled for this run only, so the next material gets its own name and folder. */
+    std::vector<std::string *> filled;
+    const auto fill = [&](const char *key, const auto &make) {
+        if (!shader_field(s, key))
+            return;
+        auto &v = shader_value(s, key);
+        if (v.empty())
+            v = make(), filled.push_back(&v);
+    };
+    const auto named = [&] { return shader_field(s, "material") ? shader_value(s, "material") : std::string{}; };
+    if (shader_field(s, "source") && !shader_value(s, "source").empty())
+    {
+        fill("material", [&] { return rml_asset_name(shader_value(s, "source")); });
+        fill("package", [&] { return named(); });
+        fill("output", [&] { return rml_new_output(named()); });
+    }
+    struct Restore
+    {
+        std::vector<std::string *> &fields;
+        ~Restore()
+        {
+            for (auto *field : fields)
+                field->clear();
+        }
+    } restore{filled};
     const bool canPack = shader_field(s, "pack") && shader_field(s, "repak");
     const auto tool = l.pack ? effective_pack_tool(s) : std::string{};
     if (l.pack && tool.empty())
     {
-        s.error = "Packing needs RePackage: set its executable under Conversion";
+        s.error = "RePackage was not found, so there is no RPAK. Set its path below the pack option, or turn the option off";
         return;
     }
     if (canPack)
@@ -425,13 +468,13 @@ void rml_convert(State &s, ReportMaterialsLane &l, int convert)
     }
     if (const auto missing = rml_missing_required(s); !missing.empty())
     {
-        s.error = "Set " + missing;
+        s.error = "Fill in " + missing + " on the right first";
         return;
     }
     const auto material = shader_field(s, "material") ? shader_value(s, "material") : std::string{};
     if (!material.empty() && !rml_valid_name(material))
     {
-        s.error = "Material names use lower case letters, digits and underscores and start with a letter";
+        s.error = "The material name can only have small letters, digits and underscores, and must start with a letter";
         return;
     }
     l.outputs[rml_key(shader_value(s, "output"))] = shader_value(s, "source");
@@ -447,12 +490,12 @@ std::string rml_batch_problem(ReportMaterialsLane &l)
     {
         const auto id = str(r, "id"), material = str(r, "material"), source = str(r, "source");
         if (!rml_valid_name(id) || !ids.insert(id).second)
-            return "Batch ID \"" + id + "\" must be unique, lower case and start with a letter";
+            return "The output name \"" + id + "\" is used twice or not allowed. Use small letters, digits and underscores, and start with a letter";
         if (!rml_valid_name(material))
-            return "Material \"" + material + "\" must be lower case and start with a letter";
+            return "The material name \"" + material + "\" is not allowed. Use small letters, digits and underscores, and start with a letter";
         std::error_code ec;
         if (!fs::is_regular_file(path_utf8(source), ec))
-            return "Source not found: " + source;
+            return "This file is no longer there: " + source + ". Remove its row or put the file back";
     }
     return {};
 }
@@ -469,9 +512,11 @@ void rml_run_batch(State &s, ReportMaterialsLane &l, int batch)
     write(run, json(l.batch));
     if (shader_field(s, "request"))
         shader_value(s, "request") = path_text(run, false);
+    if (shader_field(s, "output") && shader_value(s, "output").empty())
+        shader_value(s, "output") = rml_new_output("batch");
     if (const auto missing = rml_missing_required(s); !missing.empty())
     {
-        s.error = "Set " + missing;
+        s.error = "Fill in " + missing + " on the right first";
         return;
     }
     l.batchOutput = shader_field(s, "output") ? shader_value(s, "output") : std::string{};
@@ -527,8 +572,8 @@ void rml_column(State &s, ReportMaterialsLane &l, int convert, ImVec2 size)
     c.drop = "Drop VMT, JSON or folders";
     c.empty = "No materials yet.";
     c.can_add = true;
-    c.add_tip = "Add a TF|2 material JSON or VMT";
-    c.more_tip = "List actions";
+    c.add_tip = "Add a TF|2 material (VMT, or JSON saved by ReSearch)";
+    c.more_tip = "More for this list";
     c.groups = {{"Needs attention"}, {"Working"}, {"Not converted yet"}, {"Converted"}};
     int converted = 0, failed = 0;
     for (int i = 0; i < int(rows.size()); ++i)
@@ -711,10 +756,10 @@ std::vector<stage::PlanRow> rml_plan(State &s, ReportMaterialsLane &l, int conve
     const bool described = !source.empty() && !l.describeRoute.empty() && rml_key(l.describeSource) == rml_key(source);
     if (!source.empty())
         plan.push_back({"Material", path_text(path_utf8(source).filename(), false), kind(path_utf8(source)), "Season 3",
-                        described ? l.describeRoute : "Inspect the source to see its route", source});
+                        described ? l.describeRoute : "Click Inspect source to see what it becomes", source});
     if (described)
         for (const auto &p : rml_source_textures(l))
-            plan.push_back({"Texture", path_text(p.filename(), false), kind(p), "Season 3", "Used by the source",
+            plan.push_back({"Texture", path_text(p.filename(), false), kind(p), "Season 3", "Used by this material",
                             path_text(p, false)});
     for (const auto &slot : l.slots)
         plan.push_back({"Result", slot.role.empty() ? "Texture" : slot.role, "", "Slot " + std::to_string(slot.slot),
@@ -728,7 +773,7 @@ std::vector<stage::PlanRow> rml_plan(State &s, ReportMaterialsLane &l, int conve
         for (const auto &r : l.results["materials"].GetArray())
         {
             const bool ok = str(r, "status") == "converted";
-            plan.push_back({"Batch", str(r, "id"), "", ok ? "Converted" : "Blocked",
+            plan.push_back({"Batch", str(r, "id"), "", ok ? "Converted" : "Not converted",
                             ok ? path_text(path_utf8(str(r, "manifest")).filename(), false) : str(r, "error"),
                             str(r, "source"), !ok});
         }
@@ -768,7 +813,7 @@ void rml_centre(State &s, ReportMaterialsLane &l, int convert, const stage::Lane
         if (!mp.albedo.empty() || !mp.normal.empty())
             crossing.target = shader_gpu_request(mp, 0);
         crossing.empty = !l.resultError.empty() ? l.resultError
-                         : result               ? "The converted material binds no albedo or normal texture"
+                         : result               ? "The converted material uses no color or normal texture, so there is nothing to show"
                          : source.empty()       ? "Drop materials here to convert them"
                                                 : "Convert a material to preview the Season 3 result";
         const auto shown = stage::crossing("material", crossing, l.camera, a, b);
@@ -862,8 +907,8 @@ void rml_conversion_tab(State &s, ReportMaterialsLane &l, int convert)
     auto &w = shader_workspace();
     RmlActionScope scope(s, convert);
     ui::section_title("Convert");
-    ui::chip("TF|2 (R2) to Apex Season 3", ui::Tone::Neutral, false,
-             "Accepts native TF|2 material JSON or VMT and emits Season 3 materials.");
+    ui::chip("TF|2 to Apex Season 3", ui::Tone::Neutral, false,
+             "Reads TF|2 materials (VMT or JSON) and makes Season 3 materials.");
     ImGui::Dummy({0, m.space_xs});
     for (auto &f : s.catalog["tools"][s.tool]["actions"][s.action]["fields"].GetArray())
     {
@@ -874,16 +919,17 @@ void rml_conversion_tab(State &s, ReportMaterialsLane &l, int convert)
         command_field(s, f);
         RSR_TUT_TARGET_RECT_N("report.materials.field.", key, fieldAt, ImVec2(fieldAt.x + ImGui::GetContentRegionAvail().x, ImGui::GetCursorScreenPos().y));
     }
+    ui::hint(("Name, package and output can stay empty: RUT names them after the file and writes to " +
+              path_text(rml_output_root(), false) + ".").c_str());
     ImGui::Dummy({0, m.space_m});
     ui::section_title("Packing");
     ImGui::Checkbox("Pack into an RPAK after converting", &l.pack);
     RSR_TUT_TARGET("report.materials.pack");
-    const bool found = !pack_tool_seen(s).empty();
-    ui::prop_label("RePackage");
-    ui::chip(found ? "Found" : "Missing", found ? ui::Tone::Ok : ui::Tone::Warn, true,
-             "Packs the converted material into an RPAK");
-    shader_input("RePackage executable", s.deps["repackage"], true);
-    RSR_TUT_TARGET("report.materials.repackage");
+    if (l.pack && pack_tool_seen(s).empty())
+    {
+        ui::hint_box("RePackage builds the RPAK, and RUT did not find it. Choose repak.exe here.");
+        shader_input("RePackage", s.deps["repackage"], true);
+    }
 }
 /* Loads a resource-material-batch-v1 request into the Batch tab; false when the file is not one. */
 bool rml_open_batch(State &s, ReportMaterialsLane &l, const std::string &path)
@@ -893,7 +939,7 @@ bool rml_open_batch(State &s, ReportMaterialsLane &l, const std::string &path)
     if (doc.HasParseError() || !doc.IsObject() || str(doc, "schema") != "resource-material-batch-v1" ||
         !doc.HasMember("materials") || !doc["materials"].IsArray())
     {
-        s.error = "Not a resource-material-batch-v1 request";
+        s.error = "This file is not a saved material batch. Choose a file that was made with Save on the Batch page";
         return false;
     }
     l.batch.CopyFrom(doc, l.batch.GetAllocator());
@@ -906,7 +952,7 @@ void rml_batch_tab(State &s, ReportMaterialsLane &l, int batch)
     const auto &t = ui::tok();
     auto &a = l.batch.GetAllocator();
     const bool openClicked =
-        ui::section_title("Batch request", -1, ui::Icon::Folder, "Open a resource-material-batch-v1 request");
+        ui::section_title("Batch file", -1, ui::Icon::Folder, "Open a saved batch");
     const float third = (ImGui::GetContentRegionAvail().x - 2 * m.space_s) / 3;
     if (ui::secondary_button("Open", ui::Icon::Folder, {third, 0}) || openClicked)
         if (auto p = pick(); !p.empty())
@@ -926,6 +972,10 @@ void rml_batch_tab(State &s, ReportMaterialsLane &l, int batch)
     {
         l.batch.Parse(R"({"schema":"resource-material-batch-v1","materials":[]})");
         l.requestPath.clear();
+        /* The next batch gets its own folder when RUT chose this one. */
+        RmlActionScope scope(s, batch);
+        if (shader_field(s, "output") && path_utf8(shader_value(s, "output")).parent_path() == rml_output_root())
+            shader_value(s, "output").clear();
     }
     if (!l.requestPath.empty())
     {
@@ -937,7 +987,7 @@ void rml_batch_tab(State &s, ReportMaterialsLane &l, int batch)
     std::string package = str(l.batch, "package");
     ui::prop_label("Package");
     ImGui::SetNextItemWidth(-FLT_MIN);
-    if (ImGui::InputTextWithHint("##package", "Tool default", &package))
+    if (ImGui::InputTextWithHint("##package", "Named by RUT", &package))
     {
         if (package.empty())
             l.batch.RemoveMember("package");
@@ -948,9 +998,9 @@ void rml_batch_tab(State &s, ReportMaterialsLane &l, int batch)
     const auto policy = str(l.batch, "policy");
     ui::prop_label("Material policy");
     ImGui::SetNextItemWidth(-FLT_MIN);
-    if (ImGui::BeginCombo("##policy", policy.empty() ? "Tool default" : policy.c_str()))
+    if (ImGui::BeginCombo("##policy", policy.empty() ? "Default" : policy.c_str()))
     {
-        if (ImGui::Selectable("Tool default", policy.empty()))
+        if (ImGui::Selectable("Default", policy.empty()))
             l.batch.RemoveMember("policy");
         /* choices come from the convert action's material_policy field */
         const int tool = s.tool, convert = rml_action(s, tool, "convert");
@@ -974,8 +1024,8 @@ void rml_batch_tab(State &s, ReportMaterialsLane &l, int batch)
     ImGui::Dummy({0, m.space_m});
     auto &rows = l.batch["materials"];
     const bool addClicked =
-        ui::section_title("Materials", int(rows.Size()), ui::Icon::Plus, "Add a TF|2 material JSON or VMT");
-    if (ui::secondary_button("Add staged materials", ui::Icon::Layers, {-FLT_MIN, 0},
+        ui::section_title("Materials", int(rows.Size()), ui::Icon::Plus, "Add a TF|2 material (VMT, or JSON saved by ReSearch)");
+    if (ui::secondary_button("Add all from the list", ui::Icon::Layers, {-FLT_MIN, 0},
                              !s.prepared[ReportMaterialsPage].empty()))
         for (auto &row : s.prepared[ReportMaterialsPage])
             rml_add_to_batch(l, row.path);
@@ -991,7 +1041,7 @@ void rml_batch_tab(State &s, ReportMaterialsLane &l, int batch)
     if (rows.Size() && ImGui::BeginTable("batch-rows", 4,
                                          ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable))
     {
-        ImGui::TableSetupColumn("ID");
+        ImGui::TableSetupColumn("Output name");
         ImGui::TableSetupColumn("Material");
         ImGui::TableSetupColumn("Status");
         ImGui::TableSetupColumn("##remove", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight());
@@ -1015,7 +1065,7 @@ void rml_batch_tab(State &s, ReportMaterialsLane &l, int batch)
             if (auto it = status.find(str(r, "id")); it != status.end())
             {
                 const bool ok = str(*it->second, "status") == "converted";
-                if (ui::chip(ok ? "Converted" : "Blocked", ok ? ui::Tone::Ok : ui::Tone::Err, true,
+                if (ui::chip(ok ? "Converted" : "Not converted", ok ? ui::Tone::Ok : ui::Tone::Err, true,
                              ok ? str(*it->second, "manifest").c_str() : str(*it->second, "error").c_str()) &&
                     ok)
                     l.manifest = str(*it->second, "manifest");
@@ -1036,7 +1086,7 @@ void rml_batch_tab(State &s, ReportMaterialsLane &l, int batch)
     {
         ImGui::Dummy({0, m.space_s});
         char line[96];
-        std::snprintf(line, sizeof(line), "%d converted, %d blocked",
+        std::snprintf(line, sizeof(line), "%d converted, %d not converted",
                       l.results.HasMember("converted") && l.results["converted"].IsInt() ? l.results["converted"].GetInt() : 0,
                       l.results.HasMember("blocked") && l.results["blocked"].IsInt() ? l.results["blocked"].GetInt() : 0);
         ui::section_title("Last results");
@@ -1049,7 +1099,7 @@ void rml_batch_tab(State &s, ReportMaterialsLane &l, int batch)
                 ImGui::PopStyleColor();
             }
         ImGui::PushStyleColor(ImGuiCol_Text, t.dim);
-        ImGui::TextWrapped("Running again into the same output keeps converted materials and retries blocked ones.");
+        ImGui::TextWrapped("Fix the cause and run it again. Converted materials are kept, and only the rest runs.");
         ImGui::PopStyleColor();
     }
 }
@@ -1057,14 +1107,14 @@ void rml_source_tab(State &s, ReportMaterialsLane &l, int convert)
 {
     const auto &m = ui::met();
     const auto &t = ui::tok();
-    ui::section_title("Inspect source");
-    if (ui::secondary_button("Inspect selected source", ui::Icon::Info, {-FLT_MIN, 0}))
+    ui::section_title("What it becomes");
+    if (ui::secondary_button("Inspect source again", ui::Icon::Info, {-FLT_MIN, 0}))
         rml_describe(s, l, convert);
     if (!l.describeSource.empty() && (l.lastKind == "describe" || !l.describeRoute.empty()))
     {
         ui::prop_label("Source");
         ImGui::TextWrapped("%s", path_text(path_utf8(l.describeSource).filename(), false).c_str());
-        ui::prop_label("Route");
+        ui::prop_label("Becomes");
         ImGui::TextWrapped("%s", l.describeRoute.c_str());
         ui::prop_label("Material");
         ImGui::TextWrapped("%s", l.describeMaterial.c_str());
@@ -1073,7 +1123,7 @@ void rml_source_tab(State &s, ReportMaterialsLane &l, int convert)
     }
     ImGui::Dummy({0, m.space_m});
     ui::section_title("Supported conversions", l.routes.Size() ? int(l.routes.Size()) : -1);
-    if (ui::secondary_button("List supported conversions", ui::Icon::List, {-FLT_MIN, 0}))
+    if (ui::secondary_button("Show supported conversions", ui::Icon::List, {-FLT_MIN, 0}))
         rml_routes(s, l);
     [[maybe_unused]] const ImVec2 routesAt = ImGui::GetCursorScreenPos();
     if (l.routes.IsArray() && !l.routes.Empty() &&
@@ -1119,15 +1169,15 @@ void rml_log_tab(State &s, ReportMaterialsLane &l, int convert, int batch)
     if (!l.lastError.empty())
         ui::hint_box(l.lastError.c_str(), ui::Tone::Err, ui::Icon::Error);
     const float half = (ImGui::GetContentRegionAvail().x - m.space_s) * .5f;
-    if (ui::secondary_button("Converted project", ui::Icon::Folder, {half, 0}, !l.manifest.empty()))
+    if (ui::secondary_button("Open the converted files", ui::Icon::Folder, {half, 0}, !l.manifest.empty()))
         shader_open(l.manifest, true);
     ImGui::SameLine(0, m.space_s);
-    if (ui::secondary_button("Build manifest", ui::Icon::File, {half, 0}, !l.manifest.empty()))
+    if (ui::secondary_button("List of what was made", ui::Icon::File, {half, 0}, !l.manifest.empty()))
         shader_open(l.manifest, false);
     std::error_code ec;
     const auto batchReport = batchOutput.empty() ? fs::path{} : path_utf8(batchOutput) / "batch.json";
     const bool hasReport = !batchReport.empty() && fs::is_regular_file(batchReport, ec);
-    if (ui::secondary_button("Batch output", ui::Icon::Folder, {half, 0}, hasReport))
+    if (ui::secondary_button("Open the batch folder", ui::Icon::Folder, {half, 0}, hasReport))
         shader_open(path_text(batchReport, false), true);
     ImGui::SameLine(0, m.space_s);
     if (ui::secondary_button("Batch report", ui::Icon::File, {half, 0}, hasReport))
@@ -1198,7 +1248,7 @@ void report_materials_lane(State &s)
     {
         int used = 0;
         if (report_header(s, [] {}, {}, &used))
-            ui::hint_box("Material conversion actions are missing from the catalog", ui::Tone::Err, ui::Icon::Error);
+            ui::hint_box("Material conversion could not start: part of RUT is missing. Install RUT again.", ui::Tone::Err, ui::Icon::Error);
         return;
     }
     if (s.tool != tool)
@@ -1391,7 +1441,7 @@ void report_materials_lane(State &s)
         }
         if (ui::header_menu_begin("Tools"))
         {
-            if (ImGui::MenuItem("Convert", nullptr, false, !source.empty()))
+            if (ImGui::MenuItem("Convert this material", nullptr, false, !source.empty()))
                 guarded([&] { rml_convert(s, l, convert); });
             if (ImGui::MenuItem("Inspect source", nullptr, false, !source.empty()))
                 guarded([&] {
@@ -1415,19 +1465,19 @@ void report_materials_lane(State &s)
         }
     };
     ui::HeaderTail tail;
-    const std::string log = l.mine                 ? "Running " + l.runningKind
-                            : !l.pending.empty()   ? "Queued " + l.pending.front()
+    const std::string log = l.mine                 ? std::string("Working")
+                            : !l.pending.empty()   ? std::string("Waiting")
                             : !l.lastError.empty() ? "Last job failed"
                                                    : "Log";
     tail.log_label = log.c_str();
     tail.log_tone = busy ? ui::Tone::Accent : !l.lastError.empty() ? ui::Tone::Err : ui::Tone::Dim;
     tail.secondary_label = l.results.HasMember("materials") ? "Resume batch" : "Run batch";
     tail.secondary_enabled = batchReady;
-    tail.secondary_tooltip = batchReady ? "Convert every material of the batch" : "Add materials to the batch first";
-    tail.primary_label = "Convert";
+    tail.secondary_tooltip = batchReady ? "Convert every material of the batch" : "Click Add all to batch under the list first";
+    tail.primary_label = "Convert this material";
     tail.primary_icon = ui::Icon::RePort;
     tail.primary_enabled = !source.empty();
-    tail.primary_tooltip = source.empty() ? "Add a material first" : "Convert the selected material";
+    tail.primary_tooltip = source.empty() ? "Add a material first" : "Convert only the selected material. Run batch converts many at once";
     int used = 0;
     if (!report_header(s, menus, tail, &used))
     {

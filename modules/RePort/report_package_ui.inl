@@ -25,6 +25,7 @@ enum PortCommand : int
     PortLocateFiles,
     PortLocateFolder,
     PortClear,
+    PortUndoRemove,
     PortSelectAll,
     PortSelectNone,
     PortSelectInvert,
@@ -46,10 +47,12 @@ struct PortView
 {
     J rows, dependencies;
     std::map<std::string, bool> selected;
-    std::string detail = "Select an asset to see its preflight notes.";
+    std::string detail = "Select an asset to see its notes.";
     std::string summary = "Add files or a folder to begin";
     size_t awaiting = 0;
     bool inspecting = false, valid = false, dependencyBlocked = false;
+    std::string removedFrom;  // the selection before the last Remove or Clear
+    std::string runFolder;    // where the last finished port wrote its files
     std::string inspectError; // why the last inspection gave no rows; the added files are still in the selection
     // ui3 view cache: rebuilt only when rows, filter, mode or converted paths change.
     std::vector<PortItem> items;
@@ -338,18 +341,20 @@ void port_register_palette()
         {"report.add-files", "Add files to port", "import queue", PortAddFiles, ui::Icon::Plus, pal::Kind::Command},
         {"report.add-folder", "Add folder to port", "import queue directory", PortAddFolder, ui::Icon::Folder,
          pal::Kind::Command},
-        {"report.research", "Inspect ReSearch request", "rsx selection json", PortReSearch, ui::Icon::Download,
+        {"report.research", "Add assets saved by ReSearch", "import selection request file", PortReSearch, ui::Icon::Download,
          pal::Kind::Command},
-        {"report.reinspect", "Reinspect queue", "rescan refresh", PortReinspect, ui::Icon::Refresh, pal::Kind::Command},
+        {"report.reinspect", "Check the queue again", "rescan refresh reinspect", PortReinspect, ui::Icon::Refresh, pal::Kind::Command},
         {"report.remove-selected", "Remove selected assets", "delete queue", PortRemoveSelected, ui::Icon::Trash,
          pal::Kind::Command},
-        {"report.remove-missing", "Remove assets with missing dependencies", "delete blocked", PortRemoveMissing,
+        {"report.remove-missing", "Remove assets with missing files", "delete blocked", PortRemoveMissing,
          ui::Icon::Trash, pal::Kind::Command},
         {"report.locate-files", "Locate missing files", "dependencies find", PortLocateFiles, ui::Icon::Locate,
          pal::Kind::Command},
-        {"report.locate-folder", "Locate dependency folder", "dependencies missing find", PortLocateFolder,
+        {"report.locate-folder", "Locate a folder of missing files", "dependencies missing find", PortLocateFolder,
          ui::Icon::Folder, pal::Kind::Command},
         {"report.clear", "Clear port queue", "empty reset", PortClear, ui::Icon::Close, pal::Kind::Command},
+        {"report.undo-remove", "Bring back removed assets", "undo restore queue", PortUndoRemove, ui::Icon::Refresh,
+         pal::Kind::Command},
         {"report.select-all", "Select all queued assets", "selection", PortSelectAll, ui::Icon::Check,
          pal::Kind::Command},
         {"report.select-none", "Select no queued assets", "selection deselect", PortSelectNone, ui::Icon::Minus,
@@ -455,6 +460,8 @@ void porting_ui(State &s)
     auto &selectionText =
         pref("selection", port_selection::kEmpty);
     auto &output = pref("output");
+    const auto defaultOutput = path_text(rsr::workspace_root() / "projects" / "ported", false);
+    const auto outputFolder = [&] { return output.empty() ? defaultOutput : output; };
     auto &name = pref("name", "ported_assets");
     auto &target = pref("target", "apex-s3");
     auto &physics = pref("physics", "omit");
@@ -524,8 +531,8 @@ void porting_ui(State &s)
         args.insert(args.end(), {"--model-workers", "auto", "--model-executor", "process"});
         if (!inspect)
         {
-            args.insert(args.end(), {"--events", "--output", output, "--name", name});
-            if (pref("pack", "false") == "true")
+            args.insert(args.end(), {"--events", "--output", outputFolder(), "--name", name});
+            if (pref("pack", "true") == "true")
                 args.push_back("--pack");
             if (!pref("camo-list").empty())
                 args.insert(args.end(), {"--camo-list", pref("camo-list")});
@@ -549,11 +556,11 @@ void porting_ui(State &s)
         if (!hasSources())
         {
             view.rows.SetArray();
-            view.summary = "Choose files, a folder, or send an asset from ReSource ReSearch.";
+            view.summary = "Add files or a folder, or send an asset here from ReSearch.";
             return;
         }
         view.inspecting = true;
-        view.summary = "Inspecting asset types, versions and conversion support...";
+        view.summary = "Checking what each file is and whether it can be ported...";
         view.awaiting = s.completed.load() + s.queue.size() + 1;
         enqueue(s, command(true));
     };
@@ -597,12 +604,11 @@ void porting_ui(State &s)
                 view.rows.CopyFrom(result["rows"], view.rows.GetAllocator());
                 view.valid = true;
             }
-            view.summary = view.valid ? "Review the queue, then press Port."
-                                      : "Inspection stopped. Review the log and resolve its notes.";
+            view.summary = view.valid ? "Look through the queue, then press Port."
+                                      : "The check stopped. The log says why.";
             if (!view.valid)
                 view.inspectError = parsed && result.HasMember("error") ? porting_cell(result, "error")
-                                    : "The inspection ended early with exit code " + std::to_string(s.result.load()) +
-                                          ". The log has its last lines.";
+                                    : "The check ended early. The last lines of the log say why.";
         }
         else
         {
@@ -617,11 +623,17 @@ void porting_ui(State &s)
                     failed[str(item, "id")] = str(item, "reason");
             const auto ported = std::to_string(view.rows.Size() - std::min<std::size_t>(failed.size(), view.rows.Size())) +
                                 " of " + port_count(view.rows.Size(), "asset") + " ported";
+            const auto rpak = parsed ? str(result, "rpak") : std::string();
+            const auto warnings = parsed && result.HasMember("warnings") && result["warnings"].IsArray()
+                                      ? result["warnings"].Size()
+                                      : 0u;
+            view.runFolder = parsed ? str(result, "run") : std::string();
             view.summary = reused    ? "This port ran before. Its files are used again."
-                           : partial ? ported + ". The rows under Needs attention say why they were not."
+                           : partial ? ported + ". Select a row under Needs attention to see why it was left out."
                            : parsed && str(result, "status") == "complete"
-                               ? "Port job finished. Review validation results and warnings."
-                               : "Port stopped. Review the log and resolve its notes.";
+                               ? ported + (rpak.empty() ? "" : " and packed in " + port_short_name(rpak)) + "." +
+                                     (warnings ? " The log has " + port_count(warnings, "note") + "." : "")
+                               : "The port stopped. The log says why.";
             if (parsed && (s.result == 0 || partial) && result.HasMember("camos") && result["camos"].IsObject() &&
                 result["camos"].HasMember("note"))
                 view.summary += " It has camos. " + str(result["camos"], "note");
@@ -678,7 +690,7 @@ void porting_ui(State &s)
                     {
                         auto note = str(asset, "note");
                         if (note.empty())
-                            note = "Locate required dependency files, then reinspect.";
+                            note = "Locate the missing files. The queue is then checked again.";
                         row["note"].SetString(note.c_str(), allocator);
                     }
                     if (asset.HasMember("missing_dependencies"))
@@ -752,6 +764,7 @@ void porting_ui(State &s)
     };
     auto removeRows = [&](bool dependencyOnly) {
         const auto rows = view.rows.GetArray();
+        const auto before = selectionText;
         const auto leaves = [&](const auto &row) {
             return dependencyOnly ? missing(row) : view.selected[rowKey(row)];
         };
@@ -780,9 +793,12 @@ void porting_ui(State &s)
         d["files"] = std::move(files);
         d["assets"] = std::move(assets);
         selectionText = json(d);
+        view.removedFrom = before;
         rescan();
     };
     auto clearQueue = [&]() {
+        if (hasSources())
+            view.removedFrom = selectionText;
         selectionText = port_selection::kEmpty;
         view.rows.SetArray();
         view.dependencies.SetArray();
@@ -790,7 +806,7 @@ void porting_ui(State &s)
         view.valid = false;
         view.dependencyBlocked = false;
         view.inspectError.clear();
-        view.summary = "Choose files, a folder, or send an asset from ReSource ReSearch.";
+        view.summary = "Add files or a folder, or send an asset here from ReSearch.";
         ++view.rowsRevision;
     };
     auto inspectRequest = [&]() {
@@ -819,14 +835,17 @@ void porting_ui(State &s)
     const bool active = s.running || !s.queue.empty() || view.awaiting != 0;
     const bool ownJob = view.awaiting != 0 || jobs_active(s, PortingPage); // only this lane's jobs can be cancelled here
     const auto packer = pack_tool_seen(s);
-    const bool packReady = pref("pack", "false") != "true" || !packer.empty();
-    const bool canStart = !active && view.valid && !view.dependencyBlocked && !missingRows && !view.rows.Empty() &&
-                          ready == view.rows.Size() && !output.empty() && !name.empty() && packReady;
+    const bool packReady = pref("pack", "true") != "true" || !packer.empty();
+    // The port makes the ready assets and gives the reason for each of the others.
+    const bool canStart = !active && view.valid && ready != 0 && !name.empty() && packReady;
+    // Files may have changed since a stopped check or port: the main button then checks them again.
+    const bool canCheck = !active && !view.valid && hasSources();
     auto startPort = [&]() {
         if (!canStart)
             return;
-        view.summary = "Porting and validating...";
+        view.summary = "Porting...";
         view.inspecting = false;
+        view.runFolder.clear();
         {
             std::scoped_lock lock(s.mutex);
             s.portConvertedPaths.clear();
@@ -846,12 +865,12 @@ void porting_ui(State &s)
     auto cancelPort = [&]() {
         cancel_jobs(s, PortingPage);
         if (view.inspecting)
-            view.inspectError = "The inspection was cancelled. The added files are still in the queue.";
+            view.inspectError = "The check was cancelled. The added files are still in the queue.";
         view.awaiting = 0;
         view.inspecting = false;
         view.valid = false;
         port_run_end(view.run);
-        view.summary = "Cancelled. Reinspect before starting again.";
+        view.summary = "Cancelled. Press Check again to continue.";
     };
     auto saveLog = [&]() {
         auto path = pick(false, true);
@@ -892,6 +911,13 @@ void porting_ui(State &s)
             break;
         case PortClear:
             clearQueue();
+            break;
+        case PortUndoRemove:
+            if (!view.removedFrom.empty())
+            {
+                selectionText = std::exchange(view.removedFrom, {});
+                rescan();
+            }
             break;
         case PortSelectAll:
             for (auto &item : view.items)
@@ -1010,7 +1036,8 @@ void porting_ui(State &s)
         }
         ui::tutorial::on_exit([rows, dependencies, converted, selection = selectionText, selected = view.selected,
                                detail = view.detail, summary = view.summary, valid = view.valid,
-                               inspectError = view.inspectError,
+                               inspectError = view.inspectError, removedFrom = view.removedFrom,
+                               runFolder = view.runFolder,
                                blocked = view.dependencyBlocked, filter = std::string(view.filter),
                                mode = view.filterMode, focusKey = view.focusKey, waiting = view.awaiting != 0] {
             auto &s = state();
@@ -1024,6 +1051,8 @@ void porting_ui(State &s)
             view.summary = summary;
             view.valid = valid;
             view.inspectError = inspectError;
+            view.removedFrom = removedFrom;
+            view.runFolder = runFolder;
             view.dependencyBlocked = blocked;
             std::snprintf(view.filter, sizeof view.filter, "%s", filter.c_str());
             view.filterMode = mode;
@@ -1091,12 +1120,12 @@ void porting_ui(State &s)
         {
             name = "tutorial_port";
             output = folder;
-            pref("pack", "false") = "false";
+            pref("pack", "true") = "false";
         }
         else if (request == "output")
             output = folder;
         else if (request == "pack/off")
-            pref("pack", "false") = "false";
+            pref("pack", "true") = "false";
         else if (request == "verbose/on")
             pref("verbose", "false") = "true";
         else if (request == "source/list" || request == "source/remove")
@@ -1122,11 +1151,13 @@ void porting_ui(State &s)
         std::snprintf(view.logLabel, sizeof view.logLabel, view.log.lines ? "Log %d lines" : "Log", view.log.lines);
     }
     std::snprintf(view.portLabel, sizeof view.portLabel,
-                  view.rows.Empty() || ready != view.rows.Size() ? "Port" // a count only of what a click would port
-                  : view.builtConverted >= view.rows.Size()      ? "Port again"
-                  : view.rows.Size() == 1                        ? "Port 1 asset"
-                                                                 : "Port %u assets",
-                  view.rows.Size());
+                  canCheck                                  ? "Check again"
+                  : ready == 0                              ? "Port" // a count only of what a click would port
+                  : ready != view.rows.Size()               ? "Port %zu of %u assets"
+                  : view.builtConverted >= view.rows.Size() ? "Port again"
+                  : ready == 1                              ? "Port 1 asset"
+                                                            : "Port %zu assets",
+                  ready, view.rows.Size());
     const bool porting = active && view.awaiting != 0 && !view.inspecting;
     const bool startPage = view.start && view.items.empty() && !active && !view.logDock;
     const auto &t = ui::tok();
@@ -1141,7 +1172,7 @@ void porting_ui(State &s)
                 runCommand(PortAddFiles);
             if (ImGui::MenuItem("Folder...", nullptr, false, !active))
                 runCommand(PortAddFolder);
-            if (ImGui::MenuItem("ReSearch request...", nullptr, false, !active))
+            if (ImGui::MenuItem("Assets saved by ReSearch...", nullptr, false, !active))
                 runCommand(PortReSearch);
             ui::header_menu_end();
         }
@@ -1159,22 +1190,24 @@ void porting_ui(State &s)
         }
         if (ui::header_menu_begin("Queue"))
         {
-            if (ImGui::MenuItem("Reinspect", nullptr, false, !active))
+            if (ImGui::MenuItem("Check again", nullptr, false, !active))
                 runCommand(PortReinspect);
             RSR_TUT_CONTROL("report.menu.reinspect");
             if (ImGui::MenuItem("Remove selected", "Del", false, !active))
                 runCommand(PortRemoveSelected);
             RSR_TUT_CONTROL("report.menu.remove_selected");
-            if (ImGui::MenuItem("Remove missing", nullptr, false, !active && missingRows))
+            if (ImGui::MenuItem("Remove assets with missing files", nullptr, false, !active && missingRows))
                 runCommand(PortRemoveMissing);
             RSR_TUT_CONTROL("report.menu.remove_missing");
             if (ImGui::MenuItem("Locate missing files...", "L", false, !active))
                 runCommand(PortLocateFiles);
-            if (ImGui::MenuItem("Locate dependency folder...", nullptr, false, !active))
+            if (ImGui::MenuItem("Locate a folder of missing files...", nullptr, false, !active))
                 runCommand(PortLocateFolder);
             if (ImGui::MenuItem("Clear", nullptr, false, !active))
                 runCommand(PortClear);
             RSR_TUT_CONTROL("report.menu.clear");
+            if (ImGui::MenuItem("Bring back removed assets", nullptr, false, !active && !view.removedFrom.empty()))
+                runCommand(PortUndoRemove);
             if (ImGui::MenuItem("Start page", nullptr, false, view.items.empty() && !active))
                 runCommand(PortStartPage);
             ui::header_menu_end();
@@ -1197,23 +1230,26 @@ void porting_ui(State &s)
         tail.log_label = view.logLabel;
         tail.log_tone = view.logDock ? ui::Tone::Accent : ui::Tone::Dim;
         tail.primary_label = ownJob ? "Cancel" : view.portLabel;
-        tail.primary_icon = ownJob ? ui::Icon::Stop : ui::Icon::RePort;
-        tail.primary_enabled = ownJob || canStart;
+        tail.primary_icon = ownJob ? ui::Icon::Stop : canCheck ? ui::Icon::Refresh : ui::Icon::RePort;
+        tail.primary_enabled = ownJob || canStart || canCheck;
+        const std::string leftOut = "Port the ready assets. " + std::to_string(view.rows.Size() - ready) +
+                                    " under Needs attention will be left out";
         tail.primary_tooltip =
-            ownJob              ? "Stop the running inspection or port"
+            ownJob              ? view.inspecting ? "Stop the check" : "Stop the port"
             : active            ? "Another job is running"
-            : canStart          ? "Port and validate every queued asset. Source files are preserved."
+            : canCheck          ? "Read the queued files again"
+            : canStart          ? ready == view.rows.Size() ? "Port every queued asset. The original files stay as they are"
+                                                            : leftOut.c_str()
             : view.rows.Empty() ? "Add assets to the queue first"
-            : !packReady        ? "Locate RePackage in Preferences > Paths before packing"
-            : (missingRows || view.dependencyBlocked) ? "Locate missing dependencies or remove the affected assets"
-            : ready != view.rows.Size()               ? "Some assets need attention"
-            : (output.empty() || name.empty())        ? "Choose an output folder and package name under Output"
-                                                      : "Reinspect the queue first";
+            : !packReady        ? "RePackage was not found. Set its path in Preferences, or turn off Pack RPAK"
+            : ready == 0        ? missingRows ? "Every asset misses files. Locate them, then port"
+                                              : "No asset can be ported yet. Select one to see why"
+                                : "Give the package a name under Output";
         const int headerResult = ui::area_header_end(tail);
         if (headerResult & ui::HeaderLogClicked)
             runCommand(PortToggleLog);
         if (headerResult & ui::HeaderPrimaryClicked)
-            runCommand(ownJob ? PortCancel : PortStart);
+            runCommand(ownJob ? PortCancel : canCheck ? PortReinspect : PortStart);
     };
     refreshView(); // commands above may have changed the rows
 
@@ -1248,8 +1284,8 @@ void porting_ui(State &s)
     RSR_TUT_STATE("report.policy_compatible", policy != "strict");
     RSR_TUT_STATE("report.name_set", name == "tutorial_port");
     RSR_TUT_STATE("report.output_set", !output.empty() && ui::tutorial::in_workspace(path_utf8(output)));
-    RSR_TUT_STATE("report.pack_off", pref("pack", "false") != "true");
-    RSR_TUT_STATE("report.practice_ready", listed("tutorial_tile.vtf", true) && !name.empty() && !output.empty() && ui::tutorial::in_workspace(path_utf8(output)) && pref("pack", "false") != "true");
+    RSR_TUT_STATE("report.pack_off", pref("pack", "true") != "true");
+    RSR_TUT_STATE("report.practice_ready", listed("tutorial_tile.vtf", true) && !name.empty() && !output.empty() && ui::tutorial::in_workspace(path_utf8(output)) && pref("pack", "true") != "true");
     RSR_TUT_STATE("report.verbose_on", pref("verbose", "false") == "true");
     RSR_TUT_STATE("report.source_listed", pref("source-packages", "[]").find("tutorial_client_dir.vpk") != std::string::npos);
     RSR_TUT_STATE("report.source_removed", pref("source-packages", "[]").find("tutorial_client_dir.vpk") == std::string::npos);

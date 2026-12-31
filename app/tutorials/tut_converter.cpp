@@ -352,20 +352,13 @@ RSR_TUTORIAL("converter.start", "converter", "Start here", "What the Converter d
         .missing("The tabs are along the edge of the right side.")
         .on_state("converter.tab_essentials")
         .press("kit.proptab.catalog-props.Essentials");
-    t.step("2 shortcuts",
-           "\"More options\" and \"Show command line\" at the end of this tab open the other 2 tabs. They do not "
-           "change any settings.")
-        .open("report.show", "models/essentials")
-        .target("converter.shortcuts")
-        .focus("converter.panel.props")
-        .missing("The 2 links are below the fields on the Essentials tab.");
     t.step("2 buttons that convert",
-           "\"Convert model\" at the top converts the model you selected. The button under the list, \"Convert 1 asset\", "
+           "\"Convert this model\" at the top converts the model you selected. The button under the list, \"Convert the list, 1 model\", "
            "converts everything in the list. This tour uses neither.")
         .open("report.show", "models/essentials")
         .target("kit.header.primary")
         .focus("converter.prepared.convert")
-        .missing("Convert model is at the top right of the lane. The other button is under the list on the left.");
+        .missing("Convert this model is at the top right of the lane. The other button is under the list on the left.");
     t.step("The status row",
            "The bottom row shows whether RUT is working, how many jobs are waiting and how the last job ended. \"Last "
            "exit 0\" means it worked. Any other number means it failed.")
@@ -443,9 +436,9 @@ RSR_TUTORIAL("converter.list", "converter", "Prepare a list of models", "Add a f
         .on_state("converter.prepared.menu_shown")
         .request("converter.prepared.menu");
     list_step(t, "Where the results go",
-              "\"Folder\" is where the results of a whole list are written. If it is empty, they go to "
-              "projects/converted inside RUT. Each model gets its own folder there, so results never mix. \"CPU "
-              "workers\" is how many jobs run at the same time, and \"auto\" is a good choice.")
+              "\"Save all to\" is where the results of a whole list are written. If it is empty, they go to "
+              "projects/converted inside RUT. Each model gets its own folder there, so results never mix. \"At a "
+              "time\" is how many models convert at the same time, and \"auto\" is a good choice.")
         .open("report.show", "models/essentials")
         .open("converter.prepared.menu")
         .target("converter.prepared.folder")
@@ -541,8 +534,8 @@ RSR_TUTORIAL("converter.model", "converter", "Convert 1 model", "Choose the vers
         .open("report.show", "models/essentials")
         .target("kit.header.primary")
         .focus("converter.status")
-        .action("Press Convert model yourself, or press Ctrl and Enter.")
-        .missing("Convert model is at the top right of the lane.")
+        .action("Press Convert this model yourself, or press Ctrl and Enter.")
+        .missing("Convert this model is at the top right of the lane.")
         .on_state("converter.run_finished");
     t.step("Did it work?",
            "The chip at the top shows the result. \"Last run ok\" means the files were made. \"Last run failed\" means "
@@ -551,7 +544,7 @@ RSR_TUTORIAL("converter.model", "converter", "Convert 1 model", "Choose the vers
         .target("kit.header.log")
         .focus("converter.panel.stage")
         .action("Click the log chip if the log is not open yet.")
-        .missing("The log chip is at the top right of the lane, next to Convert model.")
+        .missing("The log chip is at the top right of the lane, next to Convert this model.")
         .on_state("converter.log_open")
         .request("report.show", "models/log");
     t.step("The files you got",
@@ -655,13 +648,13 @@ RSR_TUTORIAL("converter.options", "converter", "Options and the command line", "
         .target("converter.command")
         .focus("converter.panel.props")
         .missing("COMMAND LINE is at the top of the Command line tab on the right.");
-    crate_step(t, "Additional arguments",
+    crate_step(t, "Extra flags",
                "This field adds your own text to the command. Leave it empty unless someone gave you an exact option "
                "to type in.")
         .open("report.show", "models/command")
         .target("converter.extra_arguments")
         .focus("converter.panel.props")
-        .missing("ADDITIONAL ARGUMENTS is on the Command line tab on the right.");
+        .missing("EXTRA FLAGS is on the Command line tab on the right.");
     crate_step(t, "Back to the start", "You now know where every setting is.")
         .open("report.show", "models/command")
         .target("kit.proptab.catalog-props.Essentials")
@@ -692,28 +685,28 @@ RSR_TUTORIAL("converter.batch", "converter", "Convert a whole list", "Run a list
         .focus("converter.panel.props")
         .missing("WHAT WILL CHANGE is below the preview in the middle.");
     list_step(t, "Set the output folder",
-              "\"Folder\" is where the results of a list go. This lesson uses the practice folder. For your own list, "
+              "\"Save all to\" is where the results of a list go. This lesson uses the practice folder. For your own list, "
               "choose a folder of your own.")
         .open("report.show", "models/essentials")
         .open("converter.prepared.menu")
         .target("converter.prepared.folder")
-        .action("Paste the path below into Folder, or click Do it for me.")
+        .action("Paste the path below into Save all to, or click Do it for me.")
         .missing("Click the button with the dots, at the right end of the PREPARED title.")
         .path("converter/output")
         .on_state("converter.list_ready")
         .request("converter.set", "list_folder");
     t.step("Convert the list",
-           "\"Convert 2 assets\" starts every model that is not converted yet. Each row changes from \"Prepared\" to "
+           "\"Convert all 2 models\" starts every model that is not converted yet. Each row changes from \"Prepared\" to "
            "\"Queued\", then \"Converting\" and finally \"Converted\". The tutorial does not press this button for you.")
         .need("converter.list_ready", "This step needs the practice models and the practice output folder.")
         .open("report.show", "models/essentials")
         .target("converter.prepared.convert")
         .focus("converter.prepared.list")
-        .action("Press Convert 2 assets and wait until both rows say Converted.")
+        .action("Press Convert all 2 models and wait until both rows say Converted.")
         .missing("The button is under the list on the left.")
         .on_state("converter.list_finished");
     list_step(t, "Stop a run",
-              "During a run, the button changes to \"Cancel batch\", which stops it. Models that are already finished "
+              "During a run, the button changes to \"Stop\", which stops it. Models that are already finished "
               "stay finished. The others are marked \"Failed\", and you can run them again.")
         .open("report.show", "models/essentials")
         .target("converter.prepared.convert")
@@ -784,7 +777,7 @@ RSR_TUTORIAL("converter.logs", "converter", "Logs and failed runs", "Find the re
         .target("kit.header.log")
         .focus("converter.panel.stage")
         .action("Click the log chip.")
-        .missing("The log chip is at the top right of the lane, next to Convert model.")
+        .missing("The log chip is at the top right of the lane, next to Convert this model.")
         .on_state("converter.log_open")
         .press("kit.header.log");
     crate_step(t, "Read it", "\"Job output\" shows what the runs reported. Start at the bottom, because "

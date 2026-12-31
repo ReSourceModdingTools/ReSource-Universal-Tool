@@ -43,7 +43,7 @@
     "text": "Models, materials, textures, shaders and rigs from TF|2, Source and newer Apex go in. Season 3 assets come out, packed and checked.",
     "cards": [
       {"art": "model", "page": "packages", "title": "Models", "text": "TF|2, Source and newer Apex models become Season 3 models, skins included."},
-      {"art": "textures", "page": "materials", "title": "Materials and textures", "text": "VMT and TF|2 materials become MATL v15. Textures keep every mip."},
+      {"art": "textures", "page": "materials", "title": "Materials and textures", "text": "VMT and TF|2 materials become Season 3 materials. Textures keep their full size."},
       {"art": "shader", "page": "shaders", "title": "Shaders", "text": "Known TF|2 shaders become Season 3 shaders. See both side by side."},
       {"art": "rig", "page": "models", "title": "Rigs and animation", "text": "Bring rigs and sequences back from newer seasons.", "choices": "modern_rig_season", "ranged": "Bring rigs and sequences back from Seasons {first} to {last}."},
       {"art": "dependencies", "page": "packages", "title": "No missing files", "text": "See everything an asset uses, and locate what is not there."},

@@ -9,9 +9,9 @@ if (ImGui::CollapsingHeader("TF|2 to S3 map delivery"))
     if (pendingJob && s.completed.load() >= pendingJob)
     {
         std::scoped_lock lock(s.mutex);
-        statusText = s.completed.load() != pendingJob ? "See the job log for delivery results."
-                     : s.reportCodes[0]               ? "Delivery stopped. See the job log."
-                                                      : "Complete. Review references.json in the delivery folder.";
+        statusText = s.completed.load() != pendingJob ? "The log says how it ended."
+                     : s.reportCodes[0]               ? "The delivery stopped. The log says why."
+                                                      : "Done. The mod is in the new folder. references.json there lists what the map uses.";
         pendingJob = 0;
     }
     ImGui::BeginDisabled(active || pendingJob != 0);
@@ -29,28 +29,28 @@ if (ImGui::CollapsingHeader("TF|2 to S3 map delivery"))
         }
         ImGui::PopID();
     };
-    field("Profile", profileFile, false, "Source profile JSON");
-    field("Miles", bankFolder, true, "Optional audio/ship");
-    field("Parent", destination, true, "Delivery parent folder");
+    field("Map profile", profileFile, false, "Profile of the converted map (.json)");
+    field("Audio folder", bankFolder, true, "Optional: the audio\\ship folder of the game");
+    field("Save in", destination, true, "Folder for the finished mod");
     static std::string runName = "s3-delivery";
     ui::prop_label("New folder");
     ImGui::SetNextItemWidth(-1);
     ImGui::InputText("##new-folder", &runName);
-    ImGui::Checkbox("Audio stage only", &audioOnly);
+    ImGui::Checkbox("Only prepare the audio", &audioOnly);
     if (!audioOnly)
     {
         ImGui::Checkbox("Update an installed mod", &install);
         if (install)
         {
-            field("Owned mod", installedMod, true, "Existing map mod");
-            ImGui::TextWrapped("Close the game. Replaces the mod, no backup");
+            field("Installed mod", installedMod, true, "The mod folder to replace");
+            ImGui::TextWrapped("Close the game first. The installed mod is replaced and no backup is kept.");
         }
     }
     const bool update = !audioOnly && install;
     const bool validName =
         !runName.empty() && runName != "." && runName != ".." && runName.find_first_of("/\\:") == std::string::npos;
     ImGui::BeginDisabled(!validName || profileFile.empty() || destination.empty() || (update && installedMod.empty()));
-    if (ImGui::Button(audioOnly ? "Prepare audio" : update ? "Publish and install" : "Publish S3 mod"))
+    if (ImGui::Button(audioOnly ? "Prepare audio" : update ? "Build and replace the installed mod" : "Build the Season 3 mod"))
     {
         std::vector<std::string> jobArgs{"maps",      "tf2-s3-delivery",
                                          "--profile", profileFile,

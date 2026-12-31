@@ -269,7 +269,7 @@ void models_page(State &s)
         }
         if (ui::header_menu_begin("Tools"))
         {
-            if (ImGui::MenuItem("Convert model", "Ctrl+Enter", false, !missingRequired))
+            if (ImGui::MenuItem("Convert this model", "Ctrl+Enter", false, !missingRequired))
                 convert();
             if (ImGui::MenuItem("Cancel job", nullptr, false, busy))
                 models_cancel(s);
@@ -299,12 +299,12 @@ void models_page(State &s)
                     : !s.completed.load() ? ui::Tone::Dim
                     : exitCode            ? ui::Tone::Err
                                           : ui::Tone::Ok;
-    tail.primary_label = "Convert model";
+    tail.primary_label = "Convert this model";
     tail.primary_icon = ui::Icon::RePort;
     tail.primary_enabled = !missingRequired;
     tail.primary_tooltip = missingRequired ? "Add a model or rig to convert first"
-                                           : "Convert the selected model. Porting reads the inputs again and stops when a "
-                                             "dependency is missing.";
+                                           : "Convert only the selected model with the settings on the right (Ctrl and "
+                                             "Enter). The button under the list converts all of them.";
     int used = 0;
     if (!report_header(s, menus, tail, &used))
         return;
@@ -331,7 +331,7 @@ void models_page(State &s)
         c.empty = "No models yet.";
         c.can_add = !busy;
         c.folder_tip = "Add a folder";
-        c.more_tip = "List actions, batch output folder and CPU workers";
+        c.more_tip = "More for this list: the folder for the results, save the list";
         c.groups = {{"Needs attention"}, {"Ready"}, {"Converted"}};
         std::map<std::string, int> formats;
         for (int i = 0; i < int(rows.size()); ++i)
@@ -354,9 +354,11 @@ void models_page(State &s)
                 line += (line.empty() ? "" : ", ") + std::to_string(failed) + " failed";
             if (!line.empty())
                 c.foot_lines.push_back(line);
-            c.button = busy ? "Cancel batch" : "Convert " + port_count(std::size_t(pending), "asset");
+            c.button = busy ? "Stop" : pending == 1 ? std::string("Convert the list, 1 model") : "Convert all " + port_count(std::size_t(pending), "model");
             c.button_enabled = busy || pending;
-            c.button_tip = busy ? "Stop the running batch" : "Convert every model in this list that is not converted yet";
+            c.button_tip = busy      ? "Stop. Models that are finished stay finished"
+                           : pending ? "Convert every model in this list that is not converted yet, with the settings on the right"
+                                     : "Every model in this list is converted. Right-click one and choose Prepare again to run it once more";
         }
         c.row = [&](int i) {
             const auto &row = rows[i];
@@ -369,7 +371,7 @@ void models_page(State &s)
             const int state = prepared_state(row);
             if (state > 0 && state < int(std::size(states)))
                 r.detail += states[state];
-            r.tip = row.path + "\n" + (row.output.empty() ? std::string("Output: use tool settings") : row.output);
+            r.tip = row.path + "\n" + (row.output.empty() ? std::string("Not converted yet") : row.output);
             r.state = row.state == 4   ? stage::RowState::Blocked
                       : state == 3 ? stage::RowState::Done
                       : row.state == 2 ? stage::RowState::Working
@@ -438,7 +440,7 @@ void models_page(State &s)
             prepared_menu_items(s);
             ImGui::Separator();
             auto &output = s.values["manifest/output/" + std::to_string(s.page)];
-            ui::prop_label("Batch folder");
+            ui::prop_label("Save all to");
             ImGui::SetNextItemWidth(260 * m.scale);
             ImGui::InputTextWithHint("##batch-output", "projects/converted", &output);
             RSR_TUT_TARGET("converter.prepared.folder");
@@ -449,7 +451,7 @@ void models_page(State &s)
             auto &workers = s.values["manifest/workers"];
             if (workers.empty())
                 workers = "auto";
-            ui::prop_label("CPU workers");
+            ui::prop_label("At a time");
             ImGui::SetNextItemWidth(120 * m.scale);
             ImGui::InputText("##workers", &workers);
             RSR_TUT_TARGET("converter.prepared.workers");
@@ -482,7 +484,7 @@ void models_page(State &s)
             profile = choice_name(f, effective("source_profile"));
     const bool otherTarget = !target.empty() && target != "3";
     const std::string targetTitle = "Apex Season " + (target.empty() ? std::string("3") : target),
-                      targetDetail = otherTarget ? "Animation and rig" : "RMDL v8";
+                      targetDetail = otherTarget ? "Animation and rig" : "Model";
     ImGui::BeginChild("models-centre", {size.centre, size.height}, 0,
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     {
@@ -560,7 +562,7 @@ void models_page(State &s)
             std::set<std::string> told{"source"};
             for (const auto &row : cache.rows)
                 if (row.tone == ui::Tone::Warn)
-                    told.insert(row.key), add(row.label, "Required", "", row.value, "Fill it in under Essentials", true);
+                    told.insert(row.key), add(row.label, "Required", "", row.value, "Fill it in on the right, under Essentials", true);
             if (entry && !missingRequired)
             {
                 const auto from = facts && !facts->format.empty() ? facts->format : entry->format;
@@ -731,14 +733,6 @@ void models_page(State &s)
         }
         if (catalogHint)
             ui::hint_box(catalogHint, ui::Tone::Accent, ui::Icon::Info);
-        command();
-        [[maybe_unused]] const ImVec2 shortcutsAt = ImGui::GetCursorScreenPos();
-        const int pressed = stage::button_row("shortcuts", {{"Copy command line"}, {"Extra flags..."}});
-        if (pressed == 0)
-            ImGui::SetClipboardText(cache.command.c_str());
-        if (pressed == 1)
-            catalogTab = 2;
-        RSR_TUT_TARGET_RECT("converter.shortcuts", shortcutsAt, ImVec2(shortcutsAt.x + ImGui::GetContentRegionAvail().x, ImGui::GetCursorScreenPos().y));
     }
     else if (catalogTab == 1)
     {
@@ -776,7 +770,7 @@ void models_page(State &s)
                 if (!primary_field(f))
                     models_field(s, f), ++count;
         if (!count)
-            note("This operation has no further options.");
+            note("There are no more options for this.");
         else if (catalogHint)
             ui::hint_box(catalogHint, ui::Tone::Accent, ui::Icon::Info);
     }

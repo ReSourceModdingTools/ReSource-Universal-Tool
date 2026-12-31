@@ -39,13 +39,13 @@
         RSR_TUT_TARGET("report.log.clear");
         auto &verbose = pref("verbose", "false");
         const bool on = verbose == "true";
-        const float w = stage::small_button_width("Verbose");
-        if (stage::small_button("verbose", "Verbose", {right - w, bar.y}, {right, bar.y + barH}, !active,
+        const float w = stage::small_button_width("Detailed log");
+        if (stage::small_button("verbose", "Detailed log", {right - w, bar.y}, {right, bar.y + barH}, !active,
                                 on ? stage::kTeal : stage::kInkPlate, on ? stage::kTealInk : stage::kText))
             verbose = on ? "false" : "true";
         RSR_TUT_TARGET("report.log.verbose");
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            ImGui::SetTooltip("Write every step to the log of the next run");
+            ImGui::SetTooltip("Write every step to the log of the next port");
     }
     else if (page == 1)
     {
@@ -95,7 +95,7 @@
                 r.kind = names[item.kind];
                 r.detail = item.title;
                 r.from = view.facts && &item == focus && !view.facts->format.empty() ? view.facts->format : item.source;
-                r.to = item.target.empty() ? (item.unsupported ? "No route" : "") : item.target;
+                r.to = item.target.empty() ? (item.unsupported ? "Stays out" : "") : item.target;
                 r.note = item.converted ? "Converted" : item.unsupported ? "Not supported" : item.action;
                 r.tip = item.note.empty() ? item.path : item.path + "\n" + item.note;
                 r.blocked = item.unsupported;
@@ -189,7 +189,7 @@
                 ImGui::PopID();
             }
             if (!shown)
-                ImGui::TextDisabled("No dependencies reported for this asset.");
+                ImGui::TextDisabled("This asset uses no other files.");
             if (picked >= 0)
                 focusOn(picked);
         }
@@ -272,7 +272,7 @@
             }
             if (!found && !lost)
                 plate::text_within(plate::type(plate::Face::Body, 17), {x1, rootY}, nodeH, x1 + nodeW, stage::kDim,
-                                   "No dependencies reported for this asset.");
+                                   "This asset uses no other files.");
             ImGui::SetCursorScreenPos(o);
             ImGui::Dummy({std::max(1.f, x2 + nodeW - o.x), totalH});
             if (picked >= 0)

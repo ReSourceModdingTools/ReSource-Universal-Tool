@@ -535,7 +535,7 @@ def require_ready(rows):
     blocked = [row for row in rows if str(row.get('status', '')).lower() != 'ready']
     if len(blocked) == len(rows):  # otherwise the port lists these with their reason and makes the others
         raise ValueError(
-            'Preflight blocked porting:\n'
+            'None of the assets can be ported:\n'
             + '\n'.join(str(row.get('path', '?')) + ': ' + str(row.get('note') or row.get('status')) for row in blocked)
         )
 

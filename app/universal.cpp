@@ -3465,6 +3465,21 @@ bool universal_internal::close_when_saved(HWND owner, std::function<CloseAnswer(
         return state().workspace && state().page == page ? poll() : CloseAnswer::Stopped;
     });
 }
+/* An embedded editor tells the window it lies in how its closing stands (surface props): while it asks or saves, the
+   host waits; when the user keeps working, or the save failed, the host stays open too. */
+static void tell_host_of_closing(HWND window, bool asking)
+{
+    if (!(GetWindowLongPtrW(window, GWL_STYLE) & WS_CHILD))
+        return;
+    const HWND host = GetParent(window);
+    if (asking)
+        SetPropW(host, L"ReSource.EditorClosePrompt", HANDLE(1));
+    else
+    {
+        SetPropW(host, L"ReSource.EditorCloseDeclined", HANDLE(1)); // first: the host never sees neither of the 2
+        RemovePropW(host, L"ReSource.EditorClosePrompt");
+    }
+}
 static void poll_closing()
 {
     static bool polling = false; // an answer can open a file dialog, which runs the timer
@@ -3477,6 +3492,8 @@ static void poll_closing()
         PostMessageW(closeOwner, WM_CLOSE, 0, 0);
     if (!closeQuestions.waiting())
     {
+        if (!goOn)
+            tell_host_of_closing(closeOwner, false);
         KillTimer(closeOwner, closeTimer);
         closeOwner = nullptr;
     }
@@ -3493,16 +3510,22 @@ bool universal_editor_timer(UINT_PTR timer)
    and returns false to keep RUT open. */
 bool universal_request_editor_close(HWND owner)
 {
+    tell_host_of_closing(owner, true);
     ui::tutorial::stop(); // puts the user's own work back in the modules, so that they are asked about it
     /* ReBuild asks in its own window, so every other module comes first. */
-    return closeQuestions.pass(
+    const bool closing = closeQuestions.pass(
                std::size(kShellModules),
                [owner](std::size_t i) {
                    const auto ask = kShellModules[i].unsaved.ask;
-                   return !ask || ask == request_embedded_editor_close || ask(owner);
+                   if (ask == request_embedded_editor_close)
+                       return !map_editor_process || map_editor_confirm_close(owner);
+                   return !ask || ask(owner);
                },
                rsr::dialogs::messages) &&
            request_embedded_editor_close(owner);
+    if (!closing && !closeQuestions.waiting())
+        tell_host_of_closing(owner, false);
+    return closing;
 }
 void universal_persist_for_exit()
 {

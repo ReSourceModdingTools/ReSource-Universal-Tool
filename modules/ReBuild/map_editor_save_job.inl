@@ -102,6 +102,7 @@ void poll_save(State &s)
     std::unique_ptr<SaveJob, SaveJobDeleter> job = std::move(s.save_job);
     job->worker.join();
     const int after = std::exchange(s.after_save_action, 0);
+    s.save_failed = !job->ok;
     if (!job->ok)
     {
         s.status = job->error;

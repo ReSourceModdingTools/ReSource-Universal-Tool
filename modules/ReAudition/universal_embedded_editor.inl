@@ -459,6 +459,8 @@ CloseAnswer poll_embedded_editor_close()
     {
         editorClosing = false;
         editor.closePosted = false;
+        state().page = MapEditorPage; // where the work is that keeps RUT open
+        state().workspace = true;
         return CloseAnswer::Stopped;
     }
     if (!editor.process)

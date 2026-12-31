@@ -648,7 +648,7 @@ void draw_place_panel(State &s, ID3D11Device *device)
             ImGui::TextDisabled("No matches");
         ImGui::PopStyleVar();
         if (rt.place_category == 4)
-            draw_spawn_markers(s);
+            draw_spawn_markers(s, device);
     };
     scroll_pane("place-list", pinned, picks);
 }

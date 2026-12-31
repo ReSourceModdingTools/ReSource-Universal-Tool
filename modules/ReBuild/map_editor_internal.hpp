@@ -3635,7 +3635,7 @@ void left_column(State &s);
 void orthographic_panel(State &s);
 bool environment_details(State &s, const Entity &e);
 void bind_prop_brushes(State &s);
-void draw_spawn_markers(State &s);
+void draw_spawn_markers(State &s, ID3D11Device *device);
 namespace preset_pool
 {
 
@@ -4372,6 +4372,7 @@ void arm_entity_placement(State &s, Entity e);
 // The keys of an entity that is still on the cursor, on top of the Place pane. Draws nothing for other holograms.
 void placement_entity_keys(State &s, ID3D11Device *device);
 // Name, rotation (when turns) and class keys of an entity that is not in the map yet. True when one changed.
+std::string place_number(double v);
 bool next_entity_rows(State &s, Entity &entity, ID3D11Device *device, bool turns);
 bool begin_staged_placement(State &s, const std::function<bool(Editor &, std::string &)> &place, std::string &message,
                             std::vector<std::string> point_keys);
@@ -5628,6 +5629,8 @@ bool tile_places(State &s, std::string_view category, const rsr::map::quick_pres
 bool next_object(State &s, ID3D11Device *device);
 // Whether Properties shows the next object, so the Place pane does not repeat its settings.
 bool details_shown(const State &s);
+// What the entity sends to others when something happens to it. True when it changed.
+bool output_rows(Entity &e);
 // The reach of the light on the cursor, and of the selected light with a handle that changes it. True while the
 // handle has the mouse.
 bool light_viewport(State &s, bool hovered, Vec3 ray, ImDrawList *draw, ImVec2 origin, ImVec2 size);

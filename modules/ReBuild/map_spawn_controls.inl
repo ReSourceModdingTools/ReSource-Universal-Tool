@@ -9,36 +9,40 @@ inline const std::vector<Playlist> &playlists()
     return map::spawn_markers::profile().playlists;
 }
 
-// Evaluate authored records only. prepare_spawns can add roles at bake time.
-std::string audit(const Document &doc, const Playlist &playlist)
+// What the players of a playlist find in this map. A build can still add spawns of its own.
+std::string audit(const State &s, const Playlist &playlist)
 {
+    static std::uint64_t revision = ~std::uint64_t{};
+    static std::string of, result;
+    if (revision == s.editor.revision() && of == playlist.name)
+        return result;
+    revision = s.editor.revision();
+    of = playlist.name;
     const auto &p = map::spawn_markers::profile();
+    const auto &entities = s.editor.document().entities;
     auto count = [&](std::string_view role) {
         const auto r = p.roles.find(role);
-        if (r == p.roles.end())
-            return std::size_t{};
-        return std::size_t(
-            std::count_if(doc.entities.begin(), doc.entities.end(), [&](const Entity &e) { return r->second(e); }));
+        return r == p.roles.end() ? std::size_t{}
+                                  : std::size_t(std::count_if(entities.begin(), entities.end(),
+                                                              [&](const Entity &e) { return r->second(e); }));
     };
-    const auto players = count("players"), starts = count("starts"), humans = count("humans"),
-               chambers = count("chambers"), ticks = count("ticks"), bins = count("bins");
-    std::string result = "Authored points before bake. Default onboarding finds ";
-    if (players)
-        result += std::to_string(players) + " player starts.";
-    else if (starts)
-        result += std::to_string(starts) + " human starts.";
-    else if (humans)
-        result += std::to_string(humans) + " human spawns.";
-    else
-        result += "no start or human fallback.";
-    if (!humans)
-        result += " No human spawns for random staging.";
-    if (ticks && p.has_flag(playlist, "ticks_disabled"))
-        result += " Disabled loot tick markers (" + std::to_string(ticks) + ").";
-    if (chambers && p.has_flag(playlist, "removes_chambers"))
-        result += " Respawn chambers removed (" + std::to_string(chambers) + ").";
-    if (bins && p.has_flag(playlist, "bin_loot_disabled"))
-        result += " Standard bin loot disabled (" + std::to_string(bins) + ").";
+    const auto humans = count("humans");
+    std::pair<std::size_t, const char *> found{humans, "Human spawns"};
+    if (const auto starts = count("starts"))
+        found = {starts, "Human starts"};
+    if (const auto players = count("players"))
+        found = {players, "Player starts"};
+    result = found.first ? "Players start at: " + std::string(found.second) + " (" + std::to_string(found.first) + ")."
+                         : "Players have no start. Place a Player start or a Human spawn.";
+    if (found.first && !humans)
+        result += "\nNo Human spawns. A playlist that picks random spawns needs them.";
+    auto off = [&](const char *role, const char *flag, const char *what) {
+        if (const auto n = count(role); n && p.has_flag(playlist, flag))
+            result += "\n" + playlist.name + what + std::to_string(n) + ").";
+    };
+    off("ticks", "ticks_disabled", " has loot ticks off. Loot tick points that do nothing (");
+    off("chambers", "removes_chambers", " removes respawn chambers (");
+    off("bins", "bin_loot_disabled", " puts no loot in loot bins (");
     return result;
 }
 
@@ -78,53 +82,92 @@ void compatibility(const Entity &point, const Playlist &playlist)
             ImGui::TextWrapped("%s", text.c_str());
 }
 
-void key_menu(map::spawn_markers::Draft &draft)
+// Which game modes keep the point: the gamemode_ keys, named in the profile.
+bool game_modes(Entity &e)
 {
-    auto &rows = draft.point.properties;
-    const auto *schema = map::rb_find_entity_s3(draft.point.property("classname"));
-    if (!schema)
-        ImGui::TextWrapped("No S3 class registration in the recovered schema.");
-    if (!ImGui::BeginCombo("##fields", "Add S3 key or output"))
-        return;
-    std::unordered_set<std::string_view> offered;
-    auto offer = [&](std::string_view key, const map::S3EntityField *field = nullptr) {
-        if (key == "classname" || !offered.insert(key).second)
-            return;
-        const bool repeat = field && field->is_output() && map::entity_output::event_key(key);
-        std::string label(key);
-        if (!repeat && std::any_of(rows.begin(), rows.end(),
-                                   [&](const auto &kv) { return ImStricmp(kv.first.c_str(), label.c_str()) == 0; }))
-            return;
-        if (field && field->is_output())
-            label += " (output)";
-        if (ImGui::Selectable(label.c_str()))
+    const auto &p = map::spawn_markers::profile();
+    std::size_t set = 0;
+    for (const auto &mode : p.gamemode_flags)
+        set += !e.property(mode.key).empty();
+    if (!ui::section_header("Game modes", int(set), false))
+        return false;
+    bool edited = false;
+    for (const auto &mode : p.gamemode_flags)
+    {
+        const char *names[] = {"Not set", "On", "Off"};
+        const auto now = e.property(mode.key);
+        const int at = now.empty() ? 0 : now == "0" ? 2 : 1;
+        ImGui::PushID(mode.key.c_str());
+        ImGui::TextUnformatted(mode.label.c_str());
+        ImGui::SetItemTooltip("%s", mode.key.c_str());
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::BeginCombo("##mode", names[at]))
         {
-            rows.emplace_back(std::string(key), std::string{});
-            draft.message.clear();
+            for (int i = 0; i < 3; ++i)
+                if (ImGui::Selectable(names[i], i == at) && i != at)
+                {
+                    std::erase_if(e.properties, [&](const auto &kv) { return kv.first == mode.key; });
+                    if (i)
+                        e.set_property(mode.key, i == 1 ? "1" : "0");
+                    edited = true;
+                }
+            ImGui::EndCombo();
         }
-        if (field && ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s.%s\nS3 type ID %u", std::string(field->declared_by).c_str(),
-                              std::string(field->member).c_str(), static_cast<unsigned>(field->type));
+        ImGui::PopID();
+    }
+    return edited;
+}
+
+// Fields the rows of the class do not offer: another link, script fields of the profile, or any key by name.
+bool more_fields(Entity &e, std::string &typed, std::string &message)
+{
+    if (!ui::section_header("Add a field", -1, false))
+        return false;
+    bool edited = false;
+    auto add = [&](const std::string &key) {
+        const auto &rows = e.properties;
+        if (std::any_of(rows.begin(), rows.end(),
+                        [&](const auto &kv) { return ImStricmp(kv.first.c_str(), key.c_str()) == 0; }))
+        {
+            message = key + " is already in the list above.";
+            return;
+        }
+        e.properties.emplace_back(key, std::string{});
+        message.clear();
+        edited = true;
     };
-    if (schema)
-        for (const auto &f : schema->fields)
-            if (f.is_key())
-                offer(f.name, &f);
-    for (auto k : map::rb_entity_special_keys_s3())
-        offer(k);
-    offer("editorclass");
-    std::size_t n = 0;
-    std::unordered_set<std::string_view> keys;
-    for (const auto &row : rows)
-        keys.insert(row.first);
-    while (keys.contains("link_to_guid_" + std::to_string(n)))
-        ++n;
-    const auto link = "link_to_guid_" + std::to_string(n);
-    offer(link);
+    std::vector<std::string> offered{"editorclass"};
+    if (const auto prefix = std::string(map::rb_entity_semantics_s3().link.prefix); !prefix.empty())
+    {
+        std::size_t n = 0;
+        while (std::any_of(e.properties.begin(), e.properties.end(),
+                           [&](const auto &kv) { return kv.first == prefix + std::to_string(n); }))
+            ++n;
+        offered.push_back(prefix + std::to_string(n));
+    }
     for (const auto &[match, extra] : map::spawn_markers::profile().extra_keys)
-        if (match(draft.point))
-            for (const auto &key : extra)
-                offer(key);
-    ImGui::EndCombo();
+        if (match(e))
+            offered.insert(offered.end(), extra.begin(), extra.end());
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::BeginCombo("##fields", "Choose a field"))
+    {
+        for (const auto &key : offered)
+            if (std::none_of(e.properties.begin(), e.properties.end(), [&](const auto &kv) { return kv.first == key; }) &&
+                ImGui::Selectable(key.c_str()))
+                add(key);
+        ImGui::EndCombo();
+    }
+    ImGui::SetNextItemWidth(-1);
+    ImGui::InputTextWithHint("##new-key", "Or type its name", &typed);
+    ImGui::BeginDisabled(typed.empty());
+    if (studio_button("add-field", "Add", SI::None, SS::Tool, false, ImGui::GetContentRegionAvail().x,
+                      typed.empty() ? "Type the name of the field first" : "Its value goes in the list above"))
+    {
+        add(typed);
+        if (edited)
+            typed.clear();
+    }
+    ImGui::EndDisabled();
+    return edited;
 }
 } // namespace spawn_controls

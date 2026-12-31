@@ -131,6 +131,12 @@ def by_folder(work, items, place):
         for index in indexes:
             results[index] = work(items[index])
 
+    if not threading.main_thread().is_alive():
+        # Python starts no more threads while it ends, which is when folder() deletes its folder.
+        for indexes in folders.values():
+            run(indexes)
+        return results
+
     from universal_resources import pool_workers
 
     with ThreadPoolExecutor(max(1, pool_workers(None, len(folders), worker_mib=16))) as pool:

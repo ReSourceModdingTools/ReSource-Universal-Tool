@@ -37,10 +37,27 @@ void place_class_by_name(State &s)
 
 #include "map_entity_io_choices.inl"
 
+// Which partition the entity is compiled into, for the Map data part of Properties.
+bool entity_partition(State &s, const Entity &e)
+{
+    ImGui::PushID("entity-io");
+    const bool edited = io_partition_choice(s, e);
+    ImGui::PopID();
+    if (edited)
+        changed(s);
+    return edited;
+}
+
+// Inputs and outputs only.
 bool draw_entity_io(State &s, const Entity &e)
 {
-    const bool io_open = ImGui::CollapsingHeader("Connections", ImGuiTreeNodeFlags_DefaultOpen);
-    const auto *factory = rb_find_entity_s3(e.property("classname"));
+    const auto classname = e.property("classname");
+    const auto output = [&](const std::string &key) {
+        return audio_output_key(key) || rb_is_output_s3(classname, key);
+    };
+    const auto rows = std::count_if(e.properties.begin(), e.properties.end(), [&](const auto &p) { return output(p.first); });
+    const bool io_open = rsr::ui::section_header("Connections", int(rows));
+    const auto *factory = rb_find_entity_s3(classname);
     inspector_tip("What happens to other entities when something happens to this one, and the other way round");
     if (!io_open)
         return false;
@@ -65,41 +82,33 @@ bool draw_entity_io(State &s, const Entity &e)
         ImGui::InputTextWithHint("##typed", hint, &value);
         ImGui::PopID();
     };
-    if (factory && ImGui::TreeNode("What this entity can send and receive"))
-    {
+    bool edited = false;
+    if (factory && rsr::ui::section_header("What this entity can send and receive", -1, false))
         for (const bool sends : {true, false})
         {
             std::set<std::string_view> names;
             for (const auto &port : factory->fields)
                 if (sends ? port.is_output() : port.is_input())
                     names.insert(port.name);
-            std::string list;
+            ImGui::TextDisabled("%s", names.empty() ? sends ? "Sends nothing" : "Receives nothing"
+                                      : sends       ? "Sends"
+                                                    : "Receives");
+            ImGui::PushID(sends);
             for (const auto name : names)
-                (list += list.empty() ? "" : ", ") += name;
-            ImGui::TextWrapped("%s: %s", sends ? "Sends" : "Receives", list.empty() ? "nothing" : list.c_str());
-        }
-        ImGui::TreePop();
-    }
-    bool edited = io_partition_choice(s, e);
-    if (!edited && ImGui::TreeNode("Add property"))
-    {
-        field("Key", p.key);
-        field("Value", p.value);
-        if (ImGui::Button("Apply property"))
-        {
-            if (p.key.empty() || p.key.starts_with('*') || p.key.starts_with("_resource_") || p.key == "classname" ||
-                audio_output_key(p.key) || !entity_io::plain(p.key) || !entity_io::plain(p.value))
             {
-                p.error = "Use an ordinary property key and plain text. Edit outputs below.";
+                const std::string text(name);
+                const bool blocked = !sends && rb_map_output_blocked_s3(name);
+                if (ImGui::Selectable((text + (blocked ? "  (not from maps)" : "")).c_str()))
+                {
+                    ImGui::SetClipboardText(text.c_str());
+                    s.status = "Copied " + text;
+                }
+                inspector_tip(blocked ? "Scripts can use this input. The game ignores it from a map. Click to copy the name"
+                                      : "Click to copy the name");
             }
-            else if (!(edited = s.editor.set_entity_property(e.id, p.key, p.value)))
-            {
-                p.error = "Property unchanged or invalid.";
-            }
+            ImGui::PopID();
         }
-        ImGui::TreePop();
-    }
-    if (!edited && ImGui::TreeNode("Incoming"))
+    if (!edited && rsr::ui::section_header("Incoming", -1, false))
     {
         const auto target = e.property("targetname");
         int matches = 0;
@@ -130,26 +139,24 @@ bool draw_entity_io(State &s, const Entity &e)
                         p.index = row;
                         p.draft = std::move(action);
                         s.editor.select(source.id);
-                        ImGui::TreePop();
                         ImGui::PopID();
                         return true;
                     }
                 }
             }
         if (!matches)
-            ImGui::TextDisabled("%s", target.empty() ? "Set targetname first." : "No exact matches.");
-        ImGui::TreePop();
+            ImGui::TextDisabled("%s", target.empty() ? "Give this entity a name first." : "Nothing in this map triggers it.");
     }
     if (!edited)
     {
         for (std::size_t i = 0; i < e.properties.size(); ++i)
         {
             const auto &[key, value] = e.properties[i];
-            if (!audio_output_key(key))
+            if (!output(key))
                 continue;
             ImGui::PushID(static_cast<int>(i));
             entity_io::Connection action;
-            if (entity_io::decode(key, value, action))
+            if (audio_output_key(key) && entity_io::decode(key, value, action))
             {
                 const auto line = key + "  " + action.target + "  " + action.input;
                 if (ImGui::Selectable(line.c_str(), p.index == i))
@@ -162,13 +169,25 @@ bool draw_entity_io(State &s, const Entity &e)
             }
             else
             {
-                ImGui::TextDisabled("%s", key.c_str());
-                inspector_tip("Has extra fields. Use Advanced to edit. Right-click to remove.");
+                // More or fewer parts than a connection has: edited as the text the map stores.
+                inspector_label(key.c_str());
+                auto text = value;
+                ImGui::SetNextItemWidth(-1);
+                ImGui::InputText("##raw", &text);
+                if (ImGui::IsItemDeactivatedAfterEdit() && text != value)
+                {
+                    edited = s.editor.edit_entity_property(e.id, i, key, &text);
+                    if (!edited)
+                        p.error = "Quotes and line breaks cannot be stored in a map.";
+                }
+                inspector_tip("Stored as text because it is not a standard connection. Right-click to remove.");
             }
             if (ImGui::BeginPopupContextItem("connection-menu"))
             {
+                if (ImGui::MenuItem("Copy value"))
+                    ImGui::SetClipboardText(value.c_str());
                 if (ImGui::MenuItem("Remove"))
-                    edited = s.editor.edit_output(e.id, i, {}, {});
+                    edited = s.editor.edit_entity_property(e.id, i, key, nullptr);
                 ImGui::EndPopup();
             }
             ImGui::PopID();

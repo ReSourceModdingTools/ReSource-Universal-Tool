@@ -3391,7 +3391,8 @@ bool deploy_details(State &s, const Entity &e)
     const auto node = ms::deploy_node(s.editor.document(), e);
     if (!node)
         return false;
-    panel_ui::group("Arrival");
+    if (!ui::section_header("Arrival"))
+        return false;
     ImGui::PushID("deploy");
     const auto choices = ms::deploy_triggers();
     const auto label = [&](const std::string &value) {
@@ -3447,29 +3448,13 @@ bool deploy_details(State &s, const Entity &e)
 // Class and size of the selection, first in Properties for every object type and for one or many objects.
 namespace object_overview
 {
-bool same_name(std::string_view a, std::string_view b)
-{
-    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
-               return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y));
-           });
-}
-// A studio model drawn at the entity origin (not an inline brush model "*N").
 bool model_entity(const Entity &e)
 {
-    const auto model = e.property("model");
-    return e.brushes.empty() && !model.empty() && model.front() != '*';
+    return map::property_sheet::model_entity(e);
 }
-// The compiled map keeps a uniform model scale for this class: the static prop lump stores one per prop, and an entity
-// class keeps the "modelscale" key when its datamap declares it (Source keys match without case).
 bool scale_kept(std::string_view classname)
 {
-    if (rb_class_is_s3("static_prop", classname))
-        return true;
-    if (const auto *schema = rb_find_entity_s3(classname))
-        for (const auto &f : schema->fields)
-            if (f.is_key() && same_name(f.name, "modelscale"))
-                return true;
-    return false;
+    return map::property_sheet::scale_kept(classname);
 }
 std::string class_label(std::string_view name)
 {
@@ -3585,50 +3570,6 @@ void fill_classes(State &s, const std::vector<const Entity *> &picked, ClassList
     std::vector<std::string_view> views(list.names.begin(), list.names.end());
     list.groups = list.grouped ? group_entity_classes(views) : std::vector<EntityClassGroup>{};
 }
-bool class_row(State &s, const std::vector<const Entity *> &picked)
-{
-    if (picked.empty())
-        return false;
-    static ClassList list;
-    std::set<std::string> current;
-    for (const auto *e : picked)
-        current.insert(e->property("classname"));
-    const std::string shown = current.size() == 1 ? class_label(*current.begin())
-                                                  : std::to_string(current.size()) + " classes";
-    const std::string only = current.size() == 1 ? *current.begin() : std::string{};
-    inspector_label("Class");
-    ImGui::SetNextItemWidth(-1);
-    std::string picked_class;
-    if (ImGui::BeginCombo("##object-class", shown.c_str(), ImGuiComboFlags_HeightLarge))
-    {
-        if (ImGui::IsWindowAppearing())
-            fill_classes(s, picked, list);
-        ImGui::SetNextItemWidth(-1);
-        ImGui::InputTextWithHint("##class-filter", "Search classes", &list.filter);
-        auto visible = [&](std::string_view name) {
-            return list.filter.empty() || contains_text(std::string(name), list.filter) ||
-                   contains_text(class_label(name), list.filter);
-        };
-        if (list.grouped)
-            draw_entity_class_groups(
-                list.groups, !list.filter.empty(),
-                [&](const EntityClassRow &row) { return visible(row.classname); },
-                [&](const EntityClassRow &row) {
-                    if (ImGui::Selectable(row.label.c_str(), row.classname == only))
-                        picked_class = row.classname;
-                    ImGui::SetItemTooltip("%.*s", int(row.classname.size()), row.classname.data());
-                });
-        else
-            for (const auto &name : list.names)
-                if (visible(name) && ImGui::Selectable(class_label(name).c_str(), name == only))
-                    picked_class = name;
-        ImGui::EndCombo();
-    }
-    if (!only.empty())
-        if (const auto about = rb_entity_description_s3(only); !about.empty())
-            inspector_tip(std::string(about).c_str());
-    return !picked_class.empty() && set_class(s, picked, picked_class);
-}
 // Model size (model bounds times scale) of model entities. Width, depth and height scale the model uniformly because
 // the format stores one scale; classes whose compiled map drops the scale show the size read-only.
 bool model_size_rows(State &s, const std::vector<const Entity *> &picked)
@@ -3720,132 +3661,24 @@ bool model_size_rows(State &s, const std::vector<const Entity *> &picked)
     }
     return false;
 }
-// Class and size rows, and for 1 model all its placement rows; true when an edit was applied this frame.
-bool draw(State &s, ID3D11Device *device)
-{
-    const auto picked = selected_entities(s);
-    bool edited = class_row(s, picked);
-    if (!edited)
-        edited = picked.size() == 1 && model_entity(*picked.front())
-                     ? model_rows(s, picked.front(), *picked.front(), false, device)
-                     : model_size_rows(s, picked);
-    if (!edited && std::none_of(picked.begin(), picked.end(), [](const Entity *e) { return model_entity(*e); }))
-        brush_resize::inspector_fields(s); // brushes, brush entities and volumes: Width, Depth, Height
-    return edited;
-}
 } // namespace object_overview
+#include "map_editor_property_sheet.inl"
 void studio_details(State &s, ID3D11Device *device)
 {
     tool_kit::panel_device() = device; // panels below without a device parameter draw thumbnails too
     if (place_ui::next_object(s, device)) // what is on the cursor, before what is selected
         return;
-    // Class, size and scale of every selection come first (one undo step per edit).
-    if (object_overview::draw(s, device))
-        return;
-    if (s.editor.selection().size() != 1)
+    if (s.editor.selection().empty())
     {
+        color_grade_ui::close_drag(s);
         // The map's own level scripts, unless the Scripts category shows them: 1 text editor at a time.
-        if (s.editor.selection().empty() &&
-            ImGui::GetFrameCount() - entity_scripts_ui::ui_of(s).placed_frame > 1)
+        if (ImGui::GetFrameCount() - entity_scripts_ui::ui_of(s).placed_frame > 1)
             entity_scripts_ui::map_section(s);
-        inspector(s);
+        goto_entity_panel(s);
+        inspector_note("Nothing selected", "Select an entity or brush in the scene.");
         return;
     }
-    auto id = s.editor.selection().front();
-    const auto *e = find_entity(s, id);
-    if (!e)
-    {
-        decal_edit::details(s);
-        inspector(s);
-        return;
-    }
-    if (entity_scripts_ui::entity_section(s, *e))
-        return; // the entity changed; redraw next frame
-    if (deploy_details(s, *e))
-        return;
-    if (prop_entity_details(s, *e, device))
-        return;
-    if (draw_fx_entity(s, *e, device))
-        return;
-    if (const auto name = e->property("targetname"); !name.empty())
-        ImGui::TextWrapped("%s", name.c_str());
-    bool edited = false;
-    ImGui::PushID(std::to_string(id).c_str());
-    if (!object_overview::model_entity(*e)) // a model's position and rotation are drawn above
-    {
-        static constexpr const char *axes[] = {"X", "Y", "Z"}, *turns[] = {"P", "Y", "R"};
-        const std::tuple<const char *, const char *, std::span<const char *const>, const char *> rows[] = {
-            {"origin", "Position", axes, nullptr}, {"angles", "Rotation", turns, "Pitch, yaw and roll in degrees"}};
-        for (const auto &[key, label, letters, about] : rows)
-        {
-            Vec3 at{};
-            const auto text = e->property(key);
-            if (!text.empty() && !placement::read3(text, at))
-            {
-                // Not 3 numbers: shown as written so nothing is lost.
-                auto value = text;
-                inspector_label(label);
-                ImGui::SetNextItemWidth(-1);
-                ImGui::PushID(key);
-                if (ImGui::InputText("##value", &value, ImGuiInputTextFlags_EnterReturnsTrue))
-                    edited = prop_commit(s, *e, key, value);
-                ImGui::PopID();
-            }
-            else
-            {
-                double v[] = {at.x, at.y, at.z};
-                if (inspector_pickers::number_row(key, label, letters, v, 1, -std::numeric_limits<double>::max(),
-                                                  "%.2f", false, about, letters.data() == axes) >= 0)
-                    edited = prop_commit(s, *e, key, placement::text3({v[0], v[1], v[2]}));
-            }
-            if (edited)
-                break;
-        }
-    }
-    constexpr std::pair<const char *, const char *> texts[] = {
-        {"model", "Model"}, {"skin", "Skin"}, {"solid", "Solid"}, {"fadedist", "Fade distance"}};
-    for (const auto &[key, label] : texts)
-    {
-        if (edited)
-            break;
-        const std::string_view name = key;
-        if ((name == "model" || name == "skin") && object_overview::model_entity(*e))
-            continue;
-        auto value = e->property(key);
-        if (value.empty() && !e->property("classname").starts_with("prop_"))
-            continue;
-        inspector_label(label);
-        ImGui::PushID(key);
-        bool picker = false;
-        edited = inspector_pickers::value_field(s, std::to_string(id), e->property("classname"), key, value, device,
-                                                picker);
-        if (!picker)
-        {
-            ImGui::SetNextItemWidth(-1);
-            edited = ImGui::InputText("##value", &value, ImGuiInputTextFlags_EnterReturnsTrue);
-        }
-        ImGui::PopID();
-        if (edited)
-            edited = prop_commit(s, *e, key, value);
-    }
-    ImGui::PopID();
-    if (!edited)
-        edited = s3_editor::details(s, *e);
-    if (!edited)
-        edited = environment_details(s, *e);
-    if (!edited)
-    {
-        if (draw_entity_io(s, *e))
-            return;
-        if (!e->brushes.empty())
-            selection_material_section(s);
-        if (ui::section_header("Outputs"))
-            for (const auto &prop : e->properties)
-                if (prop.first.starts_with("On"))
-                    ImGui::TextWrapped("%s  %s", prop.first.c_str(), prop.second.c_str());
-        if (layout_rt.clip || ui::more_options("keys", int(e->properties.size()), "Advanced"))
-            inspector(s, e->brushes.empty());
-    }
+    property_ui::panel(s, device, layout_rt.property_filter);
 }
 const char *tool_title(const State &s)
 {
@@ -3928,7 +3761,9 @@ void properties_panel(State &s, ID3D11Device *device)
         ImGui::SameLine();
         studio_pin(MapPanel::Properties, true);
     }
-    if (filter_changed && *rt.property_filter)
+    // A property of the selection wins; else the text opens the tab it names.
+    if (filter_changed && *rt.property_filter &&
+        !(tabs[index] == PropTab::Object && property_ui::matches(s, rt.property_filter)))
     {
         for (int i = 0; i < int(std::size(tabs)); ++i)
             if ((tabs[i] == PropTab::Object && ImStristr("Details", nullptr, rt.property_filter, nullptr)) ||

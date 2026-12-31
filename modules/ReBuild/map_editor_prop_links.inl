@@ -41,7 +41,7 @@ void prop_link_details(State &s, const Entity &e, PropLinkIndex &index)
     const bool node = rb_class_is_s3("train_node", name);
     if (notes.empty())
         return;
-    if (!ImGui::CollapsingHeader("Behavior and links"))
+    if (!rsr::ui::section_header("Behavior and links", -1, false))
         return;
     const auto &doc = s.editor.document();
     index.refresh(doc, s.editor.revision());
@@ -118,7 +118,7 @@ void prop_link_details(State &s, const Entity &e, PropLinkIndex &index)
 // interpolates without clamping the input. This is a local coordinate preview.
 void prop_linear_travel(const Entity &e, float &fraction)
 {
-    if (!ImGui::CollapsingHeader("Linear travel"))
+    if (!rsr::ui::section_header("Linear travel", -1, false))
         return;
     auto read = [&](const char *key, auto &...components) {
         std::istringstream input(entity_value(e, key));

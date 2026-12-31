@@ -354,3 +354,98 @@
              "view not written to the INI");
         context->SettingsLoaded = loaded;
     }
+    std::cerr << "[map-editor-self-test] canvas: every property is in Properties once" << std::endl;
+    // Every class of the game with keys it takes, a key nobody knows, a brush and several at once.
+    {
+        const auto need = [&](bool ok, const std::string &what) {
+            if (!ok)
+                throw std::runtime_error("Properties test failed: " + what + " [" + state->status + "]");
+        };
+        auto kept = std::move(state);
+        struct Keep
+        {
+            std::unique_ptr<State> &kept;
+            ~Keep() { state = std::move(kept); }
+        } keep{kept};
+        state = std::make_unique<State>();
+        namespace sheet = map::property_sheet;
+        Document doc;
+        doc.entities.push_back(kept->editor.document().entities.front());
+        for (const auto &cls : rb_entity_schema_s3())
+        {
+            if (rb_is_world_class_s3(cls.classname))
+                continue;
+            Entity e;
+            e.id = 0;
+            e.set_property("classname", std::string(cls.classname));
+            e.set_property("origin", "1 2 3");
+            // Defaults, or a text: a value of the wrong kind has to show as well.
+            for (const auto &info : sheet::class_keys(cls.classname))
+                if (e.property(info->key).empty() && !rb_is_identity_key_s3(info->key))
+                    e.set_property(info->key, info->fallback.value_or("x y"));
+            e.set_property("made_up_key", "made up");
+            doc.entities.push_back(std::move(e));
+        }
+        // Free numbers for the new entities.
+        ObjectId top = 0;
+        for (const auto &e : doc.entities)
+        {
+            top = std::max(top, e.id);
+            for (const auto &b : e.brushes)
+                top = std::max(top, b.id);
+        }
+        for (auto &e : doc.entities)
+            if (!e.id)
+                e.id = ++top;
+        doc.next_id = top + 1;
+        std::string error;
+        need(state->editor.load_document(std::move(doc), error), error);
+        const auto show = [&](float width) {
+            io.AddMousePosEvent(-1, -1);
+            ImGui::NewFrame();
+            ImGui::SetNextWindowPos({0, 0});
+            ImGui::SetNextWindowSize({width, io.DisplaySize.y});
+            ImGui::Begin("Properties fixture", nullptr, ImGuiWindowFlags_NoSavedSettings);
+            const bool edited = property_ui::panel(*state, device.Get(), "");
+            ImGui::End();
+            ImGui::Render();
+            need(!edited, "showing an object changed it");
+        };
+        const auto revision = state->editor.revision();
+        std::vector<ObjectId> ids;
+        for (const auto &e : state->editor.document().entities)
+            if (!rb_is_world_class_s3(e.property("classname")))
+                ids.push_back(e.id);
+        need(!ids.empty(), "the entity schema has no classes");
+        for (const auto id : ids)
+        {
+            state->editor.select(id);
+            show(400);
+            const auto *e = find_entity(*state, id);
+            auto rows = property_ui::drawn().rows;
+            std::ranges::sort(rows);
+            const auto name = e->property("classname");
+            for (std::size_t i = 0; i < e->properties.size(); ++i)
+            {
+                // The class is the title of the panel.
+                const auto times = std::ranges::count(rows, i);
+                const bool title = rb_is_identity_key_s3(e->properties[i].first);
+                need(times == 1 || (title && times <= 1),
+                     e->properties[i].first + " of " + name + " is shown " + std::to_string(times) + " times");
+            }
+            need(property_ui::drawn().entity == id && property_ui::drawn().add,
+                 name + " has no Add property outside the folds");
+        }
+        need(state->editor.revision() == revision, "showing the objects changed the map");
+        state->editor.select(ids.front());
+        for (std::size_t i = 1; i < std::min<std::size_t>(ids.size(), 3); ++i)
+            state->editor.select(ids[i], true);
+        show(900);
+        need(property_ui::drawn().add, "several objects have no Add property");
+        if (const auto &brushes = state->editor.document().entities.front().brushes; !brushes.empty())
+        {
+            state->editor.select(brushes.front().id);
+            show(400);
+        }
+        need(property_ui::matches(*state, "Clip brushes"), "the search does not find a part of the panel");
+    }

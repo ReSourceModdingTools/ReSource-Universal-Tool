@@ -133,7 +133,8 @@ void selection_material_section(State &s)
         return;
     const bool busy = s.terrain_stroke || s.live_paint_transaction || s.authoring_drag || s.drag_axis >= 0;
     const auto revision = s.editor.revision();
-    ImGui::SeparatorText("Surface material");
+    if (!rsr::ui::section_header("Surface material"))
+        return;
     ImGui::PushID("selection-materials");
     ImGui::BeginDisabled(busy);
     if (s.face_mode && s.selected_face && s.face_revision == revision)
@@ -197,7 +198,7 @@ void selection_material_section(State &s)
         }
         ImGui::EndTable();
     }
-    if (ImGui::TreeNode("faces", "Faces (%zu)", sel.faces.size()))
+    if (rsr::ui::section_header("Faces", int(sel.faces.size()), false))
     {
         // The face whose material is being picked; its picker sits above the table so rows keep 1 height.
         static FaceRef choosing;
@@ -256,7 +257,6 @@ void selection_material_section(State &s)
                 }
             ImGui::EndTable();
         }
-        ImGui::TreePop();
     }
     ImGui::EndDisabled();
     ImGui::PopID();
@@ -264,21 +264,26 @@ void selection_material_section(State &s)
 namespace brush_resize
 { // map_editor_brush_resize.inl
 }
-void inspector(State &s, bool materials /* = true */)
+// A closed fold of the kit; open shows it at once, for a menu command that leads there.
+static bool ui_section(const char *label, bool open)
 {
-    goto_entity_panel(s);
-    if (s.editor.selection().empty())
-    {
-        inspector_note("Nothing selected", "Select an entity or brush in the scene.");
+    if (open)
+        ImGui::GetStateStorage()->SetBool(ImGui::GetID(label), true);
+    return rsr::ui::section_header(label, -1, false);
+}
+void geometry_tools(State &s)
+{
+    const bool clip = std::exchange(layout_rt.clip, false);
+    if (clip)
+        ImGui::SetScrollHereY();
+    if (!ui_section("Geometry", clip))
         return;
-    }
-    ImGui::Text("%zu selected", s.editor.selection().size());
-    if (materials)
-        selection_material_section(s);
-    ImGui::SeparatorText("Transform");
+    ImGui::PushID("geometry-tools");
+    inspector_label("Move by");
     static float offset[3]{};
     ImGui::SetNextItemWidth(-1);
     ImGui::InputFloat3("##translate", offset);
+    inspector_tip("X Y Z in units");
     if (ImGui::Button("Translate"))
     {
         if (redo_box::move(s, {offset[0], offset[1], offset[2]}))
@@ -298,14 +303,8 @@ void inspector(State &s, bool materials /* = true */)
         changed(s);
         RSR_TUT_EVENT("rebuild.editor.deleted");
     }
-    if (layout_rt.clip)
+    if (ui_section("Clip brushes", clip))
     {
-        ImGui::SetNextItemOpen(true);
-        layout_rt.clip = false;
-    }
-    if (ImGui::CollapsingHeader("Clip brushes"))
-    {
-        (void)0;
         float normal[3] = {float(s.brush_clip.normal.x), float(s.brush_clip.normal.y), float(s.brush_clip.normal.z)};
         inspector_label("Normal");
         ImGui::SetNextItemWidth(-1);
@@ -335,7 +334,7 @@ void inspector(State &s, bool materials /* = true */)
         }
         ImGui::EndDisabled();
     }
-    if (ImGui::CollapsingHeader("Rotate and scale geometry"))
+    if (ui_section("Rotate and scale geometry", false))
     {
         if (draw_geometry_transform_panel(s.editor, s.transform_panel,
                                           !(s.terrain_stroke || s.live_paint_transaction || s.authoring_drag ||
@@ -349,48 +348,17 @@ void inspector(State &s, bool materials /* = true */)
     }
     if (s.geometry().selected)
     {
-        auto a = s.geometry().low, b = s.geometry().high;
-        ImGui::TextDisabled("Bounds: %.0f %.0f %.0f / %.0f %.0f %.0f", a.x, a.y, a.z, b.x, b.y, b.z);
+        const auto a = s.geometry().low, b = s.geometry().high;
+        const auto text = [](Vec3 v) {
+            namespace sheet = map::property_sheet;
+            return sheet::rounded(v.x) + "  " + sheet::rounded(v.y) + "  " + sheet::rounded(v.z);
+        };
+        inspector_label("Lowest corner");
+        ImGui::TextDisabled("%s", text(a).c_str());
+        inspector_label("Highest corner");
+        ImGui::TextDisabled("%s", text(b).c_str());
     }
-    // Width, Depth, Height of the selection: Properties draws them with the class (object_overview::draw), the legacy
-    // column below its inspector.
-    if (s.editor.selection().size() == 1)
-    {
-        if (const auto *found_entity = find_entity(s, s.editor.selection()[0]))
-        {
-            const auto &e = *found_entity;
-            ImGui::SeparatorText("Properties");
-            if (ImGui::BeginTable("entity-properties", 2,
-                                  ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg))
-            {
-                ImGui::TableSetupColumn("Key", ImGuiTableColumnFlags_WidthStretch, .42f);
-                ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, .58f);
-                for (const auto &prop : e.properties)
-                {
-                    ImGui::TableNextRow();
-                    ImGui::TableSetColumnIndex(0);
-                    ImGui::TextWrapped("%s", prop.first.c_str());
-                    ImGui::TableSetColumnIndex(1);
-                    const auto row = std::size_t(&prop - e.properties.data());
-                    ImGui::PushID(int(row));
-                    auto value = prop.second;
-                    ImGui::SetNextItemWidth(-1);
-                    if (ImGui::InputText("##property", &value, ImGuiInputTextFlags_EnterReturnsTrue))
-                    {
-                        if (audio_output_key(prop.first) ? s.editor.edit_output(e.id, row, prop.first, value)
-                            : rb_is_output_s3(e.property("classname"), prop.first)
-                                ? s.editor.edit_entity_property(e.id, row, prop.first, &value)
-                                : s.editor.set_entity_property(e.id, prop.first, value))
-                            changed(s);
-                        ImGui::PopID();
-                        break;
-                    }
-                    ImGui::PopID();
-                }
-                ImGui::EndTable();
-            }
-        }
-    }
+    ImGui::PopID();
 }
 ImVec2 ortho_axes(Vec3 p, int axis)
 {
@@ -586,15 +554,13 @@ void left_column(State &s)
     {
         if (ImGui::BeginChild("map-inspector-scroll", {0, -tabs}, false))
         {
-            if (s.editor.selection().size() == 1)
-                if (const auto *e = find_entity(s, s.editor.selection().front()))
-                {
-                    StallTimer t{"ui:details"};
-                    s3_editor::details(s, *e);
-                }
             StallTimer t{"ui:inspector"};
-            inspector(s);
-            brush_resize::inspector_fields(s);
+            if (s.editor.selection().empty())
+            {
+                goto_entity_panel(s);
+                inspector_note("Nothing selected", "Select an entity or brush in the scene.");
+            }
+            property_ui::panel(s, tool_kit::panel_device(), "");
         }
         ImGui::EndChild();
     }

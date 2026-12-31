@@ -3709,8 +3709,6 @@ bool text_tabs(const char *id, const char *const *labels, const int *badges, int
 
 namespace rsr::ui
 {
-namespace
-{
 std::string elide_path(const std::string &path, float width)
 {
     auto measure = [](const std::string &text) { return ImGui::CalcTextSize(text.c_str()).x; };
@@ -3734,7 +3732,6 @@ std::string elide_path(const std::string &path, float width)
     }
     return head + path.substr(folder < path.size() ? folder : any);
 }
-} // namespace
 
 void missing_picture(ImDrawList *draw, ImVec2 a, ImVec2 b, const char *caption)
 {

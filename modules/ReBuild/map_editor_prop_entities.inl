@@ -2,32 +2,7 @@
 #include "map_editor_prop_schema.inl"
 #include "map_editor_prop_preview.inl"
 
-// Exact spellings from installed ResourceTF2MenuLighting/maps/
-// mp_rr_{arena_composite,desertlands_64k_x_64k}_script.ent. These are
-// suggestions, not defaults or an assertion of engine support for other classes.
-std::set<std::string> prop_key_choices(const Document &doc, const std::string &classname)
-{
-    std::set<std::string> keys;
-    prop_schema_choices(keys, classname);
-    for (const auto &other : doc.entities)
-        if (entity_value(other, "classname") == classname)
-            for (const auto &kv : other.properties)
-                keys.insert(kv.first);
-    return keys;
-}
-
 #include "map_editor_prop_links.inl"
-
-struct PropInspectorState
-{
-    PropLinkIndex links;
-    float linear_position{};
-    ObjectId id{};
-    std::string filter, key, value, key_search, model_search, previous_search;
-    std::vector<std::size_t> matches;
-    std::set<std::string> choices, classes;
-    std::uint64_t catalog{~std::uint64_t{}}, revision{~std::uint64_t{}};
-};
 
 bool prop_commit(State &s, const Entity &e, std::string key, std::string value)
 {
@@ -361,13 +336,33 @@ bool model_row_put(State &s, const Entity *placed, const PropEdit &edit)
     s.status = "Removed " + key;
     return true;
 }
-// Placement of 1 model: the same rows for the model placed next (placed null, in the Models pane) and for a placed one.
-// pane: with the type and the class keys, which the inspector shows in its own rows. True when an edit was applied;
-// placed is then stale.
-bool model_rows(State &s, const Entity *placed, const Entity &entity, bool pane, ID3D11Device *device)
+PropPreview &prop_preview_state(bool placed)
 {
     // Process lifetime: the previews hold GPU resources that must not be released after the device at exit.
     static auto &previews = *new std::array<PropPreview, 2>;
+    return previews[placed ? 1 : 0];
+}
+// Bodygroups and animation of a placed model, a form of Properties. True when it changed the entity.
+bool model_animation(State &s, const Entity &e, ID3D11Device *device)
+{
+    const auto path = e.property("model");
+    if (!object_overview::model_entity(e) || !prop_class_supported(e.property("classname")))
+        return false;
+    map_assets_request_model(path);
+    const auto model = map_assets_get_model(path);
+    if (!model || !rsr::ui::section_header("Bodygroups and animation", -1, false))
+        return false;
+    const auto scope = "model-" + std::to_string(e.id);
+    ImGui::PushID(scope.c_str());
+    const auto change = prop_preview_panel(prop_preview_state(true), device, e, model);
+    ImGui::PopID();
+    return change && model_row_put(s, &e, *change);
+}
+// Placement of 1 model: the same rows for the model placed next (placed null, in the Models pane) and for a placed one.
+// pane: with the type, the bodygroups and the class keys, which Properties shows in its own parts. True when an edit was
+// applied; placed is then stale.
+bool model_rows(State &s, const Entity *placed, const Entity &entity, bool pane, ID3D11Device *device)
+{
     namespace pick = inspector_pickers;
     const auto cls = entity.property("classname"), path = entity.property("model");
     const auto owner = "model-" + std::to_string(entity.id);
@@ -441,11 +436,11 @@ bool model_rows(State &s, const Entity *placed, const Entity &entity, bool pane,
     }
     else if (!model)
         ImGui::TextDisabled(path.empty() ? "Pick a model" : "Loading model...");
-    if (model && prop_class_supported(cls) && ImGui::CollapsingHeader("Bodygroups and animation"))
-        if (auto change = prop_preview_panel(previews[placed ? 1 : 0], device, entity, model))
-            edit = std::move(change);
     if (pane)
     {
+        if (model && prop_class_supported(cls) && rsr::ui::section_header("Bodygroups and animation", -1, false))
+            if (auto change = prop_preview_panel(prop_preview_state(placed), device, entity, model))
+                edit = std::move(change);
         for (auto frame : {"classname", "model", "origin", "angles", "modelscale", "skin"})
             keys.erase(frame);
         class_key_rows(s, entity, cls, keys, live, device, edit);
@@ -487,212 +482,4 @@ void model_place_settings(State &s, ID3D11Device *device)
             model_rows(s, placed, entity, true, device);
     }
     ImGui::EndChild();
-}
-
-bool prop_inspect_fields(State &s, const Entity &e, PropInspectorState &panel, ID3D11Device *device)
-{
-    // The class is chosen in the Class row above (object_overview::class_row).
-    const auto classname = e.property("classname");
-    const auto &path = entity_value(e, "model");
-    if (!e.brushes.empty() || path.starts_with("*"))
-    {
-        ImGui::TextWrapped("%zu brushes  %s", e.brushes.size(), path.c_str());
-    }
-    else if (std::string picked; !object_overview::model_entity(e) && // a model's rows are drawn above, with its class
-                                 model_choice(s, "prop-model-" + std::to_string(e.id), path, picked, device))
-        return prop_commit(s, e, "model", picked);
-
-    if (rb_class_is_s3("linear_mover", classname))
-        prop_linear_travel(e, panel.linear_position);
-    prop_link_details(s, e, panel.links);
-    prop_inputs(classname);
-    for (const auto *note : rb_class_notes_s3(classname))
-        if (rb_class_note_applies_s3(*note, [&](std::string_view key) { return e.property(key); }))
-            inspector_note("Class note", std::string(note->note).c_str());
-    ImGui::SeparatorText("Properties");
-    ImGui::SetNextItemWidth(-1);
-    ImGui::InputTextWithHint("##filter", "Filter", &panel.filter);
-    inspector_tip("Filters keys and values. Press Enter in a field to apply it. Right-click a key to remove it.");
-    // Retain the original Details shortcuts even for absent keys. An untouched
-    // field must never insert a guessed value into the document.
-    // Shortcut keys of this class from the entity schema (class_keys rows marked shortcut).
-    std::vector<std::string> shortcuts;
-    for (const auto *row : rb_class_keys_s3(classname))
-        if (row->shortcut && std::find(shortcuts.begin(), shortcuts.end(), row->name) == shortcuts.end())
-            shortcuts.emplace_back(row->name);
-    for (const auto &shortcut : shortcuts)
-    {
-        const char *key = shortcut.c_str();
-        const std::string_view name = shortcut;
-        if (!contains_text(key, panel.filter) ||
-            std::any_of(e.properties.begin(), e.properties.end(), [&](const auto &pair) { return pair.first == name; }))
-            continue;
-        ImGui::PushID(key);
-        std::string value;
-        inspector_label(key);
-        ImGui::SetNextItemWidth(-1);
-        const bool edit = ImGui::InputTextWithHint("##missing", "unset", &value, ImGuiInputTextFlags_EnterReturnsTrue);
-        ImGui::PopID();
-        if (edit)
-            return prop_commit(s, e, key, value);
-    }
-    int remove = -1;
-    for (std::size_t i = 0; i < e.properties.size(); ++i)
-    {
-        const auto &[key, original] = e.properties[i];
-        if (!contains_text(key, panel.filter) && !contains_text(original, panel.filter))
-            continue;
-        ImGui::PushID(int(i));
-        if (inspector_label(key.c_str(), true))
-        {
-            ImGui::BeginTooltip();
-            ImGui::TextUnformatted(key.c_str());
-            prop_key_help(classname, key);
-            if (key != "classname")
-                ImGui::TextDisabled("Right-click to remove");
-            ImGui::EndTooltip();
-        }
-        if (key != "classname" && ImGui::BeginPopupContextItem("key-menu"))
-        {
-            if (ImGui::MenuItem("Remove"))
-                remove = int(i);
-            ImGui::EndPopup();
-        }
-        auto value = original;
-        const auto *field = prop_native_key(classname, key);
-        const bool toggle = (field && field->type == S3FieldType::Boolean) || [&] {
-            for (const auto *row : rb_class_key_rows_s3(classname, key))
-                if (row->toggle)
-                    return true;
-            return false;
-        }();
-        bool toggled = false;
-        if (toggle && (value == "0" || value == "1"))
-        {
-            bool checked = value == "1";
-            if (ImGui::Checkbox("##enabled", &checked))
-            {
-                value = checked ? "1" : "0";
-                toggled = true;
-            }
-            ImGui::SameLine();
-        }
-        // The model has its picker above; other keys that name an asset or entity get theirs here.
-        bool picker = false;
-        bool edit = key != "model" &&
-                    inspector_pickers::value_field(s, std::to_string(e.id) + "-" + std::to_string(i), classname, key,
-                                                   value, device, picker);
-        if (!picker)
-        {
-            ImGui::SetNextItemWidth(-1);
-            edit = ImGui::InputText("##field", &value, ImGuiInputTextFlags_EnterReturnsTrue);
-        }
-        ImGui::PopID();
-        if (edit || toggled)
-        {
-            // The editor setter addresses the first occurrence. Preserve repeated
-            // outputs and their ordering when editing any subsequent occurrence.
-            auto first = std::find_if(e.properties.begin(), e.properties.end(),
-                                      [&](const auto &pair) { return pair.first == key; });
-            if (first == e.properties.begin() + i)
-                return prop_commit(s, e, key, value);
-            if (value == original)
-                return false;
-            auto doc = s.editor.document();
-            doc.entities.at(std::size_t(&e - s.editor.document().entities.data())).properties.at(i).second = value;
-            std::string error;
-            if (!s.editor.apply_document(std::move(doc), error))
-            {
-                s.status = error;
-                return false;
-            }
-            changed(s);
-            return true;
-        }
-    }
-    if (remove >= 0)
-    {
-        auto doc = s.editor.document();
-        auto &fields = doc.entities.at(std::size_t(&e - s.editor.document().entities.data())).properties;
-        fields.erase(fields.begin() + remove);
-        std::string error;
-        if (!s.editor.apply_document(std::move(doc), error))
-        {
-            s.status = error;
-            return false;
-        }
-        changed(s);
-        return true;
-    }
-    ImGui::SeparatorText("Add property");
-    ImGui::SetNextItemWidth(-1);
-    if (ImGui::BeginCombo("##keys", "Keys for this class"))
-    {
-        if (ImGui::IsWindowAppearing())
-        {
-            panel.choices = prop_key_choices(s.editor.document(), classname);
-            panel.key_search.clear();
-        }
-        ImGui::SetNextItemWidth(-1);
-        ImGui::InputTextWithHint("##key-search", "Filter property names", &panel.key_search);
-        for (const auto &name : panel.choices)
-            if (contains_text(name, panel.key_search) && ImGui::Selectable(name.c_str(), panel.key == name))
-            {
-                panel.key = name;
-                panel.value = e.property(name);
-            }
-        ImGui::EndCombo();
-    }
-    ImGui::SetNextItemWidth(-1);
-    ImGui::InputTextWithHint("##key", "Property name", &panel.key);
-    ImGui::SetNextItemWidth(-1);
-    const bool enter = ImGui::InputTextWithHint("##value", "Value", &panel.value, ImGuiInputTextFlags_EnterReturnsTrue);
-    if (!panel.key.empty())
-    {
-        prop_key_help(classname, panel.key);
-        if (const auto *field = prop_native_key(classname, panel.key); field && field->type == S3FieldType::Boolean)
-        {
-            if (ImGui::SmallButton("Off"))
-                panel.value = "0";
-            ImGui::SameLine();
-            if (ImGui::SmallButton("On"))
-                panel.value = "1";
-        }
-    }
-    if ((ImGui::Button("Apply property") || enter) && prop_commit(s, e, panel.key, panel.value))
-    {
-        panel.key.clear();
-        panel.value.clear();
-        panel.filter.clear();
-        return true;
-    }
-    return false;
-}
-
-bool prop_entity_details(State &s, const Entity &e, ID3D11Device *device)
-{
-    if (!prop_class_supported(entity_value(e, "classname")))
-        return false;
-    static PropInspectorState panel;
-    if (panel.id != e.id)
-    {
-        panel.id = e.id;
-        panel.linear_position = 0;
-        panel.filter.clear();
-        panel.key.clear();
-        panel.value.clear();
-    }
-    ImGui::PushID(std::to_string(e.id).c_str());
-    const bool edited = prop_inspect_fields(s, e, panel, device);
-    ImGui::PopID();
-    if (!edited)
-    {
-        if (panel_ui::group("Outputs"))
-            for (const auto &kv : e.properties)
-                if (kv.first.starts_with("On"))
-                    ImGui::TextWrapped("%s  %s", kv.first.c_str(), kv.second.c_str());
-        if (layout_rt.clip || ui::more_options("keys", int(e.properties.size()), "Advanced"))
-            inspector(s);
-    }
-    return true;
 }

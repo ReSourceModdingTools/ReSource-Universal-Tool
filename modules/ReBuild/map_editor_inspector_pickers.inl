@@ -233,8 +233,11 @@ bool path_line(const std::string &owner, std::string &value, const char *hint)
         }
         const auto &t = kit::tok();
         const bool hovered = ImGui::IsItemHovered();
-        kit::text_fit(ImGui::GetWindowDrawList(), at, at.x + size.x, hovered ? t.text : t.dim,
-                      value.empty() ? hint : value.c_str());
+        // The end of a path names the asset, so the middle is what gives way.
+        const auto shown = value.empty() ? std::string(hint)
+                           : ImGui::CalcTextSize(value.c_str()).x > size.x ? kit::elide_path(value, size.x)
+                                                                           : value;
+        kit::text_fit(ImGui::GetWindowDrawList(), at, at.x + size.x, hovered ? t.text : t.dim, shown.c_str());
         tk::tip(value.empty() ? "Click to type a path" : (value + "\nClick to type a path").c_str());
     }
     else
@@ -325,18 +328,14 @@ bool skin_field(const std::string &owner, const std::string &model, const std::s
     return changed;
 }
 
-int number_row(const char *id, const char *label, std::span<const char *const> letters, double *values, float speed,
-               double low, const char *format, bool live, const char *tooltip,
-               bool axis_colors)
+int number_cells(std::span<const char *const> letters, double *values, float speed, double low, int digits, bool live,
+                 const char *tooltip, bool axis_colors, const char *unit, const char *idle)
 {
     static ImGuiID held = 0;
     static std::vector<double> pending;
     static const ImU32 colors[] = {IM_COL32(224, 108, 108, 255), IM_COL32(124, 196, 106, 255),
                                    IM_COL32(104, 156, 240, 255)};
-    ImGui::PushID(id);
     const auto row = ImGui::GetID("row");
-    fitted_line(label, kit::tok().dim);
-    tk::tip(tooltip);
     const float gap = kit::met().space_s, count = float(letters.size());
     const float cell = std::max(1.f, (ImGui::GetContentRegionAvail().x - gap * (count - 1)) / count);
     const double high = std::numeric_limits<double>::max();
@@ -358,7 +357,29 @@ int number_row(const char *id, const char *label, std::span<const char *const> l
         }
         double value = !live && held == row && i < pending.size() ? pending[i] : values[i];
         ImGui::SetNextItemWidth(std::max(1.f, cell - letter));
-        if (ImGui::DragScalar("##v", ImGuiDataType_Double, &value, speed, &low, &high, format) && std::isfinite(value))
+        // Rounded while it is only shown, in steps of the last digit while it is dragged, every digit while it is typed.
+        const auto item = ImGui::GetID("##v");
+        const bool typing = ImGui::TempInputIsActive(item), dragging = !typing && ImGui::GetActiveID() == item;
+        std::string format;
+        if (typing)
+            format = "%.15g";
+        else if (dragging)
+            format = "%." + std::to_string(digits) + "f" + unit;
+        else if (idle)
+            format = idle;
+        else
+        {
+            auto text = map::property_sheet::rounded(value, digits);
+            for (int more = digits + 1; text == "0" && value != 0 && more <= std::numeric_limits<double>::digits10; ++more)
+                text = map::property_sheet::rounded(value, more); // a small value never reads as 0
+            const auto point = text.find('.');
+            format = "%." + std::to_string(point == text.npos ? 0 : text.size() - point - 1) + "f" + unit;
+        }
+        const bool moved = ImGui::DragScalar("##v", ImGuiDataType_Double, &value, speed, &low, &high, format.c_str());
+        if (!typing && ImGui::TempInputIsActive(item))
+            if (auto *text = ImGui::GetInputTextState(item))
+                text->ReloadUserBufAndSelectAll(); // the field opened with the rounded text
+        if (moved && std::isfinite(value))
         {
             if (live)
             {
@@ -387,6 +408,18 @@ int number_row(const char *id, const char *label, std::span<const char *const> l
     }
     if (!live && held == row && !active)
         held = 0;
+    return edited;
+}
+
+int number_row(const char *id, const char *label, std::span<const char *const> letters, double *values, float speed,
+               double low, const char *format, bool live, const char *tooltip,
+               bool axis_colors)
+{
+    ImGui::PushID(id);
+    fitted_line(label, kit::tok().dim);
+    tk::tip(tooltip);
+    const int edited = number_cells(letters, values, speed, low, ImParseFormatPrecision(format, 2), live, tooltip,
+                                    axis_colors);
     ImGui::PopID();
     return edited;
 }

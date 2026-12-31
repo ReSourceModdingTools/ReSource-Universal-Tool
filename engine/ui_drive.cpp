@@ -986,7 +986,7 @@ std::optional<ImVec2> wheel_point(const Screen &s, const Pane &p)
             if (const auto *top = s.top_at(at); !top || top->id != p.id)
                 continue;
             if (std::none_of(s.items.begin(), s.items.end(),
-                             [&](const Item &i) { return i.window == p.id && i.rect.Contains(at); }))
+                             [&](const Item &i) { return i.id && !i.is_window && i.window == p.id && i.rect.Contains(at); }))
                 return at;
             if (!on_widget)
                 on_widget = at;

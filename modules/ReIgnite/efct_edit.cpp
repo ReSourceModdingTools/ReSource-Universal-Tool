@@ -1358,6 +1358,14 @@ std::vector<EfctDefinition> from_pack_json(std::string_view json)
     const auto doc = parse_json(json);
     if (str(doc, "schema") != "resource-efct-pack-v1")
         throw Error("Unknown EFCT packing schema");
+    if (const auto *missing = member(doc, "unsupportedFeatures"); missing && missing->IsArray() && !missing->Empty())
+    {
+        std::string names;
+        for (const auto &feature : missing->GetArray())
+            if (feature.IsString())
+                names += (names.empty() ? ": " : ", ") + std::string(feature.GetString(), feature.GetStringLength());
+        throw Error("The effect was exported with features Season 3 does not support" + names);
+    }
     const auto *effects = member(doc, "effects");
     if (!effects || !effects->IsArray())
         throw Error("EFCT pack document has no effects array");
@@ -1982,11 +1990,6 @@ int run_cli(std::span<const std::wstring> wargs)
         if (positional.size() != 2)
             throw Error("usage: efct-pack IN.json OUT.rpak [--force]");
         const auto text = read_text(path_utf8(positional[0]));
-        {
-            const auto doc = parse_json(text);
-            if (auto u = member(doc, "unsupportedFeatures"); u && u->IsArray() && !u->Empty())
-                throw Error("Unsupported features prevent EFCT packing");
-        }
         const auto defs = from_pack_json(text);
         const auto out = destination(positional[1]);
         const auto bytes = write_rpak(defs);

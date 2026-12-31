@@ -17,6 +17,7 @@
 #include "engine/model_material.hpp"
 #include "rapidjson/document.h"
 #include "foundation/resource_pool.hpp"
+#include "foundation/process_lock.hpp"
 #include <wrl/client.h>
 #include "formats/atlas.hpp"
 #include "modules/ReDesign/camo/camo_design.hpp"
@@ -118,6 +119,7 @@ struct Options
     std::vector<std::string> dependency_roots;
     std::string primary_package;
     std::set<std::uint64_t> guids;
+    std::map<std::uint64_t, std::size_t> guid_inputs; // --guid ID@N: only the Nth input, counted from 1, supplies it
     unsigned threads = std::max(1u, std::thread::hardware_concurrency());
     std::optional<double> sample_time;
     std::uint32_t seed = 0;
@@ -666,7 +668,20 @@ Options parse(const std::vector<std::string> &args)
                 o.legacy_cli = true;
         }
         else if (a == "--guid" || a == "--exportguid")
-            o.guids.insert(guid(value()));
+        {
+            auto id = value();
+            if (const auto mark = id.find('@'); mark != std::string::npos)
+            {
+                std::size_t place = 0;
+                const auto *end = id.data() + id.size();
+                const auto [last, wrong] = std::from_chars(id.data() + mark + 1, end, place);
+                if (wrong != std::errc() || last != end || !place)
+                    throw Error("Expected --guid ID@N with the number of an input, counted from 1: " + id);
+                id.resize(mark);
+                o.guid_inputs[guid(id)] = place - 1;
+            }
+            o.guids.insert(guid(id));
+        }
         else if (a == "--match" || a == "--exportfilter")
         {
             auto v = split(value());
@@ -1118,6 +1133,7 @@ void self_test()
     };
     check_family("rpak", test_rpak);
     check_family("rpak-chain", test_rpak_chain);
+    check_family("process-lock", test_process_lock);
     check_family("close-questions", test_close_questions);
     check_family("stream-dedup", test_stream_dedup);
     check_family("scratch-cleanup", test_scratch);
@@ -1824,6 +1840,9 @@ int run(Options o)
                 {
                     const auto &asset = packages[p].assets[a];
                     if (!o.guids.empty() && (packages[p].format != "rpak" || !o.guids.contains(asset.guid)))
+                        continue;
+                    if (const auto only = o.guid_inputs.find(asset.guid);
+                        only != o.guid_inputs.end() && packages[p].format == "rpak" && only->second != p)
                         continue;
                     if (!type_filter.empty() && !type_filter.contains(lower(asset.type)))
                         continue;

@@ -39,5 +39,38 @@ void test_close_questions()
     check(!pass() && asked == std::array{3, 3, 2}, "Cancel stops the closing at once");
     cancel = -1;
     check(pass() && asked == std::array{4, 4, 3}, "the closing after Cancel asks every module again");
+    closing.end();
+
+    /* Module 1 saves with a job. */
+    auto save = CloseAnswer::Waiting;
+    const auto closeSaving = [&] {
+        return closing.pass(
+            unsaved.size(),
+            [&](std::size_t i) {
+                if (!unsaved[i])
+                    return true;
+                ++shown;
+                ++asked[i];
+                return i != 1 || closing.later([&] { return save; });
+            },
+            [&] { return shown; });
+    };
+    asked = {};
+    check(!closeSaving() && closing.waiting() && asked == std::array{1, 1, 0}, "a save that runs as a job holds the closing");
+    check(!closing.settled() && !closeSaving() && asked == std::array{1, 1, 0}, "closing again during the save asks nothing");
+    save = CloseAnswer::Done;
+    unsaved[1] = false;
+    check(closing.settled() && !closing.settled(), "the finished save lets the closing go on once");
+    check(closeSaving() && asked == std::array{1, 1, 1}, "then only the modules after it are asked");
+    closing.end();
+    unsaved[1] = true;
+    save = CloseAnswer::Stopped;
+    asked = {};
+    check(!closeSaving() && !closing.settled() && !closing.waiting(), "a failed save keeps RUT open");
+    save = CloseAnswer::Waiting;
+    check(!closeSaving() && asked == std::array{2, 2, 0}, "the closing after a failed save asks every module again");
+    save = CloseAnswer::Done;
+    unsaved[1] = false;
+    check(closeSaving() && asked == std::array{2, 2, 1}, "closing by hand after the save asks nobody twice");
 }
 }

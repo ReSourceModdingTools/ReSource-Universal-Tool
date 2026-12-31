@@ -12,6 +12,7 @@ struct PortRun
 {
     bool started = false; // a port ran since the queue last changed
     float progress = 0;   // 0 to 1
+    std::size_t place = 0; // its place in the history of all jobs, or later
     double begun = 0, ended = 0, last = 0; // seconds since 1970; last: newest event taken
     std::vector<PortStep> steps;
     std::map<std::string, std::string> states;              // row id or path to its last state

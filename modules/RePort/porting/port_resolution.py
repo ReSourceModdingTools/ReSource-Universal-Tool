@@ -18,7 +18,7 @@ import port_models
 import port_packages
 import runtime_skins
 import rut_scratch
-from porting_core import material_route_key
+from porting_core import material_route_key, vmt_texture_route
 
 
 def _selector_valid(value):
@@ -314,6 +314,71 @@ def _vpk_exports(reader, selected, providers, inventory, work, cache, emit, canc
     return exports, all(hits)
 
 
+def _packed_materials(inventory, wanted):
+    """The materials of a package listing that have one of these keys: key -> {guid: package file}.
+
+    A patch package lists the assets of its base again, so 1 GUID in several packages is 1 material.
+    """
+    candidates = {}
+    for row in inventory:
+        if row["type"].casefold() != "matl":
+            continue
+        try:
+            key = port_models._canonical_material(row["asset_name"])
+            guid = int(row["guid"], 16)
+        except (ValueError, TypeError):
+            continue
+        if key in wanted:
+            _check(0 < guid <= 0xFFFFFFFFFFFFFFFF, "Invalid material GUID in ReSource ReSearch inventory")
+            candidates.setdefault(key, {})[guid] = row["file_name"]
+    return candidates
+
+
+def mark_packaged_dependencies(rows, packages, rsx_exe, emit=None, cancel=None):
+    """Take what the source packages hold off the missing list of each inspected row.
+
+    A started port exports those files; an inspection only reads the listings of the packages, so that the queue says
+    what is missing in fact. row['packaged_dependencies'] names each file and its package.
+    """
+    lacking = [row for row in rows if row.get('missing_dependencies') and row.get('_packaged_routes')]
+    supplied = list(dict.fromkeys(Path(p).resolve(strict=True) for p in packages))
+    if not lacking or not supplied:
+        return
+    _check(rsx_exe and Path(rsx_exe).is_file(), 'Locate ReSource ReSearch before the source packages can be searched.')
+    routes = [route for row in lacking for route in row['_packaged_routes'].values()]
+    materials = {route['material'] for route in routes if 'material' in route}
+    files = {route['file'] for route in routes}
+    holders = {}
+    with tempfile.TemporaryDirectory(prefix='rpt-listed-') as temporary:
+        cache = ResolutionCache(Path(temporary) / 'cache')
+        for suffix in ('.rpak', '.vpk'):
+            if not (some := [p for p in supplied if p.suffix.casefold() == suffix]):
+                continue
+            inventory = _inventory(rsx_exe, some, work=Path(temporary), stem='listed', cache=cache, emit=emit, cancel=cancel)
+            if suffix == '.rpak':
+                for key, found in _packed_materials(inventory, materials).items():
+                    if len(found) == 1:
+                        ((_, holders['material', key]),) = found.items()
+            else:
+                for item in inventory:
+                    if (name := item['asset_name'].replace('\\', '/').casefold()) in files:
+                        holders.setdefault(('file', name), item['file_name'])
+    for row in lacking:
+        packaged = {}
+        for issue, route in row['_packaged_routes'].items():
+            if package := next((holders[item] for item in route.items() if item in holders), None):
+                packaged[issue] = {'name': route['file'], 'package': package}
+        if not packaged:
+            continue
+        row['missing_dependencies'] = [issue for issue in row['missing_dependencies'] if issue not in packaged]
+        row['packaged_dependencies'] = sorted(packaged.values(), key=lambda item: item['name'])
+        count = len(packaged)
+        row['note'] = row['note'].split(' Missing references: ')[0] + (
+            f' {count} {"file comes" if count == 1 else "files come"} from the source packages.')
+        if row['missing_dependencies']:
+            row['note'] += ' Missing references: ' + ', '.join(row['missing_dependencies'])
+
+
 def resolve_vmt_textures(root, packages, rsx_exe, emit=None, cancel=None, cache=None):
     """Resolve missing VMT texture routes from explicitly supplied VPKs only."""
     import port_materials
@@ -325,16 +390,11 @@ def resolve_vmt_textures(root, packages, rsx_exe, emit=None, cancel=None, cache=
         if source.suffix.casefold() != '.vmt':
             continue
         for reference in port_materials.material_texture_references(source.read_text(encoding='utf-8-sig')):
-            route = material_route_key(reference)
-            _check(
-                route and ':' not in route and not route.startswith('/') and '..' not in route.split('/'),
-                'Unsafe VMT texture route.',
-            )
-            route = str(Path(route).with_suffix('.vtf')).replace('\\', '/')
-            available = _local_lookup(local_textures, {route, 'materials/' + route})
+            route = vmt_texture_route(reference)
+            available = _local_lookup(local_textures, {route.removeprefix('materials/'), route})
             _check(len(available) <= 1, 'Ambiguous selected loose VTF: ' + route)
             if not available:
-                wanted.add('materials/' + route)
+                wanted.add(route)
     if not wanted:
         return []
     supplied = list(
@@ -596,27 +656,15 @@ def resolve_vpk_materials(
                 for file in (listing, log):
                     if file.is_file():
                         shutil.copyfile(file, reports / file.name)
-    candidates = {}
-    for row in inventory:
-        if row["type"].casefold() != "matl":
-            continue
-        try:
-            key = port_models._canonical_material(row["asset_name"])
-            guid = int(row["guid"], 16)
-        except (ValueError, TypeError):
-            continue
-        if key in requested:
-            _check(0 < guid <= 0xFFFFFFFFFFFFFFFF, "Invalid material GUID in ReSource ReSearch inventory")
-            item = (guid, row["file_name"], row["asset_name"])
-            candidates.setdefault(key, set()).add(item)
+    candidates = _packed_materials(inventory, requested)
     chosen, missing = {}, []
     for key in requested:
-        matches = candidates.get(key, set())
+        matches = candidates.get(key, {})
         _check(len(matches) <= 1, "Ambiguous packed material route: material/" + key + ".rpak")
         if not matches:
             missing.append("material/" + key + ".rpak")
         else:
-            guid, _, _ = next(iter(matches))
+            guid = next(iter(matches))
             chosen[guid] = key
     evidence, exported = dict(local_evidence), set()
     if _bulk and chosen:

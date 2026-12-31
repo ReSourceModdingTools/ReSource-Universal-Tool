@@ -193,6 +193,14 @@ def material_route_key(value, suffixes=(), fold=True):
     return value.casefold() if fold else value
 
 
+def vmt_texture_route(reference):
+    """The file that a texture name of a VMT means, as VPKs list it."""
+    route = material_route_key(reference)
+    if not route or ':' in route or route.startswith('/') or '..' in route.split('/'):
+        raise ValueError('Unsafe VMT texture route.')
+    return 'materials/' + str(Path(route).with_suffix('.vtf')).replace('\\', '/')
+
+
 def material_name(relative):
     """Generate a deterministic supported output name; retain source aliases."""
     parts = []
@@ -807,6 +815,7 @@ def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None
             model_material_frames.setdefault(key, set()).add(found.get('normal_tangent_profile', 'packed'))
             model_mesh_colors.setdefault(key, set()).add(found.get('mesh_vertex_color'))
         row['missing_dependencies'] = found['missing']
+        row['_packaged_routes'] = found['packaged_routes']
         row['draw_family'], row['direct_materials'] = found['draw_family'], sorted(direct)
         if model_results is not None:
             model_results[row['path']] = found

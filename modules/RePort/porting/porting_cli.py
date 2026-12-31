@@ -11,6 +11,7 @@ import signal
 import sys
 import threading
 import time
+import traceback
 import uuid
 
 import rut_job_log
@@ -901,6 +902,8 @@ def execute(args, emit, cancel):
     options = selection_options(args)
     rows = inspect_selection(inputs, request, target, deps, emit, cancel, options)
     if args.command in {'inspect', 'plan'}:
+        import port_resolution
+        port_resolution.mark_packaged_dependencies(rows, options.get('source_packages', []), deps['rsx'], emit, cancel)
         for row in rows:
             if str(row.get('status', '')).lower() != 'ready':
                 missing = ', '.join(map(str, row.get('missing_dependencies') or []))
@@ -1043,6 +1046,11 @@ def main(argv=None):
     except (ValueError, OSError, RuntimeError) as error:
         code = 130 if cancel.is_set() else 3 if isinstance(error, ValueError) else 4
         result = {'status': 'cancelled' if code == 130 else 'failed', 'error': str(error)}
+    except Exception as error:
+        # No check of a file or a format raises these: the code itself is wrong, so other settings must not hide it.
+        traceback.print_exc()
+        code = 5
+        result = {'status': 'failed', 'fault': True, 'error': f'RePort has a fault: {type(error).__name__}: {error}'}
     finally:
         signal.signal(signal.SIGINT, previous)
     if dependency_errors:

@@ -1057,6 +1057,7 @@ void new_project(Ui &u, State &s)
     if (!u.newJob.valid())
     {
         const auto python = s.python;
+        u.newFrom = u.open ? pretty(u.doc) : std::string();
         u.newJob = std::async(std::launch::async, [python] { return run(python, {"sequence", "new"}); });
     }
 }
@@ -1169,7 +1170,9 @@ void poll(Ui &u, State &s)
     {
         auto r = u.newJob.get();
         J d;
-        if (parse_object(d, r.out))
+        if (u.open && u.dirty && pretty(u.doc) != u.newFrom)
+            u.leaveAsk = LeaveNew; /* the open scene was edited while the new one was made */
+        else if (parse_object(d, r.out))
             set_doc(u, std::move(d), "", true);
         else
             tell(u, "A new scene could not be started. See the job log.", r.error);

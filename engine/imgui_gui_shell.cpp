@@ -130,6 +130,8 @@ void unload(App &a, bool all, std::optional<std::size_t> package, bool confirm)
 }
 void saved_result(App &a, Result &r)
 {
+    for (auto &[path, changes] : r.copied)
+        a.saved_changes[path] = std::move(changes);
     for (auto &[path, fresh] : r.overwritten)
     {
         auto old = a.documents.contains(path) ? a.documents.at(path) : std::shared_ptr<PatchDocument>{};
@@ -148,7 +150,7 @@ void saved_result(App &a, Result &r)
     a.message(summary);
     if (r.save_failures)
         a.error = r.message;
-    if (r.saved_outputs.empty())
+    if (r.saved_outputs.empty() || a.closing_save)
         return;
     std::wstring list;
     for (const auto &path : r.saved_outputs)
@@ -2559,7 +2561,8 @@ void frame(App &a)
     {
         if (!universal_packing_active() && rsr::keys::pressed("research.open"))
             load(a, pick_files(a.window));
-        if (!universal_packing_active() && rsr::keys::pressed("research.save"))
+        // Every other module saves its own work with this key.
+        if (universal_current_module() == int(ui::Module::ReSearch) && rsr::keys::pressed("research.save"))
             save(a, false);
         if (rsr::keys::pressed("research.export"))
             export_selection(a);

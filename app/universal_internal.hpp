@@ -8,6 +8,7 @@
 #include <optional>
 #include <windows.h>
 #include "formats/parallel_open.hpp"
+#include "foundation/close_questions.hpp"
 #include "foundation/job_log.hpp"
 #include "foundation/job_queue.hpp"
 #include "foundation/prepared_record.hpp"
@@ -135,7 +136,10 @@ bool research_confirm_close(HWND owner); // engine/imgui_gui_load.cpp
 }
 namespace universal_internal
 {
-void universal_closing_declined(); // app/universal.cpp: the user chose to keep working in ReBuild
+/* For a question that was answered with a save that runs as a job: returns false, and RUT closes by itself when poll()
+   says Done. Another page, a failed save or a cancelled file dialog keeps RUT open. */
+bool close_when_saved(HWND owner, std::function<CloseAnswer()> poll);
+bool close_later(HWND owner, std::function<CloseAnswer()> poll); // the same for a window that asks by itself
 using J = rapidjson::Document;
 using V = rapidjson::Value;
 // Workspace IDs also appear in saved manifests. Keep them independent of the catalog length.
@@ -435,6 +439,7 @@ void studio_open_path(State &s, StudioPageUi &v, const V &actions, const std::st
                       const char *preferred = nullptr);
 void studio_tool_layout(State &s);
 void studio_capture_open(State &s);
+void studio_remove_scratch();
 bool studio_capture_loading(const State &s);
 bool studio_confirm_close_qcs(HWND owner);
 bool manifest_page(int page);
@@ -618,7 +623,6 @@ extern float editorRibbonBottom;
 void update_embedded_editor_visibility(int page);
 bool forward_embedded_navigation(int page);
 std::optional<int> take_embedded_editor_navigation();
-void poll_embedded_editor_close();
 bool request_embedded_editor_close(HWND owner);
 void terminate_embedded_editors();
 void shutdown_embedded_editors();

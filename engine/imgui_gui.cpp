@@ -276,20 +276,8 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
                     return 0;
                 break;
             case WM_CLOSE: {
-                // A running job never blocks closing: it is cancelled and the loop exits. An embedded editor tells
-                // its host (surface props) while it asks about unsaved work and when the user keeps working, so the
-                // host waits only for that answer.
-                const HWND host = (GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CHILD) ? GetParent(hwnd) : nullptr;
-                if (host)
-                    SetPropW(host, L"ReSource.EditorClosePrompt", HANDLE(1));
-                const bool closing = universal_request_editor_close(hwnd);
-                if (host)
-                {
-                    RemovePropW(host, L"ReSource.EditorClosePrompt");
-                    if (!closing)
-                        SetPropW(host, L"ReSource.EditorCloseDeclined", HANDLE(1));
-                }
-                if (!closing)
+                // A running job never blocks closing: it is cancelled and the loop exits.
+                if (!universal_request_editor_close(hwnd))
                     return 0;
                 a->work_stop.request_stop();
                 a->locator_stop.request_stop();

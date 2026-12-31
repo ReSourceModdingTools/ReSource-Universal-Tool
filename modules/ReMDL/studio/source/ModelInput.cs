@@ -20,8 +20,11 @@ sealed class ModelInput
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         // A managed byte[] is the only size bound; larger files cannot be addressed by int offsets.
-        if (stream.Length <= 0 || stream.Length > Array.MaxLength)
-            throw new FormatException($"Unsupported file size: {path}");
+        if (stream.Length == 0)
+            throw new FormatException($"{System.IO.Path.GetFileName(path)} is empty.");
+        if (stream.Length > Array.MaxLength)
+            throw new FormatException($"{System.IO.Path.GetFileName(path)} is too large: {stream.Length} bytes, and "
+                + $"ReMDL reads files up to {Array.MaxLength} bytes.");
         var bytes = new byte[(int)stream.Length];
         stream.ReadExactly(bytes);
         return new ModelInput(bytes, path);

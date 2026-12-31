@@ -220,6 +220,8 @@ struct ShaderWorkspace
     int convertTab = 0;
     std::string fieldsShader, fieldsBuffer; // the files the last read of the parameters was for
     std::string sentEdits, sentOutput; // the changed parameters as last sent to a file, and that file
+    std::shared_ptr<State::JobRun> sentRun; // the job that writes it
+    std::optional<std::pair<std::string, std::string>> loadAfterExport; // the shader and buffer to read after it
     void framePreview()
     {
         orbit = light = 0;
@@ -965,7 +967,14 @@ bool shader_parameters_unsaved(const ShaderWorkspace &w)
         (!w.fieldsShader.empty() && ui::tutorial::in_workspace(path_utf8(w.fieldsShader))))
         return false;
     std::error_code ec;
-    return w.sentOutput.empty() || w.sentEdits != json(w.edits) || !fs::is_regular_file(path_utf8(w.sentOutput), ec);
+    return !w.sentRun || w.sentRun->state != State::JobRun::Finished || w.sentRun->code || w.sentEdits != json(w.edits) ||
+           !fs::is_regular_file(path_utf8(w.sentOutput), ec);
+}
+/* The file with the changed parameters is still being written, or waits for its turn. */
+bool shader_parameters_saving(const State &s, const ShaderWorkspace &w)
+{
+    return w.cmd == ShaderCmd::ExportUber ||
+           (w.sentRun && w.sentRun->state != State::JobRun::Finished && (s.running || !s.queue.empty()));
 }
 /* The changed parameters are shared with ReDesign: they belong to its material when it uses the shader they are for. */
 bool shader_parameters_of_material(const State &s, const ShaderWorkspace &w)
@@ -978,7 +987,7 @@ int shader_parameters_question(HWND owner)
     return rsr::dialogs::message(owner, L"The changed parameters are not saved. Save them first?", L"ReShader",
                                  MB_YESNOCANCEL | MB_ICONQUESTION);
 }
-/* Closing RUT with changed parameters. Saving runs as a job, so RUT stays open and shows the page. */
+/* Closing RUT with changed parameters. Saving runs as a job, so RUT closes after it. */
 bool shader_parameters_confirm_close(HWND owner)
 {
     auto &s = state();
@@ -992,7 +1001,13 @@ bool shader_parameters_confirm_close(HWND owner)
     {
         s.page = BuffersPage;
         s.workspace = true;
-        w.cmd = ShaderCmd::ExportUber;
+        if (!shader_parameters_saving(s, w) || w.sentEdits != json(w.edits))
+            w.cmd = ShaderCmd::ExportUber;
+        return close_when_saved(owner, [&s, &w] {
+            return shader_parameters_saving(s, w)    ? CloseAnswer::Waiting
+                   : shader_parameters_unsaved(w) ? CloseAnswer::Stopped
+                                                  : CloseAnswer::Done;
+        });
     }
     return false;
 }

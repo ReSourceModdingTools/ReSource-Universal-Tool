@@ -190,7 +190,7 @@ class Characters(unittest.TestCase):
 class Packing(unittest.TestCase):
     """What keeps a port from being packed is told at once or found in what is converted. Nothing is converted for nothing."""
 
-    def port(self, units, porter, **options):
+    def port(self, units, porter, ends=lambda units, mode: None, **options):
         calls = []
 
         class Port(character_models.tf2port.Port):
@@ -202,7 +202,7 @@ class Packing(unittest.TestCase):
 
             def run(self, units, mode, pack, name, number, extra):
                 calls.append(('convert', units[0]['name'], mode))
-                return {'status': 'complete', 'manifest': f'{units[0]["name"]}-{mode}', 'visual_only': set()}
+                return ends(units, mode) or {'status': 'complete', 'manifest': f'{units[0]["name"]}-{mode}', 'visual_only': set()}
 
         def record(args):
             calls.append((args[0], *map(str, args[1:args.index('--output')])) if args[0] == 'merge' else (args[0],))
@@ -231,6 +231,28 @@ class Packing(unittest.TestCase):
         self.assertEqual([('convert', n, m) for n, m in (('a', 'map'), ('b', 'map'), ('b', 'omit'), ('c', 'map'))],
                          sorted(c for c in calls if c[0] == 'convert'))
         self.assertEqual(('merge', 'a-map', 'b-omit', 'c-map'), calls[-1])
+
+    def test_a_fault_in_the_porter_stops_the_port_and_a_model_that_cannot_be_carried_is_tried_again(self):
+        def ended(**extra):
+            return lambda units, mode: {'status': 'failed', 'error': 'bad', **extra} if mode == 'map' else None
+
+        error, calls = self.port(['a'], lambda args: {'status': 'complete', 'rpak': 'a.rpak'}, ended(fault=True))
+        self.assertEqual(('a: bad', ['map']), (str(error), [c[2] for c in calls if c[0] == 'convert']))
+        _, calls = self.port(['a'], lambda args: {'status': 'complete', 'rpak': 'a.rpak'}, ended())
+        self.assertEqual(['map', 'omit'], [c[2] for c in calls if c[0] == 'convert'])
+
+    def test_the_porter_tells_a_fault_of_its_own_from_a_file_it_refuses(self):
+        import contextlib
+        import io
+        from unittest import mock
+
+        import porting_cli
+
+        for error, fault in ((NameError('limit'), True), (ValueError('bad hull'), None)):
+            out = io.StringIO()
+            with mock.patch.object(porting_cli, 'execute', side_effect=error), contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                self.assertNotEqual(0, porting_cli.main(['dependencies', '--json']))
+            self.assertEqual(fault, json.loads(out.getvalue()).get('fault'))
 
     def test_a_failure_of_no_single_model_is_reported_without_a_second_pass(self):
         (pak, _, blocked), calls = self.port(['a', 'b'], lambda args: {'status': 'failed' if '--pack' in args else 'complete', 'error': 'disk full'})

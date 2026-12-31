@@ -1,0 +1,25 @@
+{
+  "about": "ReLocalize: closing with an edited text. Cancel keeps it, Yes writes the new file and RUT closes by itself",
+  "size": [1600, 900],
+  "steps": [
+    {"copy": {"from": "${script}/../../../app/tutorials/examples/relocalize/game", "to": "${out}/l"}},
+    {"module": "ReLocalize"},
+    {"click": {"tip": "Skip tutorial"}},
+    {"click": "Load"},
+    {"click": {"name": "File", "kind": "tick"}},
+    {"answer": {"path": "${out}/l/resource/practice_english.txt"}},
+    {"wait": {"widget": {"id": "relocalize.token.PRACTICE_PLAY"}}, "timeout": 30},
+    {"click": {"id": "relocalize.token.PRACTICE_PLAY"}},
+    {"wait": 0.5},
+    {"type": {"into": {"id": "relocalize.out"}, "text": "${out}/new_english.txt"}},
+    {"type": {"into": {"id": "relocalize.text"}, "text": "Kept text"}},
+    {"close": true},
+    {"answer": {"button": "Cancel", "title": "ReLocalize"}},
+    {"wait": 0.5},
+    {"expect": {"module": "ReLocalize"}},
+    {"close": true},
+    {"answer": {"button": "Yes", "title": "ReLocalize"}},
+    {"wait": {"closed": true}},
+    {"wait": {"file": "${out}/new_english.txt", "contains": "Kept text"}}
+  ]
+}

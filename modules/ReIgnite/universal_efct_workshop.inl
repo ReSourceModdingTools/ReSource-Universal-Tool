@@ -331,6 +331,13 @@ void element_drag(int d, int e, const std::string &name, RowEdit &edit)
             if (v[0] == d)
                 edit = {1, d, e, -1, v[1], e};
         }
+        // An operator dropped on a card goes to the end of its group in that element.
+        if (const auto *p = ImGui::AcceptDragDropPayload("EFCT_OPERATOR"))
+        {
+            const int *v = static_cast<const int *>(p->Data);
+            if (v[0] == d && v[1] != e)
+                edit = {7, d, -1, v[2], v[1], v[3], e, INT_MAX};
+        }
         ImGui::EndDragDropTarget();
     }
 }
@@ -1128,10 +1135,11 @@ void board(const State &st, RowEdit &edit)
     ImGui::Dummy({1, 1});
 }
 // Height the stack needs for its content, before the divider is dragged.
+constexpr float kStackTabs = 3 + 46; // its border and its row of tabs
 float stack_content_height(float w)
 {
     auto &s = ui();
-    const float u = sc(), chrome = (3 + 46 + 6 + 14) * u;
+    const float u = sc(), chrome = (kStackTabs + 6 + 14) * u;
     const int tab = s.stackTabRequest >= 0 ? s.stackTabRequest : s.stackTab;
     const auto *d = current();
     if (tab != StackCards)
@@ -1317,6 +1325,8 @@ void footer(const State &st)
         item("state", "Preparing preview", kHot, kHot, "");
     else if (!s.compiled)
         item("state", "Ready", kDim, kDim, "");
+    else if (s.program && s.scene && !s.sceneReady && !s.blocker.empty())
+        item("state", "Preview stopped", kErr, kErr, s.blocker);
     else if (s.program)
         item("state", "Preview ready", kOk, kOk, "");
     else

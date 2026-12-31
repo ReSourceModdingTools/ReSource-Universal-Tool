@@ -1,0 +1,27 @@
+{
+  "about": "A tutorial opens its example over an unsaved widget: closing asks about the widget of the user, Cancel brings it back, Yes writes it",
+  "size": [1600, 900],
+  "steps": [
+    {"module": "ReInterface"},
+    {"click": {"tip": "Skip tutorial"}},
+    {"click": "New widget"},
+    {"type": {"into": {"kind": "field", "contains": "Untitled"}, "text": "kept_widget", "enter": true}},
+    {"wait": {"text": "unsaved"}},
+    {"wait": 4},
+    {"click": "Tutorials"},
+    {"click": "ReInterface tutorials"},
+    {"wait": 0.5},
+    {"click": "Styles"},
+    {"wait": 2},
+    {"close": true},
+    {"answer": {"button": "Cancel", "title": "ReInterface"}},
+    {"wait": 0.5},
+    {"expect": {"module": "ReInterface"}},
+    {"expect": {"widget": {"kind": "field", "contains": "kept_widget"}}},
+    {"close": true},
+    {"answer": {"button": "Yes", "title": "ReInterface"}},
+    {"answer": {"path": "${out}/kept_widget.json"}},
+    {"wait": {"closed": true}},
+    {"wait": {"file": "${out}/kept_widget.json", "contains": "kept_widget"}}
+  ]
+}

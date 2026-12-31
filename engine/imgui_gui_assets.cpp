@@ -795,6 +795,7 @@ void save(App &a, bool overwrite)
                 if (copy[i])
                 {
                     auto output = doc->save_copy(folder);
+                    r.copied.emplace_back(path, staged_changes(*doc));
                     r.saved_outputs.push_back(output);
                     lines += "\n" + name + ": patched copy saved: " + path_text(output);
                 }

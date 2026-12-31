@@ -1,4 +1,6 @@
 #include "map_editor_internal.hpp"
+#include "foundation/close_questions.hpp"
+#include "foundation/dialogs.hpp"
 #include "map_script_outliner.hpp"
 #include "map_reference_map.hpp"
 #include "modules/ReBuild/map_bsp_lump_read.hpp"
@@ -3875,6 +3877,33 @@ void cancel_map_editor_build()
     if (state)
         state->build_job.reset();
 } // deleter cancels and joins; asset mutex not held
+bool universal_close_later(HWND owner, std::function<CloseAnswer()> poll); // app/universal.cpp
+bool map_editor_confirm_close(HWND owner)
+{
+    if (!state)
+        return true;
+    auto &s = *state;
+    poll_save(s); // a save that just finished counts
+    // A window that is hidden or minimized draws no frames, so the wait looks at the save itself. What was changed
+    // while the file was written is asked about by the next try.
+    const auto after_save = [owner] {
+        return universal_close_later(owner, [] {
+            if (!state)
+                return CloseAnswer::Done;
+            poll_save(*state);
+            return state->save_job ? CloseAnswer::Waiting : state->save_failed ? CloseAnswer::Stopped : CloseAnswer::Done;
+        });
+    };
+    if (s.save_job)
+        return after_save();
+    if (!s.editor.dirty() && !s.unsaved_import)
+        return true;
+    const int answer = rsr::dialogs::message(owner, L"The map has unsaved changes. Save them before closing?", L"ReBuild",
+                                             MB_YESNOCANCEL | MB_ICONQUESTION);
+    if (answer == IDNO)
+        return true;
+    return answer == IDYES && save(s, false) && after_save();
+}
 void shutdown_map_editor()
 {
     remember_open_view();

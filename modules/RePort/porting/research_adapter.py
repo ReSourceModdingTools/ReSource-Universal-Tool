@@ -14,6 +14,7 @@ import csv
 import json
 
 import port_packages as packages
+import rut_pack_time
 
 
 def _run(args, work, log, emit, cancel):
@@ -55,6 +56,36 @@ def _inventory(host, inputs, work, emit, cancel):
     path = work / 'inventory.json'
     _run([host, 'list', *inputs, '--list', path], work, work / 'inventory.log', emit, cancel)
     return _json(path, 'resource-explorer-inventory-v1')['assets']
+
+
+def _providers(rows, inputs):
+    """({GUID: the row of the package that supplies it}, {GUID: the number of that input}, the GUIDs with more than 1).
+
+    A patch lists the assets of its base again, and packages of 2 levels can hold the same asset. As in the game, the
+    newest patch counts, and of 2 other packages the one with the newer created time.
+    """
+    named, best, shared = {}, {}, set()
+    for number, path in enumerate(inputs):
+        named.setdefault(Path(path).name.casefold(), []).append(number)
+    times = [rut_pack_time.read(path) if Path(path).suffix.casefold() == '.rpak' else 0 for path in inputs]
+    exact = {str(path).casefold(): number for number, path in enumerate(inputs)}
+    for row in rows:
+        if not row.get('guid') or not (guid := int(row['guid'], 16)):
+            continue
+        package = row.get('package') or row['file_name']
+        holders = named.get(Path(package).name.casefold(), ())
+        number = exact.get(str(Path(package)).casefold(), holders[0] if len(holders) == 1 else None)
+        if number is None:
+            raise ValueError(f'2 source packages are called {Path(package).name}. Keep 1 of them.' if holders
+                             else f'{Path(package).name} is not one of the source packages.')
+        family, revision = packages.package_revision(inputs[number])
+        families = best.setdefault(guid, {})
+        if families:
+            shared.add(guid)
+        if family not in families or revision > families[family][0]:
+            families[family] = (revision, times[number], -number, row)
+    chosen = {guid: max(found.values(), key=lambda one: one[1:3]) for guid, found in best.items()}
+    return {guid: one[3] for guid, one in chosen.items()}, {guid: -one[2] for guid, one in chosen.items()}, shared
 
 
 def _guid(value):
@@ -212,22 +243,14 @@ def extract(host, inputs, guids, output_dir, emit=None, cancel=None, inventory=N
     if output.exists() and (not output.is_dir() or any(output.iterdir())):
         raise ValueError('ReSearch extraction requires a fresh empty output directory.')
     # One inventory load and one export load for the whole dependency closure.
-    # Bound CreateProcess arguments explicitly instead of silently truncating.
-    args = [str(host), 'export', *map(str, inputs), '--with-dependencies']
-    for value in values:
-        args.extend(['--guid', f'0x{value:016x}'])
     with packages._short_workspace() as work:
         rows = inventory
         if not rows or any('dependencies' not in row for row in rows):
             rows = _inventory(host, inputs, work, emit, cancel)
-        numbers = [_guid(int(r['guid'], 16)) if r.get('guid') else None for r in rows]
-        seen = collections.Counter(number for number in numbers if number)
-        if any(seen[g] != 1 for g in values):
-            raise ValueError('A requested GUID is absent or ambiguous in the supplied packages.')
-        lookup = {}
-        for number, row in zip(numbers, rows):
-            if number:
-                lookup.setdefault(number, row)
+        lookup, places, shared = _providers(rows, inputs)
+        for value in values:
+            if value not in lookup:
+                raise ValueError(f'The asset 0x{value:016x} is in none of the source packages.')
         if graph is not None:
             graph.update(lookup)
         available, missing, pending = set(), set(), list(values)
@@ -244,16 +267,24 @@ def extract(host, inputs, guids, output_dir, emit=None, cancel=None, inventory=N
                 for d in lookup[value]['dependencies']
                 if isinstance(d, str) and d.lower().startswith('0x') and int(d, 16)
             )
-        if missing:
+        # Only the packages that the assets come from are opened.
+        used = sorted({places[value] for value in available})
+        inputs = [inputs[number] for number in used]
+        order = {number: place for place, number in enumerate(used, 1)}
+        args = [str(host), 'export', *map(str, inputs), '--with-dependencies']
+        for value in values:
+            args.extend(['--guid', f'0x{value:016x}'])
+        if missing or shared & available:
             # Native strict closure export correctly refuses unresolved references.
             # Offline template inspection can still export the available bytes:
             # select that exact available graph, retain every unresolved GUID in
             # its receipt, and let conversion preflight require actual inputs.
+            # An asset that 2 packages hold is taken from the 1 chosen above.
             # This does not mark the missing references verified or fabricate them.
             args = [str(host), 'export', *map(str, inputs)]
             for value in sorted(available):
-                args.extend(['--guid', f'0x{value:016x}'])
-
+                args.extend(['--guid', f'0x{value:016x}@{order[places[value]]}'])
+        if missing:
             packages._emit(
                 emit, f'ReSearch retained {len(missing)} unresolved external references in its export receipt.'
             )

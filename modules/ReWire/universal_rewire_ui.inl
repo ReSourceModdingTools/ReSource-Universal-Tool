@@ -232,6 +232,11 @@ bool tutorial_file(const Open &d)
 {
     return rsr::ui::tutorial::g_live && rsr::ui::tutorial::in_workspace(d.doc.path);
 }
+// Files stay open when another folder becomes the workspace, so an unsaved one can lie outside it.
+bool unsaved(const Open &d)
+{
+    return d.doc.dirty() && (!rsr::ui::tutorial::g_live || tutorial_file(d));
+}
 bool changed_on_disk(const sq::Document &d)
 {
     std::error_code ec;
@@ -264,7 +269,7 @@ bool save_all(Ui &u)
 {
     bool ok = true;
     for (auto &d : u.docs)
-        if (d->doc.dirty() && inside(u, d->doc.path))
+        if (unsaved(*d))
             ok = save_doc(u, *d) && ok;
     if (ok)
         RSR_TUT_EVENT("rewire.saved_all");
@@ -752,13 +757,13 @@ void module_bar(Ui &u, State &s)
         tip(path_text(u.workspace, false).c_str());
         ImGui::SameLine(0, 24 * sc());
         auto *d = active(u);
-        ImGui::BeginDisabled(!d || !d->doc.dirty() || !inside(u, d->doc.path));
+        ImGui::BeginDisabled(!d || !unsaved(*d));
         if (const bool hit = ImGui::Button("Save"); (RSR_TUT_TARGET("rewire.save"), hit))
             save_doc(u, *d);
         ImGui::EndDisabled();
         ImGui::SameLine();
         ImGui::BeginDisabled(std::none_of(u.docs.begin(), u.docs.end(),
-                                          [&](const auto &o) { return o->doc.dirty() && inside(u, o->doc.path); }));
+                                          [](const auto &o) { return unsaved(*o); }));
         if (const bool hit = ImGui::Button("Save all"); (RSR_TUT_TARGET("rewire.save_all"), hit))
             save_all(u);
         ImGui::EndDisabled();
@@ -1281,7 +1286,7 @@ void keys(Ui &u, State &s)
     if (!ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows))
         return;
     auto *d = active(u);
-    if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S) && d && inside(u, d->doc.path))
+    if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S) && d && (unsaved(*d) || inside(u, d->doc.path)))
         save_doc(u, *d);
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S))
         save_all(u);
@@ -1640,16 +1645,17 @@ bool confirm_close(HWND owner)
     auto &u = view();
     std::size_t dirty = 0;
     for (const auto &d : u.docs)
-        dirty += d->doc.dirty() && inside(u, d->doc.path);
+        dirty += d->doc.dirty() && !rsr::ui::tutorial::in_workspace(d->doc.path);
     if (!dirty)
         return true;
-    const auto text = std::to_wstring(dirty) + L" script files have unsaved changes. Save them?";
+    const auto text = std::to_wstring(dirty) + (dirty == 1 ? L" script file has unsaved changes. Save it?"
+                                                        : L" script files have unsaved changes. Save them?");
     const int answer = rsr::dialogs::message(owner, text.c_str(), L"ReWire", MB_YESNOCANCEL | MB_ICONQUESTION);
-    if (answer == IDCANCEL)
-        return false;
-    if (answer == IDNO)
+    if (answer == IDNO || (answer == IDYES && save_all(u)))
         return true;
-    return save_all(u);
+    state().page = ReWirePage;
+    state().workspace = true;
+    return false;
 }
 // --ui-capture only: the folder named by RUT_CAPTURE_OPEN (first entry of a ';' list) or RUT_SQUIRREL_CAPTURE_INPUT
 // becomes the workspace. A script file opens its folder with that file selected. RUT_CAPTURE_SELECT opens the first

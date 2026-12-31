@@ -531,7 +531,7 @@ void EfctLiveEffect::advance(double seconds, const EfctRenderOptions &view)
         return;
     s.runner->SetEnvironment(native_environment(view));
     s.pending += seconds;
-    if (s.pending < double(s.root().minStep)) // header 0x110 minimum step
+    if (s.pending < std::max(EfctNative::LeastStep, double(s.root().minStep))) // header 0x110 minimum step
         return;
     const double elapsed = std::exchange(s.pending, 0.);
     s.run(elapsed);

@@ -307,10 +307,11 @@ void port_rebuild(PortView &view, State &s)
     for (auto &row : view.rows.GetArray())
     {
         const auto status = str(row, "status");
-        view.rowsReady += status == "Ready";
-        view.rowsMissing |= (row.HasMember("missing_dependencies") && row["missing_dependencies"].IsArray() &&
-                             !row["missing_dependencies"].Empty()) ||
-                            status == "Missing dependencies" || status == "Needs dependency";
+        const bool missing = (row.HasMember("missing_dependencies") && row["missing_dependencies"].IsArray() &&
+                              !row["missing_dependencies"].Empty()) ||
+                             status == "Missing dependencies" || status == "Needs dependency";
+        view.rowsReady += status == "Ready" && !missing;
+        view.rowsMissing |= missing;
     }
     port_rebuild_lists(view);
 }
@@ -790,8 +791,14 @@ void porting_ui(State &s)
             s.portConvertedPaths.clear();
         }
         view.awaiting = s.completed.load() + s.queue.size() + 1;
+        std::size_t place = 0;
+        {
+            std::scoped_lock lock(s.mutex);
+            place = s.history.size();
+        }
         enqueue(s, command(false));
         port_run_begin(view.run);
+        view.run.place = place;
         view.tab = 4; // the run's steps
         ++view.rowsRevision;
     };

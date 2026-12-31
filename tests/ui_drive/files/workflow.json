@@ -1,0 +1,5 @@
+{
+  "schema": "resource-workflow-v1",
+  "outputRoot": "batch",
+  "stages": []
+}

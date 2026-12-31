@@ -2177,6 +2177,21 @@ constexpr ImGuiWindowFlags kPaneFlags = ImGuiWindowFlags_NoTitleBar | ImGuiWindo
                                         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
                                         ImGuiWindowFlags_NoNav | ImGuiWindowFlags_AlwaysAutoResize;
 
+/* Lets the card that was just begun be used while a menu, list or dialog is open. Dear ImGui closes a popup when a
+   window outside its begin stack gets the focus, and gives that first click to nothing else, so the card joins the stack
+   of the topmost popup. A popup opened from the card is already above it. Begin sets the link again every frame. */
+void join_open_popup(ImGuiWindow *card)
+{
+    const ImGuiContext &g = *GImGui;
+    for (int i = g.OpenPopupStack.Size - 1; i >= 0; --i)
+        if (ImGuiWindow *popup = g.OpenPopupStack[i].Window;
+            popup && popup->WasActive && !ImGui::IsWindowWithinBeginStackOf(popup, card))
+        {
+            card->ParentWindowInBeginStack = popup;
+            return;
+        }
+}
+
 /* Capture runs only: scripted mouse input that shows what the card does when it is dragged, resized, dropped outside
    the window, or when the next step comes after that (see capture_input). */
 struct CaptureScript
@@ -2309,6 +2324,10 @@ PaneAction draw_pane(const Spot &spot, ImGuiWindow *&paneWindow)
             avoidBox = spot.holes.front();
             if (spot.target->inPopup)
                 avoidBox.Add(spot.target->popup);
+            // The menu or list the target has opened belongs to it: the step is about its entries.
+            for (const auto &popup : spot.popups)
+                if (popup.Overlaps(spot.holes.front()))
+                    avoidBox.Add(popup);
             avoid = &avoidBox;
         }
         std::vector<ImRect> soft(spot.holes.begin() + (spot.target ? 1 : 0), spot.holes.end());
@@ -2341,6 +2360,7 @@ PaneAction draw_pane(const Spot &spot, ImGuiWindow *&paneWindow)
     {
         auto *window = ImGui::GetCurrentWindow();
         paneWindow = window;
+        join_open_popup(window);
         r.paneSize = window->Size;
         const auto &q = r.stack.back();
         const int count = int(q.t->steps.size());
@@ -2832,7 +2852,10 @@ void draw_offer(int module)
         {
             auto *window = ImGui::GetCurrentWindow();
             if (ImGui::GetTopMostPopupModal() == nullptr)
+            {
                 ImGui::BringWindowToDisplayFront(window);
+                join_open_popup(window);
+            }
             char title[96];
             std::snprintf(title, sizeof title, "New to %s?", module_name(module));
             float headerBottom = 0;

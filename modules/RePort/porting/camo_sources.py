@@ -3,7 +3,7 @@
 from pathlib import Path
 import csv, json, re
 from port_resolution import ResolutionCache
-from port_packages import asset_path_guid
+from port_packages import asset_path_guid, package_revision
 
 
 def _cancel(cancel):
@@ -30,12 +30,10 @@ def package_families(directories):
     families = {}
     for directory in directories:
         for path in directory.glob('*.rpak'):
-            match = re.fullmatch(r'(.+?)(?:\((\d+)\))?\.rpak', path.name, re.I)
-            if match:
-                key = (directory.resolve(), match[1].casefold())
-                revision = int(match[2] or 0)
-                if key not in families or revision > families[key][0]:
-                    families[key] = (revision, path.resolve())
+            (_, stem), revision = package_revision(path)
+            key = (directory.resolve(), stem)
+            if key not in families or revision > families[key][0]:
+                families[key] = (revision, path.resolve())
     return families
 
 

@@ -13,6 +13,8 @@
 namespace EfctNative
 {
 inline constexpr double Step = 1. / 120.;
+// A shorter rest of a step is rounding of the clock, not time: velocities and trails divide by the step.
+inline constexpr double LeastStep = 1e-5;
 // Authored group order in EFCT2 element records (element+0x140 + g*16).
 enum class Group : uint8_t
 {

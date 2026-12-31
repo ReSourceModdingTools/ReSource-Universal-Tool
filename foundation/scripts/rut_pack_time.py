@@ -16,6 +16,12 @@ def now():
     return time.time_ns() // 100 + EPOCH
 
 
+def read(path):
+    """The created time of a package file."""
+    with open(path, 'rb') as stream:
+        return struct.unpack_from('<Q', stream.read(OFFSET + 8), OFFSET)[0]
+
+
 def renew(package):
     """Date a package in a bytearray: after the time it has now, which is 0 in a new one."""
     older = struct.unpack_from('<Q', package, OFFSET)[0]

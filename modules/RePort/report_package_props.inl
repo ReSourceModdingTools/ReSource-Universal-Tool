@@ -508,11 +508,18 @@
         ImGui::Dummy({0, m.space_s});
         {
             std::scoped_lock lock(s.mutex);
-            // Every port, newest first; an inspection makes nothing and is no run. The clipper draws the visible rows.
+            // Every earlier port, newest first; an inspection makes nothing and is no run. The clipper draws the visible rows.
             std::vector<const job_queue::Finished *> runs;
-            for (auto it = s.history.rbegin(); it != s.history.rend(); ++it)
-                if (it->command == "porting" && !it->looked)
-                    runs.push_back(&*it);
+            bool shown = !view.run.started; // the run above is not an earlier one
+            for (std::size_t i = 0; i < s.history.size(); ++i)
+                if (const auto &run = s.history[i]; run.command == "porting" && !run.looked)
+                {
+                    if (!shown && i >= view.run.place)
+                        shown = true;
+                    else
+                        runs.push_back(&run);
+                }
+            std::reverse(runs.begin(), runs.end());
             stage::heading("Earlier runs", std::to_string(runs.size()));
             ImGuiListClipper clip;
             clip.Begin(int(runs.size()));

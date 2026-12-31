@@ -123,7 +123,7 @@ struct SkinRow
     std::vector<std::pair<std::string, std::string>> swap; // as in LookRow, for whoever gets a skin his model lacks
 };
 
-// A body that says what its man is, whoever he stands with: he gets the role and keeps the body.
+// A body that says what its man is, whoever he stands with: he gets the role and keeps the body, unless it gives way.
 struct BodyRow
 {
     std::string id;
@@ -131,10 +131,12 @@ struct BodyRow
     std::vector<std::string> skins;  // he wears 1 of these. Empty: any
     std::string role;
     std::map<std::string, double, std::less<>> abilities; // besides those of the role
+    bool gives_way = false; // to a body that joins his role, unless he was asked to keep it
     // Which men of the role can get this body when they are drawn. Without a type nobody gets it here.
     std::string type;                // of NPC, whose model it is
     std::vector<std::string> beside; // a part of the name of the model they have, which also tells their side
-    double share = 0;                // of them, against 1 who keep theirs and the shares of the other bodies
+    double share = 0;                // of them, against the shares of the other bodies and 1 who keep theirs
+    bool replaces = false;           // nobody keeps his own while the level has this one
 };
 
 // How somebody with the ability goes unseen from one place to the next.
@@ -189,7 +191,8 @@ struct Recruit
     double rank = 0;
     SoldierFacts facts;
     const BodyRow* body = nullptr; // what his body says he is
-    std::string model;             // the one he has
+    std::string model;             // the one he has of his own
+    bool keeps_body = false;       // also when the row says it gives way
 };
 
 struct OtherBody
@@ -205,6 +208,34 @@ struct Appearance
     std::vector<std::pair<std::string, double>> bodygroups; // and 0 to 1, which of its models
     std::optional<int> skin;
     std::vector<std::string> immune;
+};
+
+// What somebody looked like before he got a model for his role. A later role starts from there again: the model of the
+// first one would name a class he no longer has.
+class OwnLooks
+{
+  public:
+    struct Look
+    {
+        std::string model;
+        std::optional<std::string> skin; // by name. None: nobody chose one for him
+    };
+    // now: what he looks like. It is his own unless he got its model here.
+    Look of(Handle who, const Look& now) const;
+    // He has another model now, which hides his own look.
+    void gave(Handle who, const Look& own, const std::string& model);
+    // A copy of the model he had, with other skins.
+    void copied(Handle who, const std::string& from, const std::string& to);
+    void forget(Handle who);
+    void clear();
+
+  private:
+    struct Hidden
+    {
+        Look own;
+        std::string given;
+    };
+    std::map<Handle, Hidden> hidden_;
 };
 
 // A soldier as he is now, for auras and effects.

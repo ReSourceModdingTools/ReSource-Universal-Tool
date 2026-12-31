@@ -57,7 +57,7 @@ class OutfitModule final : public Module, public Outfits
                 return false;
             },
             [this](Handle npc) { return hands_ ? hands_->model_of(npc) : std::string(); },
-            &problems);
+            [this](Handle soldier, std::string& error) { return keep_body(soldier, error); }, &problems);
         for (const std::string& problem : problems)
             plugin::warn("outfit: script cannot use %s", problem.c_str());
         host.provide("outfit", static_cast<Outfits*>(this));
@@ -87,6 +87,8 @@ class OutfitModule final : public Module, public Outfits
         handles_.clear();
         waiting_.clear();
         skins_.clear();
+        own_.clear();
+        keeps_.clear();
         silent_.clear();
         health_.clear();
         immune_.clear();
@@ -108,6 +110,8 @@ class OutfitModule final : public Module, public Outfits
         book_.forget(known->second);
         waiting_.erase(known->second);
         skins_.erase(known->second);
+        own_.forget(known->second);
+        keeps_.erase(known->second);
         health_.erase(known->second);
         immune_.erase(known->second);
         handles_.erase(known);
@@ -123,6 +127,8 @@ class OutfitModule final : public Module, public Outfits
             book_.forget(handle);
             health_.erase(handle);
             skins_.erase(handle);
+            own_.forget(handle);
+            keeps_.erase(handle);
             handle = snapshot.handle;
         }
         if (!book_.decided(handle) || !skins_.contains(handle))
@@ -212,6 +218,18 @@ class OutfitModule final : public Module, public Outfits
         return false;
     }
 
+    // Also before his first decision.
+    bool keep_body(Handle who, std::string& error)
+    {
+        if (!host_->npc(who))
+        {
+            error = "he is no NPC";
+            return false;
+        }
+        keeps_.insert(who);
+        return true;
+    }
+
     // Some NPCs never make a decision, a Tick for one. Whoever still has made none at the next look gets his skin here.
     void draw_silent(Host& host)
     {
@@ -251,6 +269,7 @@ class OutfitModule final : public Module, public Outfits
             for (const auto& [from, to] : row->swap)
                 if (has != to && has.find(from) != std::string::npos && hands_->give_model(who, to))
                 {
+                    own_.copied(who, has, to);
                     worn = run(kNamedSkinTask, facts);
                     break;
                 }
@@ -278,8 +297,13 @@ class OutfitModule final : public Module, public Outfits
         recruit.squad = view.squad;
         recruit.rank = view.traits.rank;
         recruit.facts = facts_of(who, view);
-        recruit.model = hands_->model_of(who);
+        const std::string had = hands_->model_of(who);
+        const OwnLooks::Look own = own_.of(who, {had, skin_of(who)});
+        recruit.model = own.model;
+        recruit.keeps_body = keeps_.contains(who);
         recruit.body = book_.body_of(recruit.model, [&](const std::string& skin) {
+            if (own.model != had)
+                return own.skin == skin;
             Event facts;
             facts.source = who;
             facts.time = host_->time();
@@ -303,10 +327,18 @@ class OutfitModule final : public Module, public Outfits
         }
         std::string reason;
         // Before the weapon, which hangs on an attachment of the model.
-        if (!wear_body(who, look, recruit.model))
+        if (!wear_body(who, look))
+        {
+            wear_own(who, own);
             for (const auto& [from, to] : look.swap)
+            {
                 if (hands_->wear_model(who, from, to, reason))
                     break;
+                if (own.model.find(from) != std::string::npos)
+                    once("nobody gets the model " + to + " for " + outfit.role + ": " + reason);
+            }
+        }
+        own_.gave(who, own, hands_->model_of(who));
         if (!outfit.weapon.empty() && !hands_->give_weapon(who, outfit.weapon, reason))
         {
             once("nobody gets " + outfit.weapon + ": " + reason);
@@ -339,14 +371,46 @@ class OutfitModule final : public Module, public Outfits
         return true;
     }
 
-    // False: the level has none of them, he has the model he had.
-    bool wear_body(Handle who, const Appearance& look, const std::string& had)
+    std::optional<std::string> skin_of(Handle who) const
+    {
+        const auto worn = skins_.find(who);
+        return worn != skins_.end() ? std::optional<std::string>(worn->second) : std::nullopt;
+    }
+
+    // What a role before this one gave him goes.
+    void wear_own(Handle who, const OwnLooks::Look& own)
+    {
+        if (hands_->model_of(who) == own.model)
+            return;
+        if (!hands_->give_model(who, own.model))
+        {
+            once("he does not get his own model " + own.model + " back: " + hands_->why());
+            return;
+        }
+        // The number of a skin of the other model means nothing on this one.
+        if (!wear_skin(who, own.skin.value_or(std::string()), false) && own.skin && !own.skin->empty())
+            once("his own model " + own.model + " has no skin " + *own.skin);
+        if (!own.skin)
+            skins_.erase(who);
+    }
+
+    // False: the level has none of them. The model he has then is not always the one he had.
+    bool wear_body(Handle who, const Appearance& look)
     {
         for (const OtherBody& body : look.bodies)
         {
             const std::string model = hands_->model_of_type(body.row->type);
-            if (model.empty() || !hands_->give_model(who, model))
+            if (model.empty())
+            {
+                once("nobody gets the body " + body.row->id + ": the game has no model for the AI settings " +
+                     body.row->type);
                 continue;
+            }
+            if (!hands_->give_model(who, model))
+            {
+                once("nobody gets the body " + body.row->id + ": " + hands_->why());
+                continue;
+            }
             // A body that needs a skin shows the wrong side without it.
             const auto worn = [&](const std::string& skin) { return wear_skin(who, skin, false); };
             if (body.skins.empty() || std::any_of(body.skins.begin(), body.skins.end(), worn))
@@ -358,7 +422,6 @@ class OutfitModule final : public Module, public Outfits
                 return true;
             }
             once("the model of " + body.row->type + " has none of the skins of " + body.row->id);
-            hands_->give_model(who, had);
         }
         return false;
     }
@@ -547,6 +610,8 @@ class OutfitModule final : public Module, public Outfits
     std::map<void*, Handle> handles_;
     std::set<Handle> waiting_;
     std::map<Handle, std::string> skins_; // the named skin of whoever was looked at, empty: his own
+    OwnLooks own_;
+    std::set<Handle> keeps_; // his body, a script asked for it
     std::map<Handle, Health> health_;
     std::set<Handle> immune_; // whose role takes nothing from some damage
     std::set<std::string> told_;

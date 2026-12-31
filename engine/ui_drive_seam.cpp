@@ -85,15 +85,16 @@ std::string described(const Dialog &d)
 void ask(const std::shared_ptr<Dialog> &d)
 {
     d->ui_thread = GetCurrentThreadId() == ui_thread;
+    // A real dialog takes the keyboard from the window under it, which then lets go of every key it held.
+    const HWND under = !d->ui_thread ? nullptr : GetFocus() ? GetFocus() : shell;
+    if (under)
+        SendMessageW(under, WM_KILLFOCUS, 0, 0);
     {
         const std::lock_guard hold(lock);
         d->number = ++count;
         open.push_back(d);
     }
     changed.notify_all();
-    // A real dialog takes the keyboard from the window and gives it back.
-    if (d->ui_thread)
-        SendMessageW(shell, WM_KILLFOCUS, 0, 0);
     for (;;)
     {
         {
@@ -112,8 +113,8 @@ void ask(const std::shared_ptr<Dialog> &d)
             DispatchMessageW(&m);
         }
     }
-    if (d->ui_thread)
-        SendMessageW(shell, WM_SETFOCUS, 0, 0);
+    if (under && IsWindow(under))
+        SendMessageW(under, WM_SETFOCUS, 0, 0);
 }
 // Name|pattern pairs of the old dialogs: name\0pattern\0...\0\0
 void read_filters(const wchar_t *f, Dialog &d)

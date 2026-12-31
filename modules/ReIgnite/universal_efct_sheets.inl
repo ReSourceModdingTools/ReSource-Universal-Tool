@@ -391,7 +391,10 @@ std::vector<Cell> element_cells(int d, int e, bool name)
                          auto &el = field();
                          if (drag_text("##max", grouped(std::size_t(el.maximum_particles)), at, w, 25 * sc(), saira(21), kInk,
                                        [&](const char *id) {
-                                           return ImGui::DragScalar(id, ImGuiDataType_U32, &el.maximum_particles, 1.f);
+                                           // A signed 32-bit number in the file, so -1 is refused and not a count of 4 billion.
+                                           const std::int32_t least = 0, most = std::numeric_limits<std::int32_t>::max();
+                                           return ImGui::DragScalar(id, ImGuiDataType_S32, &el.maximum_particles, 1.f, &least,
+                                                                    &most, nullptr, ImGuiSliderFlags_AlwaysClamp);
                                        }))
                              live_change("Edit Max particles");
                          done("Max particles");

@@ -21,6 +21,7 @@ struct KeyInfo
 {
     std::string id, key, label, tip, unit, type, fallback;
     std::string on{"1"};          // value a toggle writes; empty value = off
+    bool more{};                  // rarely needed: the panel keeps it in the last fold
     std::optional<double> above;  // must be greater than this
     std::optional<double> from;   // must be this or greater
     std::vector<std::pair<std::string, std::string>> choices; // value, label
@@ -42,8 +43,16 @@ enum class Motion
     Seesaw,
     Camera
 };
+// 1 part of the picture of a kind, on a sheet of 100 by 60.
+struct PictureStroke
+{
+    std::string role; // path, arrow, node, body or detail
+    std::vector<float> points; // x, y, x, y ...
+};
 struct FollowerType
 {
+    std::string about; // 1 plain line for the panel
+    std::vector<PictureStroke> picture;
     std::string id, label, editorclass, untested;
     std::vector<std::string> classes, child_classes, car_classes;
     Motion motion{Motion::Mover};

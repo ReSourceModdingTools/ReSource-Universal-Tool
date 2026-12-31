@@ -5606,6 +5606,8 @@ void grid(const char *id, int columns, std::size_t count, const std::function<Gr
           const std::function<bool(std::size_t)> &selected,
           const std::function<void(std::size_t, ImVec2, ImVec2)> &picture,
           const std::function<void(std::size_t, bool clicked)> &item);
+// 1 dark row of a list of the map's own objects: a name and a small fact at its end.
+void row_text(ImVec2 lo, ImVec2 hi, bool hot, const std::string &name, const std::string &end, const ImU32 *dot);
 bool model_picture(ID3D11Device *device, const std::string &name, ImVec2 lo, ImVec2 hi, ImU32 box, bool facing);
 const char *search_hint(State &s, std::string_view category);
 // The first content of a Place category. True when the category's full lists follow below it; drew says whether any

@@ -28,6 +28,7 @@ from dataclasses import dataclass, field  # noqa: E402
 from typing import Callable  # noqa: E402
 import argparse  # noqa: E402
 import contextlib  # noqa: E402
+import glob  # noqa: E402
 import importlib.util  # noqa: E402
 import json  # noqa: E402
 import shutil  # noqa: E402
@@ -411,12 +412,56 @@ def _claims(game, ident, output, receipt, again=False):
     return out
 
 
-def install(game, wanted, chosen=None, update=False, report=lambda text: None, other_mods=None, addition=None):
+def in_place(game, output):
+    """Lay the made mods out like the installed ones, for an update of the assets alone: a pak goes into the mod that loads the
+    pak of that name now, and every mod folder keeps the settings it has in the game. Returns the folders."""
+    state = {m['folder'].casefold(): m for m in redeploy.scan(game)['mods']}
+    mods, name_of = output / redeploy.MODS_DIR, redeploy.PAKS['preload_list']
+    made = sorted(p for p in mods.iterdir() if (p / redeploy.SETTINGS_FILE).is_file())
+    if absent := [p.name for p in made if p.name.casefold() not in state]:
+        raise ValueError('Only an installed mod can get new assets alone: ' + ', '.join(absent))
+    holders = {}
+    for mod in state.values():
+        for pak in redeploy._loaded_paks(Path(mod['path']), mod['paks']) if mod['load_state'] == 'enabled' else ():
+            holders.setdefault((pak.parent.name.casefold(), pak.name.casefold()), []).append(mod['folder'])
+    lists, moved = {}, set()
+    for folder in made:
+        for listed in sorted(folder.glob(f'{redeploy.PAKS_DIR}/*/{name_of}')):
+            names = redeploy._rson_arrays(listed).get(redeploy.PAKS['preload_key'], [])
+            for name in names:
+                there = holders.get((listed.parent.name.casefold(), name.casefold()), [folder.name])
+                if len(there) > 1 and folder.name.casefold() not in (t.casefold() for t in there):
+                    raise ValueError(f'{name} is loaded by several installed mods: ' + ', '.join(there))
+                target = folder.name if folder.name.casefold() in (t.casefold() for t in there) else there[0]
+                place = mods / target / listed.parent.relative_to(folder)
+                lists.setdefault(place / name_of, []).append(name)
+                if target != folder.name:
+                    place.mkdir(parents=True, exist_ok=True)
+                    for path in sorted(listed.parent.glob(glob.escape(Path(name).stem) + '.*')):
+                        path.rename(place / path.name)
+                    moved.add((folder.name, target))
+            listed.unlink()
+    for path, names in lists.items():
+        path.write_text(redeploy.PAKS['preload_key'] + ':\n[\n' + ''.join(f'    {n}\n' for n in names) + ']\n', encoding='utf-8', newline='\n')
+    for old, target in sorted(moved):
+        tf2port.follow_streams(mods / target, old)
+    folders = sorted({p.name for p in made} | {target for _, target in moved})
+    for name in folders:
+        shutil.copyfile(Path(state[name.casefold()]['path']) / redeploy.SETTINGS_FILE, mods / name / redeploy.SETTINGS_FILE)
+    return folders
+
+
+def install(game, wanted, chosen=None, update=False, report=lambda text: None, other_mods=None, addition=None, assets_only=False):
     """Install the wanted mods and what they need, in order. Everything is checked before the first change.
 
     addition: a new mod id. The 1 wanted mod stays as it is, and what it would bring and no installed mod has goes into a mod of that id.
 
+    assets_only: the wanted mods are installed, maybe by somebody else or in another layout. Only their paks and sounds are
+    made again and put where the installed ones are; settings, scripts, plugins and every other pak stay.
+
     other_mods: as for redeploy.install. It is asked for before the mods are made, which can take long."""
+    if assets_only and addition:
+        raise ValueError('An addition is a new mod, so it cannot be an update of assets alone')
     game = redeploy.game_root(game)
     mods, _ = catalog()
     state, receipt = _state(game), _receipt(game)
@@ -425,7 +470,7 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None, o
             raise ValueError('An addition is made to 1 installed mod')
         mods = {**mods, wanted[0]: {**mods[wanted[0]], 'mods': [addition], 'plugins': []}}
     order = list(wanted) if addition else [
-        i for i in resolve(mods, wanted) if not _installed(mods[i], state) or (update and i in wanted)]
+        i for i in resolve(mods, wanted) if not _installed(mods[i], state) or ((update or assets_only) and i in wanted)]
     problems = [f"{mods[i]['label']}: {text}" for i in order for text in _missing(mods[i], state)]
     names = {s for i in order for s in mods[i]['sources']}
     sources = _sources(names, chosen)
@@ -451,13 +496,14 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None, o
              rut_scratch.TemporaryDirectory(prefix='bundled-', dir=rut_paths.WORKSPACE) as folder:
             with contextlib.redirect_stderr(Progress(sys.stderr, mod['folder'], folder, plan, at)):
                 output = make(mod, game, sources, Path(folder), report, addition) if mod['mods'] else None
+            places = in_place(game, output) if output and assets_only and ident in wanted else []
             if output:
                 _check_slots(game, output)
-                for old, name in tf2port.order_folders(tf2port.Tools(), game, output).items():
+                for old, name in ({} if places else tf2port.order_folders(tf2port.Tools(), game, output)).items():
                     report(f'{old} goes into the folder {name}, so that it loads after the mods it needs')
             files = _claims(game, key, output, receipt, _installed(mod, state)) if output else {}
             row = {'id': key, 'plugins': [], 'transaction': None, 'files': files, 'notes': []}
-            for name in mod['plugins']:
+            for name in () if places else mod['plugins']:
                 info = _state(game)['plugins'][name]
                 if not info['installed'] or (update and info['sources']):
                     value = replug.install(game, info['sources'])
@@ -468,7 +514,7 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None, o
                 value = redeploy.install(
                     game, output, replace=True, enable='keep', voices=False,
                     without=[m for i in order[at + 1:] for m in mods[i]['mods']],
-                    other_mods=other_mods)
+                    other_mods=other_mods, take_over=places, assets_only=bool(places))
                 for clash in value['collisions']:
                     if clash['kind'] == 'sound_files':
                         report('Warning: ' + clash['message'])
@@ -476,7 +522,7 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None, o
                 if not value['ok']:
                     raise ValueError('; '.join(e['message'] for e in value['errors']))
                 made = {m['id'].casefold() for m in value['mods']}
-                if absent := [m for m in mod['mods'] if m.casefold() not in made]:
+                if absent := [m for m in mod['mods'] if not places and m.casefold() not in made]:
                     raise ValueError(f"{mod['label']} did not make " + ', '.join(absent))
                 for text in value.get('warnings', []):
                     report(text)
@@ -530,6 +576,7 @@ def main(args):
             q.add_argument('ids', nargs='+')
             redeploy.add_other_mods(q)
             q.add_argument('--update', action='store_true', help='Make and install the named mods again')
+            q.add_argument('--assets-only', action='store_true', help='Update only the paks and sounds of the named mods, in the installed mods that hold them; settings, scripts and other paks stay')
             q.add_argument('--addition', metavar='ID', help='Leave the named mod as it is and install what it would bring and no installed mod has as a new mod of this id')
         if name == 'remove':
             q.add_argument('id')
@@ -542,7 +589,7 @@ def main(args):
             value = listing(opts.game, chosen)
         elif opts.action == 'install':
             value = install(opts.game, opts.ids, chosen, opts.update, lambda text: print(text, file=sys.stderr, flush=True),
-                            opts.other_mods, opts.addition)
+                            opts.other_mods, opts.addition, opts.assets_only)
         else:
             value = remove(opts.game, opts.id)
     except (ValueError, OSError, RuntimeError) as error:

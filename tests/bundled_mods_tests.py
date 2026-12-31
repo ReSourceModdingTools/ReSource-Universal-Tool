@@ -284,6 +284,38 @@ class Catalog(unittest.TestCase):
         bundled.install(self.game, ['basemod'], update=True)
         self.assertEqual(status(), 'enabled')
 
+    def test_new_assets_go_where_the_installed_ones_are(self):
+        self.add('BaseMod')
+        self.write(self.mods / 'basemod/payload/mods/BaseMod/scripts/a.txt', 'new')
+        paks = self.mods / 'basemod/payload/mods/BaseMod/paks/Win64'
+        for name in ('own', 'moved'):
+            self.write(paks / f'{name}.rpak', 'new ' + name)
+        self.write(paks / 'moved.starpak', 'new stream')
+        self.write(paks / 'preload.rson', 'Paks:\n[\n    own.rpak\n    moved.rpak\n]\n')
+        self.assertRaisesRegex(ValueError, 'BaseMod', bundled.install, self.game, ['basemod'], assets_only=True)
+        for folder, names in (('BaseMod', ['own', 'older']), ('Holder', ['first', 'moved'])):
+            self.write(self.game / f'mods/{folder}/mod.vdf', f'"Mod"\n{{\n"id" "Id{folder}"\n"name" "{folder}"\n"author" "somebody"\n"version" "1"\n"description" "t"\n}}\n')
+            self.write(self.game / f'mods/{folder}/scripts/a.txt', 'old')
+            self.write(self.game / f'mods/{folder}/paks/Win64/preload.rson', 'Paks:\n[\n' + ''.join(f'    {n}.rpak\n' for n in names) + ']\n')
+            for name in names:
+                self.write(self.game / f'mods/{folder}/paks/Win64/{name}.rpak', 'old')
+        self.write(self.game / 'mods/mods.vdf', '"ModList"\n{\n"IdBaseMod" "1"\n"IdHolder" "1"\n}\n')
+        followed = []
+        rows = lambda *a, **k: []  # noqa: E731
+        with mock.patch.object(bundled.tf2port, 'follow_streams', lambda target, name: followed.append((target.name, name))), \
+                mock.patch.object(redeploy, 'rpak_info', lambda path: {'streams': []}), mock.patch.object(bundled.replaced_names, 'find', rows), \
+                mock.patch.object(redeploy, 'check_images', rows), mock.patch.object(redeploy, 'check_effect_names', rows), \
+                mock.patch.object(bundled, '_check_slots', rows):
+            bundled.install(self.game, ['basemod'], assets_only=True)
+        self.assertEqual(followed, [('Holder', 'BaseMod')])
+        read = lambda route: (self.game / 'mods' / route).read_text()  # noqa: E731
+        self.assertEqual([read(f'BaseMod/paks/Win64/{n}.rpak') for n in ('own', 'older')], ['new own', 'old'])
+        self.assertEqual([read(f'Holder/paks/Win64/{n}') for n in ('first.rpak', 'moved.rpak', 'moved.starpak')], ['old', 'new moved', 'new stream'])
+        self.assertEqual(read('Holder/paks/Win64/preload.rson').split()[2:-1], ['first.rpak', 'moved.rpak'])
+        self.assertFalse((self.game / 'mods/BaseMod/paks/Win64/moved.rpak').exists())
+        self.assertEqual((read('BaseMod/scripts/a.txt'), read('Holder/scripts/a.txt')), ('old', 'old'))
+        self.assertIn('IdBaseMod', read('BaseMod/mod.vdf'))
+
     def test_game_files_are_not_replaced(self):
         self.add('BaseMod')
         self.write(self.mods / 'basemod/payload/cfg/game.cfg', 'mod')

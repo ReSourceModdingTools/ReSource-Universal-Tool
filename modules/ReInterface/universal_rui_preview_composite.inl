@@ -85,7 +85,7 @@ float4 main(float4 position : SV_Position, float4 color : COLOR0, float2 uv : TE
 )hlsl";
         Microsoft::WRL::ComPtr<ID3DBlob> code;
         if (!device ||
-            FAILED(D3DCompile(shaderSource, sizeof(shaderSource) - 1, nullptr, nullptr, nullptr, "main", "ps_4_0",
+            FAILED(rsr::compile_shader_cached(shaderSource, sizeof(shaderSource) - 1, nullptr, nullptr, nullptr, "main", "ps_4_0",
                               D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, nullptr)) ||
             FAILED(device->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &shader)))
             throw Error("Cannot create the RUI compositing shader");
@@ -383,14 +383,18 @@ struct StageTarget
         return true;
     }
 
-    // Straight-alpha pixels, top row first.
-    Bytes pixels(ID3D11Device *device) const
+    // The texels as they are, premultiplied, top row first: what the last copy to `staging` holds. Empty while that
+    // copy is still on its way.
+    Bytes texels(ID3D11Device *device, bool wait) const
     {
         Microsoft::WRL::ComPtr<ID3D11DeviceContext> context;
         device->GetImmediateContext(&context);
-        context->CopyResource(staging.Get(), texture.Get());
         D3D11_MAPPED_SUBRESOURCE map{};
-        if (FAILED(context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &map)))
+        const auto result =
+            context->Map(staging.Get(), 0, D3D11_MAP_READ, wait ? 0u : UINT(D3D11_MAP_FLAG_DO_NOT_WAIT), &map);
+        if (result == DXGI_ERROR_WAS_STILL_DRAWING)
+            return {};
+        if (FAILED(result))
             throw Error("Cannot read the RUI stage");
         Bytes out(std::size_t(width) * height * 4);
         for (unsigned y = 0; y < height; ++y)
@@ -398,6 +402,16 @@ struct StageTarget
                         static_cast<const std::uint8_t *>(map.pData) + std::size_t(y) * map.RowPitch,
                         std::size_t(width) * 4);
         context->Unmap(staging.Get(), 0);
+        return out;
+    }
+
+    // Straight-alpha pixels, top row first.
+    Bytes pixels(ID3D11Device *device) const
+    {
+        Microsoft::WRL::ComPtr<ID3D11DeviceContext> context;
+        device->GetImmediateContext(&context);
+        context->CopyResource(staging.Get(), texture.Get());
+        auto out = texels(device, true);
         // Colour was multiplied by alpha in linear light, so it is divided there too.
         static const auto decoded = [] {
             std::array<float, 256> table{};
@@ -477,7 +491,7 @@ float4 main(float4 position : SV_Position, float4 color : COLOR0, float2 uv : TE
         target.BlendOp = target.BlendOpAlpha = D3D11_BLEND_OP_ADD;
         target.RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
         if (!device ||
-            FAILED(D3DCompile(source, sizeof(source) - 1, nullptr, nullptr, nullptr, "main", "ps_4_0",
+            FAILED(rsr::compile_shader_cached(source, sizeof(source) - 1, nullptr, nullptr, nullptr, "main", "ps_4_0",
                               D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, nullptr)) ||
             FAILED(device->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &shader)) ||
             FAILED(device->CreateBuffer(&buffer, nullptr, &constants)) ||

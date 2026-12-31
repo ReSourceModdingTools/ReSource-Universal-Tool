@@ -216,12 +216,13 @@ std::map<std::string, Cached> cache;
 // document reload) would otherwise drop them just before the next index reopens them.
 std::vector<std::shared_ptr<const Package>> recent;
 // Opens an RPAK or VPK once per process while any user holds it; `path` names the package file itself.
-std::shared_ptr<const Package> open_cached(const fs::path &path)
+// `mapped`: an uncompressed RPAK stays mapped, which keeps other programs from writing the file.
+std::shared_ptr<const Package> open_cached(const fs::path &path, bool mapped = true)
 {
     std::error_code e1, e2;
     const auto size = fs::file_size(path, e1);
     const auto time = fs::last_write_time(path, e2).time_since_epoch().count();
-    const auto id = lower(path_text(path));
+    const auto id = lower(path_text(path)) + (mapped ? "" : " in memory");
     {
         std::unique_lock lock(cache_mutex);
         for (;;)
@@ -247,7 +248,9 @@ std::shared_ptr<const Package> open_cached(const fs::path &path)
             cache_opened.notify_all();
         }
     } opening{id};
-    auto package = std::make_shared<const Package>(open_package_file(path));
+    auto package = std::make_shared<const Package>(mapped                                        ? open_package_file(path)
+                                                   : lower(path_text(path.extension())) == ".vpk" ? open_vpk(path)
+                                                                                                  : open_rpak(path));
     std::lock_guard lock(cache_mutex);
     std::erase_if(cache, [](const auto &entry) { return entry.second.package.expired(); }); // released packs
     cache[id] = {size, time, package};
@@ -3150,6 +3153,10 @@ Package open_package_file(const fs::path &path)
     if (v.u32(0) == 0x55aa1234)
         return open_vpk(path);
     return open_audio_package(path);
+}
+std::shared_ptr<const Package> open_package_shared(const fs::path &path)
+{
+    return level_deps::open_cached(path, false);
 }
 std::shared_ptr<const std::vector<Package>> load_map_asset_provider_packages(std::span<const fs::path> paths)
 {

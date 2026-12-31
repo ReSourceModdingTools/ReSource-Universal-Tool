@@ -605,15 +605,20 @@ class SpriteCatalog
     using Entry = std::pair<const Package *, const Asset *>;
     PackageSnapshot snapshot;
     ID3D11Device *device;
-    std::deque<Package> opened;
+    std::vector<std::shared_ptr<const Package>> opened;
     std::map<fs::path, const Package *> paths;
     struct AtlasImage
     {
         UiQuad quad;
         ImageRecord record;
     };
-    std::map<const Package *, std::map<std::uint32_t, std::vector<AtlasImage>>> images;
-    std::map<const Package *, std::map<std::uint64_t, const Asset *>> textures;
+    // What 1 package holds. Every catalog that has the package open shares it.
+    struct Contents
+    {
+        std::map<std::uint32_t, std::vector<AtlasImage>> images;
+        std::map<std::uint64_t, std::size_t> textures; // positions in the package's assets
+    };
+    std::map<const Package *, std::shared_ptr<const Contents>> contents;
     std::map<Entry, std::shared_ptr<GpuTexture>> atlases;
     std::map<fs::path, std::shared_ptr<Movie>> movies;
     using DirectoryKey = std::pair<fs::path, Discovery>;
@@ -684,21 +689,25 @@ class SpriteCatalog
         const auto key = path_utf8(lower(path_text(fs::weakly_canonical(input), false)));
         if (const auto found = paths.find(key); found != paths.end())
             return found->second;
-        opened.push_back(extension == ".rpak" ? open_rpak(input) : open_vpk(input));
-        paths.emplace(key, &opened.back());
-        return &opened.back();
+        opened.push_back(rsr::map::open_package_shared(input));
+        paths.emplace(key, opened.back().get());
+        return opened.back().get();
     }
 
     void index(const Package &package)
     {
-        auto [imageIndex, fresh] = images.try_emplace(&package);
-        if (!fresh)
-            return;
-        auto &textureIndex = textures[&package];
-        for (const auto &asset : package.assets)
+        static PackageCache<Contents> shared;
+        if (auto &held = contents[&package]; !held)
+            held = shared.get(package, [](const Package &read) { return contents_of(read); });
+    }
+    static Contents contents_of(const Package &package)
+    {
+        Contents out;
+        for (std::size_t at = 0; at < package.assets.size(); ++at)
         {
+            const auto &asset = package.assets[at];
             if (asset.type == "txtr")
-                textureIndex.try_emplace(asset.guid, &asset);
+                out.textures.try_emplace(asset.guid, at);
             if (asset.type != "uimg")
                 continue;
             try
@@ -715,28 +724,33 @@ class SpriteCatalog
                     if (records.size() == atlas.images.size())
                         record = records[i];
                     const auto hash = image.hash;
-                    imageIndex->second[hash].push_back({std::move(image), record});
+                    out.images[hash].push_back({std::move(image), record});
                 }
             }
             catch (const Error &)
             {
             }
         }
+        return out;
+    }
+    static const Asset *texture_asset(const Package &package, const Contents &held, std::uint64_t guid)
+    {
+        const auto found = held.textures.find(guid);
+        return found == held.textures.end() ? nullptr : &package.assets[found->second];
     }
 
     std::shared_ptr<GpuTexture> texture(const Package &package, std::uint64_t guid)
     {
-        const auto &assets = textures.at(&package);
-        const auto found = assets.find(guid);
-        if (found == assets.end())
+        const auto *found = texture_asset(package, *contents.at(&package), guid);
+        if (!found)
             return {};
-        const Entry entry{&package, found->second};
+        const Entry entry{&package, found};
         auto [cached, fresh] = atlases.try_emplace(entry);
         if (fresh)
         {
             try
             {
-                cached->second = std::make_shared<GpuTexture>(load_atlas(package, *found->second, device));
+                cached->second = std::make_shared<GpuTexture>(load_atlas(package, *found, device));
             }
             catch (const std::exception &cause)
             {
@@ -785,7 +799,7 @@ class SpriteCatalog
         std::size_t bestIndex = 0;
         for (std::size_t i = 0; i < packages.size(); ++i)
         {
-            const auto &table = images.at(packages[i]);
+            const auto &table = contents.at(packages[i])->images;
             const auto found = table.find(hash);
             if (found == table.end() || found->second.empty())
                 continue;
@@ -1056,13 +1070,12 @@ class SpriteCatalog
                                              const std::vector<const Package *> &packages, GlyphPlane &plane)
     {
         const auto upload = [&](const Package &package) -> std::shared_ptr<GpuTexture> {
-            const auto &assets = textures.at(&package);
-            const auto found = assets.find(guid);
-            if (found == assets.end())
+            const auto *found = texture_asset(package, *contents.at(&package), guid);
+            if (!found)
                 return {};
             try
             {
-                return std::make_shared<GpuTexture>(load_atlas(package, *found->second, device, &plane));
+                return std::make_shared<GpuTexture>(load_atlas(package, *found, device, &plane));
             }
             catch (const std::exception &cause)
             {

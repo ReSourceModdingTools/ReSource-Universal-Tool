@@ -1,5 +1,7 @@
 {
     "packages": [
+        "paks/Win64/ui(*).rpak",
+        "paks/Win64/ui.rpak",
         "r2/paks/Win64/ui(*).rpak"
     ],
     "samples": {

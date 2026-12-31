@@ -1341,12 +1341,12 @@ float4 toneMap(float4 position : SV_Position) : SV_Target {
         sample.MaxLOD = D3D11_FLOAT32_MAX;
         const CD3D11_BUFFER_DESC constants(sizeof(Constants), D3D11_BIND_CONSTANT_BUFFER);
         if (!device ||
-            FAILED(D3DCompile(source, sizeof(source) - 1, nullptr, nullptr, nullptr, "main", "ps_5_0",
+            FAILED(rsr::compile_shader_cached(source, sizeof(source) - 1, nullptr, nullptr, nullptr, "main", "ps_5_0",
                               D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, nullptr)) ||
             FAILED(device->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &shader)) ||
-            FAILED(D3DCompile(toneSource, sizeof(toneSource) - 1, nullptr, nullptr, nullptr, "cover", "vs_5_0",
+            FAILED(rsr::compile_shader_cached(toneSource, sizeof(toneSource) - 1, nullptr, nullptr, nullptr, "cover", "vs_5_0",
                               D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &coverCode, nullptr)) ||
-            FAILED(D3DCompile(toneSource, sizeof(toneSource) - 1, nullptr, nullptr, nullptr, "toneMap", "ps_5_0",
+            FAILED(rsr::compile_shader_cached(toneSource, sizeof(toneSource) - 1, nullptr, nullptr, nullptr, "toneMap", "ps_5_0",
                               D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &toneCode, nullptr)) ||
             FAILED(device->CreateVertexShader(coverCode->GetBufferPointer(), coverCode->GetBufferSize(), nullptr,
                                               &cover)) ||
@@ -1365,6 +1365,8 @@ float4 toneMap(float4 position : SV_Position) : SV_Target {
             return nullptr;
         // Never destroyed: at exit the device goes before static objects would.
         static auto &pipelines = *new std::map<ID3D11Device *, std::unique_ptr<ImagePipeline>>;
+        static std::mutex guard; // RUIs are read side by side
+        const std::lock_guard lock(guard);
         if (const auto found = pipelines.find(device.Get()); found != pipelines.end())
             return found->second.get();
         std::erase_if(pipelines, [](const auto &row) { return FAILED(row.first->GetDeviceRemovedReason()); });

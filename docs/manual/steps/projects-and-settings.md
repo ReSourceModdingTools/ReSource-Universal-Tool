@@ -35,7 +35,7 @@ Read a project, move a node, disconnect a wire, connect it again and undo.
 8. **Connect it again.** Drag from the dot at the right of an image node to the Atlas node. The dot at the right of a file node is its output port. Drag from it to a tool to connect them.
 9. **Undo.** Put the pointer over the graph and press Ctrl+Z. Each move and each wire change is 1 undo step. Ctrl+Z works while the pointer is over the graph.
 10. **Look at a file.** Click the `icon_star.png` node. The panel at the right shows the details of the node you click.
-11. **Run what is out of date.** This button runs the jobs whose results are out of date, also called "stale".
+11. **Run what is out of date.** This button runs the jobs whose results are out of date.
 
 ## Projects: move around the graph
 
@@ -86,8 +86,8 @@ See the same files in 3 ways and find a file by name.
 Use the Node, History and Verification tabs.
 
 1. **A tool job.** For a job, the panel shows the action, the status, the start time, and the inputs and outputs.
-2. **Run node.** "Run node" runs this job again.
-3. **Run downstream.** Downstream means everything that follows from this node. This button runs the job and then each job that uses its results.
+2. **Run again.** "Run again" runs this job once more.
+3. **Run from here.** This button runs the job and then each job that uses its results.
 4. **Copy command.** Every job runs as a command. This button copies that command, so you can use it in a terminal.
 5. **A file.** For a file, the panel shows a preview, the status and the nodes that depend on it.
 6. **Send to.** "Send to" opens the file in another module. RUT checks the file first. The buttons work only when the status is Ready.
@@ -106,10 +106,10 @@ Find changed files and decide what to run again.
 3. **What that means for results.** badges.dds was made from the old picture, so it says "Needs rerun".
 4. **A result that is up to date.** icons.dds does not use the edited picture, so it stays Ready. You only rerun what is needed.
 5. **Compare.** Click "Compare". "Compare" opens the Verification tab. There you see that the recorded code and the current code differ.
-6. **Accept revision.** If you want to keep the edit, "Accept revision" records the file as it is now. If the edit was a mistake, put the old file back and refresh the status.
-7. **Run stale jobs.** The button at the top counts the jobs that are out of date. It asks before it runs them.
-8. **Run downstream.** Shift+R with the pointer over the graph runs the selected node and everything after it. The Node menu has this action too.
-9. **Failed jobs.** A job that did not finish correctly has the status Failed. Select it to read its details, fix the cause, then use "Run node".
+6. **Keep this edit.** If you want to keep the edit, "Keep this edit" records the file as it is now. If the edit was a mistake, put the old file back and refresh the status.
+7. **Run outdated jobs.** The button at the top counts the jobs that are out of date. It asks before it runs them.
+8. **Run from here.** Shift+R with the pointer over the graph runs the selected node and everything after it. The Node menu has this action too.
+9. **Failed jobs.** A job that did not finish correctly has the status Failed. Select it to read its details, fix the cause, then use "Run again".
 
 ## Projects: your own project
 
@@ -134,8 +134,8 @@ Run the same steps on many files.
 2. **Choose the files.** "Choose source files..." picks files. The button below it picks a whole folder.
 3. **Sources.** Each line is the path of 1 file or folder. You can type or paste paths here.
 4. **Steps.** These are the tools to run, in order, separated by commas. With auto, RUT chooses the steps for your files.
-5. **Output folder.** The results go to this folder. Use a new folder for each batch.
-6. **Parallel workers.** This is how many jobs may run at the same time. With auto, RUT chooses the number.
+5. **Output folder.** The results go to this folder. Leave it empty to get a new folder beside the project.
+6. **Jobs at the same time.** This is how many jobs may run at the same time. With auto, RUT chooses the number.
 7. **Prepare workflow.** This writes a workflow file next to the project file. It is only a plan, so nothing is converted yet.
 8. **Open workflow.** "Open workflow..." opens a plan you made earlier.
 9. **Run the plan.** When a plan is open, "Run workflow" appears below it. It writes the results. "Stage options and routing" lets you edit the plan first. While it runs, "Cancel workflow" stops it.
@@ -163,7 +163,7 @@ Themes, your own palette and list colours.
 4. **Custom.** Click "Custom". Custom uses the colours from "Custom palette" on this page.
 5. **Custom palette.** Each row sets the colour of 1 part of the window: Background, Panels, Text, Editor, Editor text and Dividers. The other rows, such as Models and Textures, are the colours of asset types. Click a colour to change it. This also switches the theme to Custom.
 6. **Undo your colours.** "Reset custom palette" returns the custom colours to their defaults.
-7. **Alpha appearance.** This section has more colour options. "Theme" is a list of ready-made looks. A colorway is a named set of colours. "Customize colorway" lets you change the accent, backgrounds and text, and "Save colorway" keeps the result.
+7. **More colors.** This section has more colour options. "Theme" is a list of ready-made looks. A colorway is a named set of colours. "Customize colorway" lets you change the accent, backgrounds and text, and "Save colorway" keeps the result.
 8. **Colours in lists.** "Table column colors" gives each column of a list its own tint. "Asset type colors" sets a colour for each kind of asset. Both have a reset button. "Restore default theme" brings back the original look.
 
 ## Settings: game and tool paths
@@ -176,7 +176,7 @@ What each path is for and when you need it.
 4. **Python.** Python is a programming language. Some RUT tools are Python scripts. RUT brings its own Python, so leave this empty unless you want another one.
 5. **Blender.** Blender is a free 3D modelling program. RUT can send models to it. Set its path in the Blender panel.
 6. **Decoders.** A decoder reads compressed data. Some packages of later games need the Oodle library, and the Miles decoder plays game sound. RUT looks for both in the game folder. Files that use Zstd open without these.
-7. **Missing packages.** An open package can depend on other packages. When you have packages open in ReSearch, "Locate missing packages" helps you find the ones it needs.
+7. **Missing packages.** An open package can depend on other packages. When you have packages open in ReSearch, "Find missing packages" helps you find the ones it needs.
 
 ## Settings: export options
 
@@ -187,7 +187,7 @@ Choose what is written when you export assets.
 3. **Model format.** "Output format" is the file type for models. "Native files" keeps the game format. CAST and SMD are for 3D programs. The QC choices also write the text file that a model compiler needs.
 4. **Texture format.** Choose a format in the list. A texture is an image used on a surface. PNG opens in any image program. DDS keeps the game's compression. "Metadata JSON" writes only information about the texture.
 5. **Mips.** Click the option to change it. Mips are smaller copies of a texture, used when a surface is far away. "Export all texture mips" writes all of them. Leave it off if you only want the full-size image.
-6. **Raw diagnostic data.** This writes extra data for investigating format problems. Normal work does not need it.
+6. **Export files unconverted.** This saves each file exactly as it is in the package. Normal work does not need it.
 7. **The preview matters.** Models are exported with the skin and level of detail (LOD) that you see in the preview, so check it before you export.
 
 ## Settings: preview options

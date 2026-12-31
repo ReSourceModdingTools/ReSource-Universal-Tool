@@ -1,5 +1,5 @@
 {
-  "about": "ReMDL: closing with a changed QC. Cancel keeps it open and changed, Yes writes it, No leaves the file alone",
+  "about": "ReMDL: closing with a changed QC. Keep editing keeps it open and changed, Save writes it, Discard leaves the file alone",
   "size": [1600, 900],
   "steps": [
     {"copy": {"from": "${script}/../../../app/tutorials/examples/remdl", "to": "${out}/q"}},
@@ -12,11 +12,11 @@
     {"wait": 1},
     {"type": {"into": {"id": "remdl.qc.editor"}, "text": "// kept text", "replace": false}},
     {"close": true},
-    {"answer": {"button": "Cancel", "title": "ReMDL"}},
+    {"answer": {"button": "Keep editing", "title": "ReMDL"}},
     {"wait": 0.5},
     {"expect": {"module": "ReMDL"}},
     {"close": true},
-    {"answer": {"button": "Yes", "title": "ReMDL"}},
+    {"answer": {"button": "Save", "title": "ReMDL"}},
     {"wait": {"closed": true}},
     {"wait": {"file": "${out}/q/crate_plain.qc", "contains": "// kept text"}},
     {"open": true},
@@ -29,7 +29,7 @@
     {"wait": 1},
     {"type": {"into": {"id": "remdl.qc.editor"}, "text": "// dropped text", "replace": false}},
     {"close": true},
-    {"answer": {"button": "No", "title": "ReMDL"}},
+    {"answer": {"button": "Discard", "title": "ReMDL"}},
     {"wait": {"closed": true}},
     {"expect": {"file": "${out}/q/crate_plain.qc", "contains": "// kept text"}}
   ]

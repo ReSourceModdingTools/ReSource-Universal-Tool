@@ -341,7 +341,7 @@ void checkControl(const char *);
 void tip(const char *s)
 {
     checkControl(s);
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal | ImGuiHoveredFlags_AllowWhenDisabled))
     {
         ImGui::BeginTooltip();
         ImGui::PushTextWrapPos(ImGui::GetFontSize() * 28);
@@ -2027,8 +2027,8 @@ bool pk_leave_list(const std::string &action, const std::string &path)
 {
     if (pk_tutorial_active() || !pk_unsaved())
         return true;
-    const int answer = rsr::dialogs::message(GetActiveWindow(), L"This package list has unsaved changes. Save them?",
-                                             L"RePackage", MB_YESNOCANCEL | MB_ICONQUESTION);
+    const int answer = rsr::dialogs::ask_unsaved(GetActiveWindow(), L"This package list has unsaved changes. Save them?",
+                                                 L"RePackage");
     if (answer == IDNO)
         return true;
     if (answer != IDYES)
@@ -3421,7 +3421,7 @@ bool confirm_close(HWND owner)
 {
     if (!initialized || (pendingAdd.empty() && (!worker || workerAction != "add")) ||
         rsr::dialogs::message(owner, L"Files are still being added to the package. Close without them?", L"RePackage",
-                              MB_YESNO | MB_ICONQUESTION) == IDYES)
+                              MB_YESNO | MB_ICONQUESTION, {L"&Close", L"&Keep open"}) == IDYES)
         return true;
     ::rsr::universal_internal::state().page = PackingPage;
     ::rsr::universal_internal::state().workspace = true;

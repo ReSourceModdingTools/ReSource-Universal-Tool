@@ -120,7 +120,7 @@ RSR_TUTORIAL("research.export", "research", "Export 1 or many assets",
         .missing("Click the small arrow beside Export at the top to see the options.");
 
     crate_step(t, "Other formats",
-               "The image and sound formats are in Preferences, under Export. When the tutorial ends, the scope, model "
+               "The image and sound formats are in Settings, under Export. When the tutorial ends, the scope, model "
                "format and raw option return to your own choices.")
         .target("kit.icon_button.export-options")
         .missing("The arrow is left of Export, at the right end of the bar at the top.");

@@ -1,5 +1,5 @@
 {
-  "about": "ReDesign: a material that only got a name is work, a cancelled file dialog keeps it, Yes writes it, and an opened one asks only after a change",
+  "about": "ReDesign: a material that only got a name is work, a cancelled file dialog keeps it, Save writes it, and an opened one asks only after a change",
   "size": [1600, 900],
   "steps": [
     {"module": "ReDesign"},
@@ -7,16 +7,16 @@
     {"wait": 2},
     {"type": {"into": {"id": "##material-name"}, "text": "kept_material", "enter": true}},
     {"close": true},
-    {"answer": {"button": "Cancel", "title": "ReDesign"}},
+    {"answer": {"button": "Keep editing", "title": "ReDesign"}},
     {"wait": 0.5},
     {"expect": {"module": "ReDesign"}},
     {"close": true},
-    {"answer": {"button": "Yes", "title": "ReDesign"}},
+    {"answer": {"button": "Save", "title": "ReDesign"}},
     {"answer": {"cancel": true}},
     {"wait": 0.5},
     {"expect": {"module": "ReDesign"}},
     {"close": true},
-    {"answer": {"button": "Yes", "title": "ReDesign"}},
+    {"answer": {"button": "Save", "title": "ReDesign"}},
     {"answer": {"path": "${out}/my_material.json"}},
     {"wait": {"closed": true}},
     {"wait": {"file": "${out}/my_material.json", "contains": "kept_material"}},
@@ -32,7 +32,7 @@
     {"wait": 3},
     {"type": {"into": {"id": "##material-name"}, "text": "dropped_material", "enter": true}},
     {"close": true},
-    {"answer": {"button": "No", "title": "ReDesign"}},
+    {"answer": {"button": "Discard", "title": "ReDesign"}},
     {"wait": {"closed": true}},
     {"expect": {"file": "${out}/my_material.json", "contains": "kept_material"}}
   ]

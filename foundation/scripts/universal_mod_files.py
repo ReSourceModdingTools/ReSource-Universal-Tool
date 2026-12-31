@@ -31,7 +31,7 @@ def mod_id_error(mod_id):
     if not isinstance(mod_id, str) or len(mod_id) < MOD_ID_MIN_LENGTH:
         return f'Mod id needs at least {MOD_ID_MIN_LENGTH} characters'
     if not MOD_ID_CHARS.fullmatch(mod_id):
-        return 'Mod id may contain only letters, "." and "_" (SDK ModSystem_ValidateModID)'
+        return 'Mod id may contain only letters, "." and "_"'
     return None
 
 

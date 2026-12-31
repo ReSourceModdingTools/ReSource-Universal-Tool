@@ -26,7 +26,7 @@ inline bool browse_icon(bool folder, const char *id = nullptr, const char *help 
         ImGui::GetWindowDrawList()->AddText(font, size, position, ImGui::GetColorU32(ImGuiCol_Text),
                                             folder ? "📁" : "📄", nullptr, 0, &clip);
     }
-    if (ImGui::IsItemHovered())
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         ImGui::SetTooltip("%s", help ? help : folder ? "Choose a folder" : "Choose a file");
     ImGui::PopID();
     return pressed;

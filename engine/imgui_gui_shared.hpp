@@ -125,6 +125,13 @@ std::wstring wide(std::string_view s);
 std::string utf8(std::wstring_view s);
 ImVec4 color(std::uint32_t c, float a = 1);
 void hint(const char *s);
+// "1 package", "3 packages": the name in the singular, its plural when it is not only an s.
+inline std::string counted(std::size_t n, std::string_view one, std::string_view many = {})
+{
+    std::string text = std::to_string(n) + " ";
+    text += n == 1 || many.empty() ? one : many;
+    return n == 1 || !many.empty() ? text : text + "s";
+}
 struct Ref
 {
     std::size_t package = 0, asset = 0;
@@ -199,6 +206,7 @@ struct Result
     std::optional<LocatorPanelData> panel;
     LocatorLookup matches;
     std::string message, error;
+    std::string what;          // the work itself, in words that follow "Could not"
     std::string index_warning; // the asset index works in memory but could not be saved
     std::string graphModule, graphAction;
     std::vector<std::string> graphInputs, graphOutputs;
@@ -251,7 +259,6 @@ struct App
     bool background_load = false; /* provider packages a module asked for: loads without the modal */
     std::string load_file;
     double load_notice_until = 0;
-    bool hide_silent_events = false;
     std::map<const Package *, std::vector<bool>> silent_events;
     std::vector<std::size_t> visible;
     std::set<std::size_t> selected;
@@ -288,7 +295,7 @@ struct App
     std::set<std::string> hidden_types;
     std::size_t file_info_package = 0;
     bool camera_focus = false, camera_drag = false, asset_sort_dirty = true;
-    bool busy = false, quit = false, layout_reset = false, activity_open = false, info_open = true, show_find = false,
+    bool busy = false, quit = false, layout_reset = false, activity_open = false, show_find = false,
          paused = false, scene_ready = false, preferences_failed = false;
     std::string scene_note;
     std::shared_ptr<const AnimationClip> animation, base_animation;
@@ -311,7 +318,6 @@ struct App
     AnimationAudioPlayer animation_audio;
     std::vector<AnimationAudioCue> audio_cues;
     fs::path animation_bank;
-    bool animation_sounds = true;
     float animation_volume = .5f;
     std::string animation_audio_key;
     // Sequence events of the shown clip (cached by clip), each event's last firing (UI clock, -1 = not fired) fed by
@@ -334,7 +340,6 @@ struct App
     // base changes (simulation_keys). animation_simulate is the Sequences tab toggle; simulation_state its readout.
     std::shared_ptr<const AnimationSimulation> animation_simulation, companion_simulation;
     std::array<const void *, 3> simulation_keys{};
-    bool animation_simulate = true;
     AnimationSimulationState simulation_state;
     std::string simulation_error;
     std::vector<std::shared_ptr<const AnimationClip>> animation_variants, companion_variants;
@@ -348,7 +353,6 @@ struct App
     bool collision_view = false;
     std::optional<SceneViewmodelSettings> collision_viewmodel;
     bool show_bones = false;
-    bool texture_alpha = true, texture_invert = false, texture_checker = true;
     int texture_frame = 0, texture_face = 0, texture_slice = 0, texture_layer = 0, texture_mip = 0;
     float volume = 1;
     AudioPlayer player;
@@ -359,10 +363,13 @@ struct App
     std::string local_source;
     std::string search, type_filter, package_filter, find, error, status = "Ready", log;
     Preferences preferences;
-    // Options of the Settings page live in the preferences, so every place that changes one changes what is saved.
+    // Options of the Settings page and view choices live in the preferences, so every place that changes one changes what is saved.
     bool &research_paths = preferences.full_paths, &show_rui_package_copies = preferences.rui_package_copies,
          &research_table = preferences.details_table, &raw = preferences.export_raw,
-         &texture_export_all_mips = preferences.export_all_mips;
+         &texture_export_all_mips = preferences.export_all_mips, &hide_silent_events = preferences.hide_silent_events,
+         &info_open = preferences.asset_info, &animation_sounds = preferences.animation_audio,
+         &animation_simulate = preferences.animation_simulation, &texture_alpha = preferences.texture_alpha,
+         &texture_invert = preferences.texture_invert, &texture_checker = preferences.texture_checker;
     int &export_dependency_scope = preferences.export_scope, &texture_export_format = preferences.texture_format,
         &model_export_format = preferences.model_format;
     Palette palette;
@@ -386,6 +393,7 @@ struct App
     unsigned frames = 0, stable_frames = 0;
     std::string notification;
     double notification_until = 0;
+    std::string failed_work; // what the error in `error` stopped; empty = no job
     void notify(std::string text)
     {
         notification = std::move(text);
@@ -425,8 +433,9 @@ template <class F> void work(App &a, std::string what, F f)
         }
         catch (...)
         {
-            r->error = "Background job failed with an unknown error";
+            r->error = "RUT met an error it cannot name. Try again, and look in the Job log if it comes back.";
         }
+        r->what = what;
         if (!r->error.empty())
             log.fail(r->error);
         rsr::load_trace("worker: f returned");

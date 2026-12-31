@@ -546,39 +546,6 @@ void build_texts(Doc &d, const TextureView &v)
 }
 
 /* ---------- export ---------- */
-std::filesystem::path pick_path(bool folder, const std::wstring &name, const wchar_t *filter_name,
-                                const wchar_t *filter_spec)
-{
-    const bool own = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE));
-    std::filesystem::path out;
-    ComPtr<IFileDialog> dlg;
-    if (SUCCEEDED(folder ? rsr::dialogs::create_open(&dlg)
-                         : rsr::dialogs::create_save(&dlg)))
-    {
-        DWORD o = 0;
-        dlg->GetOptions(&o);
-        dlg->SetOptions(o | FOS_FORCEFILESYSTEM | (folder ? FOS_PICKFOLDERS : FOS_OVERWRITEPROMPT));
-        if (!folder)
-        {
-            COMDLG_FILTERSPEC f{filter_name, filter_spec};
-            dlg->SetFileTypes(1, &f);
-            dlg->SetFileName(name.c_str());
-        }
-        if (SUCCEEDED(dlg->Show(GetActiveWindow())))
-        {
-            ComPtr<IShellItem> item;
-            PWSTR p = nullptr;
-            if (SUCCEEDED(dlg->GetResult(&item)) && SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &p)))
-            {
-                out = p;
-                CoTaskMemFree(p);
-            }
-        }
-    }
-    if (own)
-        CoUninitialize();
-    return out;
-}
 void write_bytes(const std::filesystem::path &p, const std::vector<std::uint8_t> &b)
 {
     std::ofstream f(p, std::ios::binary);
@@ -624,7 +591,7 @@ bool export_menu(Doc &d, const TextureView &v)
         if (ImGui::MenuItem(label, nullptr, false, L.pixels && L.pixels_mip == d.mip))
         {
             const std::wstring name = stem_of(v) + L"_mip" + std::to_wstring(d.mip) + L".png";
-            auto p = pick_path(false, name, L"PNG image", L"*.png");
+            auto p = dialogs::choose_one({.types = L"PNG image\0*.png\0", .extension = L"png", .start = name, .save = true});
             if (!p.empty())
             {
                 write_bytes(p, encode_texture_png(L.pixels->width, L.pixels->height, L.pixels->rgba));
@@ -633,7 +600,7 @@ bool export_menu(Doc &d, const TextureView &v)
         }
         if (ImGui::MenuItem("Every mip as PNG", nullptr, false, dds))
         {
-            auto folder = pick_path(true, L"", nullptr, nullptr);
+            auto folder = dialogs::choose_one({.folder = true});
             if (!folder.empty())
             {
                 auto bytes = dds_bytes(v.source);
@@ -649,7 +616,8 @@ bool export_menu(Doc &d, const TextureView &v)
         }
         if (ImGui::MenuItem("Original DDS", nullptr, false, dds))
         {
-            auto p = pick_path(false, stem_of(v) + L".dds", L"DDS texture", L"*.dds");
+            auto p = dialogs::choose_one(
+                {.types = L"DDS texture\0*.dds\0", .extension = L"dds", .start = stem_of(v) + L".dds", .save = true});
             if (!p.empty())
             {
                 write_bytes(p, *dds_bytes(v.source));

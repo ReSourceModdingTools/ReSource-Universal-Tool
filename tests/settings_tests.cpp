@@ -68,6 +68,7 @@ void test_settings()
     custom.free_roam_button_chosen = true;
     custom.split_permille = 630;
     custom.text_height = 530;
+    custom.animation_volume = 35;
     custom.column_order = {2, 3, 0, 4, 1};
     custom.column_widths = {91, 73, 503, 182, 207};
     check(parse_preferences(serialize_preferences(custom)) == custom, "full custom preference round trip");

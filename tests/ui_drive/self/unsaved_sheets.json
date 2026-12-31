@@ -1,5 +1,5 @@
 {
-  "about": "Sheets: closing with a new sheet. Cancel and a cancelled file dialog keep it, Yes writes it and RUT closes by itself, No drops it",
+  "about": "Sheets: closing with a new sheet. Keep editing and a cancelled file dialog keep it, Save writes it and RUT closes by itself, Discard drops it",
   "size": [1600, 900],
   "steps": [
     {"module": "ReDesign"},
@@ -10,19 +10,19 @@
     {"answer": {"paths": ["${script}/../../../app/tutorials/examples/atlas/icons/icon_key.png", "${script}/../../../app/tutorials/examples/atlas/icons/icon_star.png"]}},
     {"wait": {"text": "2 images fit on 1 sheet"}, "timeout": 20},
     {"close": true},
-    {"answer": {"button": "Cancel", "title": "ReDesign"}},
+    {"answer": {"button": "Keep editing", "title": "ReDesign"}},
     {"wait": 0.5},
     {"expect": {"module": "ReDesign"}},
     {"expect": {"text": "icon_star"}},
     {"close": true},
-    {"answer": {"button": "Yes", "title": "ReDesign"}},
+    {"answer": {"button": "Save", "title": "ReDesign"}},
     {"answer": {"cancel": true}},
     {"wait": 0.5},
     {"expect": {"module": "ReDesign"}},
     {"expect": {"text": "icon_star"}},
     {"copy": {"from": "${script}/../../../app/tutorials/examples/atlas/twin", "to": "${out}/saved"}},
     {"close": true},
-    {"answer": {"button": "Yes", "title": "ReDesign"}},
+    {"answer": {"button": "Save", "title": "ReDesign"}},
     {"answer": {"path": "${out}/saved"}},
     {"wait": {"closed": true}},
     {"wait": {"file": "${out}/saved/**/*.atlas.json", "contains": "icon_star"}},
@@ -35,7 +35,7 @@
     {"answer": {"paths": ["${script}/../../../app/tutorials/examples/atlas/icons/icon_key.png", "${script}/../../../app/tutorials/examples/atlas/icons/icon_star.png"]}},
     {"wait": {"text": "2 images fit on 1 sheet"}, "timeout": 20},
     {"close": true},
-    {"answer": {"button": "No", "title": "ReDesign"}},
+    {"answer": {"button": "Discard", "title": "ReDesign"}},
     {"wait": {"closed": true}}
   ]
 }

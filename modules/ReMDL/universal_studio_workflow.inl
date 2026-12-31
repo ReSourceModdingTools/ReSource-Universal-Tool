@@ -212,8 +212,7 @@ bool studio_confirm_close_qcs(HWND owner)
     if (std::none_of(workflow.documents.begin(), workflow.documents.end(),
                      [](const auto &item) { return item.second.dirty; }))
         return true;
-    const int choice = rsr::dialogs::message(owner, L"Save edited QC files before closing?", L"ReMDL unsaved QC files",
-                                   MB_YESNOCANCEL | MB_ICONWARNING);
+    const int choice = rsr::dialogs::ask_unsaved(owner, L"QC files have unsaved changes. Save them first?", L"ReMDL");
     if (choice == IDCANCEL)
         return false;
     try

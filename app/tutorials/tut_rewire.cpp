@@ -676,7 +676,7 @@ RSR_TUTORIAL("rewire.unsaved_work", "rewire", "Unsaved work and changed files", 
 
     t.step("Closing RUT",
            "If scripts in the open folder have unsaved changes when you close RUT, a window asks whether to save them. "
-           "Yes saves them, No closes without saving, and Cancel keeps RUT open.");
+           "Save writes them to the files, Discard closes without saving, and Keep editing keeps RUT open.");
 
     t.step("Files outside the folder",
            "An open script that is not inside the open folder is read-only, and ReWire says so above the code. This "

@@ -223,7 +223,7 @@ RSR_TUTORIAL("project.start", "project", "Start here: your first project",
         .request("project.select", "a:star");
 
     t.step("Run what is out of date",
-           "This button runs the jobs whose results are out of date, also called \"stale\". You do not need to press "
+           "This button runs the jobs whose results are out of date. You do not need to press "
            "it now, because this is only an example.")
         .open("project.example.load")
         .need("project.example.open", "Wait until the running job is done. The example project can open after that.")
@@ -551,25 +551,24 @@ RSR_TUTORIAL("project.inspector", "project", "Details of a node",
         .focus("project.node.j:icons")
         .missing(kInspector);
 
-    t.step("Run node",
-           "\"Run node\" runs this job again. It writes real files, so the tutorial does not press it.")
+    t.step("Run again",
+           "\"Run again\" runs this job once more. It writes real files, so the tutorial does not press it.")
         .open("project.example.load")
         .need("project.example.open", "Wait until the running job is done. The example project can open after that.")
         .open("project.view", "Graph")
         .open("project.tab", "Node")
         .open("project.select", "j:icons")
-        .target("kit.button.Run node")
+        .target("kit.button.Run again")
         .missing(kInspector);
 
-    t.step("Run downstream",
-           "Downstream means everything that follows from this node. This button runs the job and then each job that "
-           "uses its results.")
+    t.step("Run from here",
+           "This button runs the job and then each job that uses its results.")
         .open("project.example.load")
         .need("project.example.open", "Wait until the running job is done. The example project can open after that.")
         .open("project.view", "Graph")
         .open("project.tab", "Node")
         .open("project.select", "j:icons")
-        .target("kit.button.Run downstream")
+        .target("kit.button.Run from here")
         .missing(kInspector);
 
     t.step("Copy command",
@@ -711,18 +710,18 @@ RSR_TUTORIAL("project.status", "project", "What is out of date",
         .missing(kInspector)
         .on_click();
 
-    t.step("Accept revision",
-           "If you want to keep the edit, \"Accept revision\" records the file as it is now. If the edit was a "
+    t.step("Keep this edit",
+           "If you want to keep the edit, \"Keep this edit\" records the file as it is now. If the edit was a "
            "mistake, put the old file back and refresh the status.")
         .open("project.example.load")
         .need("project.example.open", "Wait until the running job is done. The example project can open after that.")
         .open("project.view", "Graph")
         .open("project.tab", "Node")
         .open("project.select", "a:shield")
-        .target("kit.button.Accept revision")
+        .target("kit.button.Keep this edit")
         .missing(kInspector);
 
-    t.step("Run stale jobs",
+    t.step("Run outdated jobs",
            "The button at the top counts the jobs that are out of date. It asks before it runs them. This tutorial "
            "does not press it.")
         .open("project.example.load")
@@ -730,7 +729,7 @@ RSR_TUTORIAL("project.status", "project", "What is out of date",
         .target("kit.header.primary")
         .missing(kTop);
 
-    t.step("Run downstream",
+    t.step("Run from here",
            "Shift+R with the pointer over the graph runs the selected node and everything after it. The Node menu has "
            "this action too.")
         .open("project.example.load")
@@ -740,7 +739,7 @@ RSR_TUTORIAL("project.status", "project", "What is out of date",
 
     t.step("Failed jobs",
            "A job that did not finish correctly has the status Failed. Select it to read its details, fix the cause, "
-           "then use \"Run node\".")
+           "then use \"Run again\".")
         .open("project.example.load")
         .need("project.example.open", "Wait until the running job is done. The example project can open after that.")
         .open("project.view", "Graph")
@@ -890,14 +889,14 @@ RSR_TUTORIAL("project.workflow", "project", "Batch workflow",
         .missing(kBatch);
 
     t.step("Output folder",
-           "The results go to this folder. Use a new folder for each batch. In this example it is a tutorial folder.")
+           "The results go to this folder. Leave it empty to get a new folder beside the project. In this example it is a tutorial folder.")
         .open("project.example.load")
         .need("project.example.open", "Wait until the running job is done. The example project can open after that.")
         .open("project.workflow.example", "")
         .target("project.workflow.output")
         .missing(kBatch);
 
-    t.step("Parallel workers",
+    t.step("Jobs at the same time",
            "This is how many jobs may run at the same time. With auto, RUT chooses the number.")
         .open("project.example.load")
         .need("project.example.open", "Wait until the running job is done. The example project can open after that.")

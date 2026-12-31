@@ -495,8 +495,7 @@ bool md_confirm_leave(State &s, ShaderWorkspace &w, HWND owner)
 {
     if (!md_unsaved(s, w))
         return true;
-    const int answer = rsr::dialogs::message(owner, L"The material has unsaved changes. Save them first?", L"ReDesign",
-                                             MB_YESNOCANCEL | MB_ICONQUESTION);
+    const int answer = rsr::dialogs::ask_unsaved(owner, L"The material has unsaved changes. Save them first?", L"ReDesign");
     return answer == IDYES ? md_save_design(s, w) : answer == IDNO;
 }
 // The same question from another page: the design is read from its own tool, whatever page is open.

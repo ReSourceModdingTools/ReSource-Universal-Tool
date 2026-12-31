@@ -319,8 +319,11 @@ void load_gui_preferences(App &a, std::string_view explicit_settings)
     catch (const std::exception &e)
     {
         a.preferences_failed = true;
-        a.message(e.what());
+        a.failed_work = "read your settings";
+        a.error = path_text(a.settings_path.filename()) + ": " + e.what() +
+                  ". The standard settings are used until you change one in Settings.";
     }
+    a.animation_volume = a.preferences.animation_volume / 100.f;
     publish_free_roam_look_button(a.preferences.free_roam_button);
     publish_scene_background(a.preferences.scene_background);
     if (!a.preferences.audio_codec.empty())

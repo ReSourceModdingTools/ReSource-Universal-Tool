@@ -79,38 +79,38 @@ def probes(path):
         return []
     path = Path(path)
     if path.stat().st_size > 65536:
-        raise ValueError('Probe plan exceeds 64KiB')
+        raise ValueError('The probe file is larger than 64 KiB')
     rows = json.loads(path.read_text(encoding='utf-8-sig'))
     if not isinstance(rows, list) or not 1 <= len(rows) <= 4:
-        raise ValueError('Hardware probe plan must contain 1..4 entries')
+        raise ValueError('The probe file must be a list of 1 to 4 probes')
     for row in rows:
         if not isinstance(row, dict) or set(row) - {'module', 'sha256', 'rva', 'label', 'kind', 'size'}:
-            raise ValueError('Unknown probe-plan field')
+            raise ValueError('A probe can only have module, sha256, rva, label, kind and size')
         if not re.fullmatch(r'[A-Za-z0-9_.() -]{1,128}', row.get('module', '')):
-            raise ValueError('Probe module must be a basename')
+            raise ValueError('The module of a probe must be a file name without a folder')
         if not re.fullmatch('[a-fA-F0-9]{64}', row.get('sha256', '')):
-            raise ValueError('Probe requires exact module SHA-256')
+            raise ValueError('A probe needs the SHA-256 of its module (64 hex digits)')
         if not isinstance(row.get('rva'), str) or not re.fullmatch('0x[0-9a-fA-F]{1,8}', row['rva']):
-            raise ValueError('Probe RVA must be explicit 32-bit hex')
+            raise ValueError('The RVA of a probe must be a hex number such as 0x1234, up to 8 digits')
         if not isinstance(row.get('label', ''), str) or len(row.get('label', '')) > 128:
-            raise ValueError('Probe label exceeds 128 characters')
+            raise ValueError('The label of a probe must be text of at most 128 characters')
         if (
             row.get('kind', 'execute') not in ('execute', 'write', 'readwrite')
             or type(row.get('size', 1)) is not int
             or row.get('size', 1) not in (1, 2, 4, 8)
         ):
-            raise ValueError('Probe kind/size is unsupported')
+            raise ValueError('The kind of a probe must be execute, write or readwrite, and its size 1, 2, 4 or 8')
         if row.get('kind', 'execute') == 'execute' and row.get('size', 1) != 1:
-            raise ValueError('Execution probes require size1')
+            raise ValueError('A probe of the kind execute must have size 1')
     if len({(r['module'].casefold(), r['rva']) for r in rows}) != len(rows):
-        raise ValueError('Duplicate probe')
+        raise ValueError('2 probes are at the same address')
     return rows
 
 
 class API:
     def __init__(self):
         if os.name != 'nt' or C.sizeof(C.c_void_p) != 8:
-            raise ValueError('Native debugger requires 64-bit Windows/Python')
+            raise ValueError('The debugger needs 64-bit Windows and 64-bit Python')
         self.k = C.WinDLL('kernel32', use_last_error=True)
         declarations = {
             'OpenProcess': ([W.DWORD, W.BOOL, W.DWORD], W.HANDLE),
@@ -152,7 +152,7 @@ class API:
         process, native = W.WORD(), W.WORD()
         self.require(self.k.IsWow64Process2(handle, C.byref(process), C.byref(native)))
         if process.value or native.value != 0x8664:
-            raise ValueError('Runtime debugger currently admits native AMD64 only')
+            raise ValueError('The debugger works with 64-bit x64 programs only')
 
     def file(self, handle):
         text = C.create_unicode_buffer(32768)
@@ -161,7 +161,7 @@ class API:
 
     def read(self, handle, address, size):
         if not 0 < address < 2**64 or not 1 <= size <= 65536:
-            raise ValueError('Read requires an explicit address and 1..65536 bytes')
+            raise ValueError('Give an address and a size from 1 to 65536 bytes')
         b = C.create_string_buffer(size)
         got = C.c_size_t()
         ok = self.k.ReadProcessMemory(handle, C.c_void_p(address), b, size, C.byref(got))
@@ -199,7 +199,7 @@ def correlate(address, modules):
 def thread_tls(api, process, pid, slot=0, offset=0):
     """Bounded read-only AMD64 TEB/static-TLS pointers, without thread control."""
     if type(slot) is not int or not 0 <= slot < 64 or type(offset) is not int or not 0 <= offset <= 65528 or offset % 8:
-        raise ValueError('TLS slot must be0..63 and byte offset an aligned0..65528')
+        raise ValueError('The TLS slot must be from 0 to 63, and the offset a multiple of 8 from 0 to 65528')
 
     class ThreadEntry(C.Structure):
         _fields_ = [
@@ -305,9 +305,9 @@ def snapshot(pid, out, expected, reads=(), *, tls=False, tls_slot=0, tls_offset=
         api.amd64(h)
         path = api.image(h)
         if sha(path) != expected.lower():
-            raise ValueError('Process image SHA-256 does not match expected identity')
+            raise ValueError('The running program is not the expected one: its SHA-256 differs')
         if len(reads) > 16:
-            raise ValueError('At most 16 bounded memory reads per snapshot')
+            raise ValueError('At most 16 places in memory can be read at once')
         result = dict(
             schema='resource-native-live-snapshot-v1',
             pid=pid,
@@ -344,27 +344,27 @@ def trace(
     interactive=False
 ):
     if not allow_execution:
-        raise ValueError('Runtime launch/attach requires --allow-execution')
+        raise ValueError('Starting or attaching to a program needs --allow-execution')
     if (input is None) == (pid is None):
-        raise ValueError('Select exactly one executable or PID')
+        raise ValueError('Choose either a program file or a running program (PID)')
     if not re.fullmatch('[a-fA-F0-9]{64}', expected or ''):
-        raise ValueError('Runtime capture requires --expected-sha256')
+        raise ValueError('Recording needs the SHA-256 of the program (--expected-sha256, 64 hex digits)')
     if not 1 <= seconds <= 600 or not 1 <= max_events <= 100000 or not 128 <= memory_mib <= 32768:
-        raise ValueError('Invalid duration, event or memory budget')
+        raise ValueError('The duration must be from 1 to 600 seconds, the events from 1 to 100000 and the memory from 128 to 32768 MiB')
     plan = probes(probe_plan)
     if plan and not allow_probes:
-        raise ValueError('Hardware probes modify thread debug registers; require --allow-probes')
+        raise ValueError('Probes change the debug registers of the program, so they need --allow-probes')
     if len(argv) > 64 or any(not isinstance(x, str) or '\0' in x for x in argv) or sum(map(len, argv)) > 30000:
-        raise ValueError('Invalid bounded target argument array')
+        raise ValueError('The arguments must be a list of at most 64 texts with 30000 characters in all')
     if input is not None:
         path = Path(input).resolve(strict=True)
         if sha(path) != expected.lower():
-            raise ValueError('Launch executable SHA-256 differs')
+            raise ValueError('The program file is not the expected one: its SHA-256 differs')
         from native_catalog import inspect
 
         meta = inspect(path)
         if not meta['deepAnalysisSupported']:
-            raise ValueError('Native AMD64 executable required')
+            raise ValueError('The program must be a 64-bit x64 .exe')
     api = API()
     out = Path(out).resolve()
     out.mkdir(parents=True, exist_ok=False)
@@ -457,7 +457,7 @@ def trace(
                 if path.name.casefold() != p['module'].casefold():
                     continue
                 if meta['sha256'] != p['sha256'].lower():
-                    raise ValueError('Probe module identity mismatch: ' + path.name)
+                    raise ValueError('The loaded module is not the one the probe was made for: ' + path.name)
                 rva = int(p['rva'], 16)
                 size = p.get('size', 1)
                 kind = p.get('kind', 'execute')
@@ -468,9 +468,9 @@ def trace(
                     <= s['rva'] + (s['bytes'] if kind == 'execute' else max(s['bytes'], s['virtualBytes']))
                     for s in meta['sections']
                 ):
-                    raise ValueError('Probe outside permitted loaded section')
+                    raise ValueError('A probe is outside the code or data of its module')
                 if (base + rva) % size:
-                    raise ValueError('Hardware watchpoint address is not aligned')
+                    raise ValueError('The address of a probe must be a multiple of its size')
                 addresses[slot] = base + rva
             for tid in threads:
                 arm(tid)
@@ -494,11 +494,11 @@ def trace(
         request = {}
         try:
             if file.stat().st_size > 8192:
-                raise ValueError('Debug request exceeds 8KiB')
+                raise ValueError('The debugger command is larger than 8 KiB')
             request = json.loads(file.read_text())
             file.unlink()
             if request.get('token') != token:
-                raise ValueError('Debug session token differs')
+                raise ValueError('The command is for another debugger session')
             action = request.get('action')
             response = dict(index=response_index, id=request.get('id'), passed=True, action=action)
             if action == 'pause':
@@ -507,7 +507,7 @@ def trace(
                     pause_requested = True
             elif action in ('continue', 'step'):
                 if not paused:
-                    raise ValueError('Target is not paused')
+                    raise ValueError('The program is not paused')
                 if action == 'step':
 
                     def set_step(at):
@@ -518,7 +518,7 @@ def trace(
                     stepping.add(tid)
             elif action == 'registers':
                 if not paused:
-                    raise ValueError('Pause before reading registers')
+                    raise ValueError('Pause the program before reading registers')
                 h, storage, at = api.context(tid)
                 try:
                     response['registers'] = {
@@ -537,12 +537,12 @@ def trace(
                     api.k.CloseHandle(h)
             elif action == 'read-memory':
                 if not paused:
-                    raise ValueError('Pause before interactive memory reads')
+                    raise ValueError('Pause the program before reading memory')
                 response['memory'] = api.read(process, int(request.get('address', '0'), 0), request.get('size', 0))
             elif action == 'stop':
                 reason = 'control-stop'
             else:
-                raise ValueError('Unsupported debug control')
+                raise ValueError('Unknown debugger command')
             if paused and action in ('continue', 'step'):
                 # Publish the resume before acknowledging it, so a client that sees the
                 # response never reads the pre-command 'paused' state as the post-step pause.
@@ -580,7 +580,7 @@ def trace(
             api.amd64(process)
             path = api.image(process)
             if sha(path) != expected.lower():
-                raise ValueError('Attach process image identity differs')
+                raise ValueError('The running program is not the expected one: its SHA-256 differs')
             api.require(api.k.DebugActiveProcess(pid))
             attached = True
         api.require(api.k.DebugSetProcessKillOnExit(False))
@@ -645,7 +645,7 @@ def trace(
                     threads.add(event.tid)
                     arm(event.tid)
                     if len(threads) > 4096:
-                        raise ValueError('Thread count exceeds 4096')
+                        raise ValueError('The program has more than 4096 threads')
                     row['startAddress'] = hex(struct.unpack_from('<Q', data, 16)[0])
                 elif event.code == 4:
                     threads.discard(event.tid)
@@ -848,18 +848,18 @@ def control(session, action, address=None, size=0):
     root = Path(session).resolve(strict=True)
     meta = json.loads((root / 'session.json').read_text())
     if not meta.get('interactive'):
-        raise ValueError('Session was not started with --interactive')
+        raise ValueError('This session takes no commands: it was not started with --interactive')
     if action not in ('pause', 'continue', 'step', 'registers', 'read-memory', 'stop'):
-        raise ValueError('Unsupported debugger action')
+        raise ValueError('Unknown debugger command')
     state = json.loads((root / 'state.json').read_text())
     if state['state'] == 'closed':
-        raise ValueError('Debug session is closed')
+        raise ValueError('The debugger session has ended')
     if (root / 'control-request.json').exists():
-        raise ValueError('A debug command is already pending')
+        raise ValueError('The last debugger command is not finished yet')
     request = dict(token=meta['token'], id=uuid.uuid4().hex, action=action)
     if action == 'read-memory':
         if not isinstance(address, str) or not re.fullmatch('0x[0-9a-fA-F]{1,16}', address) or not 1 <= size <= 65536:
-            raise ValueError('Read requires an explicit hex address and1..65536 bytes')
+            raise ValueError('Give a hex address such as 0x1234 and a size from 1 to 65536 bytes')
         request.update(address=address, size=size)
     write(root / 'control-request.json', request)
     return dict(passed=True, queued=True, id=request['id'], response=str(root / 'control-response.json'))
@@ -871,7 +871,7 @@ def correlate_trace(trace, database, out):
 
     path = Path(trace)
     if path.stat().st_size > 128 * 1024**2:
-        raise ValueError('Trace exceeds 128MiB')
+        raise ValueError('The trace is larger than 128 MiB')
     data = json.loads(path.read_text())
     located = [
         (event, location)

@@ -96,7 +96,7 @@ A text is tried as: tutorial target or full id, label, text or 1 line of the tex
 {"answer": {"path": "${pack}"}}
 {"answer": {"paths": ["${a}", "${b}"], "title": "Open"}}
 {"answer": {"path": "${out}/new.rpak", "overwrite": true}}
-{"answer": {"button": "Yes"}}
+{"answer": {"button": "Save"}}
 {"answer": {"cancel": true}}
 {"wait": {"text": "Finished"}, "timeout": 120}
 {"wait": {"job": {"tool": "port", "title": "model", "state": "done"}}, "timeout": 600}
@@ -152,12 +152,12 @@ A text is tried as: tutorial target or full id, label, text or 1 line of the tex
 Code in RUT opens message boxes and file dialogs through `foundation/dialogs.hpp`, never with the Windows calls:
 
 ```cpp
-const int answer = rsr::dialogs::message(owner, L"Save the list first?", L"RePackage", MB_YESNOCANCEL | MB_ICONQUESTION);
+const int answer = rsr::dialogs::ask_unsaved(owner, L"The list has unsaved changes. Save them first?", L"RePackage");
 ```
 
 ```json
 {"click": "New"}
-{"answer": {"button": "No", "title": "RePackage", "text": "Save the list"}}
+{"answer": {"button": "Discard", "title": "RePackage", "text": "Save them"}}
 ```
 
 | Function | Instead of |

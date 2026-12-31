@@ -996,7 +996,7 @@ void project_run_downstream(State &s, ProjectUi &v)
                 order.push_back(dst);
         });
     if (order.size() != queue.size())
-        throw Error("Cyclic dependencies. Run individual jobs in the required order.");
+        throw Error("These jobs use each other's results in a loop, so they have no first one. Run them 1 at a time.");
     bool any = false;
     for (auto i : order)
         if (i >= offset)
@@ -1005,7 +1005,7 @@ void project_run_downstream(State &s, ProjectUi &v)
             project_command(s, v, i - offset);
         }
     if (!any)
-        throw Error("Nothing downstream of this node runs a tool");
+        throw Error("No job follows from this node, so there is nothing to run.");
     for (auto i : order)
         if (i >= offset)
             project_run_job(s, i - offset);
@@ -1088,7 +1088,7 @@ void project_detail(State &s, ProjectUi &v)
         }
     if (v.edit)
     {
-        v.editHint = "Changed on disk: accept it, then run downstream for ";
+        v.editHint = "You edited this file outside RUT. Keep the edit, then run from here for ";
         if (pending.size() > 1 && pending.size() <= 4)
         {
             for (size_t i = 1; i < pending.size(); ++i)
@@ -1177,14 +1177,14 @@ void project_register_palette()
     add("project.open", "Open project", "load graph file", pui::Icon::Folder, ProjectOpen, -1);
     add("project.import", "Import assets", "add files nodes", pui::Icon::Download, ProjectImport, -1);
     add("project.import-folder", "Import folder", "add folder nodes", pui::Icon::Folder, ProjectImportFolder, -1);
-    add("project.refresh", "Refresh file status", "hash verify stale missing", pui::Icon::Refresh, ProjectRefresh, -1);
+    add("project.refresh", "Refresh file status", "hash verify check changed stale missing", pui::Icon::Refresh, ProjectRefresh, -1);
     add("project.graph", "Graph view", "nodes canvas", pui::Icon::Graph, 0, 0);
     add("project.cards", "Cards view", "thumbnails grid", pui::Icon::Grid, 0, 1);
     add("project.table", "Table view", "assets list", pui::Icon::List, 0, 2);
-    add("project.run-node", "Run node", "rerun job tool", pui::Icon::Play, ProjectRunNode, -1);
-    add("project.run-downstream", "Run downstream", "branch rebuild", pui::Icon::Play, ProjectRunDownstream, -1);
-    add("project.run-stale", "Run stale jobs", "rebuild outdated", pui::Icon::Refresh, ProjectRunStale, -1);
-    add("project.accept", "Accept revision", "adopt edited file", pui::Icon::Check, ProjectAccept, -1);
+    add("project.run-node", "Run again", "run node rerun job tool", pui::Icon::Play, ProjectRunNode, -1);
+    add("project.run-downstream", "Run from here", "downstream branch rebuild", pui::Icon::Play, ProjectRunDownstream, -1);
+    add("project.run-stale", "Run outdated jobs", "rebuild stale needs rerun", pui::Icon::Refresh, ProjectRunStale, -1);
+    add("project.accept", "Keep this edit", "accept revision adopt edited file", pui::Icon::Check, ProjectAccept, -1);
     add("project.frame", "Frame graph", "fit view zoom", pui::Icon::Maximize, ProjectFrame, 0);
     add("project.workflow", "Batch workflow", "prepare cross tool conversion", pui::Icon::Sliders, ProjectWorkflow, -1);
     add("project.workflow-open", "Open workflow", "recipe json", pui::Icon::Folder, ProjectWorkflowOpen, -1);
@@ -2123,9 +2123,9 @@ void project_canvas(State &s, ProjectUi &v, ImVec2 size)
             }
             else
             {
-                if (n.kind == 1 && ImGui::MenuItem("Run node", nullptr, false, !busy))
+                if (n.kind == 1 && ImGui::MenuItem("Run again", nullptr, false, !busy))
                     project_ui_action(s, [&] { project_run_job(s, n.index); });
-                if (ImGui::MenuItem("Run downstream", "Shift+R", false, !busy))
+                if (ImGui::MenuItem("Run from here", "Shift+R", false, !busy))
                 {
                     v.selectedNode = node->second;
                     v.request = ProjectRunDownstream;
@@ -2392,7 +2392,7 @@ void project_new(State &s)
     if (!path.empty())
     {
         if (fs::exists(path_utf8(path)))
-            throw Error("Choose a new project filename; open an existing project instead");
+            throw Error("This project exists already. Choose another name, or open it with Open project.");
         s.projectFile = path;
         s.projectLoadedFile.clear();
         s.projectSelected.clear();
@@ -2408,7 +2408,7 @@ void project_open(State &s)
         J candidate;
         candidate.Parse(read(path_utf8(path)).c_str());
         if (candidate.HasParseError() || !project_file_schema_ok(candidate))
-            throw Error("Choose a ReSource project file");
+            throw Error("This is not a ReSource project file.");
         s.projectFile = path;
         s.projectLoadedFile.clear();
         s.projectSelected.clear();
@@ -2462,7 +2462,7 @@ void project_add_tool(State &s, ProjectUi &v, const ProjectAddTool &tool)
             if (str(b, "tool") == tool.tool)
             {
                 if (str(*a, "status") != "ready")
-                    throw Error("Only ready assets can be sent. Accept or rebuild it first.");
+                    throw Error("This file is not up to date. Keep its edit or run its job again, then send it.");
                 project_send(s, *a, b);
                 return;
             }
@@ -2576,14 +2576,14 @@ void project_left(State &s, ProjectUi &v, bool busy)
             project_ui_action(s, [&] { project_add_tool(s, v, tool); });
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
             ImGui::SetTooltip("%s", !tool.tool ? (tool.icon == pui::Icon::Download
-                                                      ? "Import files as asset nodes"
-                                                      : "Recheck hashes, missing files and stale producers")
+                                                      ? "Add files to the project"
+                                                      : "Look for files that changed or are missing")
                                                : "Send the selected asset to this tool, or open it");
         ImGui::PopID();
     }
     ImGui::EndDisabled();
     ImGui::Dummy({0, m.space_xs});
-    pui::drop_zone("project-drop", "Drop files to add asset nodes", {w, 64 * m.scale});
+    pui::drop_zone("project-drop", "Drop files to add them", {w, 64 * m.scale});
     RSR_TUT_TARGET("project.drop");
     if (ImGui::IsItemClicked() && !busy)
         project_ui_action(s, [&] { project_import_files(s); });
@@ -2652,7 +2652,7 @@ void project_workflow_save(State &s)
     J check;
     check.Parse(editor.c_str());
     if (check.HasParseError() || str(check, "schema") != "resource-workflow-v1")
-        throw Error("Invalid workflow JSON");
+        throw Error("This is not a valid workflow. Look for a missing comma, quote or bracket in \"Stage options and routing\".");
     write(path_utf8(s.values["workflow/recipe"]), editor);
     s.values["workflow/output"] = str(check, "outputRoot");
 }
@@ -2661,8 +2661,8 @@ bool project_workflow_leave(State &s, HWND owner)
 {
     if (!project_workflow_unsaved(s))
         return true;
-    const int answer = rsr::dialogs::message(owner, L"The workflow options have unsaved changes. Save them first?", L"Project",
-                                             MB_YESNOCANCEL | MB_ICONQUESTION);
+    const int answer = rsr::dialogs::ask_unsaved(owner, L"The workflow options have unsaved changes. Save them first?",
+                                                 L"Project");
     if (answer == IDYES)
         project_workflow_save(s);
     return answer == IDYES || answer == IDNO;
@@ -2744,30 +2744,37 @@ void project_workflow_panel(State &s, bool busy)
     ImGui::TextUnformatted("Sources (one per line)");
     ImGui::InputTextMultiline("##workflow-sources", &inputs, {-1, 75 * sc});
     RSR_TUT_STRING("project.workflow.sources", &inputs);
+    ImGui::TextUnformatted("Steps");
     ImGui::SetNextItemWidth(-1);
     ImGui::InputTextWithHint("##workflow-steps", "auto, or atlas,packing,retriever,atlas", &steps);
     RSR_TUT_STRING("project.workflow.steps", &steps);
-    rsr::ui::item_tooltip("auto, or module names separated by commas");
+    rsr::ui::item_tooltip("The tools to run, in order. auto chooses them for your files. To choose yourself, write their names "
+                          "separated by commas, such as atlas,packing");
+    ImGui::TextUnformatted("Output folder");
     ImGui::SetNextItemWidth(-1);
-    rsr::ui::path_input("##workflow-output", "Fresh output folder for this batch", &output);
+    rsr::ui::path_input("##workflow-output", "Empty: a new folder beside the project", &output);
     RSR_TUT_TARGET("project.workflow.output");
-    if (rsr::aligned_button("Choose output parent..."))
+    if (rsr::aligned_button("Choose output folder..."))
     {
         auto selected = pick(true);
         if (!selected.empty())
             output = path_text(path_utf8(selected) / ("conversion-" + std::to_string(GetTickCount64())));
     }
+    rsr::ui::item_tooltip("Each batch gets a new folder inside the one you choose");
     ImGui::SetNextItemWidth(130 * sc);
-    ImGui::InputText("Parallel workers", &workers);
+    ImGui::InputText("Jobs at the same time", &workers);
     RSR_TUT_TARGET("project.workflow.workers");
     const bool prepare = rsr::primary_button("Prepare workflow", runSize);
     RSR_TUT_TARGET("project.workflow.prepare");
     if (prepare)
         project_ui_action(s, [&] {
-            if (output.empty() || inputs.empty())
-                throw Error("Choose source assets and a fresh output folder");
+            if (inputs.empty())
+                throw Error("Choose the files or the folder to convert first.");
             if (!project_workflow_leave(s, GetActiveWindow()))
                 return;
+            if (output.empty())
+                output = path_text(path_utf8(s.projectFile).parent_path() /
+                                   ("conversion-" + std::to_string(GetTickCount64())));
             auto destination =
                 path_utf8(s.projectFile).parent_path() / ("workflow-" + std::to_string(GetTickCount64()) + ".json");
             recipe = path_text(destination);
@@ -2799,15 +2806,26 @@ void project_workflow_panel(State &s, bool busy)
             });
         if (!project_ui().wires.empty() || !project_ui().follow.empty())
             ImGui::TextDisabled("Uses the wires changed in the graph.");
-        if (rsr::aligned_button("Load options / recipe"))
-            project_ui_action(s, [&] { editor = read(path_utf8(recipe)); });
         if (ImGui::CollapsingHeader("Stage options and routing"))
         {
-            rsr::ui::item_tooltip(
-                "from/after branches, mode=all combines inputs, distinct stage IDs allow return trips");
+            rsr::ui::item_tooltip("\"from\" and \"after\" say which stage comes first. \"mode\": \"all\" gives every "
+                                  "file to 1 job. A tool can be used twice when each stage has its own id.");
+            // Filled once for each file, so the text can be cleared and a file that cannot be read is reported once.
+            static std::string filled;
+            std::error_code ec;
+            if (editor.empty() && filled != recipe && fs::is_regular_file(path_utf8(recipe), ec))
+            {
+                filled = recipe;
+                project_ui_action(s, [&] { editor = read(path_utf8(recipe)); });
+            }
             ImGui::InputTextMultiline("##workflow-editor", &editor, {-1, 250 * sc});
             if (rsr::aligned_button("Save workflow options"))
                 project_ui_action(s, [&] { project_workflow_save(s); });
+            if (rsr::aligned_button("Read the file again"))
+                project_ui_action(s, [&] {
+                    if (project_workflow_leave(s, GetActiveWindow()))
+                        editor = read(path_utf8(recipe));
+                });
         }
     }
     ImGui::EndDisabled();
@@ -2836,7 +2854,7 @@ void project_workflow_panel(State &s, bool busy)
                 if (!fs::is_regular_file(report))
                     return;
                 if (fs::file_size(report) > 32 * 1024 * 1024)
-                    throw Error("Workflow progress report exceeds 32 MiB");
+                    throw Error("The progress of this batch cannot be shown because its report is too large. The batch goes on.");
                 if (auto stamp = fs::last_write_time(report); shownStamp != stamp)
                 {
                     status.Parse(read(report).c_str());
@@ -2865,8 +2883,9 @@ void project_workflow_panel(State &s, bool busy)
                         if (str(job, "status") == "failed")
                             ++failed;
                     }
-                auto label = std::string(item->name.GetString()) + " / " + str(row, "status") + " / " +
-                             std::to_string(done) + " of " + std::to_string(total) + " complete";
+                const auto stage = std::string(item->name.GetString());
+                auto label = stage + ": " + std::to_string(done) + " of " + std::to_string(total) + " done" +
+                             (failed ? ", " + std::to_string(failed) + " failed" : std::string()) + "###" + stage;
                 if (ImGui::CollapsingHeader(label.c_str()))
                 {
                     if (!str(row, "error").empty())
@@ -2896,6 +2915,8 @@ void project_workflow_panel(State &s, bool busy)
                             ImGui::PushStyleColor(ImGuiCol_Text, state == "passed"   ? t.ok
                                                                  : state == "failed" ? t.err
                                                                                      : t.text);
+                            if (state == "passed")
+                                state = "done";
                             ImGui::TextUnformatted(state.c_str());
                             ImGui::PopStyleColor();
                             if (!str(job, "error").empty())
@@ -2948,7 +2969,7 @@ void project_inspector(State &s, ProjectUi &v, bool busy)
         auto &job = jobs[it->second];
         if (v.propTab == 1 || v.propTab == 2)
         {
-            rsr::ui::hint("Select an asset node");
+            rsr::ui::hint("This tab is for files. Select a file in the graph.");
             return;
         }
         pui::ThumbCard card;
@@ -2963,7 +2984,7 @@ void project_inspector(State &s, ProjectUi &v, bool busy)
         const char *l;
         const auto tone = project_job_status(job, l);
         pui::prop_label("Node");
-        ImGui::TextUnformatted("Tool job");
+        ImGui::TextUnformatted("Job");
         pui::prop_label("Action");
         ImGui::TextWrapped("%s", ueng_cstr(job, "action"));
         pui::prop_label("Status");
@@ -2976,10 +2997,11 @@ void project_inspector(State &s, ProjectUi &v, bool busy)
         ImGui::Text("%zu", project_job_outputs(s, v, it->second).size());
         ImGui::Dummy({0, m.space_s});
         ImGui::BeginDisabled(busy);
-        if (pui::primary_button("Run node", pui::Icon::Play, {-1, 0}))
+        if (pui::primary_button("Run again", pui::Icon::Play, {-1, 0}))
             project_ui_action(s, [&] { project_run_job(s, it->second); });
-        if (pui::secondary_button("Run downstream", pui::Icon::Play, {-1, 0}))
+        if (pui::secondary_button("Run from here", pui::Icon::Play, {-1, 0}))
             project_ui_action(s, [&] { project_run_downstream(s, v); });
+        tip("Runs this job and every job that uses its results");
         ImGui::EndDisabled();
         if (pui::secondary_button("Copy command", pui::Icon::Copy, {-1, 0}))
         {
@@ -2995,7 +3017,7 @@ void project_inspector(State &s, ProjectUi &v, bool busy)
     auto *selected = project_find(s, s.projectSelected);
     if (!selected)
     {
-        rsr::ui::hint("Select an asset");
+        rsr::ui::hint("Select a file or a job to see its details.");
         return;
     }
     auto &a = *selected;
@@ -3019,7 +3041,7 @@ void project_inspector(State &s, ProjectUi &v, bool busy)
         ImGui::TextWrapped("%s", v.nodeKind.c_str());
         pui::prop_label("Status");
         pui::chip(v.statusLabel.c_str(), v.statusTone, true);
-        pui::prop_label("Downstream");
+        pui::prop_label("Used for");
         ImGui::TextWrapped("%s", v.downstream.empty() ? "Nothing uses it yet" : v.downstream.c_str());
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("%s", ueng_cstr(a, "path"));
@@ -3027,11 +3049,11 @@ void project_inspector(State &s, ProjectUi &v, bool busy)
         {
             pui::hint_box(v.editHint.c_str());
             ImGui::BeginDisabled(busy);
-            if (pui::primary_button("Accept revision", pui::Icon::Check))
+            if (pui::primary_button("Keep this edit", pui::Icon::Check))
                 project_ui_action(s, [&] { project_request(s, "adopt", {"--artifact", str(a, "id")}); });
             ImGui::EndDisabled();
-            tip("Retains the previous hash and producer history. Dependencies must be current; "
-                "downstream outputs must still be rebuilt.");
+            tip("The project uses the file as it is now. What was made from the old one still has to be made "
+                "again.");
             if (ImGui::GetContentRegionAvail().x > ImGui::GetItemRectSize().x + 110 * m.scale)
                 ImGui::SameLine();
             if (pui::secondary_button("Compare", pui::Icon::Copy))
@@ -3039,14 +3061,28 @@ void project_inspector(State &s, ProjectUi &v, bool busy)
         }
         else if (v.needsRerun)
         {
-            pui::hint_box("Dependency changed: run downstream");
+            pui::hint_box("A file this was made from has changed. Run from here to make it again.");
             ImGui::BeginDisabled(busy);
-            if (pui::primary_button("Run downstream", pui::Icon::Play, {-1, 0}))
+            if (pui::primary_button("Run from here", pui::Icon::Play, {-1, 0}))
                 project_ui_action(s, [&] { project_run_downstream(s, v); });
             ImGui::EndDisabled();
         }
         else if (v.statusTone == pui::Tone::Err)
-            pui::hint_box("Missing or failed: rerun its producer", pui::Tone::Err, pui::Icon::Error);
+        {
+            const auto maker = v.jobAt.find(project_producer(s, v, unsigned(selected - arts.Begin())));
+            if (maker == v.jobAt.end())
+                pui::hint_box("This file is missing. Put it back in its folder, then refresh the file status.",
+                              pui::Tone::Err, pui::Icon::Error);
+            else
+            {
+                pui::hint_box("This file is missing or was not made. Run its job again to make it.", pui::Tone::Err,
+                              pui::Icon::Error);
+                ImGui::BeginDisabled(busy);
+                if (pui::primary_button("Make it again", pui::Icon::Play, {-1, 0}))
+                    project_ui_action(s, [&] { project_run_job(s, maker->second); });
+                ImGui::EndDisabled();
+            }
+        }
         if (pui::section_header("Send to", -1, true))
         {
             tip("The file and its dependencies are checked first. Conversion starts only when you run it there.");
@@ -3078,7 +3114,7 @@ void project_inspector(State &s, ProjectUi &v, bool busy)
                 }
             }
         }
-        if (pui::section_header("File verification", -1, true))
+        if (pui::section_header("File verification", -1, false))
         {
             pui::push_font_small();
             for (auto key : {"observedSha256", "sha256"})
@@ -3161,7 +3197,7 @@ void project_inspector(State &s, ProjectUi &v, bool busy)
             ImGui::PopID();
         }
         if (v.history.empty())
-            ImGui::TextDisabled("No producer or consumer jobs yet.");
+            ImGui::TextDisabled("No job has made or used this file yet.");
         ImGui::Dummy({0, m.space_s});
         if (pui::section_header("All jobs", int(jobs.Size()), false))
         {
@@ -3219,7 +3255,7 @@ void project_inspector(State &s, ProjectUi &v, bool busy)
         }
         if (a.HasMember("revision") && a["revision"].IsInt())
         {
-            pui::prop_label("Revision");
+            pui::prop_label("Version");
             ImGui::Text("%d", a["revision"].GetInt());
         }
         ImGui::Dummy({0, m.space_s});
@@ -3227,7 +3263,7 @@ void project_inspector(State &s, ProjectUi &v, bool busy)
         if (pui::secondary_button("Refresh file status", pui::Icon::Refresh, {-1, 0}))
             project_ui_action(s, [&] { project_request(s, "refresh"); });
         ImGui::EndDisabled();
-        tip("Recheck SHA-256 hashes, missing files and stale producer dependencies.");
+        tip("Looks for files that changed or are missing, and for results that have to be made again");
     }
 }
 /* ---------------------------------------------------------------- tutorials */
@@ -3488,20 +3524,21 @@ void project_workspace_ui(State &s)
                     v.nodes[size_t(v.selectedNode)].kind == 1)
                     project_run_job(s, v.nodes[size_t(v.selectedNode)].index);
                 else
-                    throw Error("Select a tool node to run");
+                    throw Error("Select a job in the graph first.");
                 break;
             case ProjectRunDownstream:
                 project_run_downstream(s, v);
                 break;
             case ProjectRunStale:
-                if (!v.staleJobs.empty())
-                    ImGui::OpenPopup("Run stale jobs");
+                if (v.staleJobs.empty())
+                    throw Error("No job is out of date.");
+                ImGui::OpenPopup("Run outdated jobs");
                 break;
             case ProjectAccept:
                 if (v.edit)
                     project_request(s, "adopt", {"--artifact", s.projectSelected});
                 else
-                    throw Error("The selected asset has no outside edits to accept");
+                    throw Error("The selected file was not edited outside RUT.");
                 break;
             case ProjectFrame:
                 v.frame = true;
@@ -3516,7 +3553,7 @@ void project_workspace_ui(State &s)
             case ProjectWorkflowRun: {
                 auto &recipe = s.values["workflow/recipe"];
                 if (recipe.empty())
-                    throw Error("Prepare or open a workflow first");
+                    throw Error("Prepare a workflow or open one first.");
                 project_edits_flush(v);
                 project_request(
                     s, "workflow-run",
@@ -3604,11 +3641,11 @@ void project_workspace_ui(State &s)
     {
         const bool job =
             v.selectedNode >= 0 && v.selectedNode < int(v.nodes.size()) && v.nodes[size_t(v.selectedNode)].kind == 1;
-        if (ImGui::MenuItem("Run node", nullptr, false, job && !busy))
+        if (ImGui::MenuItem("Run again", nullptr, false, job && !busy))
             v.request = ProjectRunNode;
-        if (ImGui::MenuItem("Run downstream", "Shift+R", false, v.selectedNode >= 0 && !busy))
+        if (ImGui::MenuItem("Run from here", "Shift+R", false, v.selectedNode >= 0 && !busy))
             v.request = ProjectRunDownstream;
-        if (ImGui::MenuItem("Accept revision", nullptr, false, v.edit && !busy))
+        if (ImGui::MenuItem("Keep this edit", nullptr, false, v.edit && !busy))
             v.request = ProjectAccept;
         ImGui::Separator();
         if (ImGui::MenuItem("Undo", "Ctrl+Z", false, !v.undo.empty()))
@@ -3673,7 +3710,7 @@ void project_workspace_ui(State &s)
         {
             pui::header_gap();
             ImGui::BeginDisabled(busy || v.selectedNode < 0);
-            if (pui::secondary_button("Run downstream", pui::Icon::Play))
+            if (pui::secondary_button("Run from here", pui::Icon::Play))
                 v.request = ProjectRunDownstream;
             ImGui::EndDisabled();
         }
@@ -3684,9 +3721,11 @@ void project_workspace_ui(State &s)
     }
     else
     {
-        tail.primary_label = "Run downstream";
+        tail.primary_label = "Run from here";
         tail.primary_enabled = !busy && v.selectedNode >= 0;
-        tail.primary_tooltip = "Run the selected node and everything after it  Shift+R";
+        tail.primary_tooltip = busy ? "Another job is running" : v.selectedNode < 0
+                                          ? "Select a file or a job in the graph first"
+                                          : "Run the selected node and everything after it  Shift+R";
     }
     const int header = pui::area_header_end(tail);
     pui::pop_font();
@@ -3700,7 +3739,7 @@ void project_workspace_ui(State &s)
     if (header & pui::HeaderPrimaryClicked)
     {
         if (!v.staleJobs.empty())
-            ImGui::OpenPopup("Run stale jobs");
+            ImGui::OpenPopup("Run outdated jobs");
         else
             v.request = ProjectRunDownstream;
     }
@@ -3711,10 +3750,11 @@ void project_workspace_ui(State &s)
         switch_module(s, next);
         return;
     }
-    if (ImGui::BeginPopupModal("Run stale jobs", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+    if (ImGui::BeginPopupModal("Run outdated jobs", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     {
-        ImGui::Text("Run %zu jobs again to rebuild outdated assets?", v.staleJobs.size());
-        ImGui::TextDisabled("Outside edits are kept");
+        ImGui::Text("Run %zu job%s again, because the files %s changed?", v.staleJobs.size(),
+                    v.staleJobs.size() == 1 ? "" : "s", v.staleJobs.size() == 1 ? "it uses" : "they use");
+        ImGui::TextDisabled("Files you edited outside RUT are kept");
         ImGui::Dummy({0, m.space_s});
         if (pui::primary_button("Run", pui::Icon::Play))
         {
@@ -3742,7 +3782,7 @@ void project_workspace_ui(State &s)
         }
         static const char *const buttons[] = {"Import assets", "Import folder", "Open project"};
         switch (pui::empty_state("project-empty", pui::Icon::Project, "Start a project", "Import assets or run a tool",
-                                 buttons, 3, "Drop files to add asset nodes"))
+                                 buttons, 3, "Drop files to add them"))
         {
         case 0:
             v.request = ProjectImport;
@@ -4146,7 +4186,7 @@ bool universal_project_status(bool &openJobs)
         hint("Delete", "Disconnect");
     hint("MMB", "Pan");
     hint("Shift+A", "Add node");
-    hint("Shift+R", "Run downstream");
+    hint("Shift+R", "Run from here");
     if (v.overview && !v.edges.empty())
         hint("Tab", v.grouped ? "Ungroup workflow" : "Group as workflow");
     ImGui::SameLine(w * .54f);

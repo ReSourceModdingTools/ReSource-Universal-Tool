@@ -1,5 +1,5 @@
 {
-  "about": "ReIgnite: closing with a changed effect. Cancel keeps it, Yes writes it, No leaves the file alone",
+  "about": "ReIgnite: closing with a changed effect. Keep editing keeps it, Save writes it, Discard leaves the file alone",
   "size": [1600, 900],
   "steps": [
     {"copy": {"from": "${script}/../../../app/tutorials/examples/reignite", "to": "${out}/w"}},
@@ -11,11 +11,11 @@
     {"type": {"into": {"caption": "Name"}, "text": "kept_fountain", "enter": true}},
     {"wait": 1},
     {"close": true},
-    {"answer": {"button": "Cancel", "title": "ReIgnite"}},
+    {"answer": {"button": "Keep editing", "title": "ReIgnite"}},
     {"wait": 0.5},
     {"expect": {"module": "ReIgnite"}},
     {"close": true},
-    {"answer": {"button": "Yes", "title": "ReIgnite"}},
+    {"answer": {"button": "Save", "title": "ReIgnite"}},
     {"wait": {"closed": true}},
     {"wait": {"file": "${out}/w/tutorial_fountain.json", "contains": "kept_fountain"}},
     {"open": true},
@@ -27,7 +27,7 @@
     {"type": {"into": {"caption": "Name"}, "text": "dropped_fountain", "enter": true}},
     {"wait": 1},
     {"close": true},
-    {"answer": {"button": "No", "title": "ReIgnite"}},
+    {"answer": {"button": "Discard", "title": "ReIgnite"}},
     {"wait": {"closed": true}},
     {"expect": {"file": "${out}/w/tutorial_fountain.json", "contains": "kept_fountain"}}
   ]

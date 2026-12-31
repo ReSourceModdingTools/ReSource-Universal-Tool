@@ -749,7 +749,7 @@ std::string hex_bytes(const Bytes &b, std::size_t offset, std::size_t size)
 }
 void field_tooltip(const ee::FieldSchema &f, const FieldDoc *doc = nullptr)
 {
-    if (!ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+    if (!ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
         return;
     ImGui::BeginTooltip();
     ImGui::PushTextWrapPos(ImGui::GetFontSize() * 26);
@@ -1666,8 +1666,7 @@ bool confirm_close(HWND owner)
     collect_save();
     if (!unsaved() || rsr::ui::tutorial::in_workspace(s.documentPath))
         return true;
-    const int answer = rsr::dialogs::message(owner, L"The effects have unsaved changes. Save them before closing?", L"ReIgnite",
-                                             MB_YESNOCANCEL | MB_ICONQUESTION);
+    const int answer = rsr::dialogs::ask_unsaved(owner, L"The effects have unsaved changes. Save them first?", L"ReIgnite");
     if (answer == IDCANCEL)
         return false;
     if (answer == IDNO)

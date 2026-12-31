@@ -49,9 +49,12 @@ struct Preferences
     // ReSearch asset row thumbnail edge in logical pixels: from the UI kit row thumbnail (44) up to the
     // largest thumbnail render (256), so a thumbnail is never shown larger than it was rendered.
     unsigned asset_thumbnail = 96;
+    unsigned animation_volume = 50; // percent
     std::array<unsigned, 5> column_widths{80, 65, 390, 160, 160}, column_order{0, 1, 2, 3, 4};
-    // The options of the Settings page. Each one has a row in settings_table, which is what saves it.
+    // The options of the Settings page and the view choices of ReSearch. Each one has a row in settings_table, which is what saves it.
     bool full_paths = false, rui_package_copies = false, status_bar = true, details_table = false;
+    bool hide_silent_events = false, asset_info = true, animation_audio = true, animation_simulation = true;
+    bool texture_alpha = true, texture_invert = false, texture_checker = true;
     bool export_raw = false, export_all_mips = true;
     int export_scope = 0, texture_format = 0, model_format = 0;
     bool operator==(const Preferences &) const = default;

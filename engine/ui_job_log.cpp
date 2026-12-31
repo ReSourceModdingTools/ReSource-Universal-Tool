@@ -59,7 +59,7 @@ struct Row // 1 running item
 };
 struct Status
 {
-    std::string id, title, state, step, last, error, trouble;
+    std::string id, tool, title, state, step, last, error, trouble;
     std::uint32_t pid = 0;
     std::uint64_t birth = 0;
     double seconds = 0, updated = 0, remaining = -1, still = 0;
@@ -101,6 +101,7 @@ std::string seen;                  // job whose log was open
 int full_frame = -1;               // frame of the last whole view
 bool copy = false, copied = false;
 std::string clipboard;
+std::map<std::string, std::string> tools, actions; // id, and "id action", to what people call it
 Clock::time_point drawn{};
 bool begun = false;
 
@@ -162,6 +163,30 @@ double number_of(const rapidjson::Value &object, const char *key, double fallbac
     const auto found = object.FindMember(key);
     return found != object.MemberEnd() && found->value.IsNumber() ? found->value.GetDouble() : fallback;
 }
+std::string sentence(std::string text)
+{
+    if (!text.empty() && text[0] >= 'a' && text[0] <= 'z')
+        text[0] = char(text[0] - 32);
+    return text;
+}
+// "studio compile pilot.qc" as "ReMDL: Compile model pilot.qc". A title starts with the id of its tool.
+std::string job_name(const std::string &tool, std::string title)
+{
+    if (title.starts_with(tool) && (title.size() == tool.size() || title[tool.size()] == ' '))
+        title.erase(0, tool.size() + 1);
+    std::scoped_lock lock(mutex);
+    const auto known = tools.find(tool);
+    const std::string by = known == tools.end() ? sentence(tool) : known->second;
+    if (title.empty())
+        return by;
+    const auto end = std::min(title.find(' '), title.size());
+    const auto action = title.substr(0, end);
+    if (const auto found = actions.find(tool + " " + action); found != actions.end())
+        title.replace(0, end, found->second);
+    else if (action.find_first_of("./:\\") == action.npos) // a word, not a file
+        std::replace(title.begin(), title.begin() + std::ptrdiff_t(end), '-', ' ');
+    return by + ": " + sentence(title);
+}
 Status read_status(const std::string &id)
 {
     Status out;
@@ -170,7 +195,11 @@ Status read_status(const std::string &id)
     rapidjson::Document value;
     if (text.empty() || value.Parse(text.data(), text.size()).HasParseError() || !value.IsObject())
         return out;
-    out.title = text_of(value, "title");
+    out.tool = text_of(value, "tool");
+    if (out.tool.empty()) // ids are the time, the tool and the process
+        if (const auto last = id.rfind('-'); last != id.npos && last > 16)
+            out.tool = id.substr(16, last - 16);
+    out.title = job_name(out.tool, text_of(value, "title"));
     out.state = state;
     out.step = text_of(value, "step");
     out.last = text_of(value, "last");
@@ -197,21 +226,21 @@ Status read_status(const std::string &id)
                                               ? ", " + std::to_string((long long)number_of(row, "done")) + " of " +
                                                     std::to_string((long long)number_of(row, "total"))
                                               : std::string()) +
-                                         (state == "slow" ? ", slow but working" : "") + ")",
+                                         (state == "slow" ? ", slower than usual" : "") + ")",
                                      state == "still"});
             }
     if (out.state == "crashed")
-        out.trouble = "The job stopped without an end. " +
-                      (out.last.empty() ? std::string("It wrote no item.") : "It was at " + out.last);
+        out.trouble = "The program closed before the job was finished. " +
+                      (out.last.empty() ? std::string("It had not started on anything yet.") : "It was working on " + out.last + ".");
     else if (const auto rows = value.FindMember("failures");
              rows != value.MemberEnd() && rows->value.IsArray() && !rows->value.Empty())
     {
         const auto &row = rows->value[0]; // the first is the cause, later ones hold it
         if (row.IsObject())
-            out.trouble = text_of(row, "kind") + " " + text_of(row, "name") + " failed. " + text_of(row, "error");
+            out.trouble = sentence(text_of(row, "kind") + " " + text_of(row, "name")) + " failed. " + sentence(text_of(row, "error"));
     }
     else if (out.state == "failed")
-        out.trouble = out.error;
+        out.trouble = out.error.empty() ? "The job failed without a message. The last lines of the log show where." : sentence(out.error);
     return out;
 }
 
@@ -244,6 +273,18 @@ bool item_name(std::string_view text, std::string &kind, std::string &name)
     kind = head;
     name = text.substr(open + 1, close - open - 1);
     return true;
+}
+// The marks of the log file as words of the view.
+std::string_view shown_word(std::string_view word)
+{
+    static constexpr std::pair<std::string_view, std::string_view> words[] = {
+        {"start", "started"}, {"fail", "failed"},  {"warn", "warning"}, {"still", "stuck"},   {"moves", "goes on"},
+        {"lost", "stopped"},  {"run", "runs"},     {"exit", "closed"},   {"worker", "helper"}, {"out", "output"},
+        {"info", "note"}};
+    for (const auto &[mark, shown] : words)
+        if (word == mark)
+            return shown;
+    return word;
 }
 // Adds what a line says about items. New items and workers go to `document` at once, so the caller holds the lock.
 void understand(Document &d, Line &line)
@@ -319,7 +360,7 @@ bool passes(const Document &d, const Line &line, const Query &q)
         if (i < 0)
             return false;
     }
-    return q.search.empty() || holds({line.text, line.length}, q.search);
+    return q.search.empty() || holds({line.text, line.length}, q.search) || holds(shown_word(line.word()), q.search);
 }
 // Takes the next part of the file. True when there was one.
 bool take(const std::shared_ptr<Document> &d, const fs::path &path, const Query &query)
@@ -399,10 +440,8 @@ void list_jobs()
             continue;
         }
         const auto state = read_status(id);
-        const auto last = id.rfind('-');
-        const auto tool = id.substr(16, last > 16 ? last - 16 : 0);
         const auto when = id.substr(0, 4) + "-" + id.substr(4, 2) + "-" + id.substr(6, 2) + " " + id.substr(9, 2) + ":" + id.substr(11, 2);
-        found.push_back({id, when + "  " + (state.title.empty() ? tool : state.title), state.state});
+        found.push_back({id, when + "  " + state.title, state.state});
     }
     std::sort(found.begin(), found.end(), [](const Job &a, const Job &b) { return a.id > b.id; });
     std::scoped_lock lock(mutex);
@@ -557,13 +596,13 @@ std::string facts(const Status &s)
     if (s.total > 0)
         add(std::to_string(s.done) + " of " + std::to_string(s.total));
     if (s.finished > 0)
-        add(std::to_string(s.finished) + " items finished");
+        add(std::to_string(s.finished) + (s.finished == 1 ? " item finished" : " items finished"));
     if (s.failed > 0)
         add(std::to_string(s.failed) + " failed");
     const double passed = s.live() ? std::max(0., unix_now() - s.updated) : 0;
     add((s.live() ? "running for " : "took ") + seconds(s.seconds + passed));
-    if (s.live())
-        add(s.remaining < 0 ? std::string("time left unknown") : "about " + seconds(std::max(0., s.remaining - passed)) + " left");
+    if (s.live() && s.remaining >= 0)
+        add("about " + seconds(std::max(0., s.remaining - passed)) + " left");
     return out;
 }
 struct Place // what 1 view remembers between frames
@@ -595,7 +634,7 @@ void open_file(const std::string &id)
 }
 void pick_job(Place &place, float width, bool raw, const std::string *output, const std::string &id)
 {
-    std::string label = raw ? "Worker output" : id.empty() ? "No job yet" : id;
+    std::string label = raw ? "Text of the running tool" : id.empty() ? "No job yet" : id;
     for (const auto &job : jobs)
         if (!raw && job.id == id)
             label = job.label;
@@ -607,7 +646,7 @@ void pick_job(Place &place, float width, bool raw, const std::string *output, co
         chosen.clear();
         place.output = false;
     }
-    if (output && ImGui::Selectable("Worker output", raw))
+    if (output && ImGui::Selectable("Text of the running tool", raw))
         place.output = true;
     ImGuiListClipper clip;
     clip.Begin(int(jobs.size()));
@@ -632,11 +671,11 @@ void pick_job(Place &place, float width, bool raw, const std::string *output, co
 }
 void pick_item(Place &place, float width, const Document &d)
 {
-    std::string label = "Every item and worker";
+    std::string label = "Everything";
     if (wanted.item >= 0 && std::size_t(wanted.item) < d.items.size())
         label = d.items[std::size_t(wanted.item)].kind + " " + d.items[std::size_t(wanted.item)].name;
     else if (wanted.pid)
-        label = "Process " + std::to_string(wanted.pid);
+        label = "Program " + std::to_string(wanted.pid);
     ImGui::SetNextItemWidth(width);
     if (!ImGui::BeginCombo("##item", label.c_str(), ImGuiComboFlags_HeightLarge))
         return;
@@ -646,18 +685,21 @@ void pick_item(Place &place, float width, const Document &d)
     ImGui::InputTextWithHint("##find", "Find an item", place.find, sizeof place.find);
     std::string find = place.find;
     std::transform(find.begin(), find.end(), find.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-    if (find.empty() && ImGui::Selectable("Every item and worker", wanted.item < 0 && !wanted.pid))
+    if (find.empty() && ImGui::Selectable("Everything", wanted.item < 0 && !wanted.pid))
     {
         wanted.item = -1;
         wanted.pid = 0;
     }
-    if (find.empty())
+    if (find.empty() && d.workers.size() > 1 && ImGui::TreeNode("Programs of this job"))
+    {
         for (const auto pid : d.workers)
-            if (ImGui::Selectable(("Process " + std::to_string(pid)).c_str(), wanted.pid == pid))
+            if (ImGui::Selectable(("Program " + std::to_string(pid)).c_str(), wanted.pid == pid))
             {
                 wanted.pid = pid;
                 wanted.item = -1;
             }
+        ImGui::TreePop();
+    }
     static std::vector<int> rows; // failed ones first, then what runs, then the newest
     rows.clear();
     for (const char state : {'f', 'r', 'd'})
@@ -711,7 +753,7 @@ void lines(Place &place, const Document &d, ImU32 text, ImU32 dim)
     auto *draw = ImGui::GetWindowDrawList();
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     const float left = ImGui::GetWindowPos().x, right = left + ImGui::GetWindowWidth();
-    const float markX = 13 * wide, pidX = markX + 9 * wide, saidX = pidX + 8 * wide;
+    const float markX = 13 * wide, saidX = markX + 9 * wide;
     ImGuiListClipper clip;
     clip.Begin(int(d.shown.size()), high);
     while (clip.Step())
@@ -724,12 +766,10 @@ void lines(Place &place, const Document &d, ImU32 text, ImU32 dim)
                                     with_alpha(mark_color(line.word(), true, text, dim), .16f));
             if (line.mark > 11)
             {
-                char pid[16];
-                std::snprintf(pid, sizeof pid, "%u", line.pid);
+                const auto word = shown_word(line.word());
                 draw->AddText({origin.x, y}, dim, line.text + 11, line.text + line.mark - 1);
-                draw->AddText({origin.x + markX, y}, mark_color(line.word(), line.problem, text, dim), line.text + line.mark,
-                              line.text + line.mark + line.mark_length);
-                draw->AddText({origin.x + pidX, y}, dim, pid);
+                draw->AddText({origin.x + markX, y}, mark_color(line.word(), line.problem, text, dim), word.data(),
+                              word.data() + word.size());
             }
             draw->AddText({origin.x + (line.message ? saidX : 0), y}, line.word() == "out" ? dim : text,
                           line.text + line.message, line.text + line.length);
@@ -806,6 +846,13 @@ bool news()
     over.clear();
     return false;
 }
+void names(std::map<std::string, std::string> of_tools, std::map<std::string, std::string> of_actions)
+{
+    std::scoped_lock lock(mutex);
+    tools = std::move(of_tools);
+    actions = std::move(of_actions);
+    jobs.clear(); // read again with their names
+}
 void select(const std::string &job)
 {
     std::scoped_lock lock(mutex);
@@ -836,7 +883,7 @@ bool strip(const char *id, float height)
     const float y = p.y + (height - ImGui::GetTextLineHeight()) / 2;
     const float x = p.x + 32 * z;
     draw->AddText({x, y}, t.text, say.text);
-    const std::string more = status.trouble.empty() ? facts(status) : status.trouble;
+    const std::string more = status.title + "   " + (status.trouble.empty() ? facts(status) : status.trouble);
     text_fit(draw, {x + ImGui::CalcTextSize(say.text).x + 14 * z, y}, p.x + w - 90 * z,
              status.trouble.empty() ? t.dim : tone_color(Tone::Err), more.c_str());
     draw->AddText({p.x + w - 14 * z - ImGui::CalcTextSize("Show log").x, y}, t.accent, "Show log");
@@ -926,7 +973,7 @@ void draw(const char *id, const std::string *output, const Colors &colors)
         ImGui::SameLine(0, gap);
     int level = wanted.problems;
     static const char *const levels[] = {"All", "Problems"};
-    static const char *const about[] = {"Every line", "Warnings, errors and stuck items"};
+    static const char *const about[] = {"Every line", "Only warnings, errors and stuck items"};
     if (segmented("##level", &level, levels, 2, nullptr, about, 170 * z))
         wanted.problems = level == 1;
     ImGui::SameLine(0, gap);
@@ -952,7 +999,7 @@ void draw(const char *id, const std::string *output, const Colors &colors)
     if (current.empty() || !d)
     {
         ImGui::Dummy({0, 8 * z});
-        ImGui::TextUnformatted("No job has written a log yet.");
+        ImGui::TextUnformatted("No jobs yet. Port, compile, pack or build something and its progress shows here.");
     }
     else
     {
@@ -978,7 +1025,7 @@ void draw(const char *id, const std::string *output, const Colors &colors)
             if (ImGui::InvisibleButton("trouble", {room, tall}))
                 wanted.problems = true;
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s", status.trouble.c_str());
+                ImGui::SetTooltip("%s\nClick to show only the problems", status.trouble.c_str());
             draw->AddRectFilled(p, {p.x + room, p.y + tall}, with_alpha(ink, .18f), 4 * z);
             draw->AddRectFilled(p, {p.x + 4 * z, p.y + tall}, ink, 4 * z);
             draw_icon(draw, stuck ? Icon::Warning : Icon::Error, {p.x + 20 * z, p.y + 6 * z + high / 2}, 16 * z, ink);
@@ -1003,7 +1050,7 @@ void draw(const char *id, const std::string *output, const Colors &colors)
         ImGui::BeginChild("lines", {0, 0}, 0, ImGuiWindowFlags_HorizontalScrollbar);
         ImGui::PopStyleVar();
         if (d->shown.empty())
-            ImGui::TextUnformatted(d->lines.empty() ? "Reading the log" : "No line matches");
+            ImGui::TextUnformatted(d->lines.empty() ? "Reading the log" : "Nothing matches. Clear the search or choose All.");
         else
             lines(place, *d, text, dim);
         ImGui::EndChild();

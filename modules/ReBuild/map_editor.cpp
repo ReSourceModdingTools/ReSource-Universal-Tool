@@ -3899,8 +3899,7 @@ bool map_editor_confirm_close(HWND owner)
         return after_save();
     if (!s.editor.dirty() && !s.unsaved_import)
         return true;
-    const int answer = rsr::dialogs::message(owner, L"The map has unsaved changes. Save them before closing?", L"ReBuild",
-                                             MB_YESNOCANCEL | MB_ICONQUESTION);
+    const int answer = rsr::dialogs::ask_unsaved(owner, L"The map has unsaved changes. Save them first?", L"ReBuild");
     if (answer == IDNO)
         return true;
     return answer == IDYES && save(s, false) && after_save();

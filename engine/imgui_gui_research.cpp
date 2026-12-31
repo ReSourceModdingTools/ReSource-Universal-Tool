@@ -1007,7 +1007,7 @@ AlphaConfig::Document read_view_config(std::span<const Package> packages, const 
         rapidjson::Document json;
         json.Parse(preview.text.data(), preview.text.size());
         if (json.HasParseError() || !json.IsObject() || !json.HasMember("data"))
-            throw Error("Weapon definition is unreadable");
+            throw Error("This weapon file could not be read.");
         AlphaConfig::Document d;
         d.name = preview.name.empty() ? asset.name : preview.name;
         view_config_tree(json["data"], {}, d);
@@ -1018,7 +1018,7 @@ AlphaConfig::Document read_view_config(std::span<const Package> packages, const 
     {
         auto out = export_vpk(p, asset, false);
         if (out.files.empty())
-            throw Error("Config file is empty");
+            throw Error("This weapon file is empty.");
         bytes = std::move(out.files.front().bytes);
     }
     else
@@ -1058,7 +1058,7 @@ AlphaConfig::Fetch view_config_catalog_fetch(const ViewConfigCatalog &c, std::si
             c.entries.size(), [&](std::size_t i) { return c.entries[i].name; }, package, base,
             [&](std::size_t i) { return c.entries[i].package; });
         if (!found)
-            throw Error("Missing #base config: " + base);
+            throw Error("This file is based on " + base + ", which was not found. Open the package or folder that has it.");
         return c.entries[*found].document;
     };
 }
@@ -1307,7 +1307,7 @@ void select_rpak_view_config(App &a, ViewConfigState &v, Ref ref)
                 [&](std::size_t i) { return data->packages[v.rpak[i].package].assets[v.rpak[i].asset].name; },
                 package, base, [&](std::size_t i) { return v.rpak[i].package; });
             if (!found)
-                throw Error("Missing #base config in the loaded RPAKs: " + base);
+                throw Error("This file is based on " + base + ", which is in no open package. Open its package.");
             const auto baseRef = v.rpak[*found];
             const auto &bp = data->packages[baseRef.package];
             return read_view_config(data->packages, bp, bp.assets[baseRef.asset]);
@@ -1458,16 +1458,11 @@ void view_config_source(App &a)
     {
         if (ImGui::SmallButton("Open file..."))
         {
-            std::array<wchar_t, 32768> file{};
-            OPENFILENAMEW dialog{sizeof(dialog)};
-            dialog.hwndOwner = a.window;
-            dialog.lpstrFilter = L"Weapon config (*.txt)\0*.txt\0All files\0*.*\0\0";
-            dialog.lpstrFile = file.data();
-            dialog.nMaxFile = DWORD(file.size());
-            dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-            if (rsr::dialogs::open_file(&dialog))
+            if (const auto file = rsr::dialogs::choose_one(
+                    {.types = L"Weapon config (*.txt)\0*.txt\0All files\0*.*\0", .owner = a.window});
+                !file.empty())
             {
-                v.loose = file.data();
+                v.loose = file;
                 v.selection = path_text(v.loose);
                 try
                 {
@@ -1729,7 +1724,7 @@ void research_header(App &a)
             preview_descriptor_dialog(a, false);
         if (ImGui::MenuItem("Save preview settings...", nullptr, false, bool(a.view->model) && !a.busy))
             preview_descriptor_dialog(a, true);
-        if (ImGui::MenuItem("Animation preview builder..."))
+        if (ImGui::MenuItem("Preview creator..."))
             a.builder.open = true;
         if (ImGui::MenuItem("Blender panel", nullptr, false, a.view && a.view->model))
             open_blender_panel(a);
@@ -1789,11 +1784,11 @@ void research_header(App &a)
     {
         ui::header_gap();
         char label[48];
-        std::snprintf(label, sizeof(label), "%zu pending changes", a.view->document->change_count());
+        std::snprintf(label, sizeof(label), "%zu unsaved", a.view->document->change_count());
         if (narrow)
             std::snprintf(label, sizeof(label), "%zu", a.view->document->change_count());
         const bool pendingHit = ui::chip(label, a.view->document->has_invalid_drafts() ? ui::Tone::Err : ui::Tone::Warn,
-                                         true, "Save, overwrite or review the patch drafts");
+                                         true, "Values you changed. Click to save or overwrite.");
         RSR_TUT_CONTROL("research.pending");
         if (pendingHit)
             ImGui::OpenPopup("pending-changes");
@@ -1801,14 +1796,14 @@ void research_header(App &a)
     if (ImGui::BeginPopup("pending-changes"))
     {
         if (a.view->document && a.view->document->has_invalid_drafts())
-            ImGui::TextColored(color(0xf18f9a), "Invalid draft: correct the value before saving.");
+            ImGui::TextColored(color(0xf18f9a), "A value is not valid. Correct it in Asset info first.");
         patch_save_button(a, "header");
         ImGui::SameLine();
         ImGui::BeginDisabled(a.busy || !patch_save_state(a).changes);
         if (ui::secondary_button("Overwrite original"))
             save(a, PackageSave::overwrite);
         ImGui::EndDisabled();
-        ImGui::TextDisabled("Reset single drafts in Asset info.");
+        ImGui::TextDisabled("Asset info lists the changes and can reset each one.");
         ImGui::EndPopup();
     }
     if (a.scene_ready && ImGui::GetContentRegionAvail().x > (a.selected.size() > 1 ? 300 : 218) * m.scale)
@@ -1835,7 +1830,7 @@ void research_header(App &a)
         ImGui::Checkbox("Export files unconverted", &a.raw);
         RSR_TUT_BOOL("research.export_raw", &a.raw);
         hint("Saves the game's own files instead of ones other programs can open.");
-        ImGui::TextDisabled("Formats live in Preferences, Export.");
+        ImGui::TextDisabled("The file formats are in Settings, Export.");
         ImGui::EndPopup();
     }
     ui::HeaderTail tail;
@@ -2036,12 +2031,12 @@ void play_sequence(App &a, const SequenceItem &item)
         return;
     auto load = item.variants;
     auto ref = item.ref;
-    work(a, "animation " + item.name, [load, ref](Result &r) {
+    work(a, "play " + item.name, [load, ref](Result &r) {
         r.kind = Result::animation;
         r.sequence = ref;
         r.variants = load(true);
         if (r.variants.empty())
-            throw Error("Animation is unavailable");
+            throw Error("This animation cannot be played.");
         r.clip = r.variants.front();
     });
 }
@@ -2631,7 +2626,7 @@ void info_actions(App &a, Ref ref)
             else
                 a.blender_export_row = a.active;
         }
-        if (ImGui::MenuItem("Open preview creator window"))
+        if (ImGui::MenuItem("Open preview creator"))
             a.builder.open = true;
         if (ImGui::MenuItem("Copy GUID"))
             ImGui::SetClipboardText(hex64(asset.guid).c_str());
@@ -2644,7 +2639,7 @@ void info_actions(App &a, Ref ref)
             const auto &package = a.data->packages[efct->package];
             universal_edit_efct(path_text(package.path, false), hex64(package.assets[efct->asset].guid));
         }
-        hint("Open this effect in ReIgnite with the loaded packages (materials, children).");
+        hint("Edit this effect in ReIgnite, with its materials and child effects.");
     }
     if (const auto rui = selected_rui(a))
     {
@@ -2813,7 +2808,7 @@ void research_palette(App &a)
     add(
         "preview-settings", "Open preview settings", "descriptor load", ui::Icon::Folder,
         [app] { preview_descriptor_dialog(*app, false); }, [app] { return !app->busy; });
-    add("builder", "Animation preview builder", "sequence builder", ui::Icon::Sequence,
+    add("builder", "Preview creator", "animation preview builder sequence builder", ui::Icon::Sequence,
         [app] { app->builder.open = true; });
 }
 } // igui

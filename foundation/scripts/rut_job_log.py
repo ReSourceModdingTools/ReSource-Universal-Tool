@@ -1016,7 +1016,7 @@ def read(path, gone=False):
             where = '; '.join(f'{r["kind"]} "{r["name"]}" in process {r["pid"]}' for r in reversed(running)) or f'step "{state.step}"'
             stopped = (path / CANCELLED).is_file()
             value.update(state='cancelled' if stopped else 'crashed',
-                         error=None if stopped else f'the process of the job ended without a result, at work on {where}',
+                         error=None if stopped else f'The program closed before the job was finished. It was working on {where}',
                          failures=state.failed, failed=len(state.failed), step=state.step, done=state.done, total=state.total)
         else:
             value['silent_seconds'] = round(max(0.0, time.time() - value['updated_unix']), 1)

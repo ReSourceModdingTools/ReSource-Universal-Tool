@@ -1391,10 +1391,10 @@ void info_panel(App &a)
                 scene_effect_controls(a.scene);
             else if (!a.view->error.empty())
                 ImGui::TextWrapped("%s", a.view->error.c_str());
-            if (ImGui::CollapsingHeader("Child hierarchy", ImGuiTreeNodeFlags_DefaultOpen))
+            if (ImGui::CollapsingHeader("Child effects", ImGuiTreeNodeFlags_DefaultOpen))
                 effect_hierarchy(*a.view->effect_definition);
         }
-        if (a.view && a.view->document && ui::section_header("Patch drafts", int(a.view->document->change_count())))
+        if (a.view && a.view->document && ui::section_header("Changed values", int(a.view->document->change_count())))
         {
             // Reset once after the loop so 1 click reloads the preview once.
             const auto document = a.view->document;
@@ -1406,7 +1406,7 @@ void info_panel(App &a)
                 if (!draft.valid)
                     ImGui::TextWrapped("%s", draft.error.c_str());
                 ImGui::BeginDisabled(a.busy); // a save reads the drafts
-                if (ImGui::SmallButton("Reset draft"))
+                if (ImGui::SmallButton("Reset"))
                     reset = draft.field;
                 RSR_TUT_CONTROL("research.reset_draft");
                 ImGui::EndDisabled();

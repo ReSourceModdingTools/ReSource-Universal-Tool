@@ -1719,7 +1719,7 @@ bool confirm_close(HWND owner)
         return true;
     const auto text = std::to_wstring(dirty) + (dirty == 1 ? L" script file has unsaved changes. Save it?"
                                                         : L" script files have unsaved changes. Save them?");
-    const int answer = rsr::dialogs::message(owner, text.c_str(), L"ReWire", MB_YESNOCANCEL | MB_ICONQUESTION);
+    const int answer = rsr::dialogs::ask_unsaved(owner, text.c_str(), L"ReWire");
     if (answer == IDNO || (answer == IDYES && save_all(u)))
         return true;
     state().page = ReWirePage;

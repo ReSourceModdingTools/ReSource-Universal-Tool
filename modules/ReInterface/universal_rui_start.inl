@@ -458,6 +458,111 @@ inline std::string page_state(const std::string &page, const std::vector<fs::pat
     return sha256_hex({reinterpret_cast<const std::uint8_t *>(state.data()), state.size()});
 }
 
+/* The language text the pictures show: the loose files and VPKs that hold it for the installs of these packages.
+   formats/localization/language_sources.py found them and remembers them with the times of the folders it looked in, so
+   only a folder that changed since is looked into again. What it finds there is told apart by content, as it does. */
+inline std::string language_state(const std::vector<fs::path> &packages)
+{
+    J format;
+    format.Parse(read(root() / "formats" / "profiles" / "formats" / "localization.json").c_str());
+    const auto *sources = format.IsObject() ? field(format, "sources") : nullptr;
+    const auto *discovery = format.IsObject() ? field(format, "discovery") : nullptr;
+    const auto *keys = format.IsObject() ? field(format, "keyvalues") : nullptr;
+    const auto *suffixes = sources ? field(*sources, "text_suffixes") : nullptr;
+    const auto *headBytes = discovery ? field(*discovery, "head_bytes") : nullptr;
+    if (!keys || !suffixes || !suffixes->IsArray() || !headBytes || !headBytes->IsUint())
+        throw Error("formats/profiles/formats/localization.json does not say how language files are found");
+    std::set<std::string> rows;
+    std::set<fs::path> seen; // files with a row, and folders looked into
+    std::error_code error;
+    const auto add = [&](const fs::path &file) {
+        std::error_code gone;
+        const auto size = fs::file_size(file, gone);
+        if (const auto time = fs::last_write_time(file, gone); !gone)
+            rows.insert(path_text(file, false) + '\t' + std::to_string(size) + '\t' +
+                        std::to_string(time.time_since_epoch().count()));
+    };
+    const auto holds_text = [&](const fs::path &file) {
+        const auto suffix = lower(path_text(file.extension(), false));
+        if (std::none_of(suffixes->Begin(), suffixes->End(),
+                         [&](const V &known) { return known.IsString() && suffix == known.GetString(); }))
+            return false;
+        std::string head(headBytes->GetUint(), '\0');
+        std::ifstream input(file, std::ios::binary);
+        input.read(head.data(), std::streamsize(head.size()));
+        head.resize(std::size_t(input.gcount()));
+        std::erase(head, '\0'); // UTF-16
+        head = lower(head);
+        return head.find('"' + lower(str(*keys, "tokens_block")) + '"') != std::string::npos ||
+               head.find('"' + lower(str(*keys, "language_key")) + '"') != std::string::npos;
+    };
+    for (fs::directory_iterator at(root() / path_utf8(str(*discovery, "cache_folder")), error), end;
+         !error && at != end; at.increment(error))
+    {
+        if (!path_text(at->path().filename(), false).starts_with("index-"))
+            continue;
+        J index;
+        index.Parse(read(at->path()).c_str());
+        const auto *folders = index.IsObject() ? field(index, "folders") : nullptr;
+        if (!folders || !folders->IsObject() || folders->ObjectEmpty())
+            continue;
+        // The first folder is the one the others are in.
+        const auto top = lower(path_text(path_utf8(folders->MemberBegin()->name.GetString()), false)) + '\\';
+        if (std::none_of(packages.begin(), packages.end(),
+                         [&](const fs::path &package) {
+                             auto name = lower(path_text(fs::path(package).make_preferred(), false));
+                             std::replace(name.begin(), name.end(), '/', '\\');
+                             return name.starts_with(top);
+                         }))
+            continue;
+        if (const auto *text = field(index, "text"); text && text->IsObject())
+            for (auto file = text->MemberBegin(); file != text->MemberEnd(); ++file)
+                if (const auto path = path_utf8(file->name.GetString()); seen.insert(path).second)
+                    add(path);
+        if (const auto *vpk = field(index, "vpk"); vpk && vpk->IsArray())
+            for (const auto &file : vpk->GetArray())
+                if (const auto path = path_utf8(file.GetString()); seen.insert(path).second)
+                    add(path);
+        std::vector<fs::path> changed;
+        for (auto folder = folders->MemberBegin(); folder != folders->MemberEnd(); ++folder)
+        {
+            const auto path = path_utf8(folder->name.GetString());
+            std::error_code gone;
+            const auto time = fs::last_write_time(path, gone);
+            // Python counts nanoseconds from 1970, Windows 100 nanoseconds from 1601.
+            if (!gone && (!folder->value.IsInt64() ||
+                          (time.time_since_epoch().count() - 116444736000000000LL) * 100 != folder->value.GetInt64()))
+                changed.push_back(path);
+        }
+        while (!changed.empty())
+        {
+            const auto folder = std::move(changed.back());
+            changed.pop_back();
+            if (!seen.insert(folder).second)
+                continue;
+            std::error_code gone;
+            for (fs::directory_iterator in(folder, gone), last; !gone && in != last; in.increment(gone))
+            {
+                std::error_code unread;
+                if (in->is_directory(unread) && !in->is_symlink(unread))
+                {
+                    if (!folders->HasMember(path_text(in->path(), false).c_str())) // a folder made since
+                        changed.push_back(in->path());
+                }
+                else if (!seen.contains(in->path()) && holds_text(in->path()))
+                {
+                    seen.insert(in->path());
+                    add(in->path());
+                }
+            }
+        }
+    }
+    std::string state;
+    for (const auto &row : rows)
+        state += row + '\n';
+    return sha256_hex({reinterpret_cast<const std::uint8_t *>(state.data()), state.size()});
+}
+
 inline Opened open_page()
 {
     Opened out;
@@ -472,8 +577,11 @@ inline Opened open_page()
         return out;
     J kept;
     kept.Parse(read(out.folder / "page.json").c_str());
-    if (kept.HasParseError() || !kept.IsObject())
-        return out; // read again and replaced
+    if (kept.HasParseError() || !kept.IsObject() || str(kept, "language_text") != language_state(out.packages))
+    {
+        fs::remove_all(out.folder, error); // read again; its pictures may show another text
+        return out;
+    }
     for (const auto &name : out.names)
     {
         const auto *place = field(kept, name.c_str());
@@ -920,7 +1028,8 @@ class Pictures
         }
         tell = false;
         keeping = std::async(std::launch::async,
-                             [folder = opened->folder, text = json(page), files = std::exchange(unwritten, {})] {
+                             [folder = opened->folder, packages = opened->packages, page = std::move(page),
+                              files = std::exchange(unwritten, {})]() mutable {
                                  // Without a kept picture the next start reads the RUI again; nothing else is lost.
                                  try
                                  {
@@ -933,6 +1042,11 @@ class Pictures
                                              older.push_back(at->path());
                                      for (const auto &path : older)
                                          fs::remove_all(path, error);
+                                     // The first start finds the language files while it reads the RUIs.
+                                     page.AddMember("language_text",
+                                                    V(language_state(packages).c_str(), page.GetAllocator()),
+                                                    page.GetAllocator());
+                                     const auto text = json(page);
                                      for (const auto &file : files)
                                          replace_file(folder / path_utf8(file.name),
                                                       atlas_dds(file.width, file.height, file.texels, false));

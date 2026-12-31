@@ -38,8 +38,8 @@ double port_clock()
 }
 std::string port_step_label(const std::string &stage)
 {
-    static const std::map<std::string, std::string> labels{{"inspect", "Inspect"},
-                                                           {"dependencies", "Find dependencies"},
+    static const std::map<std::string, std::string> labels{{"inspect", "Check the files"},
+                                                           {"dependencies", "Find the files they use"},
                                                            {"convert", "Convert"},
                                                            {"pack", "Pack RPAK"},
                                                            {"check", "Read back and check"}};

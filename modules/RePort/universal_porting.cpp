@@ -9,6 +9,7 @@
 #include "formats/material_texture_slots.hpp"
 #include "formats/rpak_chain.hpp"
 #include "formats/tf2_model_preview.hpp"
+#include "foundation/background.hpp"
 #include "foundation/dialogs.hpp"
 #include "foundation/map_parallel.hpp"
 #include "foundation/runtime_settings.hpp"

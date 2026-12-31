@@ -692,7 +692,10 @@ bool add_row(Pen &pen, const std::string &name, const std::string &kind, const s
     text(fine, {p.x, y}, 20 * s, col("small"), kind);
     bool hit = false;
     if (isButton)
+    {
         hit = button("##act", label, {p.x + pen.w - rightW, p.y + 10 * s}, quiet(), enabled);
+        why_off(enabled);
+    }
     else if (!label.empty())
         text(fine, {p.x + pen.w - rightW, p.y + 10 * s}, 36 * s, col("small"), label);
     y = std::max(y + 22 * s, p.y + 50 * s);
@@ -821,7 +824,8 @@ void add_list(Ui &u, State &s_, Pen &pen)
     RSR_TUT_TARGET("redeploy.install");
     tip(txt("installTip").c_str());
     if (wide_button("##add-plugin", txt("addPlugin"), {pen.p.x + half + 12 * s, pen.p.y}, half, quiet(), p.hasList && !locked(u)))
-        replug::install(p, s_);
+        for (auto &file : PackingOriginal::pick(false, false, true, L"*.dll;*.zip"))
+            s_.dropped[ReDeployPage].push_back(std::move(file)); // installed like dropped files
     RSR_TUT_TARGET("replug.install");
     pen.p.y += 46 * s;
     pen.line(fine, 21 * s, faint, txt("installHint"));

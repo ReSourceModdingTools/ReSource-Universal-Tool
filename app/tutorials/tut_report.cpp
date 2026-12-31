@@ -140,7 +140,7 @@ RSR_TUTORIAL_LESSON("report.practice_ready", "Set up the practice port")
 {
     t.step("Set up the practice port",
            "The port needs a package name and an output folder. This lesson uses the name tutorial_port and the "
-           "practice output folder, and leaves Pack RPAK off.")
+           "practice output folder, and turns Pack RPAK off.")
         .need("report.tile_ready", "This step needs the practice picture in the queue.")
         .open("report.show", "packages/output")
         .target("report.output.folder")
@@ -346,8 +346,8 @@ RSR_TUTORIAL("report.queue", "report", "Build and tidy a queue", "Add a folder, 
 {
     t.examples("report");
     t.step("Add a whole folder",
-           "When the queue is empty, the page says \"Port assets to Apex Legends S3\". Its buttons \"Add files\", "
-           "\"Add folder\" and \"ReSearch request\" do the same as the \"Add\" menu. When you add a folder, RePort "
+           "When the queue is empty, the middle of the page has the buttons \"Add files\", "
+           "\"Add folder\" and \"Assets saved by ReSearch\". They do the same as the \"Add\" menu. When you add a folder, RePort "
            "also looks in every folder inside it. Your own queue is put aside and comes back when the tutorial ends.")
         .need("report.idle", "RePort is still working on a job. Wait until it is finished.")
         .open("report.show", "packages/asset")
@@ -438,12 +438,12 @@ RSR_TUTORIAL("report.queue", "report", "Build and tidy a queue", "Add a folder, 
         .press("kit.header_menu.Select")
         .press("report.menu.select_all");
     folder_step(t, "Check again after a change",
-                "If you edit or replace a file, use \"Reinspect\" to make RePort read every file again. \"Clear\" in "
-                "the same menu empties the queue.")
+                "If you edit or replace a file, use \"Check again\" to make RePort read every file again. \"Clear\" in "
+                "the same menu empties the queue, and \"Bring back removed assets\" undoes the last removal.")
         .open("report.show", "packages/asset")
         .target("kit.header_menu.Queue")
         .focus("report.panel.queue")
-        .action("Click Queue, then Reinspect.")
+        .action("Click Queue, then Check again.")
         .missing("Queue is at the top of the page, next to Add.")
         .on_state("report.inspected")
         .press("kit.header_menu.Queue")
@@ -456,8 +456,8 @@ RSR_TUTORIAL("report.dependencies", "report", "Fix missing dependencies", "Find 
     t.examples("report_models");
     missing_step(t, "What a dependency is",
                  "A dependency is something an asset needs in order to work. If RePort cannot find a material that a "
-                 "model uses, the model could look wrong or fail to load in the game. RePort stops you before that "
-                 "happens.")
+                 "model uses, the model could look wrong or fail to load in the game. RePort leaves that asset "
+                 "out and still ports the others.")
         .open("report.show", "packages/deps")
         .target("report.panel.lower")
         .missing("DEPENDENCIES is below the preview.");
@@ -487,7 +487,7 @@ RSR_TUTORIAL("report.dependencies", "report", "Fix missing dependencies", "Find 
         .missing("Both buttons are on the Asset tab on the right while an asset with a missing part is "
            "selected.");
     missing_step(t, "The same in the menu",
-           "\"Locate missing files...\" and \"Locate dependency folder...\" in the \"Queue\" menu do the same. The L "
+           "\"Locate missing files...\" and \"Locate a folder of missing files...\" in the \"Queue\" menu do the same. The L "
            "key is a shortcut for the first one.")
         .open("report.show", "packages/deps")
         .target("kit.header_menu.Queue")
@@ -501,12 +501,12 @@ RSR_TUTORIAL("report.dependencies", "report", "Fix missing dependencies", "Find 
         .focus("report.panel.lower")
         .missing("The list is at the bottom of the area below the preview. Scroll down in that area to see it.");
     missing_step(t, "Give up on an asset",
-                 "If you do not have a missing part, remove the asset that needs it. \"Remove missing\" removes every "
+                 "If you do not have a missing part, remove the asset that needs it. \"Remove assets with missing files\" removes every "
                  "asset with a missing part at once. No file is deleted.")
         .open("report.show", "packages/deps")
         .target("kit.header_menu.Queue")
         .focus("report.panel.queue")
-        .action("Click Queue, then Remove missing.")
+        .action("Click Queue, then Remove assets with missing files.")
         .missing("Queue is at the top of the page, next to Add.")
         .on_state("report.missing_removed")
         .press("kit.header_menu.Queue")
@@ -525,8 +525,8 @@ RSR_TUTORIAL("report.dependencies", "report", "Fix missing dependencies", "Find 
         .on_state("report.missing_fixed")
         .request("report.queue", "complete");
     t.step("When a part is missing during a port",
-           "A port can also stop because a part turns out to be missing while it runs. The Asset tab then shows "
-           "\"RUNTIME DEPENDENCY ERRORS\" with the places RePort searched. \"Remove assets with missing dependencies\" "
+           "A part can also turn out to be missing while a port runs. The Asset tab then shows "
+           "\"THE LAST PORT MISSED FILES\" with the places RePort looked in. \"Remove assets with missing files\" "
            "takes those assets out of the queue. This only happens with real game assets, so it is only explained here.")
         .open("report.show", "packages/asset")
         .target("report.panel.props")
@@ -555,7 +555,7 @@ RSR_TUTORIAL("report.settings", "report", "Choose how things are converted", "Wh
         .missing("The tabs are along the edge of the right side.")
         .on_state("report.tab_settings")
         .press("kit.proptab.report-props.Port settings");
-    tile_step(t, "Target", "This is the game version you port to. \"Apex Season 3 RPAK v8\" is currently the only choice.")
+    tile_step(t, "Target", "This is the game version you port to. \"Apex Season 3\" is currently the only choice.")
         .open("report.show", "packages/settings")
         .target("report.settings.target")
         .focus("report.panel.props")
@@ -580,36 +580,36 @@ RSR_TUTORIAL("report.settings", "report", "Choose how things are converted", "Wh
         .missing("Materials is on the Port settings tab on the right.")
         .on_state("report.policy_compatible")
         .press("kit.segment.policy.Compatible");
-    tile_step(t, "Physics: Omit or Preserve",
-              "Physics is the invisible shape that players and bullets hit. \"Omit\" makes a visual-only port, so you "
-              "can see the model but it has no collision. \"Preserve\" keeps the collision if RePort can prove that it "
+    tile_step(t, "Physics: Leave out or Keep",
+              "Physics is the invisible shape that players and bullets hit. \"Leave out\" makes a visual-only port, so you "
+              "can see the model but it has no collision. \"Keep\" keeps the collision if RePort can prove that it "
               "is compatible. If it cannot, the model is refused.")
         .open("report.show", "packages/settings")
         .target("report.settings.physics")
         .focus("report.panel.props")
         .missing("Physics is on the Port settings tab on the right.");
-    tile_step(t, "Deduplicate",
-              "Many models share the same pictures. With \"Deduplicate\" on, shared parts are converted once instead "
+    tile_step(t, "Share files",
+              "Many models share the same pictures. With \"Share files\" on, shared parts are converted once instead "
               "of many times, which saves time and space. Leave it on.")
         .open("report.show", "packages/settings")
         .target("report.settings.deduplicate")
         .focus("report.panel.props")
-        .missing("Deduplicate is on the Port settings tab on the right.");
+        .missing("Share files is on the Port settings tab on the right.");
     tile_step(t, "More options",
               "Models keep their camos. \"Camo list\" is the list of the camouflage patterns. Leave it empty to let "
               "RePort find it in your source packages. In the game the camos need the RePaintCompanion plugin, which "
-              "comes with RUT. \"Verbose logs\" writes more detail to the log, which is useful when you ask someone "
+              "comes with RUT. \"Detailed log\" writes more detail to the log, which is useful when you ask someone "
               "for help.")
         .open("report.show", "packages/settings")
         .target("report.settings.more")
         .focus("report.panel.props")
         .action("Click More options to open them.")
-        .missing("More options is below Deduplicate on the Port settings tab.")
+        .missing("More options is below Share files on the Port settings tab.")
         .on_state("report.more_open")
         .request("report.show", "packages/more");
     tile_step(t, "Settings are remembered",
               "The settings decide what can be ported, so RePort checks the queue again after each change. Only "
-              "\"Verbose logs\" does not need a new check.")
+              "\"Detailed log\" does not need a new check.")
         .open("report.show", "packages/settings")
         .target("report.panel.list")
         .focus("report.panel.props")
@@ -668,8 +668,8 @@ RSR_TUTORIAL("report.first_port", "report", "Port your first asset", "Convert 1 
         .on_state("report.name_set")
         .type("report.output.name", "tutorial_port");
     tile_step(t, "Choose a folder",
-              "\"Folder\" is where the finished files are written. Use an empty folder of your own, never the game "
-              "folder. This lesson uses the practice output folder.")
+              "\"Folder\" is where the finished files are written. Each port gets a new folder in there. If it is empty, "
+              "RUT uses the folder shown in grey. This lesson uses the practice output folder.")
         .open("report.show", "packages/output")
         .target("report.output.folder")
         .focus("report.panel.props")
@@ -679,9 +679,9 @@ RSR_TUTORIAL("report.first_port", "report", "Port your first asset", "Convert 1 
         .on_state("report.output_set")
         .request("report.set", "output");
     tile_step(t, "Pack RPAK",
-              "The game loads RPAK files, not loose pictures. With \"Pack RPAK\" on, RePort also builds the RPAK with "
-              "a tool called RePackage. With it off, you get loose converted files, which you can pack later in the "
-              "RePackage module. This lesson leaves it off, so it needs no extra tool.")
+              "The game loads RPAK files, not loose pictures. \"Pack RPAK\" is on at first, so RePort also builds the "
+              "RPAK. With it off, you get loose converted files, which you can pack later in the "
+              "RePackage module. This lesson turns it off, because a loose picture is easier to look at.")
         .open("report.show", "packages/output")
         .target("report.output.pack")
         .focus("report.panel.props")
@@ -689,24 +689,9 @@ RSR_TUTORIAL("report.first_port", "report", "Port your first asset", "Convert 1 
         .missing("Pack RPAK is on the Output tab on the right.")
         .on_state("report.pack_off")
         .request("report.set", "pack/off");
-    tile_step(t, "Tool paths",
-           "\"Tool paths\" tells RUT where to find RePackage, which builds RPAK files. "
-           "RUT brings its own, so a path is only needed to use another one. If RUT says \"RePackage not found\", set the path here, or click \"Open Preferences\" to set it "
-           "there.")
-        .open("report.show", "packages/output")
-        .target("report.output.tools")
-        .focus("report.panel.props")
-        .missing("Tool paths is on the Output tab on the right, below Pack RPAK.");
-    tile_step(t, "Save the paths",
-           "\"Save tool paths\" inside \"Tool paths\" stores the paths for next time and checks the "
-           "queue again. It changes your RUT settings, so this tutorial does not press it.")
-        .open("report.show", "packages/output")
-        .target("report.output.tools")
-        .focus("report.panel.props")
-        .missing("Tool paths is on the Output tab on the right, below Pack RPAK.");
     t.step("Read the button",
-           "The button now says \"Port 1 asset\". It is no longer grey, because the row is ready and the output is "
-           "set.")
+           "The button now says \"Port 1 asset\". It is no longer grey, because the row is ready and the package has "
+           "a name.")
         .need("report.practice_ready", "This step needs the practice picture with its name and output folder set.")
         .open("report.show", "packages/output")
         .target("kit.header.primary")
@@ -724,8 +709,8 @@ RSR_TUTORIAL("report.first_port", "report", "Port your first asset", "Convert 1 
         .on_state("report.port_done");
     t.step("Look at the result",
            "The row now says \"Converted\". The new picture is in the assets folder inside the practice output folder. "
-           "The \"History\" tab says \"Run completed\". If it says \"Run failed\", open the log and read the last "
-           "lines.")
+           "The \"History\" tab shows the run, and \"Open the ported files\" opens its folder. If the run failed, open the log "
+           "and read the last lines.")
         .open("report.show", "packages/output")
         .target("kit.proptab.report-props.History")
         .focus("report.panel.list")
@@ -767,12 +752,12 @@ RSR_TUTORIAL("report.results", "report", "Read results and errors", "Use History
         .target("report.panel.log")
         .focus("report.panel.lower")
         .missing("The log is below the preview.");
-    tile_step(t, "Ask for more detail", "With \"Verbose\" on, the next run writes more detail to the log.")
+    tile_step(t, "Ask for more detail", "With \"Detailed log\" on, the next run writes more detail to the log.")
         .open("report.show", "packages/log")
         .target("report.log.verbose")
         .focus("report.panel.lower")
-        .action("Turn on Verbose.")
-        .missing("Verbose is next to the LOG title, below the preview.")
+        .action("Turn on Detailed log.")
+        .missing("Detailed log is next to the LOG title, below the preview.")
         .on_state("report.verbose_on")
         .request("report.set", "verbose/on");
     tile_step(t, "Save or clear",
@@ -842,16 +827,16 @@ RSR_TUTORIAL("report.sources", "report", "Search game packages and use ReSearch"
         .missing("The list is on the Sources tab, under SOURCE PACKAGES.")
         .on_state("report.source_removed")
         .request("report.set", "source/remove");
-    tile_step(t, "Use a ReSearch request",
+    tile_step(t, "Use assets saved by ReSearch",
               "\"RESEARCH\" refers to ReSearch, the RUT module that looks inside game packages. An asset you send from "
-              "ReSearch to RePort arrives in this queue by itself. \"Inspect ReSearch request...\" opens a request "
-              "file that was saved earlier.")
+              "ReSearch to RePort arrives in this queue by itself. \"Add assets saved by ReSearch...\" opens a "
+              "file that ReSearch saved earlier.")
         .open("report.show", "packages/sources")
-        .target("kit.button.Inspect ReSearch request...")
+        .target("kit.button.Add assets saved by ReSearch...")
         .focus("report.panel.props")
         .missing("The button is at the bottom of the Sources tab.");
-    tile_step(t, "Add a request from the menu",
-              "The same command is in the \"Add\" menu, where it is called \"ReSearch request...\".")
+    tile_step(t, "The same in the menu",
+              "The same command is in the \"Add\" menu, where it is called \"Assets saved by ReSearch...\".")
         .open("report.show", "packages/sources")
         .target("kit.header_menu.Add")
         .missing("Add is at the top of the page, next to the lanes.");
@@ -901,12 +886,12 @@ RSR_TUTORIAL("report.material", "report", "Materials lane: convert 1 material", 
         .wait_state("report.materials.idle")
         .request("report.materials", "inspect");
     material_step(t, "What the check found",
-           "\"Source\" is your file and \"Route\" is the conversion RUT will use. \"Material\" is its "
-           "name in TF|2 and \"Textures\" counts the pictures it uses. \"Inspect selected source\" runs "
+           "\"Source\" is your file and \"Becomes\" is the conversion RUT will use. \"Material\" is its "
+           "name in TF|2 and \"Textures\" counts the pictures it uses. \"Inspect source again\" runs "
            "the check again.")
         .open("report.show", "materials/source")
-        .target("kit.button.Inspect selected source")
-        .focus("kit.button.List supported conversions")
+        .target("kit.button.Inspect source again")
+        .focus("kit.button.Show supported conversions")
         .missing("The result is on the Supported conversions tab under the preview.");
     material_step(t, "The right-click menu",
            "Right-click a row for more commands. \"Inspect source\" checks that material, \"Add to batch\" copies it "
@@ -916,7 +901,7 @@ RSR_TUTORIAL("report.material", "report", "Materials lane: convert 1 material", 
         .target("report.materials.queue")
         .missing("The list is the left side of the Materials lane.");
     material_step(t, "What goes in and out",
-           "\"TF|2 (R2) to Apex Season 3\" states what this lane does: it turns TF|2 materials into Season 3 "
+           "\"TF|2 to Apex Season 3\" states what this lane does: it turns TF|2 materials into Season 3 "
            "materials. It is only a label.")
         .open("report.show", "materials/convert")
         .target("kit.proptab.rml-props.Material")
@@ -924,7 +909,8 @@ RSR_TUTORIAL("report.material", "report", "Materials lane: convert 1 material", 
         .missing("The label is at the top of the Material page on the right.");
     material_step(t, "Name the result",
                   "\"Material\" is the name of the new material, and \"Package\" is the name of the package. Start "
-                  "with a letter and use small letters, digits and underscores.")
+                  "with a letter and use small letters, digits and underscores. If you leave them empty, RUT names them "
+                  "after the file.")
         .open("report.show", "materials/convert")
         .target("report.materials.field.material")
         .focus("report.materials.field.package")
@@ -933,7 +919,7 @@ RSR_TUTORIAL("report.material", "report", "Materials lane: convert 1 material", 
         .on_state("report.materials.named")
         .request("report.materials", "names");
     material_step(t, "Choose an output folder",
-                  "\"Output location\" is the new folder the result is written to. This lesson uses the practice "
+                  "\"Output location\" is the new folder the result is written to. If it is empty, RUT makes one in projects/materials. This lesson uses the practice "
                   "output folder.")
         .open("report.show", "materials/convert")
         .target("report.materials.field.output")
@@ -953,11 +939,11 @@ RSR_TUTORIAL("report.material", "report", "Materials lane: convert 1 material", 
         .missing("Both fields are on the Material page on the right. Scroll down there if you cannot see them.");
     material_step(t, "Pack the result",
            "\"Pack into an RPAK after converting\" also builds the package that the game loads. It is the same switch "
-           "as \"Pack into an RPAK\" in the \"Tools\" menu and needs the RePackage tool. \"Found\" or \"Missing\" tells you whether RUT has "
-           "it, and \"RePackage executable\" is the path to it. This lesson leaves it off.")
+           "as \"Pack into an RPAK\" in the \"Tools\" menu and uses RePackage, which RUT brings. If RUT cannot find it, a field "
+           "to choose it appears here. This lesson leaves it off.")
         .open("report.show", "materials/convert")
         .target("report.materials.pack")
-        .focus("report.materials.repackage")
+        .focus("report.materials.props")
         .missing("Packing is at the end of the Material page on the right. Scroll down there if you cannot "
            "see it.");
     t.step("Convert",
@@ -968,8 +954,8 @@ RSR_TUTORIAL("report.material", "report", "Materials lane: convert 1 material", 
         .open("report.show", "materials/convert")
         .target("kit.header.primary")
         .focus("report.materials.props")
-        .action("Press Convert yourself, or skip this step.")
-        .missing("Convert is at the top right of the page.")
+        .action("Press Convert this material yourself, or skip this step.")
+        .missing("Convert this material is at the top right of the page.")
         .on_state("report.materials.finished");
     material_step(t, "Look at the result",
                   "Switch between \"Sphere\" and \"Cube\" to judge the surface. The \"Converted textures\" and "
@@ -982,12 +968,12 @@ RSR_TUTORIAL("report.material", "report", "Materials lane: convert 1 material", 
         .on_state("report.materials.cube")
         .request("report.show", "materials/cube");
     material_step(t, "Reports of a run",
-           "Under \"Reports\", \"Converted project\" opens the folder of the last result, and \"Build manifest\" opens "
+           "Under \"Reports\", \"Open the converted files\" opens the folder of the last result, and \"List of what was made\" opens "
            "the file that lists what was made. Both stay grey until a conversion succeeds. If one fails, a red chip "
            "\"Last job failed\" appears at the top. Click it to come to this tab and read the reason.")
         .open("report.show", "materials/log")
-        .target("kit.button.Converted project")
-        .focus("kit.button.Build manifest")
+        .target("kit.button.Open the converted files")
+        .focus("kit.button.List of what was made")
         .missing("The buttons are on the Reports page on the right.");
     material_step(t, "Clean up the list",
            "\"Clear finished\" removes every row that was converted or that failed. The converted files "
@@ -1018,7 +1004,7 @@ RSR_TUTORIAL("report.material_batch", "report", "Materials lane: batches and sup
     t.examples("report");
     t.step("What can be converted?",
            "RUT can list every material type it knows and what each one becomes in Season 3. You do not need a file "
-           "for this. \"List supported conversions\" on that tab does the same.")
+           "for this. \"Show supported conversions\" on that tab does the same.")
         .need("report.materials.idle", "RUT is still working on a job. Wait until it is finished.")
         .open("report.show", "materials/convert")
         .target("kit.header_menu.Tools")
@@ -1043,7 +1029,7 @@ RSR_TUTORIAL("report.material_batch", "report", "Materials lane: batches and sup
         .on_state("report.materials.tab_batch")
         .press("kit.proptab.rml-props.Batch");
     t.step("Open the practice batch",
-           "Under \"Batch request\", \"Open\" loads a saved batch. This step loads a small practice batch. Your own "
+           "Under \"Batch file\", \"Open\" loads a saved batch. This step loads a small practice batch. Your own "
            "batch comes back when the tutorial ends.")
         .open("report.show", "materials/batch")
         .target("kit.button.Open")
@@ -1054,23 +1040,23 @@ RSR_TUTORIAL("report.material_batch", "report", "Materials lane: batches and sup
         .on_state("report.materials.batch_loaded")
         .wait_state("report.materials.idle")
         .request("report.materials", "batch");
-    material_batch_step(t, "Add your staged materials",
-                        "\"Add staged materials\" copies every material from the list on the left into the batch. "
+    material_batch_step(t, "Add your materials",
+                        "\"Add all from the list\" copies every material from the list on the left into the batch. "
                         "\"Add all to batch\" under that list does the same. \"Add file\" adds 1 material from your "
                         "disk.")
         .open("report.show", "materials/batch")
-        .target("kit.button.Add staged materials")
+        .target("kit.button.Add all from the list")
         .focus("kit.button.Add file")
         .missing("Both buttons are on the Batch page, under Materials.");
     material_batch_step(t, "Edit the table",
-                        "Each row has an ID and a material name. The ID names the output, so it must be different in "
+                        "Each row has an output name and a material name. The output name names the folder of the result, so it must be different in "
                         "each row. Click a cell to change it.")
         .open("report.show", "materials/batch")
         .target("report.materials.batch_rows")
         .focus("report.materials.props")
         .missing("The table is on the Batch tab, under Add file.");
     material_batch_step(t, "Policy and package",
-                        "You can set a package name and a policy for the whole batch. \"Tool default\" means that the "
+                        "You can set a package name and a policy for the whole batch. \"Default\" means that the "
                         "converter uses its own default value.")
         .open("report.show", "materials/batch")
         .target("report.materials.batch_policy")
@@ -1082,12 +1068,12 @@ RSR_TUTORIAL("report.material_batch", "report", "Materials lane: batches and sup
         .open("report.show", "materials/batch")
         .target("kit.header.secondary")
         .action("Press Run batch yourself and wait for the result.")
-        .missing("Run batch is at the top right of the page, next to Convert.")
+        .missing("Run batch is at the top right of the page, next to Convert this material.")
         .on_state("report.materials.batch_done");
     material_batch_step(t, "Last results",
-           "\"Last results\" on the Batch tab counts what was converted and what was blocked, and gives "
-           "the reason for each blocked row. Fix the cause and press \"Resume batch\". It keeps the "
-           "finished materials and tries only the blocked ones again.")
+           "\"Last results\" on the Batch tab counts what was converted and what was not, and gives "
+           "the reason for each row that failed. Fix the cause and press \"Resume batch\". It keeps the "
+           "finished materials and tries only the others again.")
         .open("report.show", "materials/batch")
         .target("report.materials.props")
         .focus("kit.header.secondary")
@@ -1103,10 +1089,10 @@ RSR_TUTORIAL("report.material_batch", "report", "Materials lane: batches and sup
         .on_state("report.materials.tab_log")
         .press("kit.proptab.rml-props.Reports");
     material_batch_step(t, "Open the batch files",
-           "\"Batch output\" opens the batch's folder in Windows, and \"Batch report\" opens the file with the result "
+           "\"Open the batch folder\" opens the batch's folder in Windows, and \"Batch report\" opens the file with the result "
            "of every row. Both stay grey until a batch has run.")
         .open("report.show", "materials/log")
-        .target("kit.button.Batch output")
+        .target("kit.button.Open the batch folder")
         .focus("kit.button.Batch report")
         .missing("Both buttons are on the Reports page on the right.");
 }
@@ -1407,13 +1393,13 @@ RSR_TUTORIAL("report.map_delivery", "report", "Deliver a whole map", "What the T
         .focus("report.panel.props")
         .missing("The block is at the top of the Output tab on the right.");
     tile_step(t, "The inputs",
-              "\"Profile\" describes the map to deliver. \"Miles\" is the folder for the game's sound system. "
-              "\"Parent\" is the folder in which the new mod is made, and \"New folder\" is the name of the new mod.")
+              "\"Map profile\" describes the map to deliver. \"Audio folder\" is the folder of the game's sound files. "
+              "\"Save in\" is the folder in which the new mod is made, and \"New folder\" is the name of the new mod.")
         .open("report.show", "packages/delivery")
         .target("report.delivery")
         .missing("The block is at the top of the Output tab on the right.");
     tile_step(t, "Sound only",
-              "Turn on \"Audio stage only\" to prepare only the sound. The button then says \"Prepare audio\".")
+              "Turn on \"Only prepare the audio\" to prepare only the sound. The button then says \"Prepare audio\".")
         .open("report.show", "packages/delivery")
         .target("report.delivery")
         .missing("The block is at the top of the Output tab on the right.");
@@ -1423,8 +1409,8 @@ RSR_TUTORIAL("report.map_delivery", "report", "Deliver a whole map", "What the T
         .open("report.show", "packages/delivery")
         .target("report.delivery")
         .missing("The block is at the top of the Output tab on the right.");
-    tile_step(t, "Publish",
-              "\"Publish S3 mod\" writes the new mod. \"Publish and install\" also puts it in place of the old one. "
+    tile_step(t, "Build the mod",
+              "\"Build the Season 3 mod\" writes the new mod. \"Build and replace the installed mod\" also puts it in place of the old one. "
               "Press these only when you are ready. This tutorial does not press them.")
         .open("report.show", "packages/delivery")
         .target("report.delivery")

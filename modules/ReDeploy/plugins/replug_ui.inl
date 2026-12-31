@@ -106,7 +106,7 @@ bool result(const Run &r, J &d, Notice &n)
     else if (!parse_object(d, r.out))
     {
         view().lost += "Plugins: no answer, exit code " + std::to_string(r.code) + "\n";
-        n.text = "The plugins could not be read or changed. Press Validate, then try again.";
+        n.text = "The plugins could not be read or changed. Open File and press Rescan, then try again.";
     }
     else if (flag(d, "ok"))
         return true;
@@ -122,7 +122,7 @@ bool result(const Run &r, J &d, Notice &n)
             n.text += " Nothing was changed."; // refusals come before the first write
     }
     else
-        n.text = "The worker reported a failure without a reason.";
+        n.text = "This failed and gave no reason. Open File and press Rescan, then try again.";
     return false;
 }
 Game read_game(const V &d)

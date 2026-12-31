@@ -581,6 +581,7 @@ fs::path packingScript()
 }
 bool pk_tutorial_keep(const char *action, const std::vector<std::string> &paths, const std::string &path);
 bool pk_leave_list(const std::string &action, const std::string &path);
+void pk_forget_removed();
 /* more: puts what only this action needs into the request. */
 bool run_with(const std::function<void(Document &)> &more, const char *action, const std::vector<std::string> &paths,
               const std::string &path, bool edit, const char *type, int row);
@@ -604,11 +605,13 @@ bool run_with(const std::function<void(Document &)> &more, const char *action, c
         return run("open", {}, paths[0]);
     if (!std::strcmp(action, "build") && (get(state, "outputDir").empty() || get(state, "name").empty()))
     {
-        status = "Enter the package name and output folder in Properties.";
+        status = "Enter the package name and choose the output folder in Properties.";
         return false;
     }
     if ((!std::strcmp(action, "new") || (!std::strcmp(action, "open") && !edit)) && !pk_leave_list(action, path))
         return false;
+    if (!std::strcmp(action, "new") || (!std::strcmp(action, "open") && !edit))
+        pk_forget_removed();
     ++projectRevision;
     validationDue = -1;
     Document request(kObjectType);
@@ -982,7 +985,7 @@ void pathField(const char *label, const char *key, const char *help, bool folder
         }
     }
     tip(folder ? "Select a folder without moving or copying assets."
-               : "Choose a RePackage executable. Clearing this field uses the bundled packer.");
+               : "Choose RePackage.exe. Leave this empty to use the one that comes with RUT.");
     ImGui::PopID();
 }
 void folderField(const char *label, const char *key, const char *help)
@@ -1068,7 +1071,7 @@ static const PkType pk_types[] = {
     {"impa", "Impact", "Impacts", pui::Icon::File, PkShelf::Strip}};
 const PkType &pk_type(const char *t)
 {
-    static const PkType unknown{"", "Unverified", "Unverified", pui::Icon::Warning, PkShelf::Strip};
+    static const PkType unknown{"", "Not recognised", "Not recognised", pui::Icon::Warning, PkShelf::Strip};
     for (auto &e : pk_types)
         if (t && !std::strcmp(e.code, t))
             return e;
@@ -1180,6 +1183,7 @@ struct PkTypeCount
 };
 struct PkUi
 {
+    std::vector<std::pair<int, std::string>> removed; /* the assets of the last Remove and their places, to bring back */
     unsigned long long builtRev = 0, visibleRev = 0;
     int visibleFolder = -2;
     char filter[128]{};
@@ -2083,7 +2087,45 @@ void pk_remove()
 {
     if (worker || selectedRows.empty())
         return;
+    ensureRowIds();
+    auto &removed = pk().removed;
+    removed.clear();
+    const auto &entries = state["entries"];
+    for (int i = 0; i < int(entries.Size()); ++i)
+        if (selectedRows.contains(rowId(i)))
+            removed.emplace_back(i, json(entries[SizeType(i)]));
     removeSelectedRows();
+    run("validate");
+}
+void pk_forget_removed()
+{
+    pk().removed.clear();
+}
+void pk_restore()
+{
+    auto &removed = pk().removed;
+    if (worker || removed.empty())
+        return;
+    auto &a = state.GetAllocator();
+    auto &entries = state["entries"];
+    for (const auto &[place, text] : removed)
+    {
+        Document entry;
+        entry.Parse(text.c_str());
+        const auto source = get(entry, "source");
+        if (entry.HasParseError() || std::any_of(entries.Begin(), entries.End(), [&](const Value &e) {
+                return !source.empty() && get(e, "source") == source; /* added again since */
+            }))
+            continue;
+        entries.PushBack(Value(entry, a), a);
+        for (int i = int(entries.Size()) - 1; i > place; --i)
+            entries[SizeType(i)].Swap(entries[SizeType(i - 1)]);
+    }
+    removed.clear();
+    clearSelection();
+    ensureRowIds();
+    edited();
+    ++structRev;
     run("validate");
 }
 void pk_select_all()
@@ -2169,11 +2211,11 @@ void pk_on_worker_done(bool build, bool passed)
 void pk_on_package_changed(bool passed)
 {
     if (passed)
-        pui::notify(pui::NotifyKind::Ok, "Package saved", pk_str(state, "changedRpak"), "Show",
+        pui::notify(pui::NotifyKind::Ok, "RPAK saved", pk_str(state, "changedRpak"), "Show",
                     [](void *) { pk_reveal(pk_str(state, "changedRpak")); });
     else
     {
-        pui::notify(pui::NotifyKind::Err, "The package was not saved", "Properties says why", "Details", [](void *) {
+        pui::notify(pui::NotifyKind::Err, "The RPAK was not saved", "Properties says why", "Details", [](void *) {
             pk().rightTab = 0;
             pk_clear();
         });
@@ -2245,6 +2287,17 @@ void pk_register_palette()
     add("select-all", "Select all assets", "selection", pui::Icon::Check, &pk_select_all, true);
     add("clear", "Clear selection", "deselect", pui::Icon::Close, &pk_clear, false);
     add("remove", "Remove selected assets", "delete entries", pui::Icon::Trash, &pk_remove, true);
+    add("restore", "Bring back removed assets", "undo remove restore", pui::Icon::Refresh, &pk_restore, true);
+    add("change-put", "Put the list into an RPAK", "patch change existing finished package add replace", pui::Icon::Plus,
+        [] {
+            if (!state["entries"].Empty())
+                pk_change_package(false, ::rsr::PackageSave::copy);
+        }, true);
+    add("change-take", "Take the selected assets out of an RPAK", "patch change existing finished package remove", pui::Icon::Trash,
+        [] {
+            if (!selectedRows.empty())
+                pk_change_package(true, ::rsr::PackageSave::copy);
+        }, true);
     add("rescan", "Look for new files", "asset root rescan refresh disk", pui::Icon::Refresh, &pk_rescan, false);
     add(
         "properties", "Show Properties", "panel package asset", pui::Icon::Sliders, [] { pk().rightTab = 0; }, false,
@@ -2948,15 +3001,6 @@ void pk_header()
             pk_build();
         if (ImGui::MenuItem("Cancel build", nullptr, false, building && !buildCancelling))
             pk_cancel_build();
-        const auto change = [&](const char *label, bool enabled, bool take) {
-            if (!ImGui::BeginMenu(label, idle && u.packerFound && enabled))
-                return;
-            if (const auto how = ::rsr::package_save_items(true))
-                pk_change_package(take, *how);
-            ImGui::EndMenu();
-        };
-        change("Put the list into a package", !u.rows.empty() && (!u.errors || pk_action_failed()), false);
-        change("Take the selected out of a package", !selectedRows.empty(), true);
         if (ImGui::MenuItem("Open output folder"))
             pk_open_output();
         RSR_TUT_TARGET("repackage.menu.open_output");
@@ -3007,6 +3051,32 @@ void pk_header()
         ImGui::Separator();
         if (ImGui::MenuItem("Remove selected", "Del", false, idle && !selectedRows.empty()))
             pk_remove();
+        if (ImGui::MenuItem("Bring back removed assets", nullptr, false, idle && !u.removed.empty()))
+            pk_restore();
+        pui::header_menu_end();
+    }
+    if (pui::header_menu_begin("Change an RPAK"))
+    {
+        const auto change = [&](const char *label, bool take, const char *about, const char *missing) {
+            const bool open = ImGui::BeginMenu(label, idle && !missing);
+            if (!open && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("%s", !idle ? "Wait until RePackage is finished." : missing ? missing : about);
+            if (!open)
+                return;
+            if (const auto how = ::rsr::package_save_items(true))
+                pk_change_package(take, *how);
+            ImGui::EndMenu();
+        };
+        const char *const packer = u.packerFound ? nullptr : "RePackage.exe is missing. Choose it in Properties.";
+        change("Put the list into an RPAK", false,
+               "Adds the assets of this list to an RPAK you already have.\nAn asset with the same path is replaced. Choose how to save, then pick the RPAK.",
+               packer                               ? packer
+               : u.rows.empty()                     ? "Add the new or changed assets to the list first."
+               : u.errors && !pk_action_failed()    ? "Resolve what Properties lists first."
+                                                    : nullptr);
+        change("Take the selected out of an RPAK", true,
+               "Removes the assets selected in this list from an RPAK you already have.\nChoose how to save, then pick the RPAK.",
+               packer ? packer : selectedRows.empty() ? "Select the assets to take out in the list first." : nullptr);
         pui::header_menu_end();
     }
     if (pui::header_menu_begin("Select"))
@@ -3126,7 +3196,8 @@ void pk_dialogs()
             "1. Choose the asset folder and output folder in Properties.\n"
             "2. Add files or drop them anywhere on RePackage.\n"
             "3. Fix what Properties lists, if anything.\n"
-            "4. Click Build RPAK. Save the list if you want to build it again later.");
+            "4. Click Build RPAK. Save the list if you want to build it again later.\n"
+            "To change an RPAK you already have, use the menu Change an RPAK.");
         RSR_TUT_TARGET_WINDOW("repackage.guide");
         ImGui::EndPopup();
     }
@@ -3137,7 +3208,7 @@ void pk_dialogs()
             RSR_TUT_EVENT("repackage.credits_opened");
         pui::section_title("CREDITS");
         ImGui::TextWrapped(
-            "RePackage: bundled RPAK packer. Manifest schema research: r-ex and contributors.\n"
+            "RePackage, the RPAK packer. Package list format research: r-ex and contributors.\n"
             "Dear ImGui: Omar Cornut and contributors (MIT).\n"
             "RapidJSON: Tencent and Milo Yip (MIT).\n"
             "RSX asset schemas: r-ex and contributors.\n"

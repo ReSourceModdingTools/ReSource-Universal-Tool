@@ -151,7 +151,7 @@
       "label": "Too many sound files"
     },
     "duplicate_id": {
-      "label": "Duplicate id"
+      "label": "Same mod id"
     },
     "shadowed_file": {
       "label": "File conflict"
@@ -160,13 +160,13 @@
       "label": "Override file"
     },
     "pak_name": {
-      "label": "Same pak name"
+      "label": "Same RPAK name"
     },
     "other_mod": {
       "label": "Folder of another mod"
     },
     "other_pak": {
-      "label": "Pak name of another mod"
+      "label": "RPAK name of another mod"
     },
     "patch_list": {
       "label": "Package patches"
@@ -179,7 +179,7 @@
     {
       "key": "mod",
       "label": "Mod",
-      "group": "Paks and lists",
+      "group": "RPAKs and lists",
       "loadsWhen": [
         "enabled"
       ]
@@ -203,8 +203,8 @@
     },
     {
       "key": "metadata",
-      "label": "Metadata",
-      "group": "Metadata",
+      "label": "About the mod",
+      "group": "About the mod",
       "loadsWhen": []
     }
   ],
@@ -255,7 +255,7 @@
       "tone": "warn"
     },
     "unknown_pak_cost": {
-      "label": "Pak cost unknown",
+      "label": "Memory use unknown",
       "tone": "dim"
     },
     "needs_plugin": {
@@ -263,7 +263,7 @@
       "tone": "warn"
     },
     "missing_pak": {
-      "label": "Missing pak",
+      "label": "RPAK is missing",
       "tone": "err"
     },
     "model_data_past_end": {
@@ -271,11 +271,11 @@
       "tone": "err"
     },
     "missing_stream": {
-      "label": "Missing stream",
+      "label": "Texture stream is missing",
       "tone": "warn"
     },
     "stream_from_other_mod": {
-      "label": "Stream from another mod",
+      "label": "Texture stream of another mod",
       "tone": "warn"
     },
     "unreadable_level_settings": {
@@ -291,7 +291,7 @@
       "tone": "err"
     },
     "unreadable_paks": {
-      "label": "Unreadable paks",
+      "label": "Unreadable RPAKs",
       "tone": "err"
     }
   },
@@ -309,7 +309,7 @@
       "value": "playlists"
     },
     {
-      "label": "ConVars",
+      "label": "Game settings",
       "value": "convars"
     },
     {
@@ -375,7 +375,7 @@
     },
     {
       "key": "keyWinner",
-      "label": "Key and winner",
+      "label": "File and winner",
       "weight": 39
     },
     {
@@ -487,8 +487,8 @@
     "gameFolderUnset": "From Settings",
     "browse": "Browse",
     "browseTip": "Pick the game folder that holds the mods folder",
-    "verify": "Validate",
-    "verifyTip": "Compares every installed file with what was installed",
+    "verify": "Check files",
+    "verifyTip": "Compares every installed file with what was installed, to find damaged or edited files. Takes longer with big mods.",
     "rescan": "Rescan",
     "filterHint": "Filter by id or folder",
     "clean": "Clean",
@@ -521,8 +521,8 @@
     "conflictNoWinner": "Not known which one the game uses",
     "sampleData": "Sample data",
     "diskLine": "{disk} on disk",
-    "unknownPaks": "{n} paks not counted",
-    "noPaks": "This mod loads no paks",
+    "unknownPaks": "{n} RPAKs not counted",
+    "noPaks": "This mod loads no RPAKs",
     "historyTitle": "{action} {target}",
     "rollBack": "Roll back",
     "noHistory": "No changes yet",
@@ -539,17 +539,17 @@
     "meterRemainderTip": "{label}: {size}",
     "yes": "Yes",
     "no": "No",
-    "emptyHint": "Press Add, or drop a mod folder here.",
+    "emptyHint": "Press Add, or drop a mod folder or a .zip here.",
     "notFoundTitle": "Game folder not found",
     "notFoundHint": "Choose the folder that holds the game program and its mods folder.",
     "failedTitle": "The mods could not be read",
     "installTip": "Shows what the install would change, then asks",
-    "installHint": "You can also drop a mod folder or a plugin on this page.",
+    "installHint": "You can also drop a mod folder, a plugin or a .zip with them on this page.",
     "dropHere": "Drop a mod or a plugin here",
     "dropNoGame": "Choose the game folder first, then drop it again.",
-    "dropNotFolder": "{path} is not a mod folder or a plugin (.dll).",
+    "dropNotFolder": "{path} is not a mod folder, a plugin (.dll) or a .zip. RUT cannot unpack other archives. Unpack it first and drop the folder.",
     "planReady": "Ready to install",
-    "planChecking": "Checking the folder",
+    "planChecking": "Checking the mod",
     "planStopped": "Cannot be installed",
     "installing": "Installing",
     "planFrom": "From {source}",
@@ -621,7 +621,7 @@
     "addIncluded": "Included with RUT",
     "addOther": "From somewhere else",
     "addFolder": "Mod folder",
-    "addPlugin": "Plugin file",
+    "addPlugin": "Plugin or .zip file",
     "addSource": "Mods made from {source} use the files of your own {source}.",
     "kindAll": "All",
     "kindMods": "Mods",
@@ -685,12 +685,13 @@
     "today": "Today",
     "yesterday": "Yesterday",
     "statusClose": "Close the game first",
+    "waitChange": "Wait until the current change is finished",
     "statusFine": "Everything works",
     "statusClosed": "The game is closed",
     "statusPlugins": "The plugins could not be read",
     "statusTroubleOne": "1 item needs attention",
     "statusTrouble": "{n} items need attention",
-    "noAnswer": "RUT could not finish this. Press Rescan in File, then try again.",
+    "noAnswer": "RUT could not finish this. Open File and press Rescan, then try again.",
     "dropLocked": "Close the game first, then drop it again."
   },
   "colors": {
@@ -791,7 +792,7 @@
   },
   "meterRemainder": {
     "key": "unlisted_bytes",
-    "label": "Installed, in no pak list"
+    "label": "Installed, but not loaded"
   },
   "paint": {
     "light": "#aeb4b7",
@@ -876,10 +877,10 @@
       "label": "Not a valid mod"
     },
     "duplicate_id": {
-      "label": "Id twice in the source"
+      "label": "Same mod id twice in the folder"
     },
     "mod_id": {
-      "label": "Id already installed"
+      "label": "Mod id already installed"
     },
     "mod_folder": {
       "label": "Folder already installed"

@@ -102,6 +102,12 @@ bool check(const char *id, const std::string &label, bool &v, ImVec2 p, float li
         v = !v;
     return hit;
 }
+/* Says why the control before this is off while nothing can be changed. */
+void why_off(bool enabled)
+{
+    if (!enabled && locked(view()) && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("%s", txt(busy(view()) ? "waitChange" : "statusClose").c_str());
+}
 /* Dark button with a coloured foot, for use on the yard floor. */
 float yard_button_width(const std::string &label, bool strong, bool plus = false)
 {
@@ -111,6 +117,7 @@ bool yard_button(const char *id, const std::string &label, ImVec2 p, bool strong
 {
     const float s = sc(), h = 44 * s, w = yard_button_width(label, strong, plus), alpha = enabled ? 1.f : .4f;
     const bool hit = area(id, p, {p.x + w, p.y + h}, enabled);
+    why_off(enabled);
     fill(p, {p.x + w, p.y + h}, ui::with_alpha(enabled && ImGui::IsItemHovered() ? col("yardButtonHover") : col("yardButton"), alpha));
     if (strong)
         fill({p.x, p.y + h - 4 * s}, {p.x + w, p.y + h}, ui::with_alpha(foot ? foot : col("primaryFill"), alpha));
@@ -877,6 +884,7 @@ bool wide_button(const char *id, const std::string &label, ImVec2 p, float w, co
 {
     const float s = sc(), h = 36 * s, alpha = enabled ? 1.f : .4f;
     const bool hit = area(id, p, {p.x + w, p.y + h}, enabled);
+    why_off(enabled);
     const auto t = type(look.strong ? Face::Semi : Face::Body, 19);
     fill(p, {p.x + w, p.y + h}, ui::with_alpha(enabled && ImGui::IsItemHovered() ? look.hover : look.fill, alpha), 5 * s);
     fit(t, {p.x + std::max(10 * s, (w - width(t, label)) * .5f), p.y}, h, p.x + w - 6 * s, ui::with_alpha(look.text, alpha), label);

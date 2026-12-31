@@ -144,7 +144,7 @@ def inspect_opaque(parsed, *, runtime_proxy_contract=None):
         )
     if animation_fps is not None:
         profile["base_animation_fps"] = animation_fps
-        warnings.append("The animated base uses a guttered mip-0 atlas with all original frames.")
+        warnings.append("The animated base keeps all original frames.")
     return profile
 
 
@@ -208,8 +208,11 @@ def _color_wrapper(folder, shaders, profile, atlas=None, *, draw_family="rgdp"):
             BASE_WRAP_S=int(atlas["wrap_s"]),
             BASE_WRAP_T=int(atlas["wrap_t"]),
         )
-        for field, macro in (("uv_origin", "ORIGIN"), ("uv_scale", "FRAME"), ("uv_cell_step", "STEP")):
-            defines.update({f"BASE_{macro}_{axis}": value for axis, value in zip("UV", atlas[field], strict=True)})
+        if atlas.get("layers"):
+            defines.update(BASE_LAYERS=1, BASE_TEXELS_U=atlas["frame_width"], BASE_TEXELS_V=atlas["frame_height"])
+        else:
+            for field, macro in (("uv_origin", "ORIGIN"), ("uv_scale", "FRAME"), ("uv_cell_step", "STEP")):
+                defines.update({f"BASE_{macro}_{axis}": value for axis, value in zip("UV", atlas[field], strict=True)})
     if profile.get('bound_sonar_input'):
         defines['OPAQUE_BOUND_SONAR'] = 1
     preamble = "".join(f"#define {key} ({value:.17g})\n" for key, value in defines.items()).encode("ascii")

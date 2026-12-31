@@ -599,7 +599,7 @@ def capabilities():
             'noise_target': '$color',
             'numeric_parameters_only': True,
             'uniform_noise': 'Deterministic temporal GPU noise; original per-bind RNG is not reproduced.',
-            'texture_frames': 'All mip0 frames in a padded single-mip atlas; lower mip extents validated.',
+            'texture_frames': 'All frames with all mips, 1 texture array layer per frame.',
         },
         'conversion_scope': {
             'models': 'Source48/49/52/53 model, rig and animation structures through original in-process native '

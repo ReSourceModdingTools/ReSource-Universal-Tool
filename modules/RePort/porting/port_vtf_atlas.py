@@ -1,7 +1,8 @@
-"""Bounded VTF animation-to-atlas conversion for authored flipbook shaders.
+"""Bounded VTF animation conversion for authored flipbook shaders.
 
-All source frames at mip 0 are decoded. Original lower mip extents are checked;
-the atlas deliberately has one mip so filtering cannot blend neighboring frames.
+Every frame becomes 1 layer of a texture array, with all of its mips and its stored blocks. A texture with more
+frames than a txtr has layers becomes 1 atlas instead: mip 0 of every frame, decoded, and deliberately no smaller
+mips, so filtering cannot blend neighboring frames.
 The BC1 color decoding follows the existing authored ReSource hologram helper;
 BC2/BC3 alpha and wrapped gutters are local format conversion work. Format
 analysis credits: r-ex/rexx, rika, RSX/RePak and the respective contributors.
@@ -27,6 +28,8 @@ import rut_scratch  # noqa: E402
 # it; VTF width/height/frame counts are otherwise bounded only by their uint16 fields.
 MAX_ATLAS_DIMENSION = 16384
 PADDING = 1
+# The layer count of a txtr header is 1 byte.
+MAX_LAYERS = 255
 MAX_FRAME_DIMENSION = MAX_ATLAS_DIMENSION - 2 * PADDING
 FORMATS = {
     0: "RGBA8888",
@@ -38,6 +41,8 @@ FORMATS = {
     15: "BC3",
     20: "BC1 one-bit alpha",
 }
+# The stored blocks a texture array takes as they are: DXGI format (the sRGB one follows it) and bytes per block.
+BLOCKS = {13: (71, 8), 20: (71, 8), 14: (74, 16), 15: (77, 16)}
 
 
 def _check(ok, message):
@@ -338,6 +343,40 @@ def _dds_header(width, height, srgb=False):
     return header
 
 
+def _build_layers(source, destination, info, cancel, srgb):
+    """Write every frame of a VTF as 1 layer of a DDS texture array, with all of its mips."""
+    width, height, mips = info["width"], info["height"], info["mips"]
+    # Direct3D 11 needs whole blocks at the largest mip of a block compressed texture.
+    stored = info["format"] in BLOCKS and not width % 4 and not height % 4
+    dxgi, unit = BLOCKS[info["format"]] if stored else (28, 4)
+    pitch = (width + 3) // 4 * ((height + 3) // 4) * unit if stored else width * unit
+    header = b"DDS " + struct.pack(
+        "<7I", 124, (0x81007 if stored else 0x100F) | (0x20000 if mips > 1 else 0), height, width, pitch, 0, mips)
+    header += bytes(44) + struct.pack("<II4s5I", 32, 4, b"DX10", 0, 0, 0, 0, 0)
+    header += struct.pack("<5I", 0x1000 | (0x400008 if mips > 1 else 0), 0, 0, 0, 0)
+    header += struct.pack("<5I", dxgi + bool(srgb), 3, 0, info["frames"], 0)
+    hashes = []
+    with source.open("rb") as stream, destination.open("xb") as target:
+        target.write(header)
+        for frame in range(info["frames"]):
+            for mip in range(mips):
+                _cancel(cancel)
+                size = info["frame_bytes"][mip]
+                stream.seek(info["mip_offsets"][mip] + frame * size)
+                payload = stream.read(size)
+                _check(len(payload) == size, "VTF changed or truncated during frame reading.")
+                if not mip:
+                    hashes.append(hashlib.sha256(payload).hexdigest())
+                target.write(payload if stored else decode_frame(
+                    payload, max(1, width >> mip), max(1, height >> mip), info["format"], cancel))
+    name = {71: "BC1", 74: "BC2", 77: "BC3", 28: "RGBA8"}[dxgi]
+    return dict(
+        still_layout(info), layers=True, frame_count=info["frames"], frame_payload_sha256=hashes,
+        sampler="layer = frame; wrapping by the sampler, a clamped axis stays half a texel inside",
+        format=name + (" UNORM SRGB" if srgb else " UNORM"),
+    )
+
+
 def _hash(source, cancel=None):
     digest = hashlib.sha256()
     with source.open("rb") as stream:
@@ -349,9 +388,10 @@ def _hash(source, cancel=None):
 
 @rut_job_log.tracked('atlas', note=lambda r, *a, **k: f"{r['frame_count']} frames of {r['frame_width']}x{r['frame_height']}, {rut_job_log.dds(r['path'])}")
 def build_atlas(source, destination, cancel=None, *, srgb=False):
-    """Write a fresh RGBA8 DDS containing every source mip-0 animation frame.
+    """Write a fresh DDS with every source animation frame: 1 layer per frame ("layers" in the result), or an atlas.
 
-    Frame UV = uv_origin + (column,row)*uv_cell_step + local_uv*uv_scale.
+    A layer keeps all mips and is sampled like a texture of its own. The atlas is for more frames than a txtr has
+    layers. Its frame UV = uv_origin + (column,row)*uv_cell_step + local_uv*uv_scale.
     Apply local frac for wrapping or saturate for clamped axes, then sample with
     linear clamp at explicit mip 0. One-pixel wrap/clamp-aware gutters avoid
     frame seams; do not generate atlas mipmaps or enable anisotropic filtering.
@@ -365,6 +405,26 @@ def build_atlas(source, destination, cancel=None, *, srgb=False):
         raise FileExistsError("Atlas destination already exists; choose a fresh file.")
     info = inspect_vtf_frames(source)
     source_hash = _hash(source, cancel)
+    common = {
+        "path": str(destination),
+        "source": str(source),
+        "source_sha256": source_hash,
+        "source_version": info["version"],
+        "source_flags": info["flags"],
+        "first_frame_header": info["first_frame"],
+        "all_frame_mip_extents_validated": True,
+        "srgb": srgb,
+        "alpha_preserved": True,
+    }
+    if info["frames"] <= MAX_LAYERS:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            layout = _build_layers(source, destination, info, cancel, srgb)
+            _check(_hash(source, cancel) == source_hash, "Source VTF changed during the conversion.")
+        except BaseException:
+            destination.unlink(missing_ok=True)
+            raise
+        return common | layout
     columns, rows, width, height = _grid(info["width"], info["height"], info["frames"])
     cell_width, cell_height = info["width"] + 2 * PADDING, info["height"] + 2 * PADDING
     atlas = bytearray(width * height * 4)
@@ -407,20 +467,13 @@ def build_atlas(source, destination, cancel=None, *, srgb=False):
         if created and destination.is_file():
             destination.unlink()
         raise
-    return {
-        "path": str(destination),
-        "source": str(source),
-        "source_sha256": source_hash,
-        "source_version": info["version"],
+    return common | {
         "source_format": info["format_name"],
-        "source_flags": info["flags"],
-        "first_frame_header": info["first_frame"],
         "frame_count": info["frames"],
         "frame_width": info["width"],
         "frame_height": info["height"],
         "source_mip_count": info["mips"],
         "atlas_mip_count": 1,
-        "all_frame_mip_extents_validated": True,
         "all_mip0_frames_preserved": True,
         "columns": columns,
         "rows": rows,
@@ -436,8 +489,6 @@ def build_atlas(source, destination, cancel=None, *, srgb=False):
         "uv_cell_step": [cell_width / width, cell_height / height],
         "sampler": "linear clamp, explicit mip 0; local wrap/clamp per axis",
         "format": "RGBA8 UNORM SRGB" if srgb else "RGBA8 UNORM",
-        "srgb": srgb,
-        "alpha_preserved": True,
         "frame_payload_sha256": payload_hashes,
         "frame_rgba_sha256": rgba_hashes,
     }

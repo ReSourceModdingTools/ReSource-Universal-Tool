@@ -1287,7 +1287,7 @@ def convert_material(
     atlas_route = 'texture/' + material_name + '_proxy_frames.rpak'
     # Native UnlitTwoTexture loads both layers with gamma-read flag 0x80000.
     # Keep encoded pixels intact and let the sRGB view decode before filtering.
-    # Only frames need an atlas, which has no smaller mips. 1 frame is bound as it is, with all of them.
+    # Frames become the layers of a texture array. 1 frame is bound as it is. Both keep all mips.
     noise_output = (assets / atlas_route).with_suffix('.dds')
     noise_info = inspect_vtf_frames(noise_texture)
     if noise_info['frames'] > 1:

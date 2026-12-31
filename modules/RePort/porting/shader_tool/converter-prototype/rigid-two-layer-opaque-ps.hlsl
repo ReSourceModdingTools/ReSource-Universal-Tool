@@ -1,5 +1,9 @@
 // Two opaque, repeating VTF layers on Season 3's packed RGDP color contract.
+#if BASE_LAYERS
+Texture2DArray<float4> baseTexture : register(t0);
+#else
 Texture2D<float4> baseTexture : register(t0);
+#endif
 #if OPAQUE_SECOND_CUBE
 TextureCube<float4> secondTexture : register(t4);
 #else
@@ -125,7 +129,14 @@ Output main(Input input) {
     secondUV = input.screen.xy * reciprocalTargetSize.y;
 #endif
     secondUV = secondUV * layerScale.y + frac(gameTime * direction2);
-#if OPAQUE_BASE_ATLAS
+#if BASE_LAYERS
+    // 1 layer per frame, with its mips. The sampler repeats; a clamped axis stays half a texel inside.
+    float2 inset = 0.5 / float2(BASE_TEXELS_U, BASE_TEXELS_V);
+    baseUV = float2(BASE_WRAP_S ? baseUV.x : clamp(baseUV.x, inset.x, 1 - inset.x),
+                    BASE_WRAP_T ? baseUV.y : clamp(baseUV.y, inset.y, 1 - inset.y));
+    float layer = fmod(floor(max(0, gameTime) * BASE_FRAME_RATE), BASE_FRAMES);
+    float4 layer1 = baseTexture.Sample(samplerMaterial, float3(baseUV, layer));
+#elif OPAQUE_BASE_ATLAS
     uint frame = uint(fmod(floor(max(0, gameTime) * BASE_FRAME_RATE), BASE_FRAMES));
     float2 cell = float2(frame % uint(BASE_COLUMNS), frame / uint(BASE_COLUMNS));
     baseUV.x = BASE_WRAP_S ? frac(baseUV.x) : saturate(baseUV.x);

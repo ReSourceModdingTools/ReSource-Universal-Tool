@@ -90,7 +90,8 @@ void OnCall(void *self, Record *function, void *arguments, std::int64_t count, v
 {
     called.push_back(function->function[1]);
     const auto *player = static_cast<const std::uint64_t *>(arguments);
-    argumentsRight &= self == engine && count == 1 && !a && !b && !player[0] && !player[1];
+    // The game leaves the 4 bytes at 8 of the argument as they were on its stack.
+    argumentsRight &= self == engine && count == 1 && !a && !b && !player[0] && !(player[1] >> 32);
 }
 void Nothing() {}
 

@@ -199,9 +199,9 @@ def an_unsaved_list_is_asked_about(desk):
         drop(files[:1]), READY, save_as(other), {'keys': 'Ctrl+N'}, {'wait': {'gone': '1 asset, '}},
         drop(files[1:]), READY, {'wait': {'text': '2 assets, '}},
         {'keys': 'Ctrl+N'}, {'answer': {'button': 'Cancel', **ask}}, {'expect': {'text': '2 assets, '}},
-        {'keys': 'Ctrl+O'}, {'answer': {'path': slashed(other)}},
+        *menu('Package', 'Open list...'), {'answer': {'path': slashed(other)}},
         {'answer': {'button': 'Cancel', **ask}}, {'expect': {'text': '2 assets, '}},
-        {'keys': 'Ctrl+O'}, {'answer': {'path': slashed(other)}}, {'answer': {'button': 'Yes', **ask}},
+        *menu('Package', 'Open list...'), {'answer': {'path': slashed(other)}}, {'answer': {'button': 'Yes', **ask}},
         {'answer': {'path': slashed(kept)}}, {'wait': {'file': slashed(kept)}}, {'wait': {'gone': '2 assets, '}}, READY,
         {'wait': {'text': '1 asset, '}},
         drop(files[1:2]), READY, {'wait': {'text': '2 assets, '}},
@@ -234,7 +234,7 @@ def a_list_with_a_lost_file_is_kept(desk):
     Path(files[0]).unlink()
     desk.drive(
         {'keys': 'Ctrl+O'}, {'answer': {'path': slashed(path)}}, {'wait': {'text': '2 assets, '}},
-        {'wait': {'disabled': 'Build RPAK'}, 'picture': 'problem'},
+        {'wait': 2}, {'wait': {'disabled': 'Build RPAK'}, 'picture': 'problem'},
         {'keys': 'Ctrl+S'}, {'answer': {'path': slashed(again)}}, {'wait': {'file': slashed(again)}},
     )  # fmt: skip
     assert entries(again) == entries(path)
@@ -438,8 +438,8 @@ def damaged_lists(desk):
         path = desk.folder / f'{name}.json'
         path.write_bytes(content)
         shutil.rmtree(desk.workspace, ignore_errors=True)
-        desk.drive({'keys': 'Ctrl+O'}, {'answer': {'path': slashed(first)}}, READY, {'wait': {'text': '2 assets, '}}, {'wait': 1}, {'keys': 'Ctrl+O'},
-                   {'answer': {'path': slashed(path)}}, {'wait': 1.5}, {'picture': name}, {'close': True}, {'wait': {'closed': True}, 'timeout': 30})  # fmt: skip
+        desk.drive({'keys': 'Ctrl+O'}, {'answer': {'path': slashed(first)}}, READY, {'wait': {'text': '2 assets, '}}, *menu('Package', 'Open list...'),
+                   {'answer': {'path': slashed(path)}}, {'wait': 3}, {'picture': name}, {'close': True}, {'wait': {'closed': True}, 'timeout': 30})  # fmt: skip
         state = saved(desk.workspace / 'projects/packing-native/session.json')
         print('   ', name, len(state['entries']), '|', state.get('status', '')[:160], '|', str(state.get('errors'))[:160])
 
@@ -462,13 +462,13 @@ def failed_build_keeps_the_old_pack(desk):
     before = {p.name: p.read_bytes() for p in desk.out.iterdir()}
     whole_file = Path(files[0]).read_bytes()
     Path(files[0]).write_bytes(whole_file[: len(whole_file) // 2])
-    said = work(desk, listing(desk, files, **names), 'check')
-    assert 'large' in said, said[-600:]
+    said = work(desk, listing(desk, files, **names), 'failed')
+    assert 'texture/large' in said, said[-600:]
     assert {p.name: p.read_bytes() for p in desk.out.iterdir()} == before
     Path(files[0]).write_bytes(whole_file)
     with open(files[1], 'rb+') as held:
         msvcrt.locking(held.fileno(), msvcrt.LK_NBLCK, 1000)
-        said = work(desk, listing(desk, files, **names), 'failed')
+        said = work(desk, listing(desk, files, **names), 'check')
         held.seek(0)
         msvcrt.locking(held.fileno(), msvcrt.LK_UNLCK, 1000)
     print('   ', said.strip().splitlines()[0][:300])
@@ -507,7 +507,7 @@ def stopping_a_build(desk):
     before = {p.name: p.read_bytes() for p in desk.out.iterdir()}
     path = desk.folder / 'slow.json'
     path.write_text(json.dumps(listing(desk, files, compressLevel=22)), encoding='utf-8')
-    for stop in ([*menu('Package', 'Cancel build'), {'wait': {'job': {'tool': 'packing', 'state': 'cancelled'}}}, READY, {'picture': 'cancelled'}],
+    for stop in ([*menu('Package', 'Cancel build'), {'wait': {'text': 'Build cancelled'}}, READY, {'picture': 'cancelled'}],
                  [{'close': True}, {'wait': {'closed': True}, 'timeout': 30}]):  # fmt: skip
         shutil.rmtree(desk.workspace)
         desk.drive({'keys': 'Ctrl+O'}, {'answer': {'path': slashed(path)}}, {'wait': 1}, READY, {'click': 'Build RPAK'}, {'wait': 1}, stop)
@@ -515,6 +515,15 @@ def stopping_a_build(desk):
         assert {p.name: p.read_bytes() for p in desk.out.iterdir()} == before, list(desk.out.iterdir())
         running = subprocess.run(['wmic', 'process', 'where', "name='RePackage.exe'", 'get', 'CommandLine'], capture_output=True, text=True).stdout if shutil.which('wmic') else ''
         assert desk.folder.name not in running, running
+
+
+@case
+def a_key_works_again_after_its_dialog(desk):
+    """A3 again with the keyboard: the key that opened a dialog is let go while the dialog has the keyboard."""
+    path = desk.folder / 'keys.json'
+    path.write_text(json.dumps(listing(desk, desk.textures(2))), encoding='utf-8')
+    opened = [{'keys': 'Ctrl+O'}, {'answer': {'path': slashed(path)}}, {'wait': 1.5}, READY]
+    desk.drive(opened, opened)
 
 
 @case

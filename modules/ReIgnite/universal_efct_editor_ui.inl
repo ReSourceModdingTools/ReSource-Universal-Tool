@@ -1897,6 +1897,36 @@ bool has_own_packages()
     auto &s = ui();
     return s.packages && !s.packages->empty();
 }
+void duplicate_effect(int d)
+{
+    auto &s = ui();
+    Doc copy;
+    copy.source = s.docs[std::size_t(d)].source;
+    copy.def = ee::duplicate_effect(s.docs[std::size_t(d)].def, all_definitions());
+    s.history.add(std::span(&copy, 1), "Duplicate effect");
+    s.docs.push_back(std::move(copy));
+    ++s.revision;
+}
+void remove_effect(int d)
+{
+    auto &s = ui();
+    s.docs.erase(s.docs.begin() + d);
+    s.history.remove(std::size_t(d), "Remove effect");
+    s.sel = {std::min(d, int(s.docs.size()) - 1)};
+    clamp_selection();
+    s.issuesDirty = true;
+    s.sceneGuid = 0;
+    ++s.revision;
+    schedule_compile();
+}
+bool has_effect()
+{
+    return current() != nullptr;
+}
+bool has_other_effect()
+{
+    return current() && ui().docs.size() > 1;
+}
 const std::vector<Command> &commands()
 {
     static const std::vector<Command> list = [] {
@@ -1930,6 +1960,8 @@ const std::vector<Command> &commands()
         c.push_back({"Edit", "Delete selection", nullptr, [](const State &) { delete_selected(); }, has_element});
         c.push_back({"Edit", "Move element up", nullptr, [](const State &) { move_selected(-1); }, has_element});
         c.push_back({"Edit", "Move element down", nullptr, [](const State &) { move_selected(1); }, has_element});
+        c.push_back({"Edit", "Duplicate effect", nullptr, [](const State &) { duplicate_effect(ui().sel.doc); }, has_effect});
+        c.push_back({"Edit", "Remove effect", nullptr, [](const State &) { remove_effect(ui().sel.doc); }, has_other_effect});
         c.push_back({"Add", "Element", nullptr, [](const State &) { add_element(); }, has_doc});
         c.push_back({"Add", "Operator", "efct.add_operator",
                      [](const State &) {
@@ -2298,26 +2330,12 @@ void apply_row_edit(const RowEdit &m)
         commit(d, "Add element");
         break;
     }
-    case 9: {
-        Doc copy;
-        copy.source = s.docs[std::size_t(d)].source;
-        copy.def = ee::duplicate_effect(def, all_definitions());
-        s.history.add(std::span(&copy, 1), "Duplicate effect");
-        s.docs.push_back(std::move(copy));
-        ++s.revision;
+    case 9:
+        duplicate_effect(d);
         break;
-    }
-    case 10: {
-        s.docs.erase(s.docs.begin() + d);
-        s.history.remove(std::size_t(d), "Remove effect");
-        s.sel = {std::min(d, int(s.docs.size()) - 1)};
-        clamp_selection();
-        s.issuesDirty = true;
-        s.sceneGuid = 0;
-        ++s.revision;
-        schedule_compile();
+    case 10:
+        remove_effect(d);
         break;
-    }
     case 11:
         add_child_link(d, m.e);
         break;

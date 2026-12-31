@@ -1618,6 +1618,7 @@ void status_bar(App &a)
         draw->AddLine(wp, {wp.x + ImGui::GetWindowWidth(), wp.y}, t.line);
         ui::push_font_small();
         ImGui::SetCursorPosY((ImGui::GetWindowHeight() - ImGui::GetFrameHeight()) * .5f);
+        ImGui::AlignTextToFramePadding();
         if (universal_project_status(sh.open_jobs))
         {
             ui::pop_font();
@@ -1713,17 +1714,37 @@ void status_bar(App &a)
             }
             else
             {
-                /* centre: the running job, or the last status line dimmed */
+                /* right: selection, packages, assets (cached text, rebuilt on change) */
+                const std::size_t packages = a.data->packages.size(), assets = a.data->rows.size(),
+                                  selected = a.selected.size();
+                if (packages != sh.chip_packages || assets != sh.chip_assets)
+                {
+                    sh.chip_packages = packages;
+                    sh.chip_assets = assets;
+                    std::snprintf(sh.chips[0], sizeof(sh.chips[0]), "%zu package%s", packages,
+                                  packages == 1 ? "" : "s");
+                    std::snprintf(sh.chips[1], sizeof(sh.chips[1]), "%zu assets", assets);
+                }
+                if (selected != sh.chip_selected)
+                {
+                    sh.chip_selected = selected;
+                    std::snprintf(sh.chip_sel, sizeof(sh.chip_sel), "%zu selected", selected);
+                }
+                float w = ImGui::CalcTextSize(sh.chips[0]).x + ImGui::CalcTextSize(sh.chips[1]).x + m.space_l * 2;
+                if (selected)
+                    w += ImGui::CalcTextSize(sh.chip_sel).x + m.space_l;
+                /* centre: the running job, or the last status line dimmed; it ends before the counts at the right */
                 const float centre = ImGui::GetWindowWidth() * .36f;
                 if (ImGui::GetItemRectMax().x - wp.x + m.space_l < centre)
                     ImGui::SameLine(centre);
                 else
                     gap();
                 {
-                    const float width = ImGui::GetWindowWidth() * .32f;
+                    const float width = std::clamp(ImGui::GetWindowWidth() - w - m.space_l - ImGui::GetCursorPosX(), 1.f,
+                                                   ImGui::GetWindowWidth() * .32f);
                     const auto start = ImGui::GetCursorScreenPos();
                     ImGui::PushID("job");
-                    ImGui::InvisibleButton("##job", {std::max(width, 1.f), std::max(ImGui::GetFrameHeight(), 1.f)});
+                    ImGui::InvisibleButton("##job", {width, std::max(ImGui::GetFrameHeight(), 1.f)});
                     RSR_TUT_CONTROL("shell.status.job");
                     const bool hover = ImGui::IsItemHovered();
                     if (ImGui::IsItemClicked())
@@ -1746,9 +1767,7 @@ void status_bar(App &a)
                         x += 18 * s;
                     }
                     const float clip = width - (a.busy ? bar + 12 * s : 0.f);
-                    draw->PushClipRect(start, {start.x + clip, start.y + ImGui::GetFrameHeight()}, true);
-                    draw->AddText({x, y}, a.busy || indexing ? t.text : t.faint, line.c_str());
-                    draw->PopClipRect();
+                    ui::text_fit(draw, {x, y}, start.x + clip, a.busy || indexing ? t.text : t.faint, line.c_str());
                     if (a.busy && a.loading_packages)
                     {
                         const float f = std::min(1.f, float(a.load_percent.load()) / 10000.f);
@@ -1760,26 +1779,8 @@ void status_bar(App &a)
                     if (hover && !line.empty())
                         ImGui::SetTooltip("%s", line.c_str());
                 }
-                /* right: selection, packages, assets (cached text, rebuilt on change) */
-                const std::size_t packages = a.data->packages.size(), assets = a.data->rows.size(),
-                                  selected = a.selected.size();
-                if (packages != sh.chip_packages || assets != sh.chip_assets)
-                {
-                    sh.chip_packages = packages;
-                    sh.chip_assets = assets;
-                    std::snprintf(sh.chips[0], sizeof(sh.chips[0]), "%zu package%s", packages,
-                                  packages == 1 ? "" : "s");
-                    std::snprintf(sh.chips[1], sizeof(sh.chips[1]), "%zu assets", assets);
-                }
-                if (selected != sh.chip_selected)
-                {
-                    sh.chip_selected = selected;
-                    std::snprintf(sh.chip_sel, sizeof(sh.chip_sel), "%zu selected", selected);
-                }
-                float w = ImGui::CalcTextSize(sh.chips[0]).x + ImGui::CalcTextSize(sh.chips[1]).x + m.space_l * 2;
-                if (selected)
-                    w += ImGui::CalcTextSize(sh.chip_sel).x + m.space_l;
-                ImGui::SameLine(std::max(ImGui::GetCursorPosX() + m.space_l, ImGui::GetWindowWidth() - w));
+                ImGui::SameLine(0, m.space_l);
+                ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - w));
                 ImGui::AlignTextToFramePadding();
                 ImGui::PushStyleColor(ImGuiCol_Text, t.dim);
                 if (selected)

@@ -4,13 +4,13 @@
   "steps": [
     {"module": "ReBuild"},
     {"wait": {"widget": {"id": "rebuild.editor.viewport"}}, "in": "editor", "timeout": 60},
-    {"wait": {"text": "Object Mode"}, "in": "editor", "timeout": 60}, // the loading screen is gone, keys reach the 3D view
+    {"wait": {"no_text": "Stages left"}, "in": "editor", "timeout": 60}, // the loading screen is gone, keys reach the 3D view
     {"close": true},
     {"wait": {"closed": true}},
     {"open": true},
     {"module": "ReBuild"},
     {"wait": {"widget": {"id": "rebuild.editor.viewport"}}, "in": "editor", "timeout": 60},
-    {"wait": {"text": "Object Mode"}, "in": "editor", "timeout": 60}, // the loading screen is gone, keys reach the 3D view
+    {"wait": {"no_text": "Stages left"}, "in": "editor", "timeout": 60}, // the loading screen is gone, keys reach the 3D view
     {"hover": {"id": "rebuild.editor.viewport"}, "in": "editor"},
     {"wait": {"text": "info_player_start"}, "in": "editor"},
     {"keys": "Ctrl+A", "in": "editor"},
@@ -43,7 +43,7 @@
     {"open": true},
     {"module": "ReBuild"},
     {"wait": {"widget": {"id": "rebuild.editor.viewport"}}, "in": "editor", "timeout": 60},
-    {"wait": {"text": "Object Mode"}, "in": "editor", "timeout": 60}, // the loading screen is gone, keys reach the 3D view
+    {"wait": {"no_text": "Stages left"}, "in": "editor", "timeout": 60}, // the loading screen is gone, keys reach the 3D view
     {"hover": {"id": "rebuild.editor.viewport"}, "in": "editor"},
     {"wait": {"text": "info_player_start"}, "in": "editor"},
     {"keys": "Ctrl+A", "in": "editor"},

@@ -4,7 +4,8 @@ sealed record StudioApexBvh(Corner[] Corners, int Surface = 0, int Contents = 1,
 
 sealed record StudioApexBvhNative(float[] Min, float[] Max, uint[] Contents, StudioApexBvhSurface[] Surfaces,
     StudioApexBvhGroup[] Groups, StudioApexBvhBinding[] BoneGroups);
-sealed record StudioApexBvhSurface(short Flags, byte Id, byte Contents, string Name);
+sealed record StudioApexBvhSurface(short Flags, byte Id, byte Contents, string Name,
+    string[]? Bases = null);
 sealed record StudioApexBvhBinding(string Bone, int Group);
 sealed record StudioApexBvhGroup(int Flags, float[] Origin, float Scale, float[]? FloatVertices,
     ushort[]? PackedVertices, StudioApexBvhNode[] Nodes, StudioApexBvhLeaf[] Leaves,

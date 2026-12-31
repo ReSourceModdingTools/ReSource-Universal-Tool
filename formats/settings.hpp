@@ -2,6 +2,8 @@
 #include "foundation/core.hpp"
 #include <array>
 #include <optional>
+#include <span>
+#include <variant>
 #include "foundation/runtime_settings.hpp"
 
 namespace rsr
@@ -48,8 +50,23 @@ struct Preferences
     // largest thumbnail render (256), so a thumbnail is never shown larger than it was rendered.
     unsigned asset_thumbnail = 96;
     std::array<unsigned, 5> column_widths{80, 65, 390, 160, 160}, column_order{0, 1, 2, 3, 4};
+    // The options of the Settings page. Each one has a row in settings_table, which is what saves it.
+    bool full_paths = false, rui_package_copies = false, status_bar = true, details_table = false;
+    bool export_raw = false, export_all_mips = true;
+    int export_scope = 0, texture_format = 0, model_format = 0;
     bool operator==(const Preferences &) const = default;
 };
+// 1 option: its key in the preference file, its label and its field. The Settings page draws an option through its row
+// and the file is read and written through the same row, so an option cannot be shown without being saved.
+struct Setting
+{
+    const char *key, *label;
+    std::variant<bool Preferences::*, int Preferences::*> field;
+    const char *choices = nullptr; // of an int: names, each ended by a 0, as ImGui::Combo takes them
+    int choice_count() const;
+};
+std::span<const Setting> settings_table();
+const Setting &setting(std::string_view key);
 Palette palette_for(const Preferences &preferences);
 AssetFamily asset_family(std::string_view raw_type);
 std::string friendly_asset_type(std::string_view raw_type);

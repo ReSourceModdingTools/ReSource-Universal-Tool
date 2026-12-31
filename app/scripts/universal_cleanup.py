@@ -20,6 +20,9 @@ import argparse, json, os, shutil, sqlite3, stat, sys, tempfile, time, uuid
 
 HOME = Path(__file__).resolve().parents[2]
 MARKER = '.resource-managed-output.json'
+# The common mark of a cache folder (bford.info/cachedir): backup and copy programs leave such a folder out.
+CACHE_TAG = 'CACHEDIR.TAG'
+CACHE_TAG_TEXT = 'Signature: 8a477f597d28d172789f06886806bc55\n'
 DEFAULTS = {
     'enabled': True,
     'keep_builds': 2,
@@ -501,6 +504,13 @@ def _when_free(statement, values):
 @contextmanager
 def cache_session(root):
     """Register a cache lease; trim only after the final cooperating user exits."""
+    if root is not None:
+        try:
+            Path(root).mkdir(parents=True, exist_ok=True)
+            if not (Path(root) / CACHE_TAG).exists():
+                (Path(root) / CACHE_TAG).write_text(CACHE_TAG_TEXT, encoding='ascii', newline='\n')
+        except OSError:
+            pass  # the cache reports a folder it cannot use itself
     if root is None or not config()['enabled']:
         yield True
         return

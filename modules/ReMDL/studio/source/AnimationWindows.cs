@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 
 /// <summary>A script animation window: a view of one begin event and its end event, if there is one.</summary>
 sealed record StudioAnimWindow(bool Server, string Name, string Identifier, string Settings, float Begin, float End,
@@ -6,10 +7,24 @@ sealed record StudioAnimWindow(bool Server, string Name, string Identifier, stri
 
 static partial class StudioCompiler
 {
-    // Engine event IDs and per-entity storage.
-    private const int ClientWindowBegin = 0x89, ClientWindowEnd = 0x8a, ServerWindowBegin = 0x8b, ServerWindowEnd = 0x8c;
+    // Per-entity storage of the engine.
     private const int ActiveWindows = 8;
     private const int WindowIdentifierBytes = 64;
+
+    /// <summary>The window events by engine ID, from the event list that RUT shows
+    /// (foundation/profiles/remdl/animation-events.json).</summary>
+    private static readonly Lazy<Dictionary<int, (bool Server, bool Begin)>> WindowEventIds = new(() =>
+    {
+        const string name = "animation-events.json";
+        using Stream file = typeof(StudioCompiler).Assembly.GetManifestResourceStream(name)
+            ?? throw new InvalidDataException($"{name} is missing from the ReMDL program.");
+        using var document = JsonDocument.Parse(file);
+        return document.RootElement.GetProperty("events").EnumerateArray()
+            .Where(item => item.TryGetProperty("window", out _))
+            .ToDictionary(item => item.GetProperty("id").GetInt32(),
+                item => (item.GetProperty("side").GetString() == "server",
+                    item.GetProperty("window").GetString() == "begin"));
+    });
 
     /// <summary>Side and kind of a window event, by engine ID or by the name that the engine maps to that ID.</summary>
     private static (bool Server, bool Begin)? WindowEventKind(StudioAnimEvent item)
@@ -26,14 +41,7 @@ static partial class StudioCompiler
                 return null;
             return (!item.Name[..at].EndsWith("_CL", StringComparison.OrdinalIgnoreCase), begin);
         }
-        return item.Id switch
-        {
-            ClientWindowBegin => (false, true),
-            ClientWindowEnd => (false, false),
-            ServerWindowBegin => (true, true),
-            ServerWindowEnd => (true, false),
-            _ => null
-        };
+        return WindowEventIds.Value.TryGetValue(item.Id, out var known) ? known : null;
     }
 
     private static string[] WindowWords(string options) =>

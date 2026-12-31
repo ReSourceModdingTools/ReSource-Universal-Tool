@@ -308,12 +308,16 @@ static partial class StudioCompiler
         if (!flat)
             return;
         // A corner without a direction takes the one of its triangle.
-        var face = Vector3.Cross(corners[output + 1].Position - corners[output].Position,
-            corners[output + 2].Position - corners[output].Position);
-        face = face.Length() is var size && size > 1e-12f && float.IsFinite(size) ? face / size : Vector3.UnitZ;
+        var face = FaceNormal(corners[output].Position, corners[output + 1].Position, corners[output + 2].Position);
         for (int i = output; i < output + 3; i++)
             if (corners[i].Normal == Vector3.Zero)
                 corners[i] = corners[i] with { Normal = face };
+    }
+
+    private static Vector3 FaceNormal(Vector3 a, Vector3 b, Vector3 c)
+    {
+        var face = Vector3.Cross(b - a, c - a);
+        return face.Length() is var size && size > 1e-12f && float.IsFinite(size) ? face / size : Vector3.UnitZ;
     }
 
     /// <summary>The frames on the model's skeleton. Bones are matched by name: one the animation lacks keeps its

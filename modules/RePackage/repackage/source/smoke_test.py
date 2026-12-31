@@ -576,6 +576,61 @@ def particle_textures(exe, root):
     assert placed == {"ptcu": (9, 0), "ptcs": (9, 0), "rgdp": (7, 2)}, placed
 
 
+def material_slots(exe, root):
+    """A material that stores fewer texture slots than its shaders have gets the missing ones, empty."""
+    manifest, document = fixture(root)
+    folder = root / "assets/material"
+    folder.mkdir()
+    (folder / "test.uber").write_bytes(bytes(16))
+    (folder / "test.json").write_text(json.dumps(
+        {"name": "test", "shaderType": "rgdu", "shaderSet": "0xABC0000000000001", "width": 1, "height": 1, "textures": {}}
+    ), encoding="utf-8")
+    pixel_textures = 7
+    shaders = b"MSW\3\1" + struct.pack("<2Q3H2B2I", 0xABC0000000000002, 0xABC0000000000003, pixel_textures, 0, 0, 0, 0, 0, 0)
+    (folder / "shaders.msw").write_bytes(shaders)
+    document.update(name="slots", keepClientOnly=True, files=[
+        {"_type": "shds", "_path": "material/shaders.rpak", "$guid": "0xABC0000000000001"},
+        {"_type": "matl", "_path": "material/test.rpak"},
+    ])
+    manifest.write_text(json.dumps(document), encoding="utf-8")
+    invoke(exe, manifest)
+    image = Image(root / "built/slots.rpak")
+    header, _ = image.assets["matl"]
+    assert image.target(header + 104) - image.target(header + 96) == pixel_textures * 8
+
+
+def material_without_family(exe, root):
+    """The game's own TF|2 materials (code_private/ui) have no shader suffix. They keep their whole name."""
+    manifest, document = fixture(root)
+    (root / "assets/material/code_private").mkdir(parents=True)
+    for name in ("ui", "ui_mrt"):
+        (root / f"assets/material/code_private/{name}.uber").write_bytes(bytes(16))
+        (root / f"assets/material/code_private/{name}.json").write_text(json.dumps(
+            {"shaderType": "", "shaderSet": "0xABC0000000000001", "width": 1, "height": 1, "textures": {}}
+        ), encoding="utf-8")
+        document.update(name=name, version=7, files=[{"_type": "matl", "_path": f"material/code_private/{name}.rpak"}])
+        manifest.write_text(json.dumps(document), encoding="utf-8")
+        invoke(exe, manifest)
+        assert f"\0code_private/{name}\0".encode() in b"\0" + bytes(Image(root / f"built/{name}.rpak").data), name
+
+
+def empty_image(exe, root):
+    """An image without an area has infinite anchors and ratios in the game's own atlases. They are packed as they are."""
+    manifest, document = fixture(root)
+    infinite = {"startAnchorX": 0xFF800000, "startAnchorY": 0xFF800000, "scaleRatioX": 0x7F800000, "scaleRatioY": 0x7F800000}
+    image = document["files"][0]["images"][1]
+    image.update({key: f"nonfinite:0x{bits:08x}" for key, bits in infinite.items()}, uvRect=[0.5, 0.5, 0, 0])
+    manifest.write_text(json.dumps(document), encoding="utf-8")
+    invoke(exe, manifest)
+    package = Image(root / "built/atlas_test.rpak")
+    record = package.target(package.assets["uimg"][0] + 16) + 32
+    assert [package.u32(record + 16 + i * 4) for i in range(4)] == list(infinite.values())
+    image["posX"] = "nonfinite:0x7fc00000"
+    manifest.write_text(json.dumps(document), encoding="utf-8")
+    result = subprocess.run([exe, manifest], capture_output=True, text=True)
+    assert result.returncode and "position" in result.stdout + result.stderr
+
+
 def mipmapped(width):
     """A DDS with every mip level and no equal parts, large enough to stream."""
     levels = width.bit_length()
@@ -705,7 +760,13 @@ def main():
         particle_textures(args.executable, Path(directory))
     with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
         stream_files(args.executable, Path(directory))
-    print("v7/v8 atlas, engine types, creation time, native structure, particle textures, stream files, a stopped build, repeat build, Zstandard roundtrip, and negative cases passed.")
+    with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
+        material_slots(args.executable, Path(directory))
+    with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
+        empty_image(args.executable, Path(directory))
+    with tempfile.TemporaryDirectory() as directory:
+        material_without_family(args.executable, Path(directory))
+    print("v7/v8 atlas, engine types, creation time, native structure, particle textures, material slots, images without an area, stream files, a stopped build, repeat build, Zstandard roundtrip, and negative cases passed.")
 
 
 if __name__ == "__main__":

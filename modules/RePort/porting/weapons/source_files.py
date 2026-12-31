@@ -1,12 +1,17 @@
 """Loose files in the archives of the source game: weapon configs, scripts, impact tables, particle libraries, materials."""
 
 from collections import defaultdict
+import hashlib
 from pathlib import Path
 import re
 import shutil
+import tempfile
 import threading
 
+from effect_identity import DIGITS, prefix
 from universal_tf2port import side_by_side
+
+QUOTED = re.compile(r'"([^"\n]*)"')
 
 
 def slashes(name):
@@ -43,7 +48,18 @@ class SourceFiles:
             for route in wanted:
                 archive, name = self.names[route]
                 batches[archive] += ['--name-exact', name]
-            export = lambda batch: self.tools._json(['export', batch[0], *batch[1], '--no-auto-dependencies', '--out', self.work])  # noqa: E731
+
+            def export(batch):
+                # Every export writes a list of what it made: 2 of them at once in 1 folder keep each other from it.
+                folder = Path(tempfile.mkdtemp(prefix='export-', dir=self.work))
+                self.tools._json(['export', batch[0], *batch[1], '--no-auto-dependencies', '--out', folder / 'files'])
+                for path in [p for p in (folder / 'files').rglob('*') if p.is_file() and p.parent != folder / 'files']:
+                    target = self.work / path.relative_to(folder / 'files')
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    path.replace(target)
+                shutil.rmtree(folder)
+
+            self.work.mkdir(parents=True, exist_ok=True)
             list(side_by_side(export, batches.items()))
         if missing := [r for r in routes if not (self.work / r).is_file()]:
             raise ValueError('Could not unpack ' + ', '.join(missing))
@@ -53,40 +69,63 @@ class SourceFiles:
         (path,) = self.unpack([route]).values()
         return decode(path.read_bytes())
 
-    def materials(self, routes, folder, namespace):
-        """Write materials, and the textures and materials they name, below folder/materials/<namespace>.
-
-        Every name in them gets the namespace, so they never replace a file of either game. Returns {route: path}.
-        """
-        folder, waiting, texts, textures = Path(folder), [slashes(r).casefold() for r in routes], {}, {}
-        first = list(dict.fromkeys(waiting))
-
-        def moved(match):
-            value = slashes(match[1]).casefold()
-            bare = value.removeprefix('materials/')
+    def material_names(self, text):
+        """{value in a material: route of the texture or material that it names}."""
+        found = {}
+        for value in QUOTED.findall(text):
+            bare = slashes(value).casefold().removeprefix('materials/')
             # The engine ignores an extension after a texture name, so "x.tga" is x.vtf.
-            for name in dict.fromkeys((bare, bare.rsplit('.', 1)[0])):
-                if (route := f'materials/{name}.vtf') in self.names:
-                    textures[route] = folder / 'materials' / namespace / f'{name}.vtf'
-                    return f'"{namespace}/{name}"'
-                if (route := f'materials/{name}.vmt') in self.names:
-                    waiting.append(route)
-                    return '"' + value.replace(bare, f'{namespace}/{bare}') + '"'
-            return match[0]
+            routes = (f'materials/{name}{ending}' for name in dict.fromkeys((bare, bare.rsplit('.', 1)[0])) for ending in ('.vtf', '.vmt'))
+            if route := next((r for r in routes if r in self.names), None):
+                found[value] = route
+        return found
 
-        while waiting:
-            new = [r for r in dict.fromkeys(waiting) if r not in texts]
-            waiting.clear()
-            for route, path in self.unpack(new).items():
-                texts[route] = re.sub(r'"([^"\n]*)"', moved, decode(path.read_bytes()))
-        placed = {r: folder / 'materials' / namespace / r.removeprefix('materials/') for r in texts}
-        for route, path in placed.items():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(texts[route], encoding='utf-8', newline='\n')
-        for route, path in self.unpack(textures).items():
-            textures[route].parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(path, textures[route])
-        return {r: placed[r] for r in first}
+    def material_tree(self, routes):
+        """{route: {value: route it names}} of these materials and of those that they name."""
+        waiting, tree = [slashes(r).casefold() for r in routes], {}
+        while new := [r for r in dict.fromkeys(waiting) if r not in tree]:
+            tree |= {route: self.material_names(decode(path.read_bytes())) for route, path in self.unpack(new).items()}
+            waiting = [route for r in new for route in tree[r].values() if route.endswith('.vmt')]
+        return tree
+
+    def digests(self, routes):
+        """{route: digest} of materials, over all the files that each one needs."""
+        tree, out = self.material_tree(routes), {}
+        paths = self.unpack([*tree, *(route for named in tree.values() for route in named.values())])
+        data = {route: hashlib.sha256(path.read_bytes()).hexdigest() for route, path in paths.items()}
+        for first in tree:
+            needed = [first]
+            for route in needed:
+                needed += [r for r in tree.get(route, {}).values() if r not in needed]
+            out[first] = hashlib.sha256('\n'.join(f'{route} {data[route]}' for route in [first, *sorted(needed[1:])]).encode()).hexdigest()
+        return out
+
+    def materials(self, routes, folder):
+        """Write materials, and the textures and materials they name, below folder/materials/<prefix of the source game>.
+
+        Every name in them gets that prefix, so they never replace a file of either game. A material also gets its digest: mods that
+        bring the same one bring it under the same name. Returns {route: path}.
+        """
+        tree, begin = self.material_tree(routes), prefix(self.source)
+        placed = {route: f'{begin}/{route.removeprefix("materials/").removesuffix(".vmt")}_{digest[:DIGITS]}.vmt' for route, digest in self.digests(tree).items()}
+        placed |= {r: f'{begin}/{r.removeprefix("materials/")}' for named in tree.values() for r in named.values() if r not in placed}
+        paths = {route: Path(folder) / 'materials' / place for route, place in placed.items()}
+        for route, source in self.unpack(paths).items():
+            paths[route].parent.mkdir(parents=True, exist_ok=True)
+            if route not in tree:
+                shutil.copyfile(source, paths[route])
+                continue
+
+            def moved(match, named=tree[route]):
+                if not (other := named.get(match[1])):
+                    return match[0]
+                value, name = slashes(match[1]).casefold(), placed[other]
+                if other.endswith('.vtf'):
+                    return f'"{name.removesuffix(".vtf")}"'
+                return '"' + 'materials/' * value.startswith('materials/') + (name if value.endswith('.vmt') else name.removesuffix('.vmt')) + '"'
+
+            paths[route].write_text(QUOTED.sub(moved, decode(source.read_bytes())), encoding='utf-8', newline='\n')
+        return {r: paths[r] for r in dict.fromkeys(slashes(r).casefold() for r in routes)}
 
 
 def decode(data):

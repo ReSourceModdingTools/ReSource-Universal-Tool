@@ -932,8 +932,9 @@ def _atomic(path, value):
 
 
 @contextlib.contextmanager
-def job(tool, args=()):
-    """This process works on a job. The first one owns the log; a nested one writes to the log it was given."""
+def job(tool, args=(), listed=False):
+    """This process works on a job. The first one owns the log; a nested one writes to the log it was given.
+    listed: in the list from its start; else only when it takes a while or reports items."""
     global _owner, _handle, _folder
     if _owner is not None:  # a worker's main() called inside the same process
         yield
@@ -946,7 +947,7 @@ def job(tool, args=()):
             owner = _owner = _Owner(tool, [str(a) for a in args])
             os.environ[VARIABLE] = str(owner.folder)
         _hook_programs()
-        write('job', _clean(' '.join([tool, *map(str, args)])), visible=False)
+        write('job', _clean(' '.join([tool, *map(str, args)])), visible=listed)
         sys.stdout, sys.stderr = _Tee(sys.stdout, 'out'), _Tee(sys.stderr, 'out')
         if owner:
             owner.thread.start()

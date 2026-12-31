@@ -89,6 +89,10 @@ void validate(const Preferences &p)
         throw Error("Scene background preference exceeds RGB width");
     if (p.texture_background > 0xffffff)
         throw Error("Texture background preference exceeds RGB width");
+    for (const auto &s : settings_table())
+        if (const auto *choice = std::get_if<int Preferences::*>(&s.field);
+            choice && (p.*(*choice) < 0 || p.*(*choice) >= s.choice_count()))
+            throw Error("Invalid choice in preference " + std::string(s.key));
     for (auto width : p.column_widths)
         if (width < 32)
             throw Error("Invalid preference column width");
@@ -103,6 +107,39 @@ void validate(const Preferences &p)
         if (value > 0xffffff)
             throw Error("Preference type color exceeds RGB width");
 }
+}
+int Setting::choice_count() const
+{
+    int count = 0;
+    for (const char *name = choices; name && *name; name += std::char_traits<char>::length(name) + 1)
+        ++count;
+    return count;
+}
+std::span<const Setting> settings_table()
+{
+    static constexpr Setting table[]{
+        {"full_paths", "Show full asset paths in the browser", &Preferences::full_paths},
+        {"rui_package_copies", "Show RUI package copies", &Preferences::rui_package_copies},
+        {"status_bar", "Status bar", &Preferences::status_bar},
+        {"details_table", "Asset list as a details table", &Preferences::details_table},
+        {"export_scope", "Export scope", &Preferences::export_scope,
+         "Automatic\0Selected assets only\0Rig + animations\0All referenced assets\0"},
+        {"export_raw", "Export raw diagnostic data", &Preferences::export_raw},
+        {"texture_format", "Format", &Preferences::texture_format,
+         "Native files\0DDS + metadata\0PNG + metadata\0Metadata JSON\0"},
+        {"export_all_mips", "Export all texture mips", &Preferences::export_all_mips},
+        {"model_format", "Output format", &Preferences::model_format,
+         "Native files\0SMD only (all blends)\0CAST\0RMAX\0QC + SMD (all blends)\0QCI + SMD (rig QC "
+         "included)\0Collision OBJ\0Collision STL\0"},
+    };
+    return table;
+}
+const Setting &setting(std::string_view key)
+{
+    for (const auto &s : settings_table())
+        if (key == s.key)
+            return s;
+    throw Error("No setting is called " + std::string(key));
 }
 Palette palette_for(const Preferences &p)
 {
@@ -164,7 +201,7 @@ Preferences parse_preferences(std::string_view text)
                 throw Error("Malformed preference section");
             section = std::string(trim(line.substr(1, line.size() - 2)));
             if (section != "general" && section != "layout" && section != "columns" && section != "custom" &&
-                section != "audio" && section != "wrap" && section != "tools")
+                section != "audio" && section != "wrap" && section != "tools" && section != "options")
                 throw Error("Unknown preference section: " + section);
             continue;
         }
@@ -221,6 +258,14 @@ Preferences parse_preferences(std::string_view text)
             }
             else
                 throw Error("Unknown general preference: " + key);
+        }
+        else if (section == "options")
+        {
+            const auto &s = setting(key);
+            if (const auto *tick = std::get_if<bool Preferences::*>(&s.field))
+                p.*(*tick) = number(value, 0, 1) != 0;
+            else
+                p.*std::get<int Preferences::*>(s.field) = int(number(value, 0, unsigned(s.choice_count() - 1)));
         }
         else if (section == "layout")
         {
@@ -310,7 +355,10 @@ std::string serialize_preferences(const Preferences &p)
             s << ',';
         s << p.column_order[i];
     }
-    s << "\n\n[custom]\n";
+    s << "\n\n[options]\n";
+    for (const auto &option : settings_table())
+        s << option.key << '=' << std::visit([&](auto field) { return int(p.*field); }, option.field) << '\n';
+    s << "\n[custom]\n";
     const auto emit = [&](std::string_view name, std::uint32_t rgb) {
         s << name << "=#" << std::hex << std::setw(6) << std::setfill('0') << rgb << std::dec << '\n';
     };

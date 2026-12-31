@@ -912,17 +912,13 @@ std::vector<std::string> project_export_outputs(const fs::path &output, const ra
 void export_scope_controls(App &a)
 {
     ImGui::SetNextItemWidth(250);
-    ImGui::Combo("Export scope", &a.export_dependency_scope,
-                 "Automatic\0Selected assets only\0Rig + animations\0All referenced assets\0");
+    setting_control(a, "export_scope");
     RSR_TUT_INT("settings.export.scope", &a.export_dependency_scope);
     hint(
         "Automatic: rig selections export only their animations; other selections include references. "
         "Full references can include models, materials, textures and shaders. Cycles are deduplicated.");
     ImGui::SetNextItemWidth(250);
-    ImGui::Combo(
-        "Output format", &a.model_export_format,
-        "Native files\0SMD only (all blends)\0CAST\0RMAX\0QC + SMD (all blends)\0QCI + SMD (rig QC "
-        "included)\0Collision OBJ\0Collision STL\0");
+    setting_control(a, "model_format");
     RSR_TUT_INT("research.export_format", &a.model_export_format);
     hint(
         "Choose QC + SMD to write a .qc and its skeleton/animation SMDs. SMD only deliberately does not generate a "

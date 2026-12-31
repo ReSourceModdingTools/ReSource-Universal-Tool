@@ -3,6 +3,7 @@
 from pathlib import Path
 import shutil
 
+import effect_identity
 import mod_banks
 import port_sounds
 import universal_tf2port as tf2port
@@ -59,7 +60,9 @@ def build_menu(game, source_id, target, folder, light, work, report):
         if made.get(model) != route:
             raise ValueError(f'{model} was made as {made.get(model)}, but the menu asks for {route}')
     report('Converting the motes of the menu')
-    paks += [room.pop('Win64'), *scene.motes(game, work / 'motes', f'{NAME}_motes')]
+    motes, effect_names = scene.motes(game, work / 'motes', f'{NAME}_motes')
+    paks += [room.pop('Win64'), *motes]
+    effect_identity.rename_folder(folder, effect_names)
     tf2port.stage_paks(paks, folder, 'Win64')
     for platform, pak in room.items():
         tf2port.stage_paks([pak], folder, platform)

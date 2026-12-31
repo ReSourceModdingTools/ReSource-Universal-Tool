@@ -15,8 +15,10 @@ import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from pathlib import Path
 import argparse, hashlib, json, os, re, subprocess, sys, time
+import rut_job_log
 import universal_project as graph
 import universal_cleanup
+import universal_stage_files as stage_files
 import universal_project_wires as wiring
 from rut_paths import HOST, ROOT, SCRIPTS
 from universal_batch import worker_limit
@@ -332,36 +334,45 @@ def _result_only_action(module, args):
     )
 
 
-def record_successful_job(project, job_id, recipe, result=None, sources=None):
+def record_successful_job(project, job_id, recipe, result=None, sources=None, files=None):
     """Attach recipe identity to an existing successful graph producer.
 
-    sources: source_contents of the command, taken before it ran. Without it an earlier record keeps its own."""
+    sources: source_contents of the command, taken before it ran. files: what stage_files.made lists.
+    Without them an earlier record keeps its own."""
     if not isinstance(recipe, dict) or not re.fullmatch('[a-f0-9]{64}', recipe.get('sha256', '')):
         raise ValueError('Invalid stage recipe fingerprint')
     with graph.update(project) as view:
         job = view.job(job_id)
         if job is None or job.get('status') != 'passed':
             return
-        kept = (job.get('stageCache') or {}).get('sources', {})
+        earlier = job.get('stageCache') or {}
+        kept = earlier.get('sources', {})
+        files = files if files is not None else earlier.get('files')
         if sources is not None:
             rows = view.artifacts(job['outputs'])
-            kept = _source_state(sources, [rows[key]['path'] for key in job['outputs']])
+            own = [rows[key]['path'] for key in job['outputs']] + stage_files.paths(job['declaredOutputs'], files)
+            kept = _source_state(sources, own)
         job['stageCache'] = {
             'version': 1,
             'recipe': recipe,
             'arguments': _cache_arguments(job['module'], job['argv']),
             'sources': kept,
+            'files': files,
         }
-        if (
-            _result_only_action(job['module'], job['argv'])
-            and isinstance(result, dict)
-            and len(json.dumps(result, allow_nan=False).encode()) <= 1024**2
-        ):
+        try:
+            fits = isinstance(result, dict) and len(json.dumps(result, allow_nan=False).encode()) <= 1024**2
+        except ValueError:
+            fits = False  # a number that JSON does not have
+        result = result if fits else earlier.get('result')
+        if isinstance(result, dict):
             job['stageCache']['result'] = result
 
 
 def reuse_successful_job(project, module, action, args, input_paths, *, recipe, cache_mode='auto'):
-    """Return original immutable outputs of a current successful producer."""
+    """The outputs of a current successful producer, in the folders this command names.
+
+    A job that ran for the same folders answers with its files. The files of one that ran for other folders are put
+    into these, which makes another job of the project. When that is not possible the command has to run."""
     if cache_mode not in ('auto', 'off', 'refresh'):
         raise ValueError('Stage cache mode must be auto, off or refresh')
     if cache_mode != 'auto' or not Path(project).is_file():
@@ -369,19 +380,81 @@ def reuse_successful_job(project, module, action, args, input_paths, *, recipe, 
     if not isinstance(recipe, dict) or not re.fullmatch('[a-f0-9]{64}', recipe.get('sha256', '')):
         raise ValueError('Invalid stage recipe fingerprint')
     required = {graph._path_id(p) for p in graph._collect(input_paths)}
+    from universal_project_hooks import command_paths
+
+    destinations = [str(graph._canonical(p)) for p in command_paths(module, list(map(str, args)))[1]]
     with graph.query(project) as view:
-        found = _reusable_job(view, module, action, args, required, recipe)
-    if found and found[0] is None:
-        record_successful_job(project, found[1], recipe)
-    if found:
-        return found[2]
+        found = _reusable_job(view, module, action, args, required, recipe, destinations)
+    for cached, job, rows, inputs in found:
+        if cached is None:
+            record_successful_job(project, job['id'], recipe)
+        cached = cached or {}
+        result = cached.get('result')
+        answer = dict(
+            exit=0,
+            outputs=[r['path'] for r in rows],
+            output=next(iter(destinations), None),
+            outputs_metadata=[{k: r[k] for k in ('path', 'sha256', 'size', 'kind')} for r in rows],
+            cache='hit',
+            reused_job_id=job['id'],
+            runtime_visual_parity=False,
+            seconds=0,
+        )
+        if _same_paths(job.get('declaredOutputs', []), destinations):
+            return dict(answer, result=result)
+        try:
+            names, renamer, files = stage_files.place(job['declaredOutputs'], destinations, cached.get('files'))
+        except stage_files.NotReusable as reason:
+            rut_job_log.info(f'The files of project job {job["id"]} cannot be used in this folder: {reason}. They are made again.')
+            continue
+        placed = [names.get(os.path.normcase(r['path']), r['path']) for r in rows]
+        result = renamer.value(result)
+        key = graph.start_job(project, module, action, [module, *map(str, args)], inputs, destinations)
+        graph.finish_job(project, key, 0, placed, result)
+        record_successful_job(project, key, recipe, result, source_contents(module, args, cached.get('sources', {})), files)
+        with graph.query(project) as view:
+            made = view.by_paths(placed)
+        rows = [made[graph.store.path_key(p)] for p in placed]
+        return dict(
+            answer,
+            outputs=placed,
+            placed=True,
+            result=result,
+            outputs_metadata=[{k: r[k] for k in ('path', 'sha256', 'size', 'kind')} for r in rows],
+        )
     if getattr(view, 'pending_refresh', None):
         graph.refresh(project, artifact_ids=view.pending_refresh)
     return None
 
 
-def _reusable_job(view, module, action, args, required, recipe):
-    """Indexed scan of this module/action's successful producers, newest first."""
+def _same_paths(first, second):
+    return list(map(os.path.normcase, map(str, first))) == list(map(os.path.normcase, map(str, second)))
+
+
+def _produced_values(module, args):
+    """What follows the options of PRODUCED, except the cache folder, which is no result."""
+    args = list(map(str, args))
+    return [value for option, value in zip(args, args[1:]) if option in PRODUCED and option != '--work-cache']
+
+
+def _known_destinations(module, job, args, destinations):
+    """Can the files of the job be found for each option that names a place for them?"""
+    old = job.get('declaredOutputs', [])
+    if len(old) != len(destinations):
+        return False
+    for before, now in zip(_produced_values(module, job.get('argv', [])), _produced_values(module, args)):
+        below = os.path.normcase(os.path.abspath(now))
+        if any(os.path.normcase(d) == below or os.path.normcase(d).startswith(below + os.sep) for d in destinations):
+            continue
+        # No list of files covers this option: the same place serves when something is there.
+        if before != now or not os.path.exists(now):
+            return False
+    return True
+
+
+def _reusable_job(view, module, action, args, required, recipe, destinations):
+    """Current successful producers of this result: those that ran for the same folders first, then the newest."""
+    same, others = [], []
     arguments = _cache_arguments(module, args)
     contents = {}
     checked = {}
@@ -415,9 +488,12 @@ def _reusable_job(view, module, action, args, required, recipe):
     for job in view.jobs(module=module, action=action, status='passed', reverse=True):
         if _cache_arguments(module, job.get('argv', [])) != arguments:
             continue
-        if not required.issubset(job.get('inputs', [])):
+        if not required.issubset(job.get('inputs', [])) or not _known_destinations(module, job, args, destinations):
             continue
         cached = job.get('stageCache')
+        here = _same_paths(job.get('declaredOutputs', []), destinations)
+        if not here and (others or not ((cached or {}).get('files') or {}).get('whole')):
+            continue  # 1 job with all its files is enough to fill another folder
         if not job.get('outputs') and not (
             cached and isinstance(cached.get('result'), dict) and _result_only_action(module, args)
         ):
@@ -448,26 +524,21 @@ def _reusable_job(view, module, action, args, required, recipe):
         reported = tuple(root for root in recorded if os.path.isdir(root))
         if reported not in contents:
             contents[reported] = source_contents(module, args, reported)
-        if _source_state(contents[reported], [r['path'] for r in rows]) != recorded:
+        files = (cached or {}).get('files')
+        own = [r['path'] for r in rows] + stage_files.paths(job.get('declaredOutputs', []), files)
+        if _source_state(contents[reported], own) != recorded:
             continue
-        return (
-            cached,
-            job['id'],
-            dict(
-                exit=0,
-                outputs=[r['path'] for r in rows],
-                output=next(iter(job.get('declaredOutputs', [])), None),
-                result=cached.get('result') if cached else None,
-                outputs_metadata=[{k: r[k] for k in ('path', 'sha256', 'size', 'kind')} for r in rows],
-                cache='hit',
-                reused_job_id=job['id'],
-                runtime_visual_parity=False,
-                seconds=0,
-            ),
+        if not stage_files.unchanged(job.get('declaredOutputs', []), files):
+            continue
+        inputs = [view.artifact(key)['path'] for key in job.get('inputs', [])]
+        (same if here else others).append(
+            (cached, dict(job), rows, inputs)
         )
+        if same:
+            break
     if bad:
         view.pending_refresh = sorted(bad)
-    return None
+    return same or others
 
 
 def path(raw):
@@ -820,7 +891,7 @@ class WorkerLifetime:
                 pass
 
 
-def execute(job, host, project, timeout, cancel=None):
+def execute(job, host, project, timeout, cancel=None, cache_mode='auto'):
     output = path(job['output'])
     args = job['args']
     indices = [i for i, a in enumerate(args) if a in OUTPUTS]
@@ -866,6 +937,8 @@ def execute(job, host, project, timeout, cancel=None):
     with log.open('wb') as stream:
         environment = os.environ.copy()
         environment['RESOURCE_UNIVERSAL_CPU_HINT'] = str(job.get('cpu_hint', 1))
+        if cache_mode != 'auto':  # the job itself looks for an earlier result too
+            environment['RESOURCE_STAGE_CACHE'] = cache_mode
         child = subprocess.Popen(
             [
                 sys.executable,
@@ -1004,7 +1077,7 @@ def run(plan, project, host, *, workers='auto', timeout=None, runner=None, cache
             )
             job['output'] = str(destination)
             job['args'] = [str(destination) if a == old else a for a in job['args']]
-        result = (runner or (lambda item: execute(item, host, project, timeout, cancel)))(job)
+        result = (runner or (lambda item: execute(item, host, project, timeout, cancel, cache_mode)))(job)
         result.setdefault('cache', 'rerun')
         if result.get('exit') == 0:
             with graph.query(project) as view:

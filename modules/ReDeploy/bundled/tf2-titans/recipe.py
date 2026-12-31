@@ -22,7 +22,6 @@ from weapons.source_files import SourceFiles  # noqa: E402
 
 FOLDER = 'mods/ResourceTitans'
 PACK = 'tf2_titans'
-EFFECTS = 'resource/tf2/titans'
 LOOKS = 'modules/RePort/porting/recolor_rules'
 MENU = 'scripts/vscripts/sh_resource_titan_looks.gnut'
 
@@ -61,7 +60,7 @@ def build(job):
         raise ValueError(f'{source.data["label"]} has no Titans')
     job.report(f'{len(roster)} Titan types use {len(present)} models')
     looks = [json.loads(p.read_text(encoding='utf-8')) for p in sorted((rut_paths.ROOT / LOOKS).glob('titan_*.json'))]
-    started = SequenceEffects(present, files, namespace=EFFECTS, name=PACK, work=job.work / 'effects', tools=tools, source=source,
+    started = SequenceEffects(present, files, name=PACK, work=job.work / 'effects', tools=tools, source=source,
                               profile=profile, game=job.game, report=job.report)
     pak, routes = character_models.port(characters, PACK, props=[n for n in present if n not in characters], tools=tools, source=source,
                                    profile=profile, game=job.game, work=job.work / 'models', report=job.report,

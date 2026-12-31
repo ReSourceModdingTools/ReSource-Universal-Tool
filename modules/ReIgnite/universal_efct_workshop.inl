@@ -1318,6 +1318,8 @@ void footer(const State &st)
         item("state", "Preparing preview", kHot, kHot, "");
     else if (!s.compiled)
         item("state", "Ready", kDim, kDim, "");
+    else if (s.program && s.scene && !s.sceneReady && !s.blocker.empty())
+        item("state", "Preview stopped", kErr, kErr, s.blocker);
     else if (s.program)
         item("state", "Preview ready", kOk, kOk, "");
     else

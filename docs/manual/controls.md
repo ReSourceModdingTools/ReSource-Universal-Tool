@@ -204,8 +204,8 @@ A shortcut works in the module and the panel it belongs to. While you type in a 
 | Redo | Ctrl + Y or Ctrl + Shift + Z |
 | Save effect | Ctrl + S |
 | Play or pause effect | Shift + Space or K |
-| Show or hide Outliner | T |
-| Show or hide Properties | N |
+| Show or hide Elements | T |
+| Show or hide Settings | N |
 | Show or hide Operator stack | Shift + S |
 | Maximize viewport | Ctrl + Space |
 | Add operator | Shift + A |

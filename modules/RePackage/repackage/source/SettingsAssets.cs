@@ -36,7 +36,7 @@ internal static class SettingsAssets
         using var document = JsonDocument.Parse(input.Read(Path.ChangeExtension(path, ".json")), JsonOptions);
         var meta = document.RootElement;
         int count = Math.Max(1, meta.IntOr("elementCount", 1));
-        uint extra = UInt(meta.GetProperty("extraDataSizeIndex"));
+        uint extra = Number(meta, "extraDataSizeIndex", UInt);
         Layout[] children = meta.TryGetProperty("subLayouts", out JsonElement nested)
             ? nested.EnumerateArray().Select(child => ReadLayout(input, child.GetString()!, active, depth + 1)).ToArray()
             : [];
@@ -110,8 +110,8 @@ internal static class SettingsAssets
 
     private static Layout NativeLayout(JsonElement data)
     {
-        int count = unchecked((int)data.GetProperty("array_count").GetUInt32());
-        int stride = data.GetProperty("stride").GetInt32();
+        int count = unchecked((int)Number(data, "array_count", value => value.GetUInt32()));
+        int stride = Number(data, "stride", value => value.GetInt32());
         if (count < -1 || stride <= 0 || stride > DataLimit)
             throw new InvalidDataException("Invalid native settings stride or count.");
         var children = new SortedDictionary<int,Layout>();
@@ -128,7 +128,7 @@ internal static class SettingsAssets
             int index=0, size, align;
             if (kind is FieldKind.Fixed or FieldKind.Dynamic)
             {
-                index=member.GetProperty("child_index").GetByte();
+                index=Number(member, "child_index", value => value.GetByte());
                 var child=NativeLayout(member.GetProperty("layout"));
                 if (kind==FieldKind.Fixed && child.Count<=0) throw new InvalidDataException("Invalid fixed array count.");
                 children[index]=child;
@@ -136,7 +136,7 @@ internal static class SettingsAssets
                 align=kind==FieldKind.Fixed?child.Alignment:Alignment(kind);
             }
             else { size=Size(kind); align=Alignment(kind); }
-            int offset=member.GetProperty("offset").GetInt32();
+            int offset=Number(member, "offset", value => value.GetInt32());
             if(offset<0 || offset>0xffffff || offset>stride-size)
                 throw new InvalidDataException("Native settings field extends outside layout.");
             fields.Add(new Field(member.RequiredString("name"),"",kind,index,offset));
@@ -144,7 +144,7 @@ internal static class SettingsAssets
         }
         if(!children.Keys.SequenceEqual(Enumerable.Range(0,children.Count)) || fields.Count>ushort.MaxValue)
             throw new InvalidDataException("Invalid native settings table extent.");
-        return new Layout(fields.ToArray(),children.Values.ToArray(),count,stride,alignment,data.GetProperty("extra_index").GetUInt32());
+        return new Layout(fields.ToArray(),children.Values.ToArray(),count,stride,alignment,Number(data, "extra_index", value => value.GetUInt32()));
     }
 
     private static void WriteLayout(AssetInput input, PakBuilder builder)
@@ -262,7 +262,7 @@ internal static class SettingsAssets
             var schema=root.GetProperty("layout");
             layoutGuid=ulong.Parse(root.RequiredString("layout_guid"),NumberStyles.HexNumber,CultureInfo.InvariantCulture);
             layout=NativeLayout(schema);
-            if(root.GetProperty("mod_name_count").GetUInt32()!=0 || root.GetProperty("mod_value_count").GetUInt32()!=0)
+            if(Number(root, "mod_name_count", value => value.GetUInt32())!=0 || Number(root, "mod_value_count", value => value.GetUInt32())!=0)
                 throw new InvalidDataException("Original modifier records are required for modified settings.");
             if(input.FindAsset(layoutGuid) is { } known && known.Type!="stlt")
                 throw new InvalidDataException("Layout identity belongs to a non-layout asset.");
@@ -306,9 +306,9 @@ internal static class SettingsAssets
         }
 
         int assetName = AppendString(strings, assetPath);
-        U32(header, 32, root.TryGetProperty("uniqueId", out var id) ? UInt(id) : 0);
+        U32(header, 32, root.TryGetProperty("uniqueId", out var id) ? Number(root, "uniqueId", UInt) : 0);
         U32(header, 56, (uint)values.Length);
-        U32(header, 60, root.TryGetProperty("$modFlags", out var flags) ? UInt(flags) : 0);
+        U32(header, 60, root.TryGetProperty("$modFlags", out var flags) ? Number(root, "$modFlags", UInt) : 0);
         U32(header, 64, (uint)modNames.Length);
         U32(header, 68, (uint)(mods.Length / 12));
         ushort h = builder.AddPage(header);
@@ -358,34 +358,34 @@ internal static class SettingsAssets
             switch (field.Kind)
             {
                 case FieldKind.Bool:
-                    target[0] = value.GetBoolean() ? (byte)1 : (byte)0;
+                    target[0] = Read(entry.Name, value, flag => flag.GetBoolean()) ? (byte)1 : (byte)0;
                     break;
                 case FieldKind.Int:
-                    U32(target, 0, unchecked((uint)value.GetInt32()));
+                    U32(target, 0, unchecked((uint)Read(entry.Name, value, number => number.GetInt32())));
                     break;
                 case FieldKind.Float:
-                    U32(target, 0, FloatBits(value));
+                    U32(target, 0, Read(entry.Name, value, FloatBits));
                     break;
                 case FieldKind.Float2 or FieldKind.Float3:
                     int axes = field.Kind == FieldKind.Float2 ? 2 : 3;
-                    uint[] coordinates = value.ValueKind == JsonValueKind.Array
-                        ? value.EnumerateArray().Select(FloatBits).ToArray()
-                        : value.GetString()!.Trim('<', '>', '(', ')', '[', ']').Split([' ', ',', '\t'], StringSplitOptions.RemoveEmptyEntries)
-                            .Select(text => FloatBits(float.Parse(text, CultureInfo.InvariantCulture))).ToArray();
+                    uint[] coordinates = Read(entry.Name, value, vector => vector.ValueKind == JsonValueKind.Array
+                        ? vector.EnumerateArray().Select(FloatBits).ToArray()
+                        : vector.GetString()!.Trim('<', '>', '(', ')', '[', ']').Split([' ', ',', '\t'], StringSplitOptions.RemoveEmptyEntries)
+                            .Select(text => FloatBits(float.Parse(text, CultureInfo.InvariantCulture))).ToArray());
                     if (axes != coordinates.Length)
                         throw new InvalidDataException($"'{entry.Name}' requires {axes} coordinates.");
                     for (int i = 0; i < axes; i++)
                         U32(target, i * 4, coordinates[i]);
                     break;
                 case FieldKind.String or FieldKind.Asset or FieldKind.AssetNoPrecache:
-                    string text = value.GetString() ?? throw new InvalidDataException($"'{entry.Name}' requires a string.");
+                    string text = Read(entry.Name, value, line => line.GetString()) ?? throw new InvalidDataException($"'{entry.Name}' requires a string.");
                     pointers.Add((offset, AppendString(strings, text)));
                     if (field.Kind == FieldKind.Asset && text.Length != 0)
                         ids.Add(input.Reference(text));
                     break;
                 case FieldKind.Fixed or FieldKind.Dynamic:
                     Layout child = layout.Children[field.Child];
-                    int count = value.GetArrayLength();
+                    int count = Read(entry.Name, value, list => list.GetArrayLength());
                     if (count > 100000 || field.Kind == FieldKind.Fixed && count != child.Count)
                         throw new InvalidDataException($"Invalid array size for '{entry.Name}'.");
                     int start = offset;
@@ -408,7 +408,7 @@ internal static class SettingsAssets
 
     private static void WriteModifier(Layout layout, JsonElement mod, Span<byte> target, MemoryStream strings, int names)
     {
-        uint index = UInt(mod.GetProperty("index"));
+        uint index = Number(mod, "index", UInt);
         if (index >= names)
             throw new InvalidDataException("Settings modifier name index is out of bounds.");
         string name = mod.RequiredString("type").Replace("multiply", "multipy", StringComparison.Ordinal);
@@ -428,11 +428,11 @@ internal static class SettingsAssets
         var value = mod.GetProperty("value");
         uint bits = type switch
         {
-            0 or 1 => unchecked((uint)value.GetInt32()),
-            2 or 3 => FloatBits(value),
-            4 => value.GetBoolean() ? 1u : 0u,
-            5 => selected.Kind == FieldKind.Int ? unchecked((uint)value.GetInt32()) : FloatBits(value),
-            _ => (uint)AppendString(strings, value.GetString()!)
+            0 or 1 => unchecked((uint)Read(selected.Name, value, number => number.GetInt32())),
+            2 or 3 => Read(selected.Name, value, FloatBits),
+            4 => Read(selected.Name, value, flag => flag.GetBoolean()) ? 1u : 0u,
+            5 => selected.Kind == FieldKind.Int ? unchecked((uint)Read(selected.Name, value, number => number.GetInt32())) : Read(selected.Name, value, FloatBits),
+            _ => (uint)AppendString(strings, Read(selected.Name, value, text => text.GetString()!))
         };
         U16(target, 0, (ushort)index);
         U16(target, 2, (ushort)type);
@@ -454,6 +454,22 @@ internal static class SettingsAssets
             }
             else if (field.Kind != FieldKind.Dynamic)
                 yield return (prefix + field.Name, offset, field.Kind);
+        }
+    }
+
+    private static T Number<T>(JsonElement owner, string name, Func<JsonElement, T> read) =>
+        owner.TryGetProperty(name, out var value) ? Read(name, value, read) : throw new InvalidDataException($"Missing '{name}'.");
+
+    /* The JSON reader says only that a value has another type or is too large, not which field it was. */
+    private static T Read<T>(string name, JsonElement value, Func<JsonElement, T> read)
+    {
+        try
+        {
+            return read(value);
+        }
+        catch (Exception error) when (error is InvalidOperationException or FormatException or OverflowException)
+        {
+            throw new InvalidDataException($"'{name}' cannot have the value {(value.ValueKind is JsonValueKind.Array or JsonValueKind.Object ? "of a list" : value.GetRawText())}.", error);
         }
     }
 

@@ -41,7 +41,7 @@ struct Item
     std::string label, hint, text, value;
     std::vector<std::string> ids; // tutorial targets
     ImGuiItemStatusFlags status = 0;
-    bool disabled = false, has_value = false, is_window = false, is_scrollbar = false;
+    bool disabled = false, has_value = false, is_window = false, is_text_box = false, is_scrollbar = false;
     std::optional<bool> on;
 };
 struct Text
@@ -247,7 +247,7 @@ std::string trimmed(std::string_view s)
         }
     return out;
 }
-// The smallest widget that shows this point of its window; -1: none.
+// The smallest widget that shows this point of its window; -1: none. A line in a text box is a text of its own.
 int widget_at(const Screen &screen, ImGuiID root, ImVec2 at)
 {
     int found = -1;
@@ -255,7 +255,7 @@ int widget_at(const Screen &screen, ImGuiID root, ImVec2 at)
     for (std::size_t i = 0; i < screen.items.size(); ++i)
     {
         const auto &item = screen.items[i];
-        if (item.is_window || !item.id || item.root != root || !item.rect.Contains(at) || !item.clip.Contains(at))
+        if (item.is_window || item.is_text_box || !item.id || item.root != root || !item.rect.Contains(at) || !item.clip.Contains(at))
             continue;
         if (const float area = item.rect.GetArea(); area < best)
             best = area, found = int(i);
@@ -390,7 +390,13 @@ Screen look_now()
         s.panes.push_back(std::move(p));
     }
     for (auto &i : s.items)
-        i.is_window = i.id && windows.contains(i.id), i.is_scrollbar = i.id && scrollbars.contains(i.id);
+    {
+        // A field of several lines shares its id with the window that scrolls its text.
+        const bool own_window = i.id && windows.contains(i.id);
+        i.is_text_box = own_window && (i.status & ImGuiItemStatusFlags_Inputable);
+        i.is_window = own_window && !i.is_text_box;
+        i.is_scrollbar = i.id && scrollbars.contains(i.id);
+    }
     read_texts(s);
     // A text belongs to the smallest widget around it.
     for (auto &t : s.texts)

@@ -94,7 +94,7 @@ internal static class BatchOutput
         finally
         {
             if (cleanup)
-                Directory.Delete(staging, recursive: true);
+                Discard(staging);
         }
     }
 
@@ -122,7 +122,20 @@ internal static class BatchOutput
                 }
                 File.Delete(journal);
             }
+            Discard(staging);
+        }
+    }
+
+    // What another program still holds stays for the next build to remove; it says nothing about the package.
+    private static void Discard(string staging)
+    {
+        try
+        {
             Directory.Delete(staging, recursive: true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Console.WriteLine($"note: {staging} is still in use and is removed by the next build: {error.Message}");
         }
     }
 
@@ -368,6 +381,12 @@ internal static class BatchOutput
                     FileShare.None, 1, FileOptions.DeleteOnClose));
             var replacing = files.Select(file => file.Destination).Concat(retired).Where(File.Exists)
                 .Select((path, index) => (Backup: Path.Combine(staging, $"backup-{index}"), Destination: path)).ToArray();
+            // A move does not look at this attribute, so the file would be replaced against the user's wish.
+            foreach (var file in replacing)
+            {
+                if (File.GetAttributes(file.Destination).HasFlag(FileAttributes.ReadOnly))
+                    throw new UnauthorizedAccessException($"{file.Destination} is read-only and was not replaced.");
+            }
             // Recover reads this when the build is stopped before the last move.
             string journal = Path.Combine(staging, Journal);
             File.WriteAllLines(journal + ".new", files.Select(file =>

@@ -1345,7 +1345,11 @@ bool md_unsaved(State &s, ShaderWorkspace &w)
     if (md_tutorial().active)
         return false;
     auto own = [](const std::string &path) { return !path.empty() && !ui::tutorial::in_workspace(path_utf8(path)); };
-    bool work = own(w.fields["particle-source"]) ||
+    // A saved or opened design is compared as a whole. Before that, a typed name is work and the name that came with a
+    // game material is not.
+    const auto name = shader_field(s, "material") ? shader_value(s, "material") : std::string{};
+    bool work = !material_designer().savedWork.empty() || (!name.empty() && name != w.fields["material"]) ||
+                own(w.fields["particle-source"]) ||
                 (w.edits.MemberCount() && (!shader_parameters_unsaved(w) || shader_parameters_of_material(s, w))) ||
                 w.renderState != w.reference;
     for (const auto *list : {&w.textures, &w.materialTextures, &w.opaqueTextures})
@@ -2112,6 +2116,7 @@ void material_designer_open_material(State &s, const std::string &material)
             throw Error((name.empty() ? std::string("The material") : name) + " has no material state to edit");
         md_set_flow(w, 0);
         auto family = str(doc, "shaderType");
+        material_designer().savedWork.clear();
         if (!family.empty() && shader_field(s, "type"))
             shader_value(s, "type") = family;
         else if (shader_field(s, "type"))

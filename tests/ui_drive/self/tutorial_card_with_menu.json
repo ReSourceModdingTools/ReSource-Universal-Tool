@@ -1,0 +1,26 @@
+{
+  "about": "With a menu open, the first click on the tutorial card works, and the menu stays for the next step",
+  "size": [1600, 900],
+  "steps": [
+    {"module": "ReInterface"},
+    {"click": "Tutorials", "name": "a list opens over the offer"},
+    {"wait": 0.5},
+    {"click": {"tip": "Skip tutorial"}, "name": "1 click closes the offer"},
+    {"wait": {"no_text": "New to ReInterface?"}, "timeout": 3},
+    {"keys": "Escape"},
+    {"click": "Tutorials"},
+    {"click": "ReInterface tutorials"},
+    {"wait": 0.5},
+    {"click": "Styles"},
+    {"wait": 2},
+    {"expect": {"text": "1 of 8"}},
+    {"click": "Tutorials", "name": "a menu opens beside the card"},
+    {"wait": {"text": "Reset all tutorial progress"}},
+    {"click": "Skip step", "name": "1 click goes to the next step"},
+    {"wait": {"text": "2 of 8"}, "timeout": 3},
+    {"expect": {"text": "Reset all tutorial progress"}, "name": "the menu is still open"},
+    {"wait": 0.5},
+    {"click": "Skip step", "name": "and works again"},
+    {"wait": {"text": "3 of 8"}, "timeout": 3}
+  ]
+}

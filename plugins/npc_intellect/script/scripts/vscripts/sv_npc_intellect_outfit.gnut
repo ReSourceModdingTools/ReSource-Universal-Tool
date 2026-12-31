@@ -9,6 +9,7 @@ global function NpcIntellect_WearNamedSkin
 global function NpcIntellect_WearsSkin
 global function NpcIntellect_Cloak
 global function NpcIntellect_SetTopHealth
+global function NpcIntellect_GiveHealth
 global function NpcIntellect_SetImmunities
 
 struct
@@ -189,10 +190,25 @@ bool function NpcIntellect_SetTopHealth( entity npc, int health )
 {
     if ( !IsAlive( npc ) || !npc.IsNPC() || health < 1 )
         return false
-    int now = npc.GetHealth()
-    npc.SetMaxHealth( health )
-    npc.SetHealth( minint( now, health ) )
+    NpcIntellect_GiveHealth( npc, health, minint( npc.GetHealth(), health ) )
     return true
+}
+
+// The only way to change the top health of an NPC here. The game's own scripts give a drone or gunship a prop to be hit
+// in its place, with the top health of that moment, and pass on what is left of the NPC's health to it with every hit.
+// More than the prop's own top ends the match, so the prop gets the same.
+void function NpcIntellect_GiveHealth( entity npc, int top, int health )
+{
+    int had = npc.GetMaxHealth()
+    npc.SetMaxHealth( top )
+    npc.SetHealth( health )
+    for ( entity child = npc.FirstMoveChild(); IsValid( child ); child = child.NextMovePeer() )
+    {
+        if ( child.GetClassName() != "prop_script" || child.GetOwner() != npc || child.GetMaxHealth() != had )
+            continue
+        child.SetMaxHealth( top )
+        child.SetHealth( health )
+    }
 }
 
 // `damage`: names of the game's damage sources with a space between, "" for none. They replace the ones he had.

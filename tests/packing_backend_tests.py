@@ -117,6 +117,18 @@ try:
     same = [[(e['_type'], e['_path'], e['fields']) for e in s['entries']] for s in (state, again)]
     check(sorted(map(str, same[0])) == sorted(map(str, same[1])), 'a saved manifest opens with the same assets')
 
+    here = WORK / 'movable'
+    state = added(here / 'files', [put(here / 'files', 'texture/moves.dds', DDS)])
+    (here / 'files/lists').mkdir()
+    for at in ('list.json', 'files/list.json', 'files/lists/list.json'):
+        packing.run(state, {'action': 'save', 'path': str(here / at)})
+    there = here.rename(WORK / 'moved')
+    for at in ('list.json', 'files/list.json', 'files/lists/list.json'):
+        again = packing.run({}, {'action': 'open', 'path': str(there / at)})
+        check(Path(again['entries'][0]['source']).is_file(), f'{at} still finds its files when they were moved together')
+    Path(again['entries'][0]['source']).unlink()
+    check(packing.problems(again)[-1].endswith('The file is not there'), 'a lost file is said in plain words')
+
     # 1 reference that cannot be used belongs to its asset; the rest of the list goes on.
     root = WORK / 'references'
     material = json.loads((EXAMPLES / 'links/material/tutorial/crate.json').read_text(encoding='utf-8'))

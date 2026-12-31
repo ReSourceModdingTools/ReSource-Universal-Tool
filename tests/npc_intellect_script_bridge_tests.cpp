@@ -359,10 +359,13 @@ void settings_tests()
     // Anim_PlayOnly keeps the place of the clip before it (flag 0x8 of m_animNetworkFlags), and the entity goes back
     // there when nothing else moves it.
     std::string held;
+    // The game's hitbox prop of a drone needs the same top health, so 1 function alone changes that of an NPC.
+    std::string alone;
     // The game knows a function only by the exact types of its declaration.
     std::map<std::string, std::string> declared;
     const std::regex declares("(?:^|\\n)([\\w<> ]+) function (\\w+)(\\([^)]*\\))");
     const std::regex parameters("([\\w>]) +\\w+(?: *= *(?:<[^>]*>|[^,)]*))?(?= *[,)])");
+    const std::regex tops("(\\w+)\\.SetMaxHealth\\(");
     const std::regex plays("(\\w+)\\.Anim_PlayOnly\\(");
     for (const auto& each : std::filesystem::recursive_directory_iterator(scripts))
     {
@@ -378,6 +381,15 @@ void settings_tests()
             declared[(*one)[2].str()] =
                 (*one)[1].str() + " functionref" +
                 std::regex_replace(std::regex_replace((*one)[3].str(), std::regex("\\s+"), " "), parameters, "$1");
+        for (std::sregex_iterator top(source.begin(), source.end(), tops), end; top != end; ++top)
+        {
+            const std::string before = source.substr(0, static_cast<std::size_t>(top->position()));
+            const std::size_t function = before.rfind(" function ");
+            const bool prop = std::regex_search(before, std::regex("entity " + (*top)[1].str() + " = CreateProp"));
+            if (!prop && (function == std::string::npos ||
+                          before.find(" function NpcIntellect_GiveHealth(", function) != function))
+                alone += each.path().filename().string() + " ";
+        }
         for (std::sregex_iterator play(source.begin(), source.end(), plays), end; play != end; ++play)
         {
             const std::string after = play->suffix().str();
@@ -399,6 +411,8 @@ void settings_tests()
             compare(call);
     check(!declared.empty() && differs.empty(),
           ("script_bridge: the profile calls the shipped scripts with the types they declare " + differs).c_str());
+    check(alone.empty(),
+          ("script_bridge: the top health of an NPC changes together with that of its hitbox " + alone).c_str());
     check(held.empty(), ("script_bridge: a clip without a place does not keep the one before it " + held).c_str());
     check(files > 0 && named.empty(), ("script_bridge: a shipped script needs no native of the plugin " + named).c_str());
 }

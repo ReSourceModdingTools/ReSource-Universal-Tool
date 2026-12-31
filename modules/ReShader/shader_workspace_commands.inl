@@ -2,6 +2,16 @@
 // Merge 2026-12-19 split (research/merge-20261219/SPEC.md). Owner: P9 designer preview and workspace core. Included by universal_shader_ui.inl in a fixed order.
 void shader_run_command(State &s, ShaderWorkspace &w)
 {
+    if (w.loadAfterExport && w.cmd == ShaderCmd::None && !shader_parameters_saving(s, w))
+    {
+        const auto files = *std::exchange(w.loadAfterExport, std::nullopt);
+        if (!shader_parameters_unsaved(w))
+        {
+            shader_value(s, "shader") = files.first;
+            shader_value(s, "buffer") = files.second;
+            w.cmd = ShaderCmd::LoadUber;
+        }
+    }
     const auto cmd = w.cmd;
     const int arg = w.cmdArg;
     w.cmd = ShaderCmd::None;
@@ -144,6 +154,8 @@ void shader_run_command(State &s, ShaderWorkspace &w)
         if (shader_parameters_unsaved(w))
             if (const int answer = shader_parameters_question(GetActiveWindow()); answer != IDNO)
             {
+                if (answer == IDYES)
+                    w.loadAfterExport.emplace(shader_value(s, "shader"), shader_value(s, "buffer"));
                 // The changed parameters belong to the files they were read from.
                 shader_value(s, "shader") = w.fieldsShader;
                 shader_value(s, "buffer") = w.fieldsBuffer;
@@ -169,7 +181,7 @@ void shader_run_command(State &s, ShaderWorkspace &w)
             auto path = rsr::workspace_root() / "projects" / ("uber-values-" + std::to_string(GetTickCount64()) + ".json");
             write(path, json(w.edits));
             shader_value(s, "values") = path_text(path, false);
-            enqueue(s, arguments(s));
+            w.sentRun = enqueue(s, arguments(s));
             w.sentEdits = json(w.edits);
             w.sentOutput = output;
         }

@@ -304,10 +304,14 @@ if ($BuildModules) {
     $nuget = Join-Path $projectDirectory 'build/NuGet.Config'
     [IO.File]::WriteAllText($nuget, '<configuration><packageSources><clear /></packageSources></configuration>')
     $env:DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE = 'true'
-    & dotnet restore (Join-Path $projectDirectory 'modules/ReMDL/studio/source/ReMDL.csproj') --configfile $nuget
-    if ($LASTEXITCODE -ne 0) { throw 'ReMDL restore failed.' }
-    & dotnet publish (Join-Path $projectDirectory 'modules/ReMDL/studio/source/ReMDL.csproj') -c Release -o (Join-Path $projectDirectory 'modules/ReMDL/studio/bin') --self-contained false --no-restore -p:DebugType=None -p:Deterministic=true "-p:PathMap=$projectDirectory=/_/RUT"
-    if ($LASTEXITCODE -ne 0) { throw 'ReMDL build failed.' }
+    # remdl.exe, and the window that "remdl gui" opens beside it
+    foreach ($program in 'ReMDL.csproj', 'StudioGui/StudioGui.csproj') {
+        $program = Join-Path $projectDirectory "modules/ReMDL/studio/source/$program"
+        & dotnet restore $program --configfile $nuget
+        if ($LASTEXITCODE -ne 0) { throw "ReMDL restore failed: $program" }
+        & dotnet publish $program -c Release -o (Join-Path $projectDirectory 'modules/ReMDL/studio/bin') --self-contained false --no-restore -p:DebugType=None -p:Deterministic=true "-p:PathMap=$projectDirectory=/_/RUT"
+        if ($LASTEXITCODE -ne 0) { throw "ReMDL build failed: $program" }
+    }
     $packer = Join-Path $projectDirectory 'modules/RePackage/repackage'
     $packerExecutable = Join-Path $packer 'bin/RePackage.exe'
     if (-not $ReuseBundledPacker) {
@@ -336,6 +340,10 @@ if ($LASTEXITCODE -ne 0) { throw 'Command catalog generation failed.' }
 if ($SelfTest) {
     & python -B (Join-Path $PSScriptRoot 'tests/dialog_calls_tests.py')
     if ($LASTEXITCODE -ne 0) { throw 'A Windows dialog is opened outside foundation/dialogs.hpp.' }
+    $studioReceipt = Join-Path $buildDirectory 'remdl-gui-self-test.txt'
+    $studio = Start-Process (Join-Path $projectDirectory 'modules/ReMDL/studio/bin/remdl-gui.exe') -ArgumentList '--self-test', "`"$studioReceipt`"" -Wait -PassThru
+    if (Test-Path -LiteralPath $studioReceipt) { Get-Content -LiteralPath $studioReceipt; Remove-Item -LiteralPath $studioReceipt }
+    if ($studio.ExitCode -ne 0) { throw 'ReMDL window self-test failed.' }
     # The suites are separate processes with their own temporary folders, so they run side by side. The longest one prints
     # live; the output of the others follows it. Each must exit with 0.
     $suites = @(@('map-reference-self-test','Reference map self-test failed.'),@('self-test','Self-tests failed.'),@('tutorial-self-test','Tutorial self-test failed.'),@('ui-drive-self-test','GUI driver self-test failed.'),@('starting-map-self-test','Starting map self-test failed.'))

@@ -11,6 +11,11 @@ from pathlib import Path
 
 from verify_package import inspect
 
+try:
+    from compression import zstd  # Python 3.14
+except ImportError:
+    zstd = None
+
 
 BUILT = "2020-01-01T00:00:00Z"  # a fixed time: equal inputs give equal files
 TIME = slice(8, 16)  # the created time in the header
@@ -614,6 +619,49 @@ def material_without_family(exe, root):
         assert f"\0code_private/{name}\0".encode() in b"\0" + bytes(Image(root / f"built/{name}.rpak").data), name
 
 
+def settings_values(exe, root):
+    """A value that does not fit is refused with the asset and the field that has it."""
+    manifest, document = fixture(root)
+    (root / "assets/settings").mkdir()
+    kinds = {"speed": "int32", "scale": "float", "on": "bool", "where": "float3", "label": "string"}
+    good = {"speed": 3, "scale": 1.5, "on": True, "where": [1, 2, 3], "label": "a"}
+    offsets = {"speed": 0, "scale": 4, "on": 8, "where": 12, "label": 24}
+    document.update(name="settings", files=[{"_type": "stgs", "_path": "settings/one.rpak"}])
+    manifest.write_text(json.dumps(document), encoding="utf-8")
+
+    def build(success=True, offset=0, **values):
+        layout = {"name": "settings_layout/one.rpak", "array_count": 1, "stride": 32, "extra_index": 0, "fields": [
+            {"name": name, "type": kind, "offset": offset if name == "speed" else offsets[name]} for name, kind in kinds.items()]}
+        data = {"layout": layout, "layout_guid": "ABC0000000000001", "mod_name_count": 0, "mod_value_count": 0,
+                "fields": [{"name": name, "value": value} for name, value in {**good, **values}.items()]}
+        (root / "assets/settings/one.json").write_text(json.dumps(
+            {"asset_type": "stgs", "name": "settings/one.rpak", "data": data}), encoding="utf-8")
+        result = invoke(exe, manifest, success=success)
+        return result.stdout + result.stderr
+
+    build()
+    for name, value in (("speed", 99999999999), ("speed", "x"), ("scale", "x"), ("on", 1), ("where", ["x", 1, 1]), ("label", 5)):
+        said = build(False, **{name: value})
+        assert "settings/one" in said and f"'{name}'" in said, said
+    said = build(False, offset="x")
+    assert "'offset'" in said, said
+
+
+def read_only_output(exe, root):
+    """A read-only package is neither replaced nor in the way of the next build."""
+    manifest, document = fixture(root)
+    invoke(exe, manifest)
+    folder = (manifest.parent / document["outputDir"]).resolve()
+    before = {path.name: path.read_bytes() for path in folder.iterdir()}
+    for path in folder.iterdir():
+        path.chmod(0o444)
+        result = invoke(exe, manifest, success=False)
+        path.chmod(0o666)
+        assert f"{path.name} is read-only" in result.stdout + result.stderr, result.stderr
+        assert {path.name: path.read_bytes() for path in folder.iterdir()} == before
+    invoke(exe, manifest)
+
+
 def empty_image(exe, root):
     """An image without an area has infinite anchors and ratios in the game's own atlases. They are packed as they are."""
     manifest, document = fixture(root)
@@ -706,6 +754,46 @@ def stream_files(exe, root):
     assert not (built / "packed.rpak").read_bytes()[7] & 0x80
 
 
+def compressed_content(exe, root):
+    """What is compressed comes back equal, and data with equal parts gets as small as with other encoders."""
+    pick = random.Random(1)
+    words = [pick.randbytes(pick.randint(2, 12)) for _ in range(300)]
+    rows = "".join(f"row {i},{i * i % 1000},{i % 7}\n" for i in range(40000)).encode()
+    contents = {
+        "rows": rows,
+        "words": b"".join(pick.choices(words, k=60000)),
+        "numbers": struct.pack("<60000f", *(i * 0.25 for i in range(60000))),
+        "skewed": bytes(min(255, int(pick.expovariate(0.08))) for _ in range(300000)),
+        "all bytes": bytes(range(256)) * 700 + bytes(pick.randrange(200, 256) for _ in range(9000)),
+        "random": pick.randbytes(200000),
+        "zeros": bytes(400000),
+        "mixed": bytes(5000) + pick.randbytes(3000) + rows[:9000] + bytes(140000) + pick.randbytes(70) + rows[:300],
+        **{f"{size} bytes": bytes(pick.choices(b"aaaaaaabbbcd", k=size)) for size in (1, 15, 16, 31, 32, 33, 300, 1023, 1024, 5000, 131072, 131073)},
+    }  # fmt: skip
+    package = root / "content.rpak"
+    sizes = {}
+    for name, content in contents.items():
+        header = bytearray(88)
+        size = len(header) + len(content)
+        struct.pack_into("<4sH", header, 0, b"RPak", 7)
+        struct.pack_into("<Q", header, 24, size)
+        struct.pack_into("<Q", header, 40, size)
+        for level in (-5, 3, 22) if len(content) > 131073 else (3,):
+            package.write_bytes(header + content)
+            subprocess.run([str(exe), "-compress", str(package), str(level)], check=True, capture_output=True)
+            data = package.read_bytes()
+            sizes[name, level] = len(data)
+            assert len(data) <= size + 14 + 3 * (len(content) // 131072 + 1), (name, level)
+            if zstd:
+                assert zstd.decompress(data[88:]) == content, (name, level)
+            subprocess.run([str(exe), "-decompress", str(package)], check=True, capture_output=True)
+            assert package.read_bytes() == header + content, (name, level)
+        if len(content) > 131073:
+            assert sizes[name, 22] <= sizes[name, 3] * 1.03 <= sizes[name, -5] * 1.06, (name, sizes)
+    for name, most in {"rows": 106000, "words": 130000, "numbers": 165000, "skewed": 202000}.items():
+        assert sizes[name, 3] <= most, (name, sizes[name, 3])
+
+
 def main():
     parser = argparse.ArgumentParser(description="Exercise the packer with authored disposable inputs.")
     parser.add_argument("executable", type=lambda value: Path(value).resolve(strict=True))
@@ -761,12 +849,18 @@ def main():
     with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
         stream_files(args.executable, Path(directory))
     with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
+        compressed_content(args.executable, Path(directory))
+    with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
         material_slots(args.executable, Path(directory))
+    with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
+        settings_values(args.executable, Path(directory))
+    with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
+        read_only_output(args.executable, Path(directory))
     with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
         empty_image(args.executable, Path(directory))
     with tempfile.TemporaryDirectory() as directory:
         material_without_family(args.executable, Path(directory))
-    print("v7/v8 atlas, engine types, creation time, native structure, particle textures, material slots, images without an area, stream files, a stopped build, repeat build, Zstandard roundtrip, and negative cases passed.")
+    print("v7/v8 atlas, engine types, creation time, native structure, particle textures, material slots, settings values, a read-only package, images without an area, stream files, a stopped build, repeat build, Zstandard roundtrip, and negative cases passed.")
 
 
 if __name__ == "__main__":

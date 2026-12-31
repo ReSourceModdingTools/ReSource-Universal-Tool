@@ -186,7 +186,7 @@ SceneStatus set_scene_effect_prepared(HWND window, std::shared_ptr<const EfctPro
         s.initialize();
         auto info = efct_program_info(*program);
         std::vector<std::string> missing;
-        if (bindings.size() > 128 || bindings.size() != info.layers.size())
+        if (bindings.size() != info.layers.size())
             throw Error("Prepared effect material-layer count mismatch");
         for (std::size_t i = 0; i < bindings.size(); ++i)
         {

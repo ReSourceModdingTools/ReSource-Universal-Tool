@@ -167,9 +167,13 @@ ModelPreview parse_component_model(std::span<const std::uint8_t> bytes, const Tf
     View m{bytes};
     m.require(0, 84);
     const auto version = m.u32(4);
-    if (m.u32(0) != 0x54534449 || (native8 ? version != 54 : version != 52 && version != 53) ||
-        m.u32(version == 52 ? 76 : 80) != m.size())
-        bad("requires a complete IDST52, IDST53 or IDST54 model");
+    if (m.u32(0) != 0x54534449)
+        bad("the file is not a model");
+    if (native8 ? version != 54 : version != 52 && version != 53)
+        bad("model version " + std::to_string(version) + " is not supported");
+    if (m.u32(version == 52 ? 76 : 80) != m.size())
+        bad("the file is cut off or has extra bytes. Its header says " +
+            std::to_string(m.u32(version == 52 ? 76 : 80)) + " bytes and it has " + std::to_string(m.size()));
     const bool tf1 = version == 52;
     m.require(0, native8 ? 548 : tf1 ? 408 : 716);
     const auto H = [&](U offset) {

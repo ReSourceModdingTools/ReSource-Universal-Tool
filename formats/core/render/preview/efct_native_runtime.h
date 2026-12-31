@@ -1364,7 +1364,7 @@ inline Frame Evaluate(const Program &program, double time, uint32_t seed, const 
     const double target = time + double(rootEl.warmup);
     const uint64_t ticks = uint64_t(std::floor(target / Step + 1e-9));
     double rem = target - double(ticks) * Step;
-    const bool tail = rem > 1e-7;
+    const bool tail = rem >= LeastStep;
     if (tail && rootEl.minStep > 0 && rem < rootEl.minStep)
         rem = rootEl.minStep; // header 0x110 minimum step
     WorkLedger ledger;

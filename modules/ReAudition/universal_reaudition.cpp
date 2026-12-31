@@ -110,14 +110,6 @@ bool universal_reaudition_status()
     return true;
 }
 
-bool universal_editor_timer(UINT_PTR timer)
-{
-    if (timer != editorCloseTimer)
-        return false;
-    poll_embedded_editor_close();
-    return true;
-}
-
 void universal_capture_reverb_input(unsigned frame)
 {
     ReAudition::page().captureDrawerInput(frame);

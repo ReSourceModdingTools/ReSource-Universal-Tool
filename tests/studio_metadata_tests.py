@@ -1,5 +1,6 @@
 """Decompile keeps the settings of a model: compile, decompile and compile again give the same settings."""
 
+from math import cos, pi, sin
 from pathlib import Path
 import shutil
 import struct
@@ -129,6 +130,28 @@ class ModelSettings(unittest.TestCase):
         text = '\n'.join(lines(next((self.folder / 'back').rglob('*.qc'))))
         for command in ('$surfaceprop', '$contents', '$opaque', '$includemodel', '$bonemerge', '$hbox', '$lod'):
             self.assertNotIn(command, text)
+
+    def test_a_round_hull_keeps_its_corners(self):
+        # Rings of a dome: every 4 neighbours are flat but for the rounding of the file, which is not a clean hull.
+        corners = [(240 * cos(ring * pi / 12) * cos(turn * pi / 6), 230 * cos(ring * pi / 12) * sin(turn * pi / 6),
+                    288 * sin(ring * pi / 12)) for ring in range(-2, 3) for turn in range(12)]
+        corners = [tuple(round(axis, 2) for axis in corner) for corner in corners]
+        fan = [corners[0], *(corner for i in range(1, 59) for corner in corners[i:i + 2] + corners[:1])][:-1]
+        smd = (self.folder / 'arm.smd').read_text().split('triangles')[0] + 'triangles\n'
+        for i, corner in enumerate(fan):
+            smd += ('hull\n' if i % 3 == 0 else '') + '0 %s %s %s 0 0 1 0 0\n' % corner
+        (self.folder / 'dome.smd').write_text(smd + 'end\n')
+        source = self.folder / 'dome.qc'
+        source.write_text('$modelname "props/dome.mdl"\n$body "arm" "arm.smd"\n$cdmaterials ""\n'
+                          '$collisionmodel "dome.smd" {\n  $concave\n}\n')
+        self.tool('compile', '--target', 'both', '--out', self.folder / 'dome', source)
+        for suffix in ('.mdl', '.rmdl'):
+            with self.subTest(suffix=suffix):
+                back = self.folder / ('back' + suffix)
+                self.tool('decompile', '--out', back, next((self.folder / 'dome').rglob('*' + suffix)))
+                rows = next(back.rglob('*.collision.smd')).read_text().split('triangles')[1].splitlines()
+                kept = {tuple(round(float(axis), 1) for axis in row.split()[1:4]) for row in rows if len(row.split()) > 8}
+                self.assertEqual(len(kept), len(corners))
 
 
 if __name__ == '__main__':

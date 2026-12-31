@@ -49,8 +49,7 @@ entity function NpcIntellect_ShieldDrone( entity npc, string aiSettings, int hea
     if ( !IsAlive( drone ) )
         return null
 
-    drone.SetMaxHealth( health )
-    drone.SetHealth( health )
+    NpcIntellect_GiveHealth( drone, health, health )
     // It fights nobody: without an enemy the game leaves it with the one it follows.
     drone.EnableNPCFlag( NPC_DISABLE_SENSING | NPC_IGNORE_ALL )
     drone.SetAttackMode( false )

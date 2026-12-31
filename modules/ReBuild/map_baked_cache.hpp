@@ -14,6 +14,8 @@
 // that is left out today, of a setting or of a file does not, and has to be added by hand.
 #include "formats/map_baked_lighting.hpp"
 #include "formats/map_bsp_job.hpp"
+#include "formats/map_scripts.hpp"
+#include "formats/asset_locator.hpp"
 #include "foundation/core.hpp"
 #include <atomic>
 #include <span>
@@ -21,6 +23,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -96,4 +99,19 @@ bool load_assets(const Ticket &ticket, const Document &document, bsp::CandidateA
 // Keeps what the packing made of `document`. `made` is only read.
 bool store_assets(const Ticket &ticket, const Document &document, bsp::CandidateAssetIsolationOutput &made,
                   std::string &why);
+
+// The signals and flags in the animations a map can play, and everything that was looked up to find them: the names the
+// map uses, the assets those refer to that are not in the same package, and the packages that were opened. They are
+// taken back while the index of the installed assets gives the same answers and the packages are the same files.
+struct KeptEvents
+{
+    std::set<map_scripts::EventName> events;
+    std::vector<std::uint64_t> looked_up;
+    std::vector<std::filesystem::path> opened;
+};
+// Without a word on failure: reading the animations again is all that follows.
+bool load_events(const std::filesystem::path &folder, const std::set<std::string> &names, const AssetLocator &index,
+                 std::set<map_scripts::EventName> &events);
+void store_events(const std::filesystem::path &folder, const std::set<std::string> &names,
+                  const AssetLocator &index, const KeptEvents &made);
 }

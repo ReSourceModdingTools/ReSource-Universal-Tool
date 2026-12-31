@@ -193,6 +193,8 @@ struct CandidateJobOptions
     unsigned workers{};
     std::size_t parallel_memory_budget{map_memory_budget(0)}; // RAM available when the job options are made
     const std::atomic_bool *cancel{};
+    // Where this map's names of animation events are kept for its next build (baked_cache::folder_of); empty: nowhere.
+    std::filesystem::path keep;
     // Optional frontend accelerator. Headless compiler stays independent of D3D.
     // Must stage its output and refuse on cancellation; this is preview only.
     std::function<bool(CompileResult &, std::string &backend, std::string &error)> preview_lighting;

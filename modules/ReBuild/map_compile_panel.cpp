@@ -339,6 +339,7 @@ void begin(State &s, const std::filesystem::path &source_map_path)
             s.error = "Wait for the game packages to finish loading";
             return;
         }
+        options.keep = map::baked_cache::folder_of(name);
         auto resolved = map::map_assets_resolved_packages();
         if (resolved && !resolved->empty())
             options.asset_isolation = map::make_candidate_asset_isolation_callback(std::move(resolved),

@@ -14,6 +14,7 @@
 #include "foundation/rb_profile.hpp"
 #include "foundation/runtime_settings.hpp"
 #include "modules/ReBuild/map_baked_bounce.hpp"
+#include "modules/ReBuild/map_reference_exhibits.hpp"
 #include "modules/ReBuild/map_script_model_names.hpp"
 #include "modules/ReBuild/map_surface_types.hpp"
 #include "modules/ReBuild/map_terrain_blend.hpp"
@@ -54,6 +55,7 @@ namespace
 constexpr std::uint64_t magic = 0x31454b4142545552ull;       // the bytes "RUTBAKE1"
 constexpr std::uint64_t asset_magic = 0x3154455341545552ull; // the bytes "RUTASET1"
 constexpr std::uint64_t probe_magic = 0x3145424f52545552ull; // the bytes "RUTROBE1"
+constexpr std::uint64_t event_magic = 0x31544e5645545552ull; // the bytes "RUTEVNT1"
 // Changes with anything about the key or the file. A kept bake of another layout is never read.
 constexpr std::uint64_t layout = 1;
 constexpr std::size_t head_bytes = 8 + 8 + 32 + 8 + 32; // magic, layout, key, bytes of the list, digest of the list
@@ -1854,5 +1856,132 @@ bool store_assets(const Ticket &ticket, const Document &document, bsp::Candidate
     }
     trace("packed assets not kept: " + why);
     return false;
+}
+
+namespace
+{
+void add_found(Fold &fold, const std::vector<LocatedAsset> &found)
+{
+    fold.add(std::uint64_t(found.size()));
+    for (const auto &one : found)
+    {
+        fold.all(std::string_view(one.type), one.guid, std::string_view(rsr::path_text(one.source.package)));
+        fold.add(reference_game_package(one.source.package));
+    }
+}
+Ticket admit_events(const std::filesystem::path &folder, const std::set<std::string> &names,
+                    const AssetLocator &index)
+{
+    Ticket ticket;
+    Fold tool, asked;
+    tool_build(tool);
+    asked.add(std::uint64_t(names.size()));
+    for (const auto &name : names)
+    {
+        asked.add(std::string_view(name));
+        add_found(asked, index.find_name(name).candidates);
+    }
+    ticket.inputs = {{"tool build", tool.finish()}, {"models and animations of the map", asked.finish()}};
+    close_key(ticket, event_magic);
+    ticket.file = folder / L"events.rutkept";
+    return ticket;
+}
+// What the reading of the animations found behind the names.
+Digest event_reads(const AssetLocator &index, const KeptEvents &made)
+{
+    Fold fold;
+    for (const auto guid : made.looked_up)
+        add_found(fold, index.find_guid(guid).candidates);
+    for (const auto &package : made.opened)
+        add_file(fold, package);
+    return fold.finish();
+}
+}
+
+bool load_events(const std::filesystem::path &folder, const std::set<std::string> &names, const AssetLocator &index,
+                 std::set<map_scripts::EventName> &events)
+{
+    std::error_code failed;
+    if (folder.empty() || !std::filesystem::exists(folder / L"events.rutkept", failed))
+        return false;
+    try
+    {
+        const auto ticket = admit_events(folder, names, index);
+        KeptFile file(ticket.file, event_magic);
+        Reader list{file.list};
+        const auto inputs = take_inputs(list), profiles = take_inputs(list);
+        if (file.key != ticket.key || !changed_profiles(profiles).empty())
+        {
+            trace("event names not taken back: the map or the tool changed");
+            return false;
+        }
+        const auto reads = list.digest();
+        KeptEvents kept;
+        kept.looked_up.resize(list.count(sizeof(std::uint64_t)));
+        for (auto &guid : kept.looked_up)
+            guid = list.take<std::uint64_t>();
+        kept.opened.resize(list.count(text_bytes));
+        for (auto &package : kept.opened)
+            package = rsr::path_utf8(list.text());
+        for (auto left = list.count(3 * text_bytes); left; --left)
+        {
+            map_scripts::EventName one;
+            one.realm = list.text();
+            one.kind = list.text();
+            one.name = list.text();
+            kept.events.insert(std::move(one));
+        }
+        Reader::need(list.bytes.empty() && !file.left);
+        if (event_reads(index, kept) != reads)
+        {
+            trace("event names not taken back: an installed package changed");
+            return false;
+        }
+        events = std::move(kept.events);
+        return true;
+    }
+    catch (const std::exception &e)
+    {
+        trace(std::string("event names not taken back: ") + e.what());
+    }
+    catch (const scene_cache::Miss &)
+    {
+        trace("event names not taken back: their inputs could not be hashed");
+    }
+    return false;
+}
+
+void store_events(const std::filesystem::path &folder, const std::set<std::string> &names,
+                  const AssetLocator &index, const KeptEvents &made)
+{
+    if (folder.empty())
+        return;
+    try
+    {
+        const auto ticket = admit_events(folder, names, index);
+        Bytes list;
+        put_inputs(list, ticket.inputs);
+        put_inputs(list, read_profiles());
+        list.put(event_reads(index, made));
+        list.put(std::uint64_t(made.looked_up.size()));
+        for (const auto guid : made.looked_up)
+            list.put(guid);
+        list.put(std::uint64_t(made.opened.size()));
+        for (const auto &package : made.opened)
+            list.put(std::string_view(rsr::path_text(package)));
+        list.put(std::uint64_t(made.events.size()));
+        for (const auto &one : made.events)
+            for (const auto &text : {one.realm, one.kind, one.name})
+                list.put(std::string_view(text));
+        trace("event names kept: " + std::to_string(publish(ticket, event_magic, list, {})) + " bytes");
+    }
+    catch (const std::exception &e)
+    {
+        trace(std::string("event names not kept: ") + e.what());
+    }
+    catch (const scene_cache::Miss &)
+    {
+        trace("event names not kept: their inputs could not be hashed");
+    }
 }
 }

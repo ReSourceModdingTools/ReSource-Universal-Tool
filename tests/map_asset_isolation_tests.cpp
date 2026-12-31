@@ -1,6 +1,7 @@
 #include "modules/ReBuild/map_baked_cache.hpp"
 #include "modules/ReBuild/map_light_mask.hpp"
 #include <chrono>
+#include <set>
 #include <fstream>
 #include "formats/map_asset_isolation.hpp"
 #include "formats/rpak.hpp"
@@ -382,6 +383,65 @@ void test_event_settings()
 }
 }
 // Packed assets are kept from 1 build to the next (modules/ReBuild/map_baked_cache.hpp).
+void test_kept_events()
+{
+    const auto folder = std::filesystem::temp_directory_path() /
+                        ("rut-kept-events-" +
+                         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup()
+        {
+            std::error_code ignored;
+            std::filesystem::remove_all(path, ignored);
+        }
+    } cleanup{folder};
+    std::filesystem::create_directories(folder);
+    const auto package = [&](const char *name, std::uint64_t guid, const char *asset, const char *text) {
+        Package p;
+        p.path = folder / name;
+        p.format = "rpak";
+        std::ofstream(p.path, std::ios::binary) << text;
+        Asset a;
+        a.guid = guid;
+        a.name = asset;
+        a.type = "mdl_";
+        p.assets.push_back(std::move(a));
+        return p;
+    };
+    const std::set<std::string> names{"mdl/author/crate.rmdl"};
+    const std::vector<Package> packages{package("model.rpak", 1, "mdl/author/crate.rmdl", "a"),
+                                        package("sequence.rpak", 2, "animseq/author/open.rseq", "b")};
+    AssetLocator index(folder / "index.cache");
+    index.index(packages);
+    baked_cache::KeptEvents made;
+    made.events = {{"SERVER", "signal", "Opened"}, {"CLIENT", "flag", "IsOpen"}};
+    made.looked_up = {2, 3}; // 3 is in no package
+    made.opened = {packages[0].path, packages[1].path};
+    std::set<map_scripts::EventName> events;
+    require(!baked_cache::load_events(folder, names, index, events), "Event names were taken back before any were kept");
+    baked_cache::store_events(folder, names, index, made);
+    require(baked_cache::load_events(folder, names, index, events) && events == made.events,
+            "Kept event names are not the ones that were kept");
+    require(!baked_cache::load_events({}, names, index, events), "Event names were taken back without a folder");
+    require(!baked_cache::load_events(folder, {"mdl/author/crate.rmdl", "mdl/author/door.rmdl"}, index, events),
+            "A map with another model took the event names back");
+    // An asset that was in no package is in one now.
+    AssetLocator more(folder / "more.cache");
+    more.index(packages);
+    const std::vector<Package> added{package("added.rpak", 3, "animseq/author/close.rseq", "c")};
+    more.index(added);
+    require(!baked_cache::load_events(folder, names, more, events), "A new package did not make the event names new");
+    // The file of a package that was opened is another one, and the index knows it.
+    const auto newer = package("sequence.rpak", 2, "animseq/author/open.rseq", "longer");
+    index.index(std::span<const Package>(&newer, 1));
+    require(!baked_cache::load_events(folder, names, index, events), "A changed package did not make the event names new");
+    baked_cache::store_events(folder, names, index, made);
+    require(baked_cache::load_events(folder, names, index, events), "Event names were not kept again");
+    std::ofstream(folder / "events.rutkept", std::ios::binary | std::ios::app) << "x";
+    require(!baked_cache::load_events(folder, names, index, events), "A damaged file of event names was used");
+}
 void test_kept_assets()
 {
     const auto folder = std::filesystem::temp_directory_path() /
@@ -533,5 +593,6 @@ void test_map_asset_isolation()
     test_event_assets();
     test_event_settings();
     test_kept_assets();
+    test_kept_events();
 }
 }

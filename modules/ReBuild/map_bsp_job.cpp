@@ -1257,7 +1257,8 @@ bool compile_candidate(const Document &project, const std::filesystem::path &fre
             PhaseClock clock{event_phases};
             const auto npc_models = installed_npc_models(&events_cancel, std::string(mp_name));
             clock.mark("installed characters");
-            event_names = collect_event_names(document, script_files, npc_models, unread_events, &events_cancel);
+            event_names = collect_event_names(document, script_files, npc_models, unread_events, &events_cancel,
+                                              job_options.keep);
             clock.mark("animation event names");
         });
         begin_stage("Snapshot");

@@ -132,6 +132,21 @@ class Forms(Materials):
             self.assertEqual({'COLOR_FROM_ALPHA': from_alpha, 'ALPHA_IN_RED': False}, card_channels(from_alpha, False, True))
 
 
+class Refusals(Materials):
+    def refusal(self, text):
+        path = self.folder / 'sample.vmt'
+        path.write_text(text, encoding='utf-8')
+        with self.assertRaises(ValueError) as caught:
+            describe_material_source(path)
+        return str(caught.exception)
+
+    def test_a_refusal_names_the_shader_its_proxies_and_the_texture(self):
+        self.assertIn('tsaa', self.refusal('"TSAA"\n{\n"$basetexture" "a/b"\n}'))
+        nested = self.refusal('"Refract"\n{\n"$normalmap" "a/b"\n"Proxies"\n{\n"Sine"\n{\n"sinemin" 0\n}\n}\n}')
+        self.assertIn('refract with the proxies Sine', nested)
+        self.assertIn('names no texture', self.refusal('"SpriteCard"\n{\n"$additive" "1"\n}'))
+
+
 class LongCommands(unittest.TestCase):
     def test_a_command_too_long_for_windows_goes_through_a_file(self):
         with tempfile.TemporaryDirectory() as folder:

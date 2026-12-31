@@ -225,7 +225,8 @@ def inspect_material(
         if second['supported']:
             second['notes'] = [*second['notes'], *plain[1]]
             return second
-        result['error'] += ' As declared: ' + second['error']
+        if second['error'] != result['error']:
+            result['error'] += ' As declared: ' + second['error']
     return result
 
 

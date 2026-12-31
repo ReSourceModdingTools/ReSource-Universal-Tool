@@ -239,7 +239,7 @@ def inspect_proxies(
     )
     opaque_znear = draw_family == 'sknp' and opaque and flag('$znearer') and flag('$nofog')
     if '$znearer' in values and not opaque_znear:
-        raise ValueError('Z-nearer requires the verified opaque skinned draw without fog or vertex modulation.')
+        raise ValueError('$znearer is converted only with $nofog on the opaque material of a skinned model: port the model that uses it.')
     rigid_fresnel = rigid_model and (flag('$fresnel') or flag('$fresnel2'))
     edge = flag('$edgedetection')
     if edge and (
@@ -250,7 +250,7 @@ def inspect_proxies(
         or not flag('$edge.depth')
         or flag('$edge.silhouette')
     ):
-        raise ValueError('Depth outlines require a verified rigid additive model, depth edges and no silhouette pass.')
+        raise ValueError('$edgedetection is converted only by depth, on the additive material of a model without a skeleton: port the model that uses it.')
     if edge and draw_family == 'rgdc' and not (vertex_alpha or vertex_color):
         raise ValueError('Float-position depth outlines require the verified vertex modulation stream.')
     if edge and not (vertex_color or vertex_alpha) and type(vertex_color_stream) is not bool:
@@ -265,13 +265,13 @@ def inspect_proxies(
     ):
         raise ValueError('Only the unbound neutral outline multiplier is supported.')
     if godray and (not rigid_model or not (vertex_color or vertex_alpha)):
-        raise ValueError('Godray conversion requires a rigid model with a normal and COLOR0.')
+        raise ValueError('$godray is converted only for a model without a skeleton that has vertex colors: port the model that uses it.')
     if not translucent and not (camera_monitor or opaque or (godray and additive and rigid_model)):
-        raise ValueError('The proxy hologram route requires translucent material state.')
+        raise ValueError('An UnlitTwoTexture material without $translucent is converted only with its model: port the model that uses it.')
     if '%compilepassbullets' in values and (not rigid_model or not godray or '%compilepassbullets' in variable_keys):
         raise ValueError('The BSP bullet-pass compile flag needs an explicit world-surface route.')
     if (vertex_alpha or vertex_color) and values.get('$model') != '1' and not rigid_model:
-        raise ValueError('Vertex modulation requires a model COLOR0 contract.')
+        raise ValueError('The material takes its color from the vertices of a model ($vertexcolor or $vertexalpha), and $model is not set.')
     legacy_vertex_tint = flag('$vertcoloristint')
     if legacy_vertex_tint and (not rigid_model or not vertex_color or '$vertcoloristint' in variable_keys):
         raise ValueError('Unbound vertex tint metadata requires a rigid COLOR0 draw.')

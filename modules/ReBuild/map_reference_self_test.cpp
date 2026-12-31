@@ -38,6 +38,7 @@
 #include "formats/map_particle_precache.hpp"
 #include "modules/ReBuild/map_particle_viewport.hpp"
 #include "formats/map_project_io.hpp"
+#include "modules/ReBuild/map_property_sheet.hpp"
 #include "modules/ReBuild/map_script_model_names.hpp"
 #include "formats/map_scripts.hpp"
 #include "modules/ReBuild/map_static_prop_rui.hpp"
@@ -550,6 +551,15 @@ int run_map_reference_self_test(const std::string &save_path)
         t.check("cubemap texture writer", false, e.what());
     }
 #ifndef RUT_RELEASE // release builds leave tests/ out
+    try
+    {
+        test_map_property_sheet();
+        t.check("properties show every key once", true, "");
+    }
+    catch (const std::exception &e)
+    {
+        t.check("properties show every key once", false, e.what());
+    }
     try
     {
         entity_previews::test_entity_previews();

@@ -30,6 +30,7 @@ $sourceFiles += @('modules/ReBuild/map_tf2_s3_lighting.cpp','tests/map_tf2_s3_li
 $sourceFiles += @('formats/rb_entity_schema_s3.cpp','formats/rb_entity_exe_s3.cpp')
 $sourceFiles += @('formats/map_script_links.cpp','modules/ReBuild/map_script_outliner.cpp','tests/map_script_links_tests.cpp')
 $sourceFiles += @('modules/ReBuild/map_cheat_sheet.cpp','tests/map_cheat_sheet_tests.cpp')
+$sourceFiles += @('modules/ReBuild/map_property_sheet.cpp','tests/map_property_sheet_tests.cpp')
 $sourceFiles += @('formats/color_lut.cpp')
 $sourceFiles += @('modules/ReBuild/map_editor_quick_presets.cpp')
 $sourceFiles += @('modules/ReAudition/rb_audio_zones_scripts.cpp','modules/ReAudition/rb_audio_zones_ui.cpp','modules/ReAudition/rb_audio_zones_mix.cpp','tests/rb_audio_zones_tests.cpp')

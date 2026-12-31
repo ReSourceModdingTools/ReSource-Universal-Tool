@@ -32,9 +32,15 @@ static partial class StudioCompiler
         var lods = asset.Lods ?? [];
         var geometry = corners.Concat(lods.SelectMany(l=>l.Bodies).SelectMany(b=>b.Options).SelectMany(o=>o.Corners));
         bool extendedWeights = geometry.Any(corner => (corner.Weights?.Length ?? 1) > 3);
-        ApexBody[] bodies = bodyGroups.Select(part => new ApexBody(part.Name,
-            part.Options.Select(option => new ApexBodyOption(option.Name,
-                SplitApexMeshes(option.Corners, extendedWeights))).ToArray())).ToArray();
+        foreach (var lod in lods)
+            if (lod.Bodies.Length != bodyGroups.Length
+                || lod.Bodies.Where((part, index) => part.Options.Length != bodyGroups[index].Options.Length).Any())
+                throw new FormatException($"LOD {lod.Distance} does not match the base bodygroup layout.");
+        ApexBody[] bodies = bodyGroups.Select((part, b) => new ApexBody(part.Name,
+            part.Options.Select((option, o) => new ApexBodyOption(option.Name,
+                AddLodMeshes(SplitApexMeshes(option.Corners, extendedWeights),
+                    lods.Select(lod => SplitApexMeshes(lod.Bodies[b].Options[o].Corners, extendedWeights))))).ToArray()))
+            .ToArray();
         ApexMesh[] meshes = bodies.SelectMany(body => body.Options).SelectMany(option => option.Meshes).ToArray();
         // VG LOD headers store mesh counts and mesh offsets as 16-bit fields.
         if (meshes.Length is 0 or > ushort.MaxValue)
@@ -44,9 +50,6 @@ static partial class StudioCompiler
         var distances=new List<float>{0};
         foreach(var lod in lods){
             distances.Add(lod.Distance);
-            if (lod.Bodies.Length != bodies.Length
-                || lod.Bodies.Where((part, index) => part.Options.Length != bodies[index].Options.Length).Any())
-                throw new FormatException($"LOD {lod.Distance} does not match the base bodygroup layout.");
             for(int b=0;b<bodies.Length;b++)for(int o=0;o<bodies[b].Options.Length;o++){
                 var original=bodies[b].Options[o].Meshes;
                 var replacements=SplitApexMeshes(lod.Bodies[b].Options[o].Corners,extendedWeights)
@@ -58,9 +61,6 @@ static partial class StudioCompiler
                     slot.LodCounts.Add(next.Corners.Length);
                     allMeshes.Add(next);
                 }
-                if(replacements.Values.Any(q=>q.Count>0))
-                    throw new FormatException($"LOD {lod.Distance} contains a material or mesh split "
-                        + $"absent from the base body '{bodies[b].Name}'.");
             }
         }
         Vector3 min = corners[0].Position;
@@ -96,6 +96,24 @@ static partial class StudioCompiler
             files.Add(".phy", phy);
         }
         return files;
+    }
+
+    /// <summary>
+    /// Every LOD stores the same list of meshes. A mesh that only a lower LOD draws, for example a glow card that
+    /// replaces details, is an empty mesh in the others.
+    /// </summary>
+    private static ApexMesh[] AddLodMeshes(ApexMesh[] meshes, IEnumerable<ApexMesh[]> lodMeshes)
+    {
+        var all = meshes.ToList();
+        foreach (var lod in lodMeshes)
+            foreach (var group in lod.GroupBy(mesh => mesh.Material, StringComparer.OrdinalIgnoreCase))
+            {
+                int missing = group.Count()
+                    - all.Count(mesh => mesh.Material.Equals(group.Key, StringComparison.OrdinalIgnoreCase));
+                for (int i = 0; i < missing; i++)
+                    all.Add(new ApexMesh(group.Key, []));
+            }
+        return all.ToArray();
     }
 
     private static ApexMesh[] SplitApexMeshes(Corner[] corners, bool extended)
@@ -381,8 +399,8 @@ static partial class StudioCompiler
                 if (meshId == 0)
                     model.Int(0x110, meshTable);
                 model.Text(submodel, value.Name, 64);
-                model.Float(submodel + 72, MathF.Sqrt(value.Meshes.Max(mesh =>
-                    mesh.Corners.Max(corner => corner.Position.LengthSquared()))));
+                model.Float(submodel + 72, MathF.Sqrt(value.Meshes.SelectMany(mesh => mesh.Corners)
+                    .Select(corner => corner.Position.LengthSquared()).DefaultIfEmpty().Max()));
                 model.Int(submodel + 76, value.Meshes.Length);
                 model.Int(submodel + 80, meshTable - submodel);
                 model.Int(submodel + 84, value.Meshes.Sum(mesh => mesh.Corners.Length));
@@ -399,7 +417,7 @@ static partial class StudioCompiler
                     Vector3 center = Vector3.Zero;
                     foreach (Corner corner in mesh.Corners)
                         center += corner.Position;
-                    model.Vec(at + 36, center / mesh.Corners.Length);
+                    model.Vec(at + 36, center / Math.Max(1, mesh.Corners.Length));
                     for (int lod = 0; lod < 8; lod++)
                     {
                         int lodCorners = lod == 0 || mesh.LodCounts.Count == 0 ? mesh.Corners.Length
@@ -470,11 +488,8 @@ static partial class StudioCompiler
             string name = names[i];
             var info = nativeInfo.GetValueOrDefault(name);
             int texture = textureTable + i * textureSize;
-            bool unnamed = name.StartsWith("material_guid_", StringComparison.OrdinalIgnoreCase)
-                && name.Length == 30 && ulong.TryParse(name.AsSpan(14),
-                    System.Globalization.NumberStyles.AllowHexSpecifier, null, out _);
-            ulong guid = info?.Guid ?? (unnamed
-                ? ulong.Parse(name.AsSpan(14), System.Globalization.NumberStyles.AllowHexSpecifier)
+            bool unnamed = TryParseApexMaterialGuidName(name, out ulong named);
+            ulong guid = info?.Guid ?? (unnamed ? named
                 : ApexMaterialGuid(ApexMaterialAssetPath(name, paths)));
             // The game finds a material by this name, so it holds the folder that $cdmaterials gave.
             string route = ApexMaterialAssetPath(name, paths);

@@ -1,0 +1,42 @@
+{
+  "schema": "rut-mod-service-v1",
+  "_doc": "Where mods are found and published. settings[\"modBrowser\"] and --profile are merged over it. Another community or another server of the same kind needs changes here only.",
+  "service": "https://thunderstore.io",
+  "community": "r5reloaded",
+  "agent": "generic-client",
+  "routes": {
+    "_doc": "Added to service. Names in braces are filled in.",
+    "packages": "/c/{community}/api/v1/package/",
+    "categories": "/api/experimental/community/{community}/category/",
+    "version": "/api/experimental/package/{team}/{name}/{version}/",
+    "readme": "/api/experimental/package/{team}/{name}/{version}/readme/",
+    "download": "/package/download/{team}/{name}/{version}/",
+    "upload_begin": "/api/experimental/usermedia/initiate-upload/",
+    "upload_finish": "/api/experimental/usermedia/{upload}/finish-upload/",
+    "upload_abort": "/api/experimental/usermedia/{upload}/abort-upload/",
+    "submit": "/api/experimental/submission/submit-async/",
+    "submitted": "/api/experimental/submission/poll-async/{id}/"
+  },
+  "submit_look_seconds": 3,
+  "package": {
+    "_doc": "Rules of the service: https://wiki.thunderstore.io/mods/creating-a-package and django/thunderstore/repository in its source. The server checks again and has the last word.",
+    "manifest": "manifest.json",
+    "icon": "icon.png",
+    "icon_size": [256, 256],
+    "icon_bytes": 6291456,
+    "readme": "README.md",
+    "changelog": "CHANGELOG.md",
+    "text_characters": 100000,
+    "name": "[a-zA-Z0-9_]+",
+    "name_characters": 128,
+    "team": "[a-zA-Z0-9]+([a-zA-Z0-9_]+[a-zA-Z0-9])?",
+    "description_characters": 250,
+    "version": "\\d+\\.\\d+\\.\\d+",
+    "dependencies": 1000
+  },
+  "record": "resource-package-{package}.json",
+  "notices": [
+    {"files": ["*.dll", "*.exe"], "text": "This package has programs in it. Players are asked before a plugin is installed."},
+    {"files": ["*.rpak", "*.starpak", "*.opt.starpak", "*.mbnk", "*.mstr", "*.bank", "*.vpk", "*.bsp"], "text": "This package has models, textures, maps or sounds in it. The site only allows what you made or may share. Files from a game need the permission of its developer."}
+  ]
+}

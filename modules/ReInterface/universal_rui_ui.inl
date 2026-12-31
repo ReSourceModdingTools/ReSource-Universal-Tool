@@ -2653,6 +2653,14 @@ void rui_tool_layout(State &s, ID3D11Device *device)
             status = kRuiBegin,
             inspector = "No report yet.";
         std::string candidate, savePath, modal, pendingPath, inspectorAction;
+        std::string openPath, openText, openFrom; // the widget being opened, and the one that was open then
+        bool opening = false;                     // the running check is for openText
+        std::string checkedWidget;                // the widget before the edits that are not checked yet
+        bool checkedDirty = false;
+        int unchecked = 0;        // edits since then
+        bool keepFields = false;  // a refused edit stays in the properties, so that it can be corrected
+        bool fieldTyped = false;  // a property is being typed and is not an edit yet
+        bool askDiscard = false;
         int mode = 0; // 0 Widget, 1 Tools, 2 Game RUI
         bool applyNow = false, requestImageExport = false, openSquirrel = false;
         std::string panelKey, nativeRequest;
@@ -2670,6 +2678,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         bool deleteRequest = false; // the trash button of the properties panel
         std::string sentWidget, savedNative; // the texts a running save writes and the last Save project wrote
         bool saveRequest = false; // Yes was answered when RUT was closed
+        bool closeSaved = false;  // and that save wrote the widget as it is
         bool nativeHasImageInputs = false, openReport = false;
         int layer = -1, argument = -1, edit = -1, lastPage = -1, selectTab = -1, discardAction = 0;
         size_t awaiting = 0;
@@ -2697,8 +2706,8 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         std::future<std::vector<RuiWidgetRow>> widgetLoad;
         std::optional<std::uint64_t> widgetRowsVersion;             // the read of the index the rows are from
         std::string widgetPackage, widgetError;                     // the 1 package listed instead, if any
-        bool dirty = false, nativeJob = false, committing = false, saving = false;
-        bool previewDeferred = false; // an argument preview change arrived while the queue was busy
+        bool dirty = false, nativeJob = false, saving = false;
+        bool previewDeferred = false; // the preview is older than the widget or its argument values
         // Preview-only motion compiled from each layer's bindings with the current argument values.
         // Never copied into `project`, so it is never saved.
         J liveMotion;
@@ -2725,18 +2734,19 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         else
             object.AddMember(V(key, allocator), V(value.c_str(), allocator), allocator);
     };
-    auto requestPreview = [&](const std::string &candidate, bool commit) {
+    // Checks the widget and draws it anew. While another job runs, the newest widget is drawn after it.
+    auto requestPreview = [&] {
         if (s.running || !s.queue.empty() || v.awaiting)
         {
-            if (!commit)
-                v.previewDeferred = true;
+            v.previewDeferred = true;
             return;
         }
-        v.previewDeferred = false;
-        write(scratch, candidate);
-        write(overridePath, json(v.overrides));
-        v.candidate = candidate;
-        v.committing = commit;
+        v.opening = !v.openText.empty();
+        if (!v.opening)
+            v.previewDeferred = false;
+        v.candidate = v.opening ? v.openText : json(v.project);
+        write(scratch, v.candidate);
+        write(overridePath, v.opening ? "{}" : json(v.overrides));
         v.nativeJob = false;
         v.awaiting = s.completed.load() + 1;
         // Previews operate on temporary drafts and should open even when the shared project is unavailable.
@@ -2745,6 +2755,42 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                  path_text(overridePath, false)},
                 false);
         v.status = "Validating project and refreshing preview...";
+    };
+    // An edit is part of the widget at once, whatever runs. The check that follows can only refuse it.
+    auto beforeEdit = [&] {
+        if (!v.unchecked)
+        {
+            v.checkedWidget = json(v.project);
+            v.checkedDirty = v.dirty;
+        }
+        ++v.unchecked;
+        v.dirty = true;
+    };
+    auto editWidget = [&](const std::string &edited) {
+        beforeEdit();
+        v.project.Parse(edited.c_str());
+        requestPreview();
+    };
+    // An edit that is always valid and that the canvas shows by itself. It is checked with the ones before it.
+    auto directEdit = [&] {
+        if (v.unchecked)
+        {
+            ++v.unchecked;
+            v.previewDeferred = true;
+        }
+        v.dirty = true;
+    };
+    // Takes what the check made of the widget, unless it was edited meanwhile.
+    auto takeChecked = [&](const J &checked, const std::string &sent) {
+        if (json(v.project) != sent)
+        {
+            v.previewDeferred = true;
+            return false;
+        }
+        v.project.CopyFrom(checked, v.project.GetAllocator());
+        v.project.RemoveMember("preview_layers");
+        v.unchecked = 0;
+        return true;
     };
     auto reloadNative = [&](bool captureLive = false, bool keepPreview = false) {
         if (!keepPreview)
@@ -2830,17 +2876,25 @@ void rui_tool_layout(State &s, ID3D11Device *device)
             return false;
         };
         ruiWidgetClose = [](HWND owner) {
-            if (!v.dirty || (!v.path.empty() && rsr::ui::tutorial::in_workspace(path_utf8(v.path))))
+            if ((!v.dirty && !v.fieldTyped) || (!v.path.empty() && rsr::ui::tutorial::in_workspace(path_utf8(v.path))))
                 return true;
             const int answer = rsr::dialogs::message(owner, L"The widget has unsaved changes. Save them first?", L"ReInterface",
                                                      MB_YESNOCANCEL | MB_ICONQUESTION);
             if (answer == IDNO)
                 return true;
-            v.saveRequest = answer == IDYES; // saving checks the widget in a job, so RUT stays open
             v.selectTab = 0;
             state().page = RuiEditorPage;
             state().workspace = true;
-            return false;
+            if (answer != IDYES)
+                return false;
+            // Saving checks the widget in a job.
+            v.saveRequest = true;
+            v.closeSaved = false;
+            return close_when_saved(owner, [] {
+                return v.saveRequest || v.saving ? CloseAnswer::Waiting
+                       : v.closeSaved            ? CloseAnswer::Done
+                                                 : CloseAnswer::Stopped;
+            });
         };
     }
     auto openNative = [&](const std::string &path, const V &data, bool automatic = false) {
@@ -3176,29 +3230,71 @@ void rui_tool_layout(State &s, ID3D11Device *device)
             if (v.saving)
             {
                 v.path = v.savePath;
-                v.dirty = json(v.project) != v.sentWidget; // it can be edited while it is saved
+                v.dirty = !takeChecked(result, v.sentWidget); // it can be edited while it is saved
+                v.closeSaved = !v.dirty;
                 v.saving = false;
                 v.savePath.clear();
                 v.status = "Saved " + v.path;
             }
-            else
+            else if (v.opening)
             {
-                v.preview.CopyFrom(result, v.preview.GetAllocator());
-                if (v.committing)
+                if (v.dirty && json(v.project) != v.openFrom)
+                {
+                    // The open widget was edited while the other one was read.
+                    v.pendingPath = v.openPath;
+                    v.discardAction = 2;
+                    v.askDiscard = true;
+                }
+                else
                 {
                     v.project.CopyFrom(result, v.project.GetAllocator());
                     v.project.RemoveMember("preview_layers");
-                    v.dirty = true;
+                    v.preview.CopyFrom(result, v.preview.GetAllocator());
+                    v.overrides.SetObject();
+                    v.path = v.openPath;
+                    v.canvasWhole = !v.preview["preview_layers"].IsArray() || v.preview["preview_layers"].Empty();
+                    v.canvasContentKey.clear();
+                    v.dirty = v.previewDeferred = false;
+                    v.unchecked = 0;
+                    v.layer = v.argument = -1;
+                    v.images.clear();
+                    v.status = "Preview updated";
                 }
+                v.openText.clear();
+                v.openPath.clear();
+            }
+            else if (takeChecked(result, v.candidate))
+            {
+                v.preview.CopyFrom(result, v.preview.GetAllocator());
                 v.status = "Preview updated";
             }
         }
         else
         {
             v.status = raw.empty() ? "Could not validate the project" : raw;
-            v.saving = false;
+            if (v.saving)
+                v.saving = false;
+            else if (v.opening)
+            {
+                v.openText.clear();
+                v.openPath.clear();
+            }
+            else if (v.unchecked && json(v.project) != v.candidate)
+                v.previewDeferred = true;
+            else if (v.unchecked == 1)
+            {
+                // The refused edit is taken back. Edits made on top of one stay, for Undo or a correction.
+                v.project.Parse(v.checkedWidget.c_str());
+                v.dirty = v.checkedDirty;
+                v.unchecked = 0;
+                v.keepFields = true;
+                v.saveRequest = false;
+                if (v.layer >= int(v.project["layers"].Size()))
+                    v.layer = -1;
+                if (v.argument >= int(v.project["arguments"].Size()))
+                    v.argument = -1;
+            }
         }
-        v.committing = false;
     }
     if (v.imageExport.valid() && v.imageExport.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
     {
@@ -3308,12 +3404,13 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         v.images.clear();
         v.path.clear();
         v.dirty = false;
+        v.unchecked = 0;
         v.overrides.SetObject();
         v.layer = v.argument = -1;
         v.discardAction = 0;
         v.canvasWhole = true;
         v.canvasContentKey.clear();
-        requestPreview(json(v.project), false);
+        requestPreview();
     };
     auto openProject = [&](const std::string &path, bool discardConfirmed = false) {
         try
@@ -3341,10 +3438,10 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                 openDiscardDialog = true;
                 return;
             }
-            // Commit the widget draft only after the backend validates it.
+            // It replaces the open widget only when its check has passed.
             v.discardAction = 0;
-            v.pendingPath = path;
-            v.overrides.SetObject();
+            v.openPath = path;
+            v.openFrom = json(v.project);
             if (candidate.HasMember("layers") && candidate["layers"].IsArray())
             {
                 for (auto &layer : candidate["layers"].GetArray())
@@ -3357,7 +3454,8 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                     }
                 }
             }
-            requestPreview(json(candidate), true);
+            v.openText = json(candidate);
+            requestPreview();
             v.selectTab = 0;
         }
         catch (const std::exception &error)
@@ -3366,6 +3464,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         }
     };
     auto save = [&](bool asNew) {
+        v.closeSaved = false;
         auto path = asNew || v.path.empty() ? pick(false, true) : v.path;
         if (path.empty())
             return;
@@ -3493,7 +3592,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
             draft["layers"].PushBack(added, draft.GetAllocator());
             v.layer = int(draft["layers"].Size()) - 1;
             v.argument = -1;
-            requestPreview(json(draft), true);
+            editWidget(json(draft));
         }
         catch (const std::exception &error)
         {
@@ -3559,8 +3658,8 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         v.status = "Reading RSX RUI layout...";
     }
     auto &droppedProject = s.values["rui/native/@dropped-project"];
-    if (!busy && v.previewDeferred)
-        requestPreview(json(v.project), false);
+    if (!busy && (v.previewDeferred || !v.openText.empty()) && !v.saveRequest)
+        requestPreview();
     if (!busy && !v.awaiting && !droppedProject.empty())
     {
         auto path = droppedProject;
@@ -3635,21 +3734,6 @@ void rui_tool_layout(State &s, ID3D11Device *device)
             droppedImage = path;
     }
     auto &preparedOperation = s.values["rui/native/@prepared-operation"];
-    // An opened project is committed only after its canonical preview succeeded.
-    if (!v.awaiting && !v.pendingPath.empty() && v.discardAction == 0)
-    {
-        if (v.status == "Preview updated")
-        {
-            v.path = v.pendingPath;
-            v.canvasWhole = !v.preview.HasMember("preview_layers") || !v.preview["preview_layers"].IsArray() ||
-                            v.preview["preview_layers"].Empty();
-            v.canvasContentKey.clear();
-            v.dirty = false;
-            v.layer = v.argument = -1;
-            v.images.clear();
-        }
-        v.pendingPath.clear();
-    }
     static std::string tutorialFields;      // "key=value" lines waiting for the properties panel
     static bool tutorialAdvanced = false;   // open the Animation header and its Advanced tree once
     bool tutorialLinksOpen = false, tutorialAdvancedOpen = false;
@@ -3771,6 +3855,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         };
         auto fieldNotes = [&](const char *key) {
             RSR_TUT_TARGET_N("reinterface.field.", key);
+            v.fieldTyped |= inlinePanel && ImGui::IsItemEdited();
             if (inlinePanel && ImGui::IsItemDeactivatedAfterEdit())
                 v.applyNow = true;
             const std::pair<std::string_view, const char *> help[] = {
@@ -3893,6 +3978,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
             };
             const auto notes = [&] {
                 RSR_TUT_TARGET_N("reinterface.field.", key);
+                v.fieldTyped |= inlinePanel && ImGui::IsItemEdited();
                 if (inlinePanel && ImGui::IsItemDeactivatedAfterEdit())
                     v.applyNow = true;
                 if (std::string_view(key) == "background")
@@ -4214,6 +4300,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                 field("Fade out (s)", "fade_out");
                 ImGui::InputTextMultiline("Expressions", &v.fields["bindings"], {inlinePanel ? -1.f : 360.f, 70});
                 RSR_TUT_TARGET("reinterface.expressions");
+                v.fieldTyped |= inlinePanel && ImGui::IsItemEdited();
                 if (inlinePanel && ImGui::IsItemDeactivatedAfterEdit())
                     v.applyNow = true;
                 tip("One 'property = expression' per line, e.g. x = 40 * sin(time * tau) or visible = ammo > 0.\n"
@@ -4223,6 +4310,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                     "color takes a color argument name or #RRGGBB.");
                 ImGui::InputTextMultiline("Keyframes", &v.fields["animations"], {inlinePanel ? -1.f : 360.f, 70});
                 RSR_TUT_TARGET("reinterface.keyframes");
+                v.fieldTyped |= inlinePanel && ImGui::IsItemEdited();
                 if (inlinePanel && ImGui::IsItemDeactivatedAfterEdit())
                     v.applyNow = true;
                 tip("One 'property: time=value [ease], ...' per line, e.g. rotation: 0=0, 1=180 ease_in_out.\n"
@@ -4353,9 +4441,9 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         else
             field("Value", "value");
         closeSheet();
-        const bool queueIdle = !(s.running || !s.queue.empty() || v.awaiting);
-        if (inlinePanel ? (queueIdle && std::exchange(v.applyNow, false)) : rui_aligned_button("Apply"))
+        if (inlinePanel ? std::exchange(v.applyNow, false) : rui_aligned_button("Apply"))
         {
+            v.fieldTyped = false;
             try
             {
                 J draft;
@@ -4443,7 +4531,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                         }
                         list[v.edit] = std::move(item);
                     }
-                    requestPreview(json(draft), true);
+                    editWidget(json(draft));
                 }
                 else if (canvas)
                 {
@@ -4455,13 +4543,13 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                         setValue(draft, "duration", "float");
                     if (!v.fields["loop"].empty())
                         setValue(draft, "loop", "bool");
-                    requestPreview(json(draft), true);
+                    editWidget(json(draft));
                 }
                 else
                 {
                     auto key = str(v.project["arguments"][v.edit], "name");
                     setText(v.overrides, key.c_str(), v.fields["value"], v.overrides.GetAllocator());
-                    requestPreview(json(v.project), false);
+                    requestPreview();
                 }
                 if (!inlinePanel)
                     ImGui::CloseCurrentPopup();
@@ -4469,6 +4557,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
             catch (const std::exception &error)
             {
                 v.status = error.what();
+                v.saveRequest = false;
             }
         }
     };
@@ -4492,6 +4581,10 @@ void rui_tool_layout(State &s, ID3D11Device *device)
             index = v.argument;
         }
         const std::string key = std::string(mode) + ":" + std::to_string(index) + ":" + json(*target);
+        if (!v.applyNow && !ImGui::IsAnyItemActive())
+            v.fieldTyped = false;
+        if (std::exchange(v.keepFields, false) && v.edit == index && v.modal == mode)
+            v.panelKey = key;
         if (key != v.panelKey && !v.applyNow && !ImGui::IsAnyItemActive())
         {
             loadFields(mode, *target);
@@ -4579,7 +4672,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
             {
                 // Bindings read the overrides every frame; text layers follow through the backend refresh.
                 setText(v.overrides, str(*target, "name").c_str(), value, v.overrides.GetAllocator());
-                requestPreview(json(v.project), false);
+                requestPreview();
             }
         }
     };
@@ -4600,10 +4693,11 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         v.path = path;
         v.mode = mode;
         v.dirty = false;
+        v.unchecked = 0;
         v.overrides.SetObject();
         v.layer = v.argument = -1;
         v.images.clear();
-        requestPreview(before, false);
+        requestPreview();
     }
     // The game RUI the user had open returns when the tutorial ends. An empty path closes the practice file.
     static std::optional<std::pair<std::string, int>> restoreNative; // path, mode
@@ -4751,7 +4845,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                     else
                         setText(v.overrides, name.c_str(), value, v.overrides.GetAllocator());
                     v.panelKey.clear();
-                    requestPreview(json(v.project), false);
+                    requestPreview();
                 }
             }
             if (const char *file = RSR_TUT_REQUEST("reinterface.load_layout"))
@@ -5142,8 +5236,17 @@ void rui_tool_layout(State &s, ID3D11Device *device)
     }
     if (v.mode == 1)
         v.mode = 2;
-    if (!busy && std::exchange(v.saveRequest, false))
-        save(false);
+    if (!busy && v.saveRequest)
+    {
+        // What is being typed becomes an edit first.
+        if (v.fieldTyped && ImGui::IsAnyItemActive())
+            ImGui::ClearActiveID();
+        else if (!std::exchange(v.fieldTyped, false))
+        {
+            v.saveRequest = false;
+            save(false);
+        }
+    }
     const auto newWidget = [&] {
         v.mode = 0;
         v.begun = true;
@@ -5590,7 +5693,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                 v.selection.clear();
             else if (!v.selection.count(v.layer))
                 v.selection = {v.layer};
-            if (!busy && v.project.HasMember("layers"))
+            if (v.project.HasMember("layers"))
                 for (auto it = v.selection.begin(); it != v.selection.end();)
                     it = *it >= int(v.project["layers"].Size()) ? v.selection.erase(it) : std::next(it);
             auto selectLayer = [&](int index, bool additive) {
@@ -5623,7 +5726,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                 }
             };
             {
-                const bool settled = !busy && v.dragLayer < 0 && !ImGui::IsAnyItemActive() && v.project.IsObject();
+                const bool settled = !busy && !v.awaiting && !v.previewDeferred && v.dragLayer < 0 && !ImGui::IsAnyItemActive() && v.project.IsObject();
                 if (settled)
                 {
                     if (v.path != v.historyPath)
@@ -5668,8 +5771,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                         from.pop_back();
                         v.historyRestoring = true;
                         v.layer = v.argument = -1;
-                        requestPreview(v.historyCurrent, true);
-                        v.dirty = true;
+                        editWidget(v.historyCurrent);
                         v.status = v.historyRequest < 0 ? "Undo" : "Redo";
                     }
                     else
@@ -5766,7 +5868,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                 draft["layers"].PushBack(added, draft.GetAllocator());
                 v.layer = int(draft["layers"].Size()) - 1;
                 v.argument = -1;
-                requestPreview(json(draft), true);
+                editWidget(json(draft));
             };
             auto addArgument = [&]() {
                 J draft;
@@ -5787,10 +5889,11 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                 rows.PushBack(added, draft.GetAllocator());
                 v.argument = int(rows.Size()) - 1;
                 v.layer = -1;
-                requestPreview(json(draft), true);
+                editWidget(json(draft));
                 RSR_TUT_EVENT("reinterface.argument_added");
             };
             auto addText = [&]() {
+                directEdit();
                 auto &list = v.project["layers"];
                 v.argument = -1;
                 J item;
@@ -5802,8 +5905,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                 V added;
                 added.CopyFrom(item, v.project.GetAllocator());
                 list.PushBack(added, v.project.GetAllocator());
-                v.dirty = true;
-                if (v.preview.HasMember("preview_layers"))
+                if (v.preview.HasMember("preview_layers") && !v.unchecked)
                 {
                     auto &allocator = v.preview.GetAllocator();
                     V rendered;
@@ -5820,7 +5922,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                     v.status = "Text added.";
                 }
                 else
-                    requestPreview(json(v.project), false);
+                    requestPreview();
             };
             // Canvas row: selecting it (or clicking empty canvas, or Escape) shows the canvas settings.
             const bool canvasChosen = v.layer < 0 && v.argument < 0;
@@ -5879,7 +5981,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                         rows.Erase(rows.Begin() + *it);
                     }
                     v.layer = v.argument = -1;
-                    requestPreview(json(draft), true);
+                    editWidget(json(draft));
                     RSR_TUT_EVENT("reinterface.deleted");
                     v.status =
                         doomed.size() > 1 ? "Deleted " + std::to_string(doomed.size()) + " layers" : "Deleted " + first;
@@ -5947,7 +6049,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                         v.argument = start + int(items.size()) - 1;
                         v.layer = -1;
                     }
-                    requestPreview(json(draft), true);
+                    editWidget(json(draft));
                     v.status = std::string(verb) + (items.size() > 1 ? " " + std::to_string(items.size()) +
                                                                            (layer ? " layers" : " arguments")
                                                                      : " " + last);
@@ -6178,13 +6280,13 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                         rows[moveFrom].Swap(rows[moveTo]);
                         selected = moveTo;
                     }
-                    requestPreview(json(draft), true);
+                    editWidget(json(draft));
                 }
                 if (resetAt >= 0)
                 {
                     v.overrides.RemoveMember(str(list[resetAt], "name").c_str());
                     v.panelKey.clear();
-                    requestPreview(json(v.project), false);
+                    requestPreview();
                 }
                 ImGui::PopID();
             }
@@ -6430,7 +6532,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                     const float knobAway = 20 * s1, handleHalf = 7 * s1;
                     int hotHandle = -1, hotLayer = -1;
                     float hotAngle = 0.f;
-                    if (!busy && ImGui::IsItemHovered())
+                    if (!busy && !v.unchecked && ImGui::IsItemHovered())
                     {
                         if (v.layer >= 0 && v.layer < int(layers.Size()))
                         {
@@ -6487,7 +6589,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                         else if (hotLayer >= 0)
                             ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
                     }
-                    if (!busy && hotLayer < 0 && hotHandle < 0 && ImGui::IsItemHovered() &&
+                    if (!busy && !v.unchecked && hotLayer < 0 && hotHandle < 0 && ImGui::IsItemHovered() &&
                         ImGui::IsMouseClicked(ImGuiMouseButton_Right))
                     {
                         v.canvasMenuAt = mouse;
@@ -6526,7 +6628,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                             v.pasteRequest = true;
                         ImGui::EndPopup();
                     }
-                    if (!busy && ImGui::IsItemActivated())
+                    if (!busy && !v.unchecked && ImGui::IsItemActivated())
                     {
                         v.collapseOnRelease = false;
                         if (hotHandle < 0)
@@ -6693,7 +6795,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                                     else
                                         item->AddMember("rotation", next, *allocator);
                                 }
-                                v.dirty = true;
+                                directEdit();
                                 v.status = "Rotation updated";
                             }
                             if (v.dragOffset.x != 0 || v.dragOffset.y != 0 || v.dragSize.x != 0 || v.dragSize.y != 0)
@@ -6731,7 +6833,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                                     bounds[2].SetDouble(bounds[2].GetDouble() + v.dragOffset.x + v.dragSize.x);
                                     bounds[3].SetDouble(bounds[3].GetDouble() + v.dragOffset.y + v.dragSize.y);
                                 }
-                                v.dirty = true;
+                                directEdit();
                                 v.status = "Layout updated";
                             }
                             v.dragLayer = -1;
@@ -7009,7 +7111,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                             else
                                 target->AddMember("loop", v.playback.loop, target->GetAllocator());
                         }
-                        v.dirty = true;
+                        directEdit();
                     }
                 }
             }
@@ -7462,7 +7564,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         RSR_TUT_CONTROL("nativerui.operation.cancel");
         ImGui::EndPopup();
     }
-    if (openDiscardDialog)
+    if (std::exchange(v.askDiscard, false) || openDiscardDialog)
         ImGui::OpenPopup("Unsaved project");
     if (ImGui::BeginPopupModal("Unsaved project", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     {

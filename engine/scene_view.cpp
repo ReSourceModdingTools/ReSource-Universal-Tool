@@ -1074,6 +1074,20 @@ void seek_scene_view(HWND window, double seconds)
 {
     scene_detail::get(window).setTime(seconds);
 }
+void set_scene_still(HWND window, const SceneStill &still)
+{
+    scene_detail::get(window).still = still;
+    InvalidateRect(window, nullptr, FALSE);
+}
+SceneEffectModelInfo scene_effect_model(HWND window, const std::string &model)
+{
+    const auto &entry = scene_detail::get(window).effectModel(model);
+    SceneEffectModelInfo out{0, entry.asset != nullptr, entry.error};
+    if (entry.model)
+        for (const auto &v : entry.model->vertices)
+            out.radius = std::max(out.radius, std::hypot(v.position[0], v.position[1], v.position[2]));
+    return out;
+}
 void set_scene_seed(HWND window, std::uint32_t seed)
 {
     auto &s = scene_detail::get(window);

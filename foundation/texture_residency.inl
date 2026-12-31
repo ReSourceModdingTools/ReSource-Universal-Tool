@@ -3,18 +3,16 @@
 // once, then charge the entire outstanding ledger, including post-sample work.
 void sample(State &s)
 {
-    ComPtr<IDXGIDevice> dx;
-    ComPtr<IDXGIAdapter> adapter;
     ComPtr<IDXGIAdapter3> a3;
     DXGI_QUERY_VIDEO_MEMORY_INFO info{};
     const auto tracked = resident.load();
-    if (FAILED(s.device.As(&dx)) || FAILED(dx->GetAdapter(&adapter)))
+    if (!s.adapter)
         return;
-    if (FAILED(adapter.As(&a3)) || FAILED(a3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info)) ||
+    if (FAILED(s.adapter.As(&a3)) || FAILED(a3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info)) ||
         !info.Budget)
     {
         DXGI_ADAPTER_DESC desc{};
-        if (FAILED(adapter->GetDesc(&desc)))
+        if (FAILED(s.adapter->GetDesc(&desc)))
             return;
         info.Budget = desc.DedicatedVideoMemory;
     }
@@ -421,7 +419,9 @@ void ensure_workers(ID3D11Device *device)
     std::lock_guard lock(s.qm);
     if (!s.threads.empty())
         return;
-    s.device = device;
+    ComPtr<IDXGIDevice> dx;
+    if (SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(&dx))))
+        (void)dx->GetAdapter(&s.adapter);
     s.publish_cap = mib("RSR_TEX_PUBLISH_MB", 64);
     s.limit = mib("RSR_TEXTURE_BUDGET_MB");
     // Sample before the first admission. Otherwise a cold load starts with

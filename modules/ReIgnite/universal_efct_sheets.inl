@@ -696,19 +696,23 @@ void open_sheet(const State &st)
                 const auto &asset = package.assets[ref.asset];
                 const auto &glance = asset_glance(set, ref);
                 const ImVec2 a{c->p.x, top + float(row) * 62 * u}, b{a.x + c->w, a.y + 60 * u};
+                // The effect itself; the sprite of its first element when it shows nothing on its own.
+                const auto still = kit::effect_picture(asset.name, 62 * u, package.path);
                 ImGui::PushID(i);
                 if (pick_row("asset", a, b, s.assetPick == i, asset.name.empty() ? hex64(asset.guid) : asset.name,
                              counted(glance.elements, "element", "elements") + ", " + path_text(package.path.filename()),
                              [&](ImVec2 p, ImVec2 q) {
                                  fill(p, q, kStage, 3 * u);
-                                 if (!draw_picture(material_picture(set, glance.material), p, q, glance.tint))
+                                 const Picture seen{still.thumb.texture, still.thumb.ready, still.pending, 1, 1};
+                                 if (!draw_picture(seen, p, q) && !still.pending &&
+                                     !draw_picture(material_picture(set, glance.material), p, q, glance.tint))
                                      kit::draw_icon(dl(), kit::Icon::Bolt, centre(p, q), 24 * u, kDim);
                              }))
                     s.assetPick = i;
                 if (hovered() && ImGui::IsMouseDoubleClicked(0))
                     open = true;
                 if (hovered())
-                    ImGui::SetTooltip("%s", asset.name.c_str());
+                    ImGui::SetTooltip("%s%s%s", asset.name.c_str(), still.reason.empty() ? "" : "\n", still.reason.c_str());
                 ImGui::PopID();
             }
         clip.End();

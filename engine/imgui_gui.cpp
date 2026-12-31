@@ -429,6 +429,7 @@ void render_gui_frame(App &a)
 void shutdown_gui()
 {
     ui::texture_inspector_release_all();
+    ui::effect_pictures_shutdown();
     ui::thumbnails_shutdown();
     ImGui_ImplDX11_Shutdown();
     ImGui_ImplWin32_Shutdown();

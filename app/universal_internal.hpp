@@ -62,6 +62,7 @@
 #include "engine/ui_hint.hpp"
 #include "engine/ui_command_palette.hpp"
 #include "engine/ui_thumbnails.hpp"
+#include "engine/effect_thumbnails.hpp"
 #include "engine/ui_texture_inspector.hpp"
 #include "foundation/ui_hibernate.hpp"
 #include "foundation/ui_background.hpp"

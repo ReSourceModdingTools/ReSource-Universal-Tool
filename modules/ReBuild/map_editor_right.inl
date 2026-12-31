@@ -1026,27 +1026,44 @@ bool audio_viewport(State &s, bool hovered, Vec3 ray, ImDrawList *draw, ImVec2 o
     }
     return true;
 }
-// Effects offered by the particle tool: map-loaded names plus every particle in the loaded packages.
+// Effects offered wherever 1 is picked: every one of the installed game, of the loaded packages and of the map. A name
+// written in 2 ways is listed once, as the game spells it.
 std::span<const std::string> effect_sources(const State &s)
 {
-    static std::vector<std::string> merged;
+    static std::vector<std::string> merged, map_names;
     static std::uint64_t document = ~0ull, catalog = ~0ull;
-    static std::size_t count = ~std::size_t{};
+    static const std::string *installed = nullptr;
+    static std::size_t installed_count = ~std::size_t{};
     const auto revision = map_assets_catalog_revision();
-    if (document != s.catalog_document_revision || catalog != revision || count != s.effect_catalog.size())
+    const auto game = rsr::ui::installed_effects();
+    // An edit rarely touches the effects of the map.
+    const bool edited = document != s.catalog_document_revision && map_names != s.effect_catalog;
+    document = s.catalog_document_revision;
+    if (edited || catalog != revision || installed != game.data() || installed_count != game.size())
     {
-        merged = s.effect_catalog;
+        std::vector<std::string> names(game.begin(), game.end());
         {
             std::lock_guard lock(map_assets_mutex());
             for (const auto &entry : map_assets_catalog())
                 if (entry.kind == MapAssetKind::Particle && entry.blocker.empty())
-                    merged.push_back(entry.name);
+                    names.push_back(entry.name);
         }
-        std::sort(merged.begin(), merged.end());
-        merged.erase(std::unique(merged.begin(), merged.end()), merged.end());
-        document = s.catalog_document_revision;
+        names.insert(names.end(), s.effect_catalog.begin(), s.effect_catalog.end());
+        std::vector<std::pair<std::string, std::size_t>> order;
+        order.reserve(names.size());
+        for (std::size_t i = 0; i < names.size(); ++i)
+            order.emplace_back(rsr::lower(names[i]), i);
+        std::sort(order.begin(), order.end());
+        std::vector<std::string> next; // beside the old one: its address tells the lists that it is new
+        next.reserve(order.size());
+        for (std::size_t i = 0; i < order.size(); ++i)
+            if (!i || order[i].first != order[i - 1].first)
+                next.push_back(std::move(names[order[i].second]));
+        merged = std::move(next);
+        map_names = s.effect_catalog;
         catalog = revision;
-        count = s.effect_catalog.size();
+        installed = game.data();
+        installed_count = game.size();
     }
     return merged;
 }

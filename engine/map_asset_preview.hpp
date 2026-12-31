@@ -123,6 +123,10 @@ bool map_assets_request_model(std::string_view);
 bool map_assets_request_model_visible(std::string_view);
 // Model names asked for that no loaded package holds.
 std::vector<std::string> map_assets_missing_models();
+// Effect names asked for that no loaded package holds, or whose preview failed with the loaded packages.
+std::vector<std::string> map_assets_missing_particles();
+// The loaded package that holds the effect, empty when none does. Does not ask for the effect.
+std::string map_assets_particle_package(std::string_view);
 bool map_assets_request_sky_model(std::string_view);
 struct MapParticlePreview
 {

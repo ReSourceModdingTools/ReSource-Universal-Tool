@@ -174,6 +174,8 @@ struct EvaluateOptions
     WorkLedger *ledger = nullptr;
     // Root control points set by the host before the first step (index, value); empty = all at the origin.
     std::vector<std::pair<int32_t, ControlPoint>> controlPoints;
+    // The root's first control point travels this far per second, for effects that put out particles by motion.
+    Vec3 velocity{};
 };
 
 // ---------------------------------------------------------------- runtime ---
@@ -487,6 +489,14 @@ class Runner
     }
     void Step(float dt)
     {
+        if (options_.velocity != Vec3{})
+        {
+            auto &cps = systems_.front()->ControlPoints();
+            auto to = cps[0].position;
+            for (size_t i = 0; i < 3; ++i)
+                to[i] += options_.velocity[i] * dt;
+            cps.SetPosition(0, to, dt);
+        }
         // Instances are in DFS order (parent index < child index), so every parent ticks before
         // its children within a step, as the engine recurses into children after the
         // parent's operators: ParentKilled() holds the particles the parent killed this step.
@@ -979,6 +989,7 @@ inline std::vector<uint8_t> EvalKey(const EvaluateOptions &o)
     put(e.groundHeight);
     put(uint8_t(o.endCapTime.has_value()));
     put(o.endCapTime.value_or(0.0));
+    put(o.velocity);
     for (const auto &[index, cp] : o.controlPoints)
     {
         put(index);

@@ -97,6 +97,12 @@ bool asset_thumbnail(App &a, Ref ref, ImTextureRef &texture, float side,
         texture = result.texture;
         return true;
     }
+    if (p.format == "rpak" && x.type == "efct" && !x.name.empty())
+    {
+        const auto picture = ui::effect_picture(x.name, float(pixels), p.path);
+        texture = picture.thumb.texture;
+        return picture.thumb.ready;
+    }
     if (!x.native_export || !(x.type == "txtr" || x.type == "vtf"))
         return false;
     const auto key = ui::thumb_key(std::string_view(reinterpret_cast<const char *>(&x.guid), sizeof(x.guid)),
@@ -525,6 +531,13 @@ void research_rows(App &a)
             {
                 r.texture = thumb;
                 r.has_texture = true;
+            }
+            else if (p.format == "rpak" && x.type == "efct" && !x.name.empty())
+            {
+                // Why this effect has no picture.
+                if (const auto why = ui::effect_picture(x.name, side, p.path).reason; !why.empty())
+                    subtitle += ". " + why;
+                r.subtitle = subtitle.c_str();
             }
             const bool rowHit = ui::thumb_row("row", r);
             RSR_TUT_CONTROL_N("research.row.", title);

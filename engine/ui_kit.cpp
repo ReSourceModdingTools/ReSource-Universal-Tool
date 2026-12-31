@@ -2566,7 +2566,28 @@ bool thumb_card(const char *id, const ThumbCard &card, ImVec2 size)
         inner = ImRect({c.x - w * k * .5f, c.y - h * k * .5f}, {c.x + w * k * .5f, c.y + h * k * .5f});
     }
     if (card.has_texture)
-        d->AddImageRounded(card.texture, inner.Min, inner.Max, {0, 0}, {1, 1}, IM_COL32_WHITE, m.radius_s);
+    {
+        ImVec2 half{inner.GetWidth() * .5f, inner.GetHeight() * .5f};
+        if (card.aspect > 0)
+            half = {std::min(half.x, half.y * card.aspect), std::min(half.y, half.x / card.aspect)};
+        const ImVec2 c = inner.GetCenter();
+        d->AddImageRounded(card.texture, {c.x - half.x, c.y - half.y}, {c.x + half.x, c.y + half.y}, {0, 0}, {1, 1},
+                           IM_COL32_WHITE, m.radius_s);
+    }
+    else if (card.reason && *card.reason)
+    {
+        const auto said = wrap_caption(card.reason, fs, std::max(1.f, inner.GetWidth() - 2 * m.space_xs));
+        float y = std::max(inner.Min.y, inner.GetCenter().y - float(said.size()) * line_h * .5f);
+        d->PushClipRect(inner.Min, inner.Max, true);
+        for (const auto &[from, to] : said)
+        {
+            const std::string line(from, to);
+            const float w = text_size(body_font(), fs, line.c_str()).x;
+            draw_text(d, body_font(), fs, {inner.GetCenter().x - w * .5f, y}, t.tile_top ? t.text : t.dim, line.c_str());
+            y += line_h;
+        }
+        d->PopClipRect();
+    }
     else
         draw_icon(d, card.icon, inner.GetCenter(), std::min(inner.GetWidth(), inner.GetHeight()) * .55f,
                   card.tone == Tone::Err ? t.err

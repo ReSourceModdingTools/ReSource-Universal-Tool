@@ -1,3 +1,4 @@
+#include "engine/effect_thumbnails.hpp"
 #include "engine/ui_kit.hpp"
 #include "foundation/dialogs.hpp"
 #include "foundation/job_log.hpp"
@@ -272,6 +273,7 @@ int run_ui_capture(const std::vector<std::string> &args);
 }
 
 static int run_command(int argc, wchar_t **argv);
+namespace rsr::ui { int effect_pictures_self_test(std::size_t cards); }
 namespace rsr::map { int run_map_reference_self_test(const std::string &save_path = {}); }
 namespace rsr { void list_rui_images(const std::filesystem::path &folder, std::ostream &out); }
 #ifndef RUT_RELEASE
@@ -300,6 +302,7 @@ static int run_command(int argc, wchar_t **argv)
     {
         ~JoinWorkers()
         {
+            rsr::ui::effect_pictures_shutdown();
             rsr::ui::thumbnails_shutdown();
             rsr::background::finish();
         }
@@ -476,6 +479,8 @@ static int run_command(int argc, wchar_t **argv)
         }
         if (!args.empty() && args[0] == "tutorial-self-test" && args.size() <= 2)
             return rsr::ui::tutorial::self_test(args.size() > 1 && args[1] == "--list");
+        if (!args.empty() && args[0] == "effect-pictures-self-test" && args.size() <= 2)
+            return rsr::ui::effect_pictures_self_test(args.size() > 1 ? std::stoul(args[1]) : 60);
         if (!args.empty() && args[0] == "ui-kit-self-test" && args.size() <= 2)
         {
             rsr::ui::test_ui_kit(args.size() > 1 ? args[1].c_str() : nullptr);

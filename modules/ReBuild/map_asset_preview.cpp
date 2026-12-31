@@ -3125,6 +3125,27 @@ std::vector<std::string> map_assets_missing_models()
                 out.push_back(identity.substr(2));
     return out;
 }
+std::vector<std::string> map_assets_missing_particles()
+{
+    std::lock_guard map_assets_lock(map_assets_mutex());
+    std::vector<std::string> out;
+    if (!state || state->indexing)
+        return out;
+    const auto prefix = record_key(MapAssetKind::Particle, {});
+    for (const auto &[identity, why] : state->missing_requests)
+        if (identity.starts_with(prefix) && !identity.starts_with(prefix + "GUID "))
+            out.push_back(identity.substr(prefix.size()));
+    for (auto it = state->records.lower_bound(prefix); it != state->records.end() && it->first.starts_with(prefix); ++it)
+        if (!it->second.pending && !it->second.blocker.empty())
+            out.push_back(it->first.substr(prefix.size()));
+    return out;
+}
+std::string map_assets_particle_package(std::string_view name)
+{
+    std::lock_guard map_assets_lock(map_assets_mutex());
+    const auto row = state ? state->locate(name, MapAssetKind::Particle).first : SIZE_MAX;
+    return row == SIZE_MAX ? std::string{} : state->catalog->entries[row].package;
+}
 MapAssetStatus map_assets_status(std::string_view name, MapAssetKind kind)
 {
     std::lock_guard map_assets_lock(map_assets_mutex());

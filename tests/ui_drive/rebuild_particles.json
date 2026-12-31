@@ -1,0 +1,20 @@
+{
+  "about": "ReBuild: every effect card in Particles shows its picture or says why there is none",
+  "size": [1920, 1032],
+  "steps": [
+    {"module": "ReBuild"},
+    {"wait": {"widget": {"id": "rebuild.editor.viewport"}}, "in": "editor", "timeout": 90},
+    {"wait": {"no_text": "Stages left"}, "in": "editor", "timeout": 120},
+    {"click": {"tip": "Skip tutorial"}, "in": "editor"},
+    {"click": "Particles", "in": "editor"},
+    {"wait": {"file": "${workspace}/cache/effect-pictures/*.png", "at_least_bytes": 500}, "timeout": 120},
+    {"wait": 1, "in": "editor"},
+    {"wait": {"no_text": "Loading..."}, "in": "editor", "timeout": 120, "picture": "visible cards"},
+    {"type": {"into": "Search effects", "text": "explosion"}, "in": "editor"},
+    {"wait": 1, "in": "editor"},
+    {"wait": {"no_text": "Loading..."}, "in": "editor", "timeout": 120, "picture": "searched cards"},
+    {"wheel": {"on": "Search effects", "down": 6}, "in": "editor"},
+    {"wait": 1, "in": "editor"},
+    {"wait": {"no_text": "Loading..."}, "in": "editor", "timeout": 120, "picture": "scrolled cards"}
+  ]
+}

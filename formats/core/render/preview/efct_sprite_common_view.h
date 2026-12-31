@@ -105,11 +105,12 @@ inline std::optional<Config> Decode(std::span<const uint8_t> prefix, std::span<c
     Validate(c);
     return c;
 }
+inline constexpr float kCameraReach = 1000000; // furthest the camera may be from the origin, on each axis
 inline Outputs Evaluate(const Config &c, const std::array<float, 3> &previewEye, float filteredQuery)
 {
     Validate(c);
     for (float value : previewEye)
-        Need(std::isfinite(value) && std::abs(value) <= 1000000, "Common view camera exceeds finite geometry bounds");
+        Need(std::isfinite(value) && std::abs(value) <= kCameraReach, "Common view camera exceeds finite geometry bounds");
     // PreviewXYZ=(SourceX,SourceZ,SourceY). Preserve native Y²+X²+Z² order.
     const float yy = previewEye[2] * previewEye[2], xx = previewEye[0] * previewEye[0],
                 zz = previewEye[1] * previewEye[1];

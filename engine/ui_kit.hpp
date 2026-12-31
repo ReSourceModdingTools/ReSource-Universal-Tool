@@ -442,6 +442,7 @@ struct ThumbCard
 {
     ImTextureRef texture = {};
     bool has_texture = false;
+    float aspect = 0; // width / height of the texture, shown whole in the middle; 0 = it was made for this well
     Icon icon = Icon::Image;
     ImU32 icon_color = 0;
     const char *caption = nullptr;
@@ -450,6 +451,7 @@ struct ThumbCard
     bool slash = false;        // crosses the icon out ("no grapple")
     int caption_lines = 1;     // caption band the caller reserved in size.y (thumb_caption_height)
     bool bone = false;         // light plate with an ink caption around a dark picture well (asset pickers)
+    const char *reason = nullptr; // why there is no picture: written in the well in place of the icon
 };
 // The caption wraps (at spaces, then _ / - . and finally any character) instead of clipping; lines beyond the
 // caller's one-line allowance come out of the tile, the image keeps its aspect. Size a grid with

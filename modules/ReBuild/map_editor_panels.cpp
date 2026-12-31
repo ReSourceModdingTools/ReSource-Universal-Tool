@@ -499,8 +499,16 @@ void authoring_viewport(State &s, bool hovered, Vec3 ray, ImDrawList *draw, ImVe
                 const float edge = tool_kit::tile_edge() * 1.5f;
                 auto tile = map_particle_tile(tool_kit::panel_device(), s.particle.effect_name, unsigned(edge),
                                               unsigned(edge), true);
-                if (tile.image)
-                    draw->AddImage(ImTextureRef(reinterpret_cast<ImTextureID>(tile.image)),
+                ImTextureRef ghost(reinterpret_cast<ImTextureID>(tile.image));
+                bool visible = tile.image != nullptr;
+                if (!visible) // its packages are being loaded
+                {
+                    const auto picture = tool_kit::effect_picture(s.particle.effect_name, edge);
+                    visible = picture.thumb.ready;
+                    ghost = picture.thumb.texture;
+                }
+                if (visible)
+                    draw->AddImage(ghost,
                                    {at.x - edge * .5f, at.y - edge}, {at.x + edge * .5f, at.y}, {0, 0}, {1, 1},
                                    IM_COL32(255, 255, 255, 190));
             }

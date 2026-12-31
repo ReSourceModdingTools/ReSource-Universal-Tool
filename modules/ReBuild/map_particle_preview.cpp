@@ -1,14 +1,19 @@
 // Original map-editor UI adapter over our existing bounded EFCT renderer.
 #include "modules/ReBuild/map_particle_preview.hpp"
 #include "engine/map_asset_preview.hpp"
+#include "engine/effect_thumbnails.hpp"
 #include "engine/scene_view.hpp"
 #include "imgui.h"
+#include "foundation/resource_pool.hpp"
 #include "modules/ReBuild/map_number_fields.hpp"
 #include "engine/preview_canvas_input.hpp"
 #include <wrl/client.h>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <future>
 #include <memory>
+#include <stop_token>
 #include <string>
 #include <unordered_map>
 namespace rsr::map
@@ -58,8 +63,18 @@ struct Tile
     unsigned width{}, height{};
     bool still{}, requested{};
     std::string blocker;
+    // Where the camera stands and when the effect is at its fullest, measured beside the UI thread.
+    struct View
+    {
+        EffectPeak peak;
+        std::optional<EffectShot> shot;
+    };
+    std::stop_source leave; // ends its wait for the shared job budget
+    std::future<View> measured;
+    double fullest = 0;
     ~Tile()
     {
+        leave.request_stop();
         if (scene)
             DestroyWindow(scene);
     }
@@ -84,7 +99,12 @@ MapParticleTile map_particle_tile(ID3D11Device *device, std::string_view name, u
     if (tile_sweep_frame != frame)
     {
         tile_sweep_frame = frame;
-        std::erase_if(tiles, [&](const auto &item) { return item.second->last_frame < frame - 1; });
+        std::erase_if(tiles, [&](const auto &item) {
+            // One that is still being measured goes a moment later: its thread is never waited for here.
+            const auto &t = *item.second;
+            return t.last_frame < frame - 1 &&
+                   (!t.measured.valid() || t.measured.wait_for(std::chrono::seconds(0)) == std::future_status::ready);
+        });
     }
     auto &slot = tiles[std::string(name) + '@' + std::to_string(width) + 'x' + std::to_string(height)];
     if (!slot || slot->device.Get() != device || slot->revision != map_assets_catalog_revision())
@@ -110,12 +130,30 @@ MapParticleTile map_particle_tile(ID3D11Device *device, std::string_view name, u
             if (!snapshot)
             {
                 auto status = map_assets_status(name, MapAssetKind::Particle);
-                if (t.requested && !status.pending && !status.blocker.empty())
+                // A refused request (no loaded package has the effect, or no room yet) says so and is made again.
+                if (t.requested && !status.pending)
                     t.blocker = status.blocker;
-                out.pending = t.blocker.empty();
-                out.blocker = t.blocker;
+                out.blocker = status.pending ? std::string{} : status.blocker;
+                out.pending = out.blocker.empty();
                 return out;
             }
+            if (!t.measured.valid())
+                t.measured = std::async(std::launch::async, [snapshot, cancel = t.leave.get_token()] {
+                    NativeResourceRequest request;
+                    request.cancel = cancel;
+                    const NativeResourceLease lease(request);
+                    Tile::View view;
+                    view.peak = effect_peak(*snapshot->program);
+                    view.shot = effect_shot(*snapshot->program, view.peak.time, 16);
+                    return view;
+                });
+            if (t.measured.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+            {
+                out.pending = true;
+                return out;
+            }
+            const auto view = t.measured.get();
+            t.fullest = view.peak.time;
             t.scene = create_offscreen_scene_view(HWND_MESSAGE, 0, device);
             if (!t.scene)
             {
@@ -131,6 +169,9 @@ MapParticleTile map_particle_tile(ID3D11Device *device, std::string_view name, u
             set_scene_camera(t.scene, SceneCameraMode::orbit);
             set_scene_orientation_helpers(t.scene, false, false);
             set_scene_loop(t.scene, true);
+            if (view.shot)
+                aim_scene(t.scene, *view.shot);
+            seek_scene_view(t.scene, view.peak.first); // no wait for an effect that starts late
         }
         auto status = scene_view_status(t.scene);
         if (playing)
@@ -142,7 +183,7 @@ MapParticleTile map_particle_tile(ID3D11Device *device, std::string_view name, u
         else if (status.playing || !t.still)
         {
             set_scene_playing(t.scene, false);
-            seek_scene_view(t.scene, status.window * .5);
+            seek_scene_view(t.scene, t.fullest);
             t.still = false;
         }
         set_scene_effect_visibility(t.scene, SceneEffectVisibility::visible);

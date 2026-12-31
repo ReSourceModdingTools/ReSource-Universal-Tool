@@ -95,6 +95,7 @@
 #include "formats/material_texture_slots.hpp"
 #include "engine/ui_hint.hpp"
 #include "engine/ui_thumbnails.hpp"
+#include "engine/effect_thumbnails.hpp"
 #include "engine/material_preview.hpp"
 #include "engine/ui_texture_inspector.hpp"
 #include <ole2.h>

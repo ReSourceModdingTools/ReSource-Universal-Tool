@@ -311,6 +311,8 @@ EfctRenderFrame native_render_frame(const EfctNative::Program &native, EfctNativ
         }
         if (!materials[i])
         {
+            if (options.skip_unresolved_materials)
+                continue;
             // Unresolved material (e.g. no packages loaded): placeholder soft additive glow so the
             // layer's particles stay visible. Only when the caller explicitly admits placeholders.
             if (!options.placeholder_materials)
@@ -426,6 +428,15 @@ EfctRenderFrame make_efct_render_frame(const EfctProgram &program, std::span<con
         throw Error("EFCT material bindings do not cover every native layer");
     EfctNative::EvaluateOptions evaluate;
     evaluate.env = native_environment(options);
+    evaluate.velocity = options.velocity;
+    if (options.other_points != std::array<float, 3>{})
+        for (std::int32_t i = 1; i < std::int32_t(EfctNative::ControlPointCount); ++i)
+        {
+            EfctNative::ControlPoint point;
+            point.position = options.other_points;
+            evaluate.controlPoints.push_back({i, point});
+        }
+    // After the general place: a control point of the list wins.
     for (const auto &p : options.control_points)
         evaluate.controlPoints.push_back({p.index, control_point(p)});
     return native_render_frame(*program.native,

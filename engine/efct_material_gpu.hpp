@@ -19,6 +19,7 @@ struct EfctMaterialFacade
     bool modernSpriteBackend = false, nativeSpriteErosion = false, nativeSpritePixelProgram = false;
     bool nativeTrailTargetAlpha = false, nativeTrailModeProgram = false, nativeTrailModernRoute = false;
     bool spriteTargetAlphaMaxRgb = true, trailTargetAlphaMaxRgb = true, additive = false;
+    unsigned rampChannels = 1; // of the albedo: red alone; red and green look up the ramp; and alpha is its own
     float overbrightFactor = 1, alphaTestRef = 0, depthFeatherScale = 0, additiveBlendWeight = 0;
     std::optional<EfctSpriteModern::Params> modernSpriteParams;
     std::optional<std::array<float, 6>> uvAffine;

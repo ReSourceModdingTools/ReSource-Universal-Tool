@@ -3909,6 +3909,8 @@ void register_hibernation_services()
     hib::register_service(
         "Thumbnails", [] { ui::thumbnails_hibernate(true); }, [] { ui::thumbnails_hibernate(false); },
         [] { return hib::Usage{ui::thumbnails_worker_count(), ui::thumbnails_vram_bytes()}; });
+    hib::register_service(
+        "Effect pictures", [] { ui::effect_pictures_hibernate(true); }, [] { ui::effect_pictures_hibernate(false); });
     hib::register_service("Texture inspector", [] { ui::texture_inspector_release_all(); }, [] {});
     hib::register_service(
         "Scene views", [] { scene_views_hibernate(true); }, [] { scene_views_hibernate(false); },

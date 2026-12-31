@@ -27,6 +27,7 @@
 #include <foundation/core/render/preview/efct_alternate_view.h>
 #include <commctrl.h>
 #include <windowsx.h>
+#include <d3d11_1.h>
 #include <d3d11sdklayers.h>
 #include <DirectXMath.h>
 #include <wrl/client.h>
@@ -1258,6 +1259,7 @@ struct State
     std::uint32_t seed = 0;
     std::array<float, 3> particleLighting{1, 1, 1};
     float sizeScale = 1, brightness = 1;
+    std::optional<SceneStill> still;
     std::array<float, 4> visualizationTint{1, 1, 1, 1};
     std::vector<EfctControlPoint> controlPoints; // of the shown effect, empty = all at the origin
     float background[4]{.01f, .01f, .01f, 1};

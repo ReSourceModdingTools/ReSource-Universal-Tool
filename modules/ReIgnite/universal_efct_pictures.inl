@@ -226,86 +226,14 @@ struct StillRequest
     bool grid = false;
     std::shared_ptr<const SceneEffectPreparation> prepared;
 };
-// Points the camera at what the effect shows at a time: the middle of its light, as wide as most of it reaches.
-// The scene's own fit covers the furthest particle of the whole effect, which leaves the burst small.
-void frame_effect(HWND view, const EfctProgram &program, double time, float pitch)
-{
-    const auto sample = sample_efct(program, time);
-    double total = 0, middle[3]{}, spread = 0, radius = 0;
-    const auto weight = [](const EfctParticle &p) {
-        const double w = double(p.radius) * p.radius * p.color[3] * p.render_opacity *
-                         std::clamp(std::max({p.color[0], p.color[1], p.color[2]}), 0.f, 1.f);
-        return std::isfinite(w) && w > 0 ? w : 0.;
-    };
-    for (const auto &p : sample.particles)
-    {
-        const double w = weight(p);
-        total += w;
-        radius += w * p.radius;
-        for (int i = 0; i < 3; ++i)
-            middle[i] += w * p.center[i];
-    }
-    if (total <= 0)
-        return; // nothing lit at that time: the scene keeps its own fit
-    for (auto &v : middle)
-        v /= total;
-    for (const auto &p : sample.particles)
-        for (int i = 0; i < 3; ++i)
-            spread += weight(p) * (p.center[i] - middle[i]) * (p.center[i] - middle[i]);
-    constexpr double fov = 50, degree = 3.14159265358979 / 180, yaw = 35;
-    const double half = std::atan(std::tan(fov * .5 * degree) * .75);
-    const double distance = (std::sqrt(spread / total) * 1.5 + radius / total * .75) / std::sin(half);
-    const double sp = std::sin(pitch * degree), cp = std::cos(pitch * degree);
-    const double forward[3]{cp * std::cos(yaw * degree), cp * std::sin(yaw * degree), -sp};
-    std::array<float, 3> origin{};
-    for (int i = 0; i < 3; ++i)
-        origin[std::size_t(i)] = float(middle[i] - forward[i] * distance);
-    set_scene_camera_pose(view, origin, {pitch, float(yaw), 0}, float(fov));
-}
-// The preview's own simulation, sampled over the whole effect.
-Peak effect_peak(const EfctProgram &program)
-{
-    Peak out;
-    std::vector<std::pair<double, std::size_t>> counts;
-    for (const double t : efct_sample_times(program))
-    {
-        counts.push_back({t, sample_efct(program, t).particles.size()});
-        if (counts.back().second > out.particles)
-        {
-            out.particles = counts.back().second;
-            out.time = t;
-        }
-    }
-    out.first = out.last = out.time;
-    for (const auto &[t, n] : counts)
-        if (n * 4 >= out.particles && n)
-        {
-            out.first = std::min(out.first, t);
-            out.last = std::max(out.last, t);
-        }
-    return out;
-}
 struct Shown
 {
     EfctDefinition def;
     fs::path package;
     std::shared_ptr<const EfctProgram> program;
     EfctProgramInfo info;
-    Peak peak;
+    EffectPeak peak;
     std::set<std::string> materials;
-};
-// How well a still shows its effect: the part of the picture that is lit, its average colour, and how much
-// its brightness changes from pixel to pixel where it is lit.
-struct Impression
-{
-    double lit = 0, detail = 0;
-    std::array<double, 3> color{};
-    // Best when about a third is lit; better with colour than in grey, and with sharp detail than as a glow.
-    double appeal() const
-    {
-        const double high = std::max({color[0], color[1], color[2]}), low = std::min({color[0], color[1], color[2]});
-        return detail * lit * (1 - lit) * (1 - lit) * (.25 + (high > 0 ? (high - low) / high : 0));
-    }
 };
 struct Showcase
 {
@@ -360,7 +288,7 @@ struct Studio
     std::future<Showcase> worker;
     std::shared_ptr<const Showcase> showcase;
     std::shared_ptr<Showcase> audition; // read, waiting for its stills to choose the best
-    std::map<std::string, Impression> impressions;
+    std::map<std::string, EffectImpression> impressions;
     const void *showcaseFor = nullptr;
     bool showcaseTried = false;
     std::stop_source stop;
@@ -426,45 +354,6 @@ HWND studio_view(HWND &view, unsigned id, ID3D11Device *device)
         set_scene_loop(view, true);
     }
     return view;
-}
-std::optional<Impression> impression(ID3D11Device *device, ID3D11DeviceContext *context, ID3D11Texture2D *texture)
-{
-    D3D11_TEXTURE2D_DESC desc{};
-    texture->GetDesc(&desc);
-    if (desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM && desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM_SRGB &&
-        desc.Format != DXGI_FORMAT_R8G8B8A8_TYPELESS)
-        return std::nullopt;
-    desc.Usage = D3D11_USAGE_STAGING;
-    desc.BindFlags = desc.MiscFlags = 0;
-    desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-    Com<ID3D11Texture2D> copy;
-    D3D11_MAPPED_SUBRESOURCE map{};
-    if (FAILED(device->CreateTexture2D(&desc, nullptr, &copy)))
-        return std::nullopt;
-    context->CopyResource(copy.Get(), texture);
-    if (FAILED(context->Map(copy.Get(), 0, D3D11_MAP_READ, 0, &map)))
-        return std::nullopt;
-    Impression out;
-    std::size_t lit = 0;
-    for (UINT y = 0; y < desc.Height; ++y)
-    {
-        const auto *row = static_cast<const std::uint8_t *>(map.pData) + std::size_t(y) * map.RowPitch;
-        for (UINT x = 0; x < desc.Width; ++x, row += 4)
-            if (std::max({row[0], row[1], row[2]}) >= 64) // clearly above the backdrop
-            {
-                ++lit;
-                if (x)
-                    out.detail += std::abs(int(row[0]) + row[1] + row[2] - row[-4] - row[-3] - row[-2]) / 765.;
-                for (std::size_t i = 0; i < 3; ++i)
-                    out.color[i] += row[i] / 255.;
-            }
-    }
-    context->Unmap(copy.Get(), 0);
-    for (auto &v : out.color)
-        v /= double(std::max<std::size_t>(1, lit));
-    out.detail /= double(std::max<std::size_t>(1, lit));
-    out.lit = double(lit) / double(std::max<std::size_t>(1, std::size_t(desc.Width) * desc.Height));
-    return out;
 }
 // Makes at most 1 still per frame. A still waits until the scene has its shaders and textures.
 void studio_frame(ID3D11Device *device)
@@ -561,7 +450,7 @@ void studio_frame(ID3D11Device *device)
         }
     }
     if (out.texture)
-        if (const auto seen = impression(device, context.Get(), out.texture.Get()))
+        if (const auto seen = effect_impression(device, context.Get(), out.texture.Get()))
             q.impressions[q.active->key] = *seen;
     if (out.view)
         q.stills[q.active->key] = std::move(out);
@@ -710,7 +599,7 @@ std::string shown_key(std::size_t i)
 }
 constexpr const char *kFireKeys[] = {"fire first", "fire peak", "fire last"};
 constexpr const char *kGridKey = "hero grid";
-double fire_time(const Peak &peak, int i)
+double fire_time(const EffectPeak &peak, int i)
 {
     return i == 0 ? peak.first : i == 1 ? peak.time : peak.last;
 }

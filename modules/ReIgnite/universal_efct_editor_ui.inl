@@ -12,12 +12,6 @@ constexpr int kGroups = int(std::tuple_size_v<decltype(EfctElement::groups)>);
 static_assert(std::size(ee::kGroupNames) == std::size_t(kGroups), "EFCT group names and groups disagree");
 
 using Doc = ee::OpenEffect;
-// When an effect is at its fullest, sampled with the preview's own simulation.
-struct Peak
-{
-    double time = 0, first = 0, last = 0;
-    std::size_t particles = 0;
-};
 struct CompileOut
 {
     double ms = 0;
@@ -26,7 +20,7 @@ struct CompileOut
     std::string error;
     PackageSet packages;
     std::uint64_t guid = 0;
-    Peak peak;
+    EffectPeak peak;
     std::shared_ptr<const SceneEffectPreparation> scene;
 };
 struct LoadOut
@@ -116,7 +110,7 @@ struct Ui
     bool partial = false, compiled = false;
     std::shared_ptr<const EfctProgram> program;
     PackageSet compiledPackages; // what the program was compiled with
-    Peak peak;
+    EffectPeak peak;
     bool playing = true, loop = true;
     float speed = 1;
     double manualTime = 0;

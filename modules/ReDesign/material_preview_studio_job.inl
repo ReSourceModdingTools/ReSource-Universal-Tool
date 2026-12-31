@@ -87,7 +87,15 @@ Step studio_job(Service &s, Gpu &g, Job &job, const Mesh &mesh, const std::vecto
         return Step::Retry;
     const auto rig = studio_render::rig();
     if (!g.studio_renderer)
-        g.studio_renderer = std::make_unique<studio_render::Renderer>(g.device.Get());
+    {
+        if (!g.studio_start.valid())
+            g.studio_start = std::async(std::launch::async, [device = g.device] {
+                return std::make_unique<studio_render::Renderer>(device.Get());
+            });
+        if (!blocking && g.studio_start.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+            return Step::Retry;
+        g.studio_renderer = g.studio_start.get();
+    }
     const auto shape = model ? std::vector<float>{} : studio_shape_points(job.req);
     p.projection = studio_render::fit(model ? std::span<const float>(model->points) : std::span<const float>(shape), *rig,
                                       p.view, p.width, p.height);

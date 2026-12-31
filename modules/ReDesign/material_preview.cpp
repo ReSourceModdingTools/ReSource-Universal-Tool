@@ -33,6 +33,7 @@
 #include <deque>
 #include <cctype>
 #include <fstream>
+#include <future>
 #include <set>
 #include <list>
 #include <map>
@@ -238,6 +239,7 @@ struct Gpu
     ComPtr<ID3D11Buffer> surface_cb;
     std::uint64_t shadow_serial = 0;
     std::unique_ptr<studio_render::Renderer> studio_renderer; // created by the first studio image
+    std::future<std::unique_ptr<studio_render::Renderer>> studio_start; // compiles its shaders beside the window
 };
 
 struct Service

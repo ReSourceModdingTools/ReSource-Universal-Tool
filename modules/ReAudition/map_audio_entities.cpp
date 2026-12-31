@@ -168,14 +168,15 @@ const AudioCatalog &audio_catalog()
                 auto &fields = out->sets[set->name.GetString()];
                 for (const auto &f : set->value.GetArray())
                 {
-                    need(f.IsArray() && f.Size() >= 4 && f.Size() <= 6,
-                         "Audio field rows need key, label, initial value and kind, then an optional source and note");
+                    need(f.IsArray() && f.Size() >= 4 && f.Size() <= 7,
+                         "Audio field rows need key, label, initial value and kind, then an optional source, note and more");
                     auto kind = std::find_if(std::begin(kinds), std::end(kinds),
                                              [&](const auto &k) { return k.first == P::text(f[3]); });
                     need(kind != std::end(kinds), "Unknown audio field kind");
                     fields.push_back({P::text(f[0]), P::text(f[1]), P::text(f[2]), kind->second,
                                       f.Size() > 4 ? P::text(f[4]) : std::string_view{},
-                                      f.Size() > 5 ? P::text(f[5]) : std::string_view{}});
+                                      f.Size() > 5 ? P::text(f[5]) : std::string_view{},
+                                      f.Size() > 6 && P::text(f[6]) == "more"});
                 }
             }
         static constexpr std::pair<std::string_view, AudioRole> roles[] = {{"emitter", AudioRole::Emitter},

@@ -1,23 +1,32 @@
 // Included in map_audio_entities_ui.cpp after the common field / preview hooks.
-void point_properties(MapAudioPanelState &s, const Editor *editor)
+void client_sound(MapAudioPanelState &s)
 {
-    using K = AudioFieldKind;
-    auto &props = s.draft.properties;
     const auto client_key = audio_client_event_key(s.draft.classname);
     if (!client_key.empty() && point_audio::field(s.draft) != client_key)
     {
-        if (ImGui::Button("Use this sound in game"))
+        note("The game does not read the key this sound is written in.");
+        if (rsr::ui::secondary_button("Use this sound in game", rsr::ui::Icon::Check, {-FLT_MIN, 0}))
         {
             std::string name = value(s.draft, point_audio::field(s.draft));
             value(s.draft, client_key) = std::move(name);
             s.dirty = true;
         }
     }
+}
+bool has_sound_path(MapAudioPanelState &s)
+{
+    std::vector<std::string> unreadable;
+    return !audio_path(s.draft.properties, &unreadable).empty() || !unreadable.empty();
+}
+void sound_path(MapAudioPanelState &s)
+{
+    using K = AudioFieldKind;
+    auto &props = s.draft.properties;
     // The sound sits at the point of the path nearest to the listener. Coordinates count from the entity.
     std::vector<std::string> unreadable;
     const auto segments = audio_path(props, &unreadable);
     auto points = audio_path_points(segments);
-    if (rsr::ui::section_header("Sound path", int(points.empty() ? segments.size() : points.size()), !segments.empty()))
+    rsr::ui::section_title("Sound path", int(points.empty() ? segments.size() : points.size()));
     {
         note("The sound follows the listener along this path. Drag the square handles in the viewport.");
         bool changed = false;
@@ -77,16 +86,17 @@ void point_properties(MapAudioPanelState &s, const Editor *editor)
             edit_field(s, {key, key, "", K::Text});
             note("Not a path segment. Write it as (x y z) (x y z).");
         }
-        edit_field(s, {"parentBrushModel", "Moves with brush model (*number)", "", K::Text});
+        edit_field(s, {"parentBrushModel", "Moves with", "", K::Text, {}, "A brush model of the map, written as *number."});
     }
-    if (ImGui::TreeNode("Other emitter keys"))
-    {
-        note("The Season 3 emitter does not read these. They are kept for maps that have them.");
-        edit_field(s, {"environment", "Audio environment", "", K::Text, "environment"}, editor);
-        edit_field(s, {"isWaveAmbient", "Wave ambient", "0", K::Boolean});
-        edit_field(s, {"occlusion_adjustment", "Occlusion adjustment", "0", K::Real});
-        ImGui::TreePop();
-    }
+}
+void other_emitter_keys(MapAudioPanelState &s, const Editor *editor)
+{
+    using K = AudioFieldKind;
+    rsr::ui::section_title("Keys Season 3 does not read");
+    note("They are kept for maps that have them.");
+    edit_field(s, {"environment", "Environment", "", K::Text, "environment"}, editor);
+    edit_field(s, {"isWaveAmbient", "Wave ambient", "0", K::Boolean});
+    edit_field(s, {"occlusion_adjustment", "Occlusion outside", "0", K::Real});
 }
 
 void preview_reference(MapAudioPanelState &s, std::string_view ref, bool client_key)
@@ -184,17 +194,16 @@ void poll_audio_sources(MapAudioPanelState &s)
 
 void point_references(const Editor &editor, MapAudioPanelState &s)
 {
-    if (!ImGui::TreeNode("Sounds used by game scripts"))
+    if (!rsr::ui::section_header("Sounds used by scripts", -1, false))
         return;
-    ImGui::InputText("Source path", &s.script_path);
-    if (ImGui::TreeNode("Referenced sound script"))
-    {
-        ImGui::InputTextMultiline("##script", &s.sound_script_text, {-1, 110});
-        ImGui::TreePop();
-    }
+    note("Finds the sounds that scripts and the entities of this map start, and plays them.");
+    rsr::ui::prop_label("Scripts folder");
+    ImGui::InputText("##source-path", &s.script_path);
+    note("Or paste script text to search");
+    ImGui::InputTextMultiline("##script", &s.sound_script_text, {-1, ImGui::GetTextLineHeight() * 5});
     bool busy = s.preview_job.valid() || s.bank_job.valid();
     ImGui::BeginDisabled(s.script_job.valid() || busy);
-    if (ImGui::Button("Scan sources and pasted text"))
+    if (rsr::ui::secondary_button("Scan", rsr::ui::Icon::Search, {-FLT_MIN, 0}))
     {
         s.script_events = {};
         s.script_job = std::async(std::launch::async, [path = s.script_path, text = s.sound_script_text] {
@@ -207,13 +216,13 @@ void point_references(const Editor &editor, MapAudioPanelState &s)
     auto &found = s.script_events;
     ImGui::TextWrapped("%zu scripts, %zu missing, %zu skipped, %zu unresolved calls", found.files, found.missing,
                        found.skipped, found.unresolved.size());
-    if ((!found.errors.empty() || !found.unresolved.empty()) && ImGui::TreeNode("Scan issues and unresolved calls"))
+    if ((!found.errors.empty() || !found.unresolved.empty()) &&
+        rsr::ui::section_header("Problems of the scan", int(found.errors.size() + found.unresolved.size()), false))
     {
         for (auto &line : found.errors)
             ImGui::TextWrapped("%s", line.c_str());
         for (auto &line : found.unresolved)
-            ImGui::TextUnformatted(line.c_str());
-        ImGui::TreePop();
+            ImGui::TextWrapped("%s", line.c_str());
     }
     if (s.bank)
         ImGui::TextWrapped("Active bank  %s", path_text(s.bank->path).c_str());
@@ -230,7 +239,8 @@ void point_references(const Editor &editor, MapAudioPanelState &s)
         }
     }
     ImGui::EndDisabled();
-    ImGui::InputText("Find reference", &s.reference_filter);
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::InputTextWithHint("##find-reference", "Search the sounds found", &s.reference_filter);
     auto filter = lower(s.reference_filter);
     struct Reference
     {
@@ -327,37 +337,58 @@ void point_references(const Editor &editor, MapAudioPanelState &s)
             }
         ImGui::EndListBox();
     }
-    ImGui::TreePop();
 }
 
+// Always 1 row, so nothing below it moves when a sound starts or ends.
 void point_transport(MapAudioPanelState &s)
 {
-    if (!s.player || (!s.player->playing() && !s.player->paused()))
-        return;
-    try
-    {
-        auto &player = *s.player;
-        ImGui::TextWrapped("%s  %.2f s", s.preview_name.c_str(), player.position());
-        if (ImGui::Button(player.paused() ? "Resume" : "Pause"))
+    namespace kit = rsr::ui;
+    bool live = false, paused = false, loop = false;
+    std::string text = s.preview_job.valid() || s.bank_job.valid() ? "Loading the sound..." : "Nothing is playing";
+    auto *player = s.player.get();
+    // The sound device can go away between 2 frames.
+    const auto guarded = [&](auto &&act) {
+        try
         {
-            if (player.paused())
-                player.resume();
-            else
-                player.pause();
+            act();
         }
-        ImGui::SameLine();
-        if (ImGui::Button("Stop playback"))
+        catch (const std::exception &e)
         {
-            player.stop();
+            s.status = e.what();
+        }
+    };
+    guarded([&] {
+        if (!player || (!player->playing() && !player->paused()))
+            return;
+        paused = player->paused();
+        loop = player->looping();
+        char time[32];
+        std::snprintf(time, sizeof time, "%.1f s  ", player->position());
+        text = time + s.preview_name;
+        live = true;
+    });
+    ImGui::PushID("transport");
+    ImGui::BeginDisabled(!live);
+    if (kit::icon_button("##pause", paused ? kit::Icon::Play : kit::Icon::Pause, paused ? "Resume" : "Pause"))
+        guarded([&] { paused ? player->resume() : player->pause(); });
+    ImGui::SameLine();
+    if (kit::icon_button("##stop", kit::Icon::Stop, "Stop playback"))
+        guarded([&] {
+            player->stop();
             s.pending_reference.clear();
             s.discard_preview = s.preview_job.valid();
-        }
-        bool loop = player.looping();
-        if (ImGui::Checkbox("Loop preview", &loop))
-            player.looping(loop);
-    }
-    catch (const std::exception &e)
-    {
-        s.status = e.what();
-    }
+        });
+    ImGui::SameLine();
+    if (kit::icon_button("##loop", kit::Icon::Refresh, "Repeat what is playing here. The map is not changed", loop))
+        guarded([&] { player->looping(!loop); });
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    const float width = std::max(1.f, ImGui::GetContentRegionAvail().x), height = kit::met().icon_button;
+    ImGui::Dummy({width, height});
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", text.c_str());
+    kit::text_fit(ImGui::GetWindowDrawList(), {at.x, at.y + (height - ImGui::GetTextLineHeight()) * .5f}, at.x + width,
+                  kit::tok().dim, text.c_str());
+    ImGui::PopID();
 }

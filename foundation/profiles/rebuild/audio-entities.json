@@ -1,6 +1,6 @@
 {
  "schema": "resource-audio-entities-v1",
- "meaning": "Map audio entity classes, their editable fields, roles and authoring presets. Roles: emitter (point Miles emitter; soundName is copied into 64 bytes), soundscape (point soundscape; radius -1 means unlimited), volume (brush soundscape zone), floor (floor reference linked to a volume by keys.floorLink). eventKeys lists the keys holding Miles event names, first key canonical; later keys are RUT import aliases. Field kinds: text, event, target, real, integer, boolean. A field row may add the game list its value is picked from (environment or soundscape, empty for none) and a note on what the game does with it. A class note says the same for the class.",
+ "meaning": "Map audio entity classes, their editable fields, roles and authoring presets. Roles: emitter (point Miles emitter; soundName is copied into 64 bytes), soundscape (point soundscape; radius -1 means unlimited), volume (brush soundscape zone), floor (floor reference linked to a volume by keys.floorLink). eventKeys lists the keys holding Miles event names, first key canonical; later keys are RUT import aliases. Field kinds: text, event, target, real, integer, boolean. A field row may add the game list its value is picked from (environment or soundscape, empty for none), a note on what the game does with it, and the word more for a field that is rarely needed: the panel shows those in its last fold. A class note says the same for the class.",
  "keys": {
   "identity": "link_guid",
   "floorLink": "link_to_guid_0",
@@ -14,155 +14,196 @@
   "point": [
    [
     "soundName",
-    "Sound name / Miles event",
+    "Sound",
     "",
     "event"
    ],
    [
     "enabled",
-    "Start enabled",
+    "Starts on",
     "1",
     "boolean"
    ],
    [
     "radius",
-    "Audible radius (world units)",
+    "Range",
     "0",
     "real",
     "",
-    "0 uses the range of the sound event."
+    "In units. 0 uses the range of the sound event."
    ]
   ],
   "soundscape": [
    [
     "soundscape",
-    "Soundscape name",
+    "Soundscape",
     "",
     "text",
     "soundscape"
    ],
    [
     "radius",
-    "Radius (-1 for unlimited)",
+    "Range",
     "128",
-    "real"
+    "real",
+    "",
+    "In units. -1 has no limit."
    ],
    [
     "requireLOS",
-    "Require line of sight",
+    "Needs line of sight",
     "0",
-    "boolean"
+    "boolean",
+    "",
+    "",
+    "more"
    ],
    [
     "StartDisabled",
-    "Start disabled",
+    "Starts off",
     "0",
     "boolean"
    ],
    [
     "position0",
-    "Position target 0",
+    "Position 0",
     "",
-    "target"
+    "target",
+    "",
+    "A named entity one of the soundscape's sounds plays from.",
+    "more"
    ],
    [
     "position1",
-    "Position target 1",
+    "Position 1",
     "",
-    "target"
+    "target",
+    "",
+    "",
+    "more"
    ],
    [
     "position2",
-    "Position target 2",
+    "Position 2",
     "",
-    "target"
+    "target",
+    "",
+    "",
+    "more"
    ],
    [
     "position3",
-    "Position target 3",
+    "Position 3",
     "",
-    "target"
+    "target",
+    "",
+    "",
+    "more"
    ],
    [
     "position4",
-    "Position target 4",
+    "Position 4",
     "",
-    "target"
+    "target",
+    "",
+    "",
+    "more"
    ],
    [
     "position5",
-    "Position target 5",
+    "Position 5",
     "",
-    "target"
+    "target",
+    "",
+    "",
+    "more"
    ],
    [
     "position6",
-    "Position target 6",
+    "Position 6",
     "",
-    "target"
+    "target",
+    "",
+    "",
+    "more"
    ],
    [
     "position7",
-    "Position target 7",
+    "Position 7",
     "",
-    "target"
+    "target",
+    "",
+    "",
+    "more"
    ]
   ],
   "proxy": [
    [
     "MainSoundscapeName",
-    "Main soundscape target",
+    "Main soundscape",
     "",
-    "target"
+    "target",
+    "",
+    "The name of the soundscape entity to reuse."
    ],
    [
     "radius",
-    "Radius (-1 for unlimited)",
+    "Range",
     "128",
-    "real"
+    "real",
+    "",
+    "In units. -1 has no limit."
    ],
    [
     "requireLOS",
-    "Require line of sight",
+    "Needs line of sight",
     "0",
-    "boolean"
+    "boolean",
+    "",
+    "",
+    "more"
    ]
   ],
   "volume": [
    [
     "link_guid",
-    "Native entity GUID",
+    "Entity GUID",
     "",
-    "text"
+    "text",
+    "",
+    "",
+    "more"
    ],
    [
     "soundscape_name",
-    "Legacy soundscape name",
+    "Older sound name",
     "",
     "target",
     "",
-    "The game plays this as a sound event when Miles zone event is empty."
+    "The game plays this as a sound event when Sound is empty.",
+    "more"
    ],
    [
     "environment",
-    "Audio environment",
+    "Environment",
     "",
     "text",
     "environment"
    ],
    [
     "play_event",
-    "Miles zone event",
+    "Sound",
     "",
     "event"
    ],
    [
     "StartDisabled",
-    "Start disabled",
+    "Starts off",
     "0",
     "boolean",
     "",
-    "Not confirmed to have an effect on the sound in Season 3."
+    "Not confirmed to have an effect on the sound in Season 3.",
+    "more"
    ],
    [
     "priority",
@@ -182,43 +223,48 @@
    ],
    [
     "floor_skip",
-    "Skip floor processing",
+    "Skip floors",
     "0",
     "boolean",
     "",
-    "Season 3 does not read this."
+    "Season 3 does not read this.",
+    "more"
    ],
    [
     "floor_occlusion_base",
-    "Floor occlusion base",
+    "First floor occlusion",
     "0",
     "real",
     "",
-    "Added when 1 floor is between the listener and the sound."
+    "Added when 1 floor is between the listener and the sound.",
+    "more"
    ],
    [
     "floor_occlusion_incremental",
-    "Floor occlusion increment",
+    "Occlusion per floor",
     "0",
     "real",
     "",
-    "Added for each floor after the first."
+    "Added for each floor after the first.",
+    "more"
    ],
    [
     "occlusion_adjustment",
-    "Occlusion adjustment",
+    "Occlusion outside",
     "0",
     "real",
     "",
-    "Added when the listener and the sound are in different volumes."
+    "Added when the listener and the sound are in different volumes.",
+    "more"
    ],
    [
     "allow_delegate_occlusion",
-    "Allow delegated occlusion",
+    "Delegate occlusion",
     "0",
     "boolean",
     "",
-    "Season 3 does not read this."
+    "Season 3 does not read this.",
+    "more"
    ]
   ],
   "floor": [
@@ -236,15 +282,21 @@
    ],
    [
     "link_guid",
-    "Native entity GUID",
+    "Entity GUID",
     "",
-    "text"
+    "text",
+    "",
+    "",
+    "more"
    ],
    [
     "link_to_guid_0",
-    "Linked soundscape GUID",
+    "Volume GUID",
     "",
-    "text"
+    "text",
+    "",
+    "",
+    "more"
    ]
   ]
  },
@@ -349,10 +401,8 @@
    "help": "Select an environment or a named soundscape.",
    "focus": [
     "environment",
-    "soundscape_name",
     "priority",
-    "fade_dist",
-    "StartDisabled"
+    "fade_dist"
    ]
   },
   {
@@ -360,8 +410,7 @@
    "classname": "trigger_soundscape",
    "help": "Assign the Miles event mixed within the zone and its fade distance.",
    "focus": [
-    "play_event",
-    "StartDisabled"
+    "play_event"
    ]
   },
   {
@@ -369,8 +418,7 @@
    "classname": "trigger_soundscape",
    "help": "Choose a stinger event. Duration and replay behavior depend on the bank and runtime.",
    "focus": [
-    "play_event",
-    "StartDisabled"
+    "play_event"
    ]
   },
   {
@@ -382,12 +430,9 @@
     "play_event",
     "priority",
     "fade_dist",
-    "floor_skip",
     "floor_occlusion_base",
     "floor_occlusion_incremental",
-    "occlusion_adjustment",
-    "allow_delegate_occlusion",
-    "StartDisabled"
+    "occlusion_adjustment"
    ]
   },
   {
@@ -395,8 +440,7 @@
    "classname": "trigger_soundscape",
    "help": "Assign a music event from the loaded Miles bank. The event controls playback.",
    "focus": [
-    "play_event",
-    "StartDisabled"
+    "play_event"
    ]
   },
   {
@@ -406,8 +450,7 @@
    "focus": [
     "environment",
     "priority",
-    "fade_dist",
-    "StartDisabled"
+    "fade_dist"
    ]
   },
   {
@@ -415,14 +458,11 @@
    "classname": "trigger_soundscape",
    "help": "Configure floor occlusion and delegation. Link floor references in the floor inspector.",
    "focus": [
-    "floor_skip",
     "floor_occlusion_base",
     "floor_occlusion_incremental",
     "occlusion_adjustment",
-    "allow_delegate_occlusion",
     "priority",
-    "fade_dist",
-    "StartDisabled"
+    "fade_dist"
    ]
   }
  ]

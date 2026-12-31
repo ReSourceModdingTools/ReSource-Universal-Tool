@@ -2145,7 +2145,8 @@ void prop_label(const char *label)
     ImGui::PushStyleColor(ImGuiCol_Text, T().dim);
     ImGui::TextUnformatted(label, label_end(label));
     ImGui::PopStyleColor();
-    ImGui::SameLine(x + M().label_w);
+    // A label wider than the column moves its control along instead of running under it.
+    ImGui::SameLine(x + std::max(M().label_w, ImGui::CalcTextSize(label, label_end(label)).x + M().space_s));
     ImGui::SetNextItemWidth(-FLT_MIN);
 }
 void hint_box(const char *text, Tone tone, Icon ic)

@@ -1011,7 +1011,8 @@ def configured_timeout(key):
 
 
 @universal_cleanup.tracked(success=lambda report: report.get('passed', False))
-def run(plan, project, host, *, workers='auto', timeout=None, runner=None, cache_mode='auto'):
+def run(plan, project, host, *, workers='auto', timeout=None, runner=None, cache_mode='auto', disposable=False):
+    """Run a plan. disposable: RUT chose outputRoot itself, in the cache of the project, so old runs may be deleted."""
     root = validate(plan)
     if cache_mode not in ('auto', 'off', 'refresh'):
         raise ValueError('Stage cache mode must be auto, off or refresh')
@@ -1026,16 +1027,17 @@ def run(plan, project, host, *, workers='auto', timeout=None, runner=None, cache
         raise ValueError('Workflow timeout must be positive seconds')
     count = worker_limit(workers)
     started = time.perf_counter()
+    if disposable and not root.exists():
+        family = hashlib.sha256(
+            json.dumps({k: v for k, v in plan.items() if k != 'outputRoot'}, sort_keys=True).encode()
+        ).hexdigest()
+        universal_cleanup.make_output(
+            root,
+            'workflow:' + family,
+            project=project,
+            inputs=[p for stage in plan['stages'] for p in stage.get('inputs', [])],
+        )
     root.mkdir(parents=True, exist_ok=True)
-    family = hashlib.sha256(
-        json.dumps({k: v for k, v in plan.items() if k != 'outputRoot'}, sort_keys=True).encode()
-    ).hexdigest()
-    universal_cleanup.start_output(
-        root,
-        'workflow:' + family,
-        project=project,
-        inputs=[p for stage in plan['stages'] for p in stage.get('inputs', [])],
-    )
     from universal_resources import cpu_budget
 
     inner_workers = max(1, cpu_budget() // count)

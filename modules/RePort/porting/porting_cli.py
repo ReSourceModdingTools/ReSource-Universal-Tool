@@ -530,10 +530,10 @@ def inspect_selection(inputs, request, target, deps, emit, cancel, options=None)
 
 
 def require_ready(rows):
-    blocked = [row for row in rows if str(row.get('status', '')).lower() != 'ready']
     if not rows:
         raise ValueError('No assets were found.')
-    if blocked:
+    blocked = [row for row in rows if str(row.get('status', '')).lower() != 'ready']
+    if len(blocked) == len(rows):  # otherwise the port lists these with their reason and makes the others
         raise ValueError(
             'Preflight blocked porting:\n'
             + '\n'.join(str(row.get('path', '?')) + ': ' + str(row.get('note') or row.get('status')) for row in blocked)
@@ -1029,7 +1029,7 @@ def main(argv=None):
                     flush=True,
                 )
         if getattr(args, 'events', False) and event.get('kind') in {'progress', 'stage', 'asset', 'asset-converted'}:
-            line = {key: event[key] for key in ('kind', 'value', 'stage', 'count', 'id', 'path', 'outputs') if key in event}
+            line = {key: event[key] for key in ('kind', 'value', 'stage', 'count', 'id', 'path', 'outputs', 'reason') if key in event}
             if 'status' in event:
                 line['state'] = event['status']
             line['time'] = round(time.time(), 3)
@@ -1040,6 +1040,11 @@ def main(argv=None):
     try:
         result, code = execute(args, emit, cancel)
         core.check_cancel(cancel)
+        if args.command == 'port' and result.get('failed'):
+            print(
+                'Not every asset was ported:\n' + '\n'.join(f"{item['path']}: {item['reason']}" for item in result['failed']),
+                file=sys.stderr,
+            )
         if dependency_errors:
             result['dependency_errors'] = dependency_errors
         print_result(result, args.json)

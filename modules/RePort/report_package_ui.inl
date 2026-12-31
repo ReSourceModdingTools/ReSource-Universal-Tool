@@ -608,21 +608,45 @@ void porting_ui(State &s)
         {
             // A port the project already has is answered with the files of the earlier one.
             const bool reused = parsed && s.result == 0 && str(result, "cache") == "hit";
-            view.summary = reused ? "This port ran before. Its files are used again."
+            // Some of the assets could not be ported. The others are, and the port read them back.
+            std::map<std::string, std::string> failed;
+            const bool partial = parsed && str(result, "status") == "partial" && result.HasMember("failed") &&
+                                 result["failed"].IsArray();
+            if (partial)
+                for (const auto &item : result["failed"].GetArray())
+                    failed[str(item, "id")] = str(item, "reason");
+            const auto ported = std::to_string(view.rows.Size() - std::min<std::size_t>(failed.size(), view.rows.Size())) +
+                                " of " + port_count(view.rows.Size(), "asset") + " ported";
+            view.summary = reused    ? "This port ran before. Its files are used again."
+                           : partial ? ported + ". The rows under Needs attention say why they were not."
                            : parsed && str(result, "status") == "complete"
                                ? "Port job finished. Review validation results and warnings."
                                : "Port stopped. Review the log and resolve its notes.";
-            if (parsed && s.result == 0 && result.HasMember("camos") && result["camos"].IsObject() &&
+            if (parsed && (s.result == 0 || partial) && result.HasMember("camos") && result["camos"].IsObject() &&
                 result["camos"].HasMember("note"))
                 view.summary += " It has camos. " + str(result["camos"], "note");
-            if (s.result != 0)
+            if (s.result != 0 && !partial)
                 view.valid = false;
-            if (parsed && str(result, "status") == "complete" && s.result == 0)
+            if (partial || (parsed && str(result, "status") == "complete" && s.result == 0))
             {
                 std::scoped_lock lock(s.mutex);
+                auto &allocator = view.rows.GetAllocator();
                 for (auto &row : view.rows.GetArray())
-                    if (str(row, "status") == "Ready")
+                    if (const auto it = failed.find(str(row, "id")); it != failed.end())
+                    {
+                        if (row.HasMember("status"))
+                            row["status"].SetString("Not ported", allocator);
+                        if (row.HasMember("note"))
+                            row["note"].SetString(it->second.c_str(), allocator);
+                    }
+                    else if (str(row, "status") == "Ready")
                         s.portConvertedPaths.insert(str(row, "path"));
+                for (std::size_t i = view.run.place; partial && i < s.history.size(); ++i)
+                    if (auto &run = s.history[i]; run.command == "porting" && !run.looked)
+                    {
+                        run.note = ported;
+                        break;
+                    }
             }
         }
         if (parsed && result.HasMember("error"))

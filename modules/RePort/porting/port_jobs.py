@@ -8,7 +8,9 @@ import time
 from zipfile import ZipFile, BadZipFile
 
 from batch_work_cache import _atomic, _identity, _lock, _receipt, _sha, held_dds, stage_shared_dds
+from code_version import code_version
 from material_creator import publish_project
+import rut_paths
 from rut_archive import unpack
 from rut_scratch import TemporaryDirectory, remove, replace
 
@@ -22,16 +24,14 @@ def fingerprint(files, root):
 
 
 def converter_version():
+    """What the conversion of a model or material can reach. Other changes to RUT keep the finished jobs."""
     root = Path(__file__).resolve().parent
-    files = list(root.glob('port*.py'))
-    for folder in ('resource_model', 'shader_tool'):
-        files.extend(
-            p
-            for p in (root / folder).rglob('*')
-            if p.suffix.lower() in {'.py', '.hlsl', '.hlsli', '.msw', '.uber', '.json'}
-        )
-    packing = root.parents[1] / 'RePackage/packing'
-    version = {**fingerprint(files, root), **fingerprint(packing.glob('*.py'), root.parents[1])}
+    code = [*root.rglob('*.py'), *(root.parents[1] / 'RePackage/packing').glob('*.py')]
+    code += [p for p in Path(rut_paths.__file__).parent.glob('*.py') if p.name != 'rut_job_log.py']  # it only writes the log
+    core = root / 'porting_core.py'
+    version = {'code': code_version([(core, '_material_worker'), (core, '_model_worker')], code)}
+    data = (p for name in ('resource_model', 'shader_tool') for p in (root / name).rglob('*'))
+    version.update(fingerprint([p for p in data if p.suffix.lower() in {'.hlsl', '.hlsli', '.msw', '.uber', '.json'}], root))
     if os.name == 'nt':
         compiler = Path(os.environ['SystemRoot']) / 'System32/d3dcompiler_47.dll'
         if compiler.is_file():

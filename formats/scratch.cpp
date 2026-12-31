@@ -57,6 +57,17 @@ bool process_runs(DWORD id, U start)
     CloseHandle(process);
     return !ended && (!found || found == start);
 }
+// Whether the process that made a path at this time still runs; the id may belong to a later process by now.
+bool maker_runs(DWORD id, U created)
+{
+    const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, id);
+    if (!process)
+        return GetLastError() != ERROR_INVALID_PARAMETER;
+    const U start = process_start(process);
+    const bool ended = WaitForSingleObject(process, 0) == WAIT_OBJECT_0;
+    CloseHandle(process);
+    return !ended && start <= created;
+}
 template <class T> bool number(std::string_view text, T &value)
 {
     const auto [end, problem] = std::from_chars(text.data(), text.data() + text.size(), value);
@@ -106,6 +117,35 @@ void sweep(const fs::path &journal)
         if (remove_recorded(record))
             fs::remove(record, ec);
     }
+}
+// Folders of versions that named their owner instead of recording it: rut-<what>-<process id>-<ticks>-<serial>.
+void sweep_named(const fs::path &folder)
+{
+    std::error_code ec;
+    std::vector<fs::path> left;
+    for (fs::directory_iterator item(folder, ec), end; !ec && item != end; item.increment(ec))
+    {
+        const auto name = path_text(item->path().filename());
+        if (!name.starts_with("rut-"))
+            continue;
+        U part[3]{}; // serial, ticks, process id
+        std::string_view rest = name;
+        bool named = true;
+        for (auto &value : part)
+        {
+            const auto dash = rest.rfind('-');
+            named = named && dash != rest.npos && number(rest.substr(dash + 1), value);
+            if (!named)
+                break;
+            rest = rest.substr(0, dash);
+        }
+        const U created = named && rest.size() > 4 && part[2] <= MAXDWORD ? created_at(item->path()) : 0;
+        std::error_code kind;
+        if (created && item->is_directory(kind) && !item->is_symlink(kind) && !maker_runs(DWORD(part[2]), created))
+            left.push_back(item->path());
+    }
+    for (const auto &path : left)
+        fs::remove_all(long_path(path), ec);
 }
 void write_record(const fs::path &journal, DWORD id, U start, const fs::path &created)
 {
@@ -157,6 +197,7 @@ void sweep_scratch() noexcept
     try
     {
         sweep(journal_folder());
+        sweep_named(fs::temp_directory_path());
     }
     catch (...)
     {
@@ -203,6 +244,24 @@ void test_scratch()
     need(fs::exists(replaced / "inner" / "file"), "a folder RUT did not create was removed");
     need(fs::exists(other / "inner" / "file"), "a folder that was not recorded was removed");
     need(std::distance(fs::directory_iterator(journal), fs::directory_iterator{}) == 1, "finished records were kept");
+
+    const auto pid = std::to_string(id);
+    const auto named = folder(("rut-old-" + pid + "-12-0").c_str()), unnamed = folder(("other-" + pid + "-12-0").c_str()),
+               short_name = folder(("rut-old-" + pid + "-0").c_str());
+    sweep_named(root);
+    need(fs::exists(named / "inner" / "file"), "a running process lost the folder with its id");
+    // Made before this process started: an earlier one had the id.
+    const HANDLE handle = CreateFileW(named.c_str(), FILE_WRITE_ATTRIBUTES, 7, nullptr, OPEN_EXISTING,
+                                      FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    const U before = start - 1;
+    const FILETIME old{DWORD(before), DWORD(before >> 32)};
+    const bool aged = handle != INVALID_HANDLE_VALUE && SetFileTime(handle, &old, nullptr, nullptr);
+    if (handle != INVALID_HANDLE_VALUE)
+        CloseHandle(handle);
+    need(aged, "the test could not age a folder");
+    sweep_named(root);
+    need(!fs::exists(named), "the folder of an ended process was kept");
+    need(fs::exists(unnamed) && fs::exists(short_name), "a folder with another name was removed");
 
     const auto first = new_scratch_folder("rut-scratch-test-folder");
     const Remove remove_first{first};

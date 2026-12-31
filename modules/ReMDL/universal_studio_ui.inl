@@ -1346,13 +1346,8 @@ std::vector<StudioSequence> studio_find_sequences(const fs::path &input, std::sh
 StudioPreviewLoad studio_source_preview(const std::string &source, const std::string &python, bool animation = false)
 {
     // A private output root prevents previewing from changing the user's build products.
-    // Model and sequence loads run on separate workers; the serial keeps two loads in one tick apart.
-    static std::atomic<unsigned> serial{0};
-    const auto folder = fs::temp_directory_path() /
-                        ("rut-remdl-" + std::to_string(GetCurrentProcessId()) + "-" +
-                         std::to_string(GetTickCount64()) + "-" + std::to_string(serial.fetch_add(1)));
-    if (!fs::create_directory(folder))
-        throw Error("Could not reserve a preview folder.");
+    // Recorded, so a later start removes what a killed RUT left behind.
+    const auto folder = new_scratch_folder("rut-remdl");
     const auto scratch = std::make_shared<StudioScratch>(folder);
     std::vector<std::string> args{"studio", "preview-source"};
     if (animation)

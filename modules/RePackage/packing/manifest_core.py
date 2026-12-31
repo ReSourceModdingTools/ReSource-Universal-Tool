@@ -898,7 +898,11 @@ def problems(state, *, map_io=map, view=None):
                 version_label=f'v{version}' if version is not None else 'Unsupported',
             )
         if not info['verified']:
-            errors.append(tag + 'This file was not recognised: ' + info.get('error', 'unknown format'))
+            errors.append(
+                tag + 'This file was not recognised: ' + info.get('error', 'unknown format')
+                if paths.is_file(Path(e['source']))
+                else tag + 'The file is not there'
+            )
             return key, errors
         if e['_type'] != info['type']:
             errors.append(
@@ -1017,6 +1021,18 @@ def _manifest_data(state):
     return result
 
 
+def _beside(data, output):
+    """Folders that hold the list, or lie next to it, are written from where the list is. So the whole can be moved."""
+    base = output.resolve().parent
+    for k in ('assetsDir', 'outputDir'):
+        if not data.get(k):
+            continue
+        folder = Path(data[k]).resolve()
+        if folder.is_relative_to(base) or base.is_relative_to(folder):
+            data[k] = Path(os.path.relpath(folder, base)).as_posix()
+    return data
+
+
 def contents(state):
     """What a saved list would hold, as a short text to compare. It works for a list with problems too."""
     return hashlib.sha256(json.dumps(_manifest_data(state), sort_keys=True).encode()).hexdigest()
@@ -1130,7 +1146,7 @@ def run(state, request, *, map_io=map):
         discover(state, map_io=map_io)
     elif action == 'save':
         output = Path(request['path'])
-        _replace_json(output, _manifest_data(state))  # Problems only stop a build; unfinished work is saved too.
+        _replace_json(output, _beside(_manifest_data(state), output))  # Problems only stop a build; unfinished work is saved too.
         state['manifestPath'] = str(output)
         state['status'] = 'Saved ' + str(output)
         # A list names its files by their path in the asset folder, so these would be gone when it is opened again.

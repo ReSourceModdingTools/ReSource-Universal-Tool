@@ -151,12 +151,54 @@ def _receipt_path(game):
     return game / redeploy.BACKUP_DIR / RECEIPT
 
 
-def _receipt(game):
+def _rows(game):
     path = _receipt_path(game)
     return json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
 
 
-def _write_receipt(game, rows):
+def _journal(game, transaction):
+    try:
+        return json.loads((game / redeploy.BACKUP_DIR / transaction / redeploy.BACKUPS.journal).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+
+
+def _undone(game, transaction):
+    """True when a transaction was rolled back, and that was not itself rolled back."""
+    by = (_journal(game, transaction) or {}).get('rolled_back_by')
+    return bool(by) and not _undone(game, by)
+
+
+def _standing(game, row):
+    """The row that counts: the one from before every change that ReDeploy rolled back since."""
+    while row and row.get('transaction') and _undone(game, row['transaction']):
+        row = row.get('before')
+    return row
+
+
+def _receipt(game):
+    """What each installed bundled mod brought, by its id."""
+    rows = {ident: _standing(game, row) for ident, row in _rows(game).items()}
+    return {ident: row for ident, row in rows.items() if row and not row.get('removed')}
+
+
+def _record(game, ident, row, transaction):
+    """Note what a transaction made of a bundled mod (row None: removed). The row from before stays with it for as long as it can be rolled back."""
+    rows = _rows(game)
+    before = _standing(game, rows.get(ident))
+    row = row or {'removed': True}
+    if transaction and _journal(game, transaction):
+        row = {**row, 'transaction': transaction, 'before': before}
+    link = row
+    while link.get('before'):  # a change whose backup is gone cannot be undone, so what was before it is not needed
+        link['before'] = link = dict(link['before'])
+        if not (link.get('transaction') and _journal(game, link['transaction'])):
+            link.pop('before', None)
+            link.pop('transaction', None)
+    if row.get('removed') and 'transaction' not in row:
+        rows.pop(ident, None)
+    else:
+        rows[ident] = row
     _receipt_path(game).parent.mkdir(parents=True, exist_ok=True)
     write_atomic(_receipt_path(game), (json.dumps(rows, indent=2) + '\n').encode())
 
@@ -418,8 +460,8 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None, o
                     report(text)
                     row['notes'].append(text)
                 row.update(transaction=value['transaction'], merged=value.get('merged', []))
-        receipt[key] = {'files': files, **({'mods': mod['mods'], 'of': ident} if addition else {})}
-        _write_receipt(game, receipt)
+        _record(game, key, {'files': files, **({'mods': mod['mods'], 'of': ident} if addition else {})}, row['transaction'])
+        receipt = _receipt(game)
         done.append(row)
     for row in redeploy.refresh_voices(game, before):
         report(f"{row['plugin']}: {row['detail']}")
@@ -450,8 +492,7 @@ def remove(game, ident):
     names = [n for n in names if n.lower() in owned]
     if names:
         replug.remove(game, names)
-    del receipt[ident]
-    _write_receipt(game, receipt)
+    _record(game, ident, None, value['transaction'])
     return {'ok': True, 'removed': ident, 'transaction': value['transaction'], 'plugins': names, 'restart_required': True}
 
 

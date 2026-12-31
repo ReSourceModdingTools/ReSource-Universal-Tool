@@ -362,6 +362,14 @@ struct FakeHands final : EngineHands
     {
         reports.push_back(line);
     }
+    std::string unfit;
+    bool fits(Handle, const std::string& name, std::string& error) const override
+    {
+        if (name != unfit)
+            return true;
+        error = name + " does not fit";
+        return false;
+    }
     bool set_model(Handle, const std::string& name, std::string& error) override
     {
         if (!has_model)
@@ -1962,6 +1970,16 @@ void captain_tests()
     check(dressed.core.wear_model(kSoldier, "test_", other, error) && dressed.hands.models_given == 1,
           "and not a second time");
 
+    dressed.hands.unfit = "mdl/props/loose_helmet.rmdl";
+    check(!dressed.core.wear_model(kSoldier, "", dressed.hands.unfit, error) &&
+              error == dressed.hands.unfit + " does not fit" && !dressed.core.give_model(kSoldier, dressed.hands.unfit) &&
+              dressed.core.why() == error && !dressed.core.fits(kSoldier, dressed.hands.unfit) &&
+              dressed.hands.model_worn == other && dressed.hands.models_given == 1,
+          "a model that does not fit him is refused, with the reason");
+    check(dressed.core.give_model(kSoldier, dressed.hands.unfit, true) && dressed.core.give_model(kSoldier, other, true),
+          "the one he came with is not checked");
+    dressed.hands.models_given = 1;
+
     // A drone is nobody this module steers, and still gets a model.
     const Handle drone = 987654;
     const auto dress = [&](const char* model) {
@@ -2599,6 +2617,14 @@ void whole_clip_tests()
         check(!settings.hit_rules.empty(), "the shipped hit rules are read");
         for (const std::string& rule : settings.hit_rules)
             check(rule.starts_with("does ") && rule.back() == '\n', "each is a list of lines");
+        const auto death = std::ranges::find_if(settings.hit_rules,
+                                                [](const std::string& rule) { return rule.starts_with("does death\n"); });
+        check(death != settings.hit_rules.end() && death->find("classes rifle\n") != std::string::npos &&
+                  death->find("removes DF_KNOCK_BACK\n") != std::string::npos,
+              "a rifle does not throw the man it kills");
+        check(std::ranges::none_of(settings.hit_rules,
+                                   [](const std::string& rule) { return rule.find("DF_RAGDOLL") != std::string::npos; }),
+              "and no hit skips the death clip, the body falls from it");
     }
     {
         BodyScene scene;

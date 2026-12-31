@@ -57,6 +57,7 @@ class Job:
     """What a recipe gets. It writes only below output (laid out like the game folder) and work (scratch).
 
     A recipe can write only inside make(): what it leaves is not finished until its sounds have the names of the sound bank.
+    addition: id of the mod to make beside the installed one, with only what that lacks. Its paks and banks have their own names.
     """
 
     game: Path
@@ -64,6 +65,7 @@ class Job:
     place: Path
     work: Path
     report: Callable = field(default=lambda text: None)
+    addition: str | None = None
     recipe_runs: bool = field(default=False, init=False)
 
     @property
@@ -71,6 +73,10 @@ class Job:
         if not self.recipe_runs:
             raise RuntimeError('A recipe only runs in universal_bundled_mods.make(), which also finishes what the recipe leaves')
         return self.place
+
+    def own_name(self, name):
+        """The name of a pak or bank of this mod: another one when it stands beside the mod that has name."""
+        return f'{name}_{self.addition.casefold()}' if self.addition else name
 
     @contextlib.contextmanager
     def finished(self, mod):
@@ -145,12 +151,54 @@ def _receipt_path(game):
     return game / redeploy.BACKUP_DIR / RECEIPT
 
 
-def _receipt(game):
+def _rows(game):
     path = _receipt_path(game)
     return json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
 
 
-def _write_receipt(game, rows):
+def _journal(game, transaction):
+    try:
+        return json.loads((game / redeploy.BACKUP_DIR / transaction / redeploy.BACKUPS.journal).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+
+
+def _undone(game, transaction):
+    """True when a transaction was rolled back, and that was not itself rolled back."""
+    by = (_journal(game, transaction) or {}).get('rolled_back_by')
+    return bool(by) and not _undone(game, by)
+
+
+def _standing(game, row):
+    """The row that counts: the one from before every change that ReDeploy rolled back since."""
+    while row and row.get('transaction') and _undone(game, row['transaction']):
+        row = row.get('before')
+    return row
+
+
+def _receipt(game):
+    """What each installed bundled mod brought, by its id."""
+    rows = {ident: _standing(game, row) for ident, row in _rows(game).items()}
+    return {ident: row for ident, row in rows.items() if row and not row.get('removed')}
+
+
+def _record(game, ident, row, transaction):
+    """Note what a transaction made of a bundled mod (row None: removed). The row from before stays with it for as long as it can be rolled back."""
+    rows = _rows(game)
+    before = _standing(game, rows.get(ident))
+    row = row or {'removed': True}
+    if transaction and _journal(game, transaction):
+        row = {**row, 'transaction': transaction, 'before': before}
+    link = row
+    while link.get('before'):  # a change whose backup is gone cannot be undone, so what was before it is not needed
+        link['before'] = link = dict(link['before'])
+        if not (link.get('transaction') and _journal(game, link['transaction'])):
+            link.pop('before', None)
+            link.pop('transaction', None)
+    if row.get('removed') and 'transaction' not in row:
+        rows.pop(ident, None)
+    else:
+        rows[ident] = row
     _receipt_path(game).parent.mkdir(parents=True, exist_ok=True)
     write_atomic(_receipt_path(game), (json.dumps(rows, indent=2) + '\n').encode())
 
@@ -219,8 +267,9 @@ def _check_settings(folder):
             raise ValueError(f'The game would leave out the mod {root.name}: ' + '; '.join(problems))
 
 
-def make(mod, game, sources, work, report):
-    """Make everything a bundled mod installs, below a new folder work/output. Installs and staged packages both come from here."""
+def make(mod, game, sources, work, report, addition=None):
+    """Make everything a bundled mod installs, below a new folder work/output. Installs and staged packages both come from here.
+    addition: see Job."""
     tf2port._porter_modules()
     from resource_model.concurrency import limit_root
 
@@ -236,12 +285,23 @@ def make(mod, game, sources, work, report):
         spec = importlib.util.spec_from_file_location('rut_bundled_' + mod['id'].replace('-', '_'), path)
         recipe = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(recipe)
-    job = Job(game, {s: sources[s] for s in mod['sources']}, output, scratch, report)
+    job = Job(game, {s: sources[s] for s in mod['sources']}, output, scratch, report, addition)
     with job.finished(mod):
         if mod['recipe']:
             recipe.build(job)
+        if addition:
+            _name_addition(mod, output, addition)
     _check_settings(output)
     return output
+
+
+def _name_addition(mod, output, addition):
+    """Give the mod a recipe made as an addition its own folder."""
+    roots = [p for p in (output / redeploy.MODS_DIR).iterdir() if p.is_dir()]
+    if [redeploy._settings(p)[0].get(redeploy.ID_KEY.casefold()) for p in roots] != [addition]:
+        raise ValueError(f"{mod.get('label', mod['id'])} cannot be made as an addition to what is installed")
+    if roots[0].name != addition:
+        tf2port.rename_mod(roots[0], addition)
 
 
 def _sounds(mod, job):
@@ -255,7 +315,7 @@ def _sounds(mod, job):
         return
     owner = packages[0].parents[2] if packages else folders[0]
     made = mod_banks.add_bank(
-        job.game, owner, job.place, job.work / 'port-sounds', mod['sounds'] or 'resource_' + mod['id'].replace('-', '_'),
+        job.game, owner, job.place, job.work / 'port-sounds', job.own_name(mod['sounds'] or 'resource_' + mod['id'].replace('-', '_')),
         sources=list(job.sources.values()), packages=packages,
         scripts=[*folders, *(p for shape in mod['game_scripts'] for p in sorted((job.game / GAME_SCRIPTS).rglob(shape)) if p.is_file())])
     for _, text in port_sounds.messages(made):
@@ -329,14 +389,21 @@ def _claims(game, ident, output, receipt):
     return out
 
 
-def install(game, wanted, chosen=None, update=False, report=lambda text: None, other_mods=None):
+def install(game, wanted, chosen=None, update=False, report=lambda text: None, other_mods=None, addition=None):
     """Install the wanted mods and what they need, in order. Everything is checked before the first change.
+
+    addition: a new mod id. The 1 wanted mod stays as it is, and what it would bring and no installed mod has goes into a mod of that id.
 
     other_mods: as for redeploy.install. It is asked for before the mods are made, which can take long."""
     game = redeploy.game_root(game)
     mods, _ = catalog()
     state, receipt = _state(game), _receipt(game)
-    order = [i for i in resolve(mods, wanted) if not _installed(mods[i], state) or (update and i in wanted)]
+    if addition:
+        if len(wanted) != 1 or wanted[0] not in mods or not _installed(mods[wanted[0]], state):
+            raise ValueError('An addition is made to 1 installed mod')
+        mods = {**mods, wanted[0]: {**mods[wanted[0]], 'mods': [addition], 'plugins': []}}
+    order = list(wanted) if addition else [
+        i for i in resolve(mods, wanted) if not _installed(mods[i], state) or (update and i in wanted)]
     problems = [f"{mods[i]['label']}: {text}" for i in order for text in _missing(mods[i], state)]
     names = {s for i in order for s in mods[i]['sources']}
     sources = _sources(names, chosen)
@@ -356,18 +423,18 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None, o
     before = sha256(project) if project.is_file() else None
     plan = [measured(mods[i]['folder']).get('seconds') if mods[i]['recipe'] else 0 for i in order]
     for at, ident in enumerate(order):
-        mod = mods[ident]
+        mod, key = mods[ident], addition or ident
         report(f"{mod['label']}")
         with rut_job_log.item('mod', mod['label'], text=f'{at + 1} of {len(order)}'), \
              tempfile.TemporaryDirectory(prefix='bundled-', dir=rut_paths.WORKSPACE) as folder:
             with contextlib.redirect_stderr(Progress(sys.stderr, mod['folder'], folder, plan, at)):
-                output = make(mod, game, sources, Path(folder), report) if mod['mods'] else None
+                output = make(mod, game, sources, Path(folder), report, addition) if mod['mods'] else None
             if output:
                 _check_slots(game, output)
                 for old, name in tf2port.order_folders(tf2port.Tools(), game, output).items():
                     report(f'{old} goes into the folder {name}, so that it loads after the mods it needs')
-            files = _claims(game, ident, output, receipt) if output else {}
-            row = {'id': ident, 'plugins': [], 'transaction': None, 'files': files, 'notes': []}
+            files = _claims(game, key, output, receipt) if output else {}
+            row = {'id': key, 'plugins': [], 'transaction': None, 'files': files, 'notes': []}
             for name in mod['plugins']:
                 info = _state(game)['plugins'][name]
                 if not info['installed'] or (update and info['sources']):
@@ -393,8 +460,8 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None, o
                     report(text)
                     row['notes'].append(text)
                 row.update(transaction=value['transaction'], merged=value.get('merged', []))
-        receipt[ident] = {'files': files}
-        _write_receipt(game, receipt)
+        _record(game, key, {'files': files, **({'mods': mod['mods'], 'of': ident} if addition else {})}, row['transaction'])
+        receipt = _receipt(game)
         done.append(row)
     for row in redeploy.refresh_voices(game, before):
         report(f"{row['plugin']}: {row['detail']}")
@@ -405,9 +472,12 @@ def remove(game, ident):
     """Take out the mods and files a bundled mod installed. Its plugins stay when another installed mod uses them."""
     game = redeploy.game_root(game)
     mods, _ = catalog()
+    state, receipt = _state(game), _receipt(game)
+    if (of := receipt.get(ident, {}).get('of')) in mods:  # an addition
+        mods[ident] = {**mods[of], 'id': ident, 'label': ident, 'mods': receipt[ident]['mods'], 'plugins': []}
     if ident not in mods:
         raise ValueError(f'No bundled mod named {ident}')
-    mod, state, receipt = mods[ident], _state(game), _receipt(game)
+    mod = mods[ident]
     if ident not in receipt:
         raise ValueError(f"{mod['label']} was not installed by RUT")
     others = [m for i, m in mods.items() if i != ident and _installed(m, state)]
@@ -422,8 +492,7 @@ def remove(game, ident):
     names = [n for n in names if n.lower() in owned]
     if names:
         replug.remove(game, names)
-    del receipt[ident]
-    _write_receipt(game, receipt)
+    _record(game, ident, None, value['transaction'])
     return {'ok': True, 'removed': ident, 'transaction': value['transaction'], 'plugins': names, 'restart_required': True}
 
 
@@ -439,6 +508,7 @@ def main(args):
             q.add_argument('ids', nargs='+')
             redeploy.add_other_mods(q)
             q.add_argument('--update', action='store_true', help='Make and install the named mods again')
+            q.add_argument('--addition', metavar='ID', help='Leave the named mod as it is and install what it would bring and no installed mod has as a new mod of this id')
         if name == 'remove':
             q.add_argument('id')
     opts = p.parse_args(args)
@@ -448,7 +518,7 @@ def main(args):
             value = listing(opts.game, chosen)
         elif opts.action == 'install':
             value = install(opts.game, opts.ids, chosen, opts.update, lambda text: print(text, file=sys.stderr, flush=True),
-                            opts.other_mods)
+                            opts.other_mods, opts.addition)
         else:
             value = remove(opts.game, opts.id)
     except (ValueError, OSError, RuntimeError) as error:

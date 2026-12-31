@@ -103,6 +103,67 @@ class Choices(unittest.TestCase):
             redeploy.remove(self.game, 'A')
         remove.assert_called_once_with(self.game.resolve(), 'own')
 
+    def test_only_the_assets_of_an_installed_mod_are_updated(self):
+        def paks(*names, data='old'):
+            return {'paks/Win64/preload.rson': 'Paks:\n[\n' + ''.join(f'\t"{n}"\n' for n in names) + ']\n', **{f'paks/Win64/{n}': data for n in names}}
+
+        self.mod('A', {'scripts/vscripts/own.gnut': 'mine', 'scripts/vscripts/both.gnut': 'mine', **paks('first.rpak', 'robots.rpak', 'last.rpak')})
+        source = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(mock.patch.object(redeploy, 'rpak_info', lambda path: {'streams_known': True, 'streams': [], 'decompressed_bytes': 1}))
+        self.enterContext(mock.patch.object(redeploy, 'models_past_memory', lambda path: ()))
+        files = {'mod.vdf': VDF.format('A', 'Test.A').replace('"author"\t"a"', '"author"\t"b"'), 'scripts/vscripts/both.gnut': 'new', 'scripts/vscripts/new.gnut': 'new',
+                 'overrides/scripts/x.txt': 'new', **paks('robots.rpak', 'effects.rpak', data='new')}
+        for name, data in files.items():
+            (source / 'A' / name).parent.mkdir(parents=True, exist_ok=True)
+            (source / 'A' / name).write_text(data)
+        self.assertFalse(redeploy.install_plan(self.game, source / 'A', replace=True, assets_only=True)['ok'])
+        plan = redeploy.install_plan(self.game, source / 'A', replace=True, assets_only=True, take_over=['A'])
+        self.assertTrue(plan['ok'])
+        self.assertEqual(plan['files']['remove'], [])
+        self.assertEqual(sorted(rel for _, rel in plan['_writes']), ['mods/A/paks/Win64/effects.rpak', 'mods/A/paks/Win64/robots.rpak'])
+        self.assertEqual(plan['_lists']['mods/A/paks/Win64/preload.rson'].decode().split(), ['Paks:', '[', 'first.rpak', 'robots.rpak', 'effects.rpak', 'last.rpak', ']'])
+        with self.assertRaisesRegex(ValueError, 'Only an installed mod'):
+            redeploy.install_plan(self.game, source / 'A', folder='New', replace=True, assets_only=True)
+
+    def test_a_pak_that_reads_a_stream_of_a_folder_that_is_not_there_is_refused(self):
+        source = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'A'
+        for name, data in {'mod.vdf': VDF.format('A', 'Test.A'), 'paks/Win64/a.rpak': 'pak', 'paks/Win64/a.starpak': 'data'}.items():
+            (source / name).parent.mkdir(parents=True, exist_ok=True)
+            (source / name).write_text(data)
+        self.enterContext(mock.patch.object(redeploy, 'models_past_memory', lambda path: ()))
+        for ref, right in (('mods/A/paks/Win64/a.starpak', True), ('mods/Old/paks/Win64/a.starpak', False), ('paks/Win64/pc_all.starpak', True)):
+            with mock.patch.object(redeploy, 'rpak_info', lambda path: {'streams_known': True, 'streams': [{'ref': ref, 'optional': False}], 'decompressed_bytes': 1}):
+                plan = redeploy.install_plan(self.game, source)
+            self.assertEqual((plan['ok'], [c['kind'] for c in plan['collisions'] if c['blocking']]), (right, [] if right else ['missing_stream']))
+
+    def test_a_folder_or_a_pak_name_of_another_mod_is_refused(self):
+        paks = lambda name: {'paks/Win64/preload.rson': f'Paks:\n[\n\t"{name}"\n]\n', f'paks/Win64/{name}': 'data'}
+        self.mod('A', {'scripts/old.txt': 'mine', **paks('a.rpak')})
+        self.mod('B', paks('b.rpak'))
+        source = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(mock.patch.object(redeploy, 'rpak_info', lambda path: {'streams_known': True, 'streams': [], 'decompressed_bytes': 1}))
+        self.enterContext(mock.patch.object(redeploy, 'models_past_memory', lambda path: ()))
+        self.enterContext(mock.patch.object(redeploy, 'old_paks', lambda *_: ({}, [])))
+
+        def kinds(folder, ident, pak, author='a', **more):
+            new = source / f'{folder}-{ident}-{pak}-{author}' / folder
+            for name, data in {'mod.vdf': VDF.format(folder, ident).replace('"author"\t"a"', f'"author"\t"{author}"'), **paks(pak)}.items():
+                (new / name).parent.mkdir(parents=True, exist_ok=True)
+                (new / name).write_text(data)
+            plan = redeploy.install_plan(self.game, new, replace=True, **more)
+            found = {c['kind'] for c in plan['collisions'] if c['blocking']}
+            self.assertEqual(plan['ok'], not found)
+            return found
+
+        self.assertEqual(kinds('A', 'Test.A', 'a.rpak'), set())
+        self.assertEqual(kinds('A', 'Test.A', 'a.rpak', author='b'), {'other_mod'})
+        self.assertEqual(kinds('A', 'Test.X', 'a.rpak'), {'other_mod'})
+        self.assertEqual(kinds('A', 'Test.X', 'a.rpak', take_over=['A']), set())
+        self.assertEqual(kinds('A', 'Test.A', 'b.rpak'), {'other_pak'})
+        self.assertEqual(kinds('A', 'Test.A', 'b.rpak', without=['B']), set())
+        self.assertEqual(kinds('C', 'Test.C', 'c.rpak'), set())
+        self.assertTrue((self.game / 'mods/A/scripts/old.txt').is_file())
+
     def test_an_update_keeps_the_paks_whose_models_it_does_not_have(self):
         paks = {}  # pak name: (streams, assets)
 

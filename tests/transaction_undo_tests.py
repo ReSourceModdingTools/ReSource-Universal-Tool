@@ -125,6 +125,23 @@ class Stopped(unittest.TestCase):
                 STORE.rollback(game, STORE.history(game)[0]['id'], lambda game: None)
             self.assertEqual((game / 'a').read_text(), 'mine')
 
+    def test_a_made_file_is_not_kept_and_made_again(self):
+        with tempfile.TemporaryDirectory() as folder:
+            game = Path(folder)
+            (game / 'part').write_text('1')
+            (game / 'made').write_text('from 1')
+            with STORE.begin(game, 'install', 'x') as change:
+                change.change('part', data=b'2')
+                change.change('made', data=b'from 2', made=True)
+                self.assertTrue((change.folder / STORE.before / 'made').is_file())  # until the change is complete
+            self.assertFalse((change.folder / STORE.before / 'made').exists())
+            with self.assertRaisesRegex(ValueError, 'made again'):
+                STORE.rollback(game, change.id, lambda game: None)
+            self.assertEqual(self.files(game), {'part': b'2', 'made': b'from 2'})
+            STORE.rollback(game, change.id, lambda game: None,
+                           lambda txn: txn.change('made', b'from ' + (game / 'part').read_bytes(), made=True))
+            self.assertEqual(self.files(game), {'part': b'1', 'made': b'from 1'})
+
 
 if __name__ == '__main__':
     unittest.main()

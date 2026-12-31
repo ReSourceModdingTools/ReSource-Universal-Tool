@@ -18,3 +18,9 @@ client = 0xa437b5 | ff 90 c0 04 00 00 84 c0 74 15 | rsi | 0x16b8 | 0x25a | 0x6e4
 dash_server = 0xb8d575 | b8 00 80 00 10 | b8 00 00 00 10
 # Client, the same for the prediction
 dash_client = 0x809d77 | b8 00 80 00 10 | b8 00 00 00 10
+
+# The animation state of the own player on the client, which only third person keeps. Same form as above.
+# Client, the think function of the player: makes the state in first person too instead of deleting it
+body_state = 0x674d01 | 84 c0 74 6a 33 f6 | 84 c0 90 90 33 f6
+# Client, C_Player::PostThink: moves the body's animation on in first person too
+body_cycle = 0x86f0ee | 80 bf 92 3a 00 00 00 74 0c | 80 bf 92 3a 00 00 00 eb 0c

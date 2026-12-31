@@ -1,7 +1,8 @@
 """Journaled changes to game files, shared by every RUT module that edits an install (ReDeploy, RePlug).
 
 A Store names where one module keeps its transactions. Each transaction backs up byte-exact copies before it writes,
-undoes itself when it fails, and can be rolled back later while its files are unchanged.
+undoes itself when it fails, and can be rolled back later while its files are unchanged. Files that are made from other
+game files are not kept after a change that worked: a rollback makes them again.
 """
 
 from dataclasses import dataclass
@@ -92,8 +93,10 @@ class Transaction:
         self._save()
         return self
 
-    def change(self, route, data=None, source=None):
-        """Back up game/route, then write data or copy source (both None deletes)."""
+    def change(self, route, data=None, source=None, made=False):
+        """Back up game/route, then write data or copy source (both None deletes).
+
+        made: the file is made from other files of the game. Its backup goes when the transaction ends well."""
         path = self.game / route
         if not inside(path, self.game, strict=True):
             raise ValueError('Path escapes the game folder: ' + route)
@@ -104,6 +107,8 @@ class Transaction:
         gone, backup = data is None and source is None, self.folder / self.store.before / route
         if not again:
             row['sha256_before'] = sha256(path) if row['existed'] else None
+            if made:
+                row['made'] = True
             self.journal['files'].append(row)
         row['sha256_from'] = row['sha256_after'] if again else row['sha256_before']
         row['sha256_after'] = None if gone else sha256(source) if source is not None else hashlib.sha256(data).hexdigest()
@@ -136,22 +141,24 @@ class Transaction:
     def _end(self, exc):
         if exc is None:
             self.journal['state'] = 'committed'
-        else:
-            left = []  # a file that cannot be put back must not keep the others from it
-            for row in reversed(self.journal['files']):
-                try:
-                    _restore(self.game, self.folder / self.store.before, row)
-                except OSError:
-                    left.append(row['path'])
-            self.journal['state'] = 'aborted'
-            self.journal['error'] = str(exc)
-            self.journal['not_restored'] = left
-            self._save()
-            if left:
-                raise RuntimeError(f'{exc}. Could not be put back: {", ".join(left)}. '
-                                   f'The copies are in {self.folder / self.store.before}') from exc
+            self._save()  # before the copies go
+            for row in self.journal['files']:
+                if row.get('made'):
+                    (self.folder / self.store.before / row['path']).unlink(missing_ok=True)
             return False
+        left = []  # a file that cannot be put back must not keep the others from it
+        for row in reversed(self.journal['files']):
+            try:
+                _restore(self.game, self.folder / self.store.before, row)
+            except OSError:
+                left.append(row['path'])
+        self.journal['state'] = 'aborted'
+        self.journal['error'] = str(exc)
+        self.journal['not_restored'] = left
         self._save()
+        if left:
+            raise RuntimeError(f'{exc}. Could not be put back: {", ".join(left)}. '
+                               f'The copies are in {self.folder / self.store.before}') from exc
         return False
 
 
@@ -233,8 +240,10 @@ class Store:
         out.reverse()
         return out
 
-    def rollback(self, game, transaction, game_closed):
-        """Undo a transaction, also one that was stopped halfway, unless its files changed since; game_closed(game) raises while it runs."""
+    def rollback(self, game, transaction, game_closed, make=None):
+        """Undo a transaction, also one that was stopped halfway, unless its files changed since; game_closed(game) raises while it runs.
+
+        make(txn): make the files again that a transaction does not keep, from the files that are back in place."""
         if not re.fullmatch(re.escape(self.prefix) + r'[0-9A-Za-z-]+', transaction or ''):
             raise ValueError('Not a transaction id of this list: ' + str(transaction))
         folder = game / self.folder / transaction
@@ -247,7 +256,7 @@ class Store:
             raise ValueError(f'Transaction {transaction} is still running')
         if not self._open(folder, journal):
             raise ValueError(f'Transaction {transaction} changed nothing; nothing to roll back')
-        drift, undo = [], []
+        drift, undo, again = [], [], False
         for row in journal['files']:
             path = game / row['path']
             if not PurePosixPath(row['path']).parts or '..' in PurePosixPath(row['path']).parts or not inside(path, game):
@@ -255,6 +264,9 @@ class Store:
             current = sha256(path) if path.is_file() else None
             if current == row['sha256_before']:
                 continue  # as it was: not reached, or already put back
+            if row.get('made') and row['existed'] and journal['state'] == 'committed':
+                again = True
+                continue
             if current != row['sha256_after'] and (journal['state'] == 'committed' or current != row.get('sha256_from')):
                 drift.append(row['path'])
             elif row['existed'] and not self._kept(folder / self.before / row['path'], row):
@@ -263,13 +275,17 @@ class Store:
                 undo.append(row)
         if drift:
             raise ValueError('Files changed after the transaction; rollback would discard those changes: ' + ', '.join(drift))
+        if again and make is None:
+            raise ValueError(f'Transaction {transaction} changed files that have to be made again, and this program cannot make them')
         game_closed(game)
         if journal['state'] == 'pending':
             for row in journal['files']:
                 _remove_staged(game / row['path'])
         with Transaction(self, game, 'rollback', journal['target'], rollback_of=transaction) as txn:
             for row in reversed(undo):
-                txn.change(row['path'], source=folder / self.before / row['path'] if row['existed'] else None)
+                txn.change(row['path'], source=folder / self.before / row['path'] if row['existed'] else None, made=row.get('made', False))
+            if again:
+                make(txn)
             _remove_dirs(game, journal['files'])
         journal['rolled_back_by'] = txn.id
         write_atomic(folder / self.journal, (json.dumps(journal, indent=2) + '\n').encode('utf-8'))

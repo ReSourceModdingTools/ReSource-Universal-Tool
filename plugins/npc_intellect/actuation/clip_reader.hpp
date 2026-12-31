@@ -27,6 +27,8 @@ std::string small_letters(std::string_view text);
 
 // The name a record gives itself. Compared with the name the game gives the clip it tells whether the layout fits.
 std::string clip_record_name(const ClipLayout& layout, const void* record);
+// The activity the clip answers, empty for one that is only played by its name.
+std::string clip_record_activity(const ClipLayout& layout, const void* record);
 bool clip_record_loops(const ClipLayout& layout, const void* record);
 // 1 pose without parameters: only then the movement does not depend on what he does at the moment.
 bool clip_record_is_plain(const ClipLayout& layout, const void* record);
@@ -35,6 +37,8 @@ int clip_record_layers(const ClipLayout& layout, const void* record);
 // The numbers of the bones whose name holds 1 of the parts, in any case of the letters.
 std::vector<int> bones_named(const ClipLayout& layout, const void* model, const std::vector<std::string>& parts);
 int bone_count(const ClipLayout& layout, const void* model);
+// In small letters.
+std::string bone_name(const ClipLayout& layout, const void* model, int number);
 
 // Fills everything the record itself holds. `out.seconds` is set before, the events are placed by it. `body` are the
 // bones that make a clip one of the body, `bones` how many the model has.

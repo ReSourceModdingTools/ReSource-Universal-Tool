@@ -147,7 +147,7 @@ def write(game, txn, value):
     from reaudition_stock_catalog import read_project
 
     for route, data in value['writes'].items():
-        txn.change(route, data)
+        txn.change(route, data, made=route.startswith(mod_banks.SHIP + '/'))
     if not value['build']:
         return
     ship, project = game / mod_banks.SHIP, game / mod_banks.PROJECT
@@ -160,7 +160,7 @@ def write(game, txn, value):
         report = shared_bank.merge([ship / (n + '.mbnk') for n in value['banks']], value['name'], slot, bank_hash,
                                    read_project(project)[1], made)
         for path in sorted(made.iterdir()):
-            txn.change(f'{mod_banks.SHIP}/{path.name}', source=path)
+            txn.change(f'{mod_banks.SHIP}/{path.name}', source=path, made=True)
         if data != project.read_bytes():
             txn.change(mod_banks.PROJECT, source=grown)
         row = {**value['row'], 'files': _hashes(made, value['name']), 'renamed': report['kept_under_new_name']}

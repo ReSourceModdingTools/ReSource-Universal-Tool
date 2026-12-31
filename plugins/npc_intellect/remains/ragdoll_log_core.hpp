@@ -27,6 +27,8 @@ struct Turn
 {
     float w = 1, x = 0, y = 0, z = 0;
 };
+// 4 numbers of the game as a turn. `w_at`: which of them is w, the other 3 are x, y and z in this order.
+Turn turn_of(const std::array<float, 4>& numbers, std::size_t w_at);
 Turn operator*(const Turn& a, const Turn& b);
 Turn inverse(const Turn& turn);
 Vec3 turned(const Turn& turn, const Vec3& point);

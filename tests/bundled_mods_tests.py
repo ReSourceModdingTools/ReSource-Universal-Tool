@@ -3,6 +3,7 @@
 from pathlib import Path
 import io
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -166,6 +167,31 @@ class Catalog(unittest.TestCase):
         self.assertEqual([p.name for p in (self.game / 'mods').iterdir()], ['mods.vdf'])
         self.assertEqual([m['installed'] for m in bundled.listing(self.game)['mods']], [False, False])
 
+    def test_a_rollback_takes_the_list_of_installed_mods_along(self):
+        def files():
+            return {ident: set(row['files']) for ident, row in bundled._receipt(self.game).items()}
+
+        self.add('BaseMod')
+        self.write(self.mods / 'basemod/payload/cfg/own.cfg', 'x')
+        first = bundled.install(self.game, ['basemod'])['installed'][0]['transaction']
+        self.assertEqual(files(), {'basemod': {'cfg/own.cfg'}})
+        self.write(self.mods / 'basemod/payload/cfg/new.cfg', 'y')
+        second = bundled.install(self.game, ['basemod'], update=True)['installed'][0]['transaction']
+        self.assertEqual(files(), {'basemod': {'cfg/own.cfg', 'cfg/new.cfg'}})
+        undo = redeploy.rollback(self.game, second)['transaction']
+        self.assertEqual(files(), {'basemod': {'cfg/own.cfg'}})
+        redeploy.rollback(self.game, undo)  # the update is back
+        self.assertEqual(files(), {'basemod': {'cfg/own.cfg', 'cfg/new.cfg'}})
+        gone = bundled.remove(self.game, 'basemod')['transaction']
+        self.assertEqual(files(), {})
+        redeploy.rollback(self.game, gone)
+        self.assertEqual(files(), {'basemod': {'cfg/own.cfg', 'cfg/new.cfg'}})
+        shutil.rmtree(self.game / redeploy.BACKUP_DIR / first)
+        bundled._record(self.game, 'basemod', {'files': {}}, second)
+        row = json.loads((self.game / redeploy.BACKUP_DIR / bundled.RECEIPT).read_text())['basemod']
+        self.assertEqual(files(), {'basemod': set()})
+        self.assertNotIn('before', row['before'].get('before') or {})
+
     def test_a_mod_the_game_would_leave_out_is_refused_before_its_recipe(self):
         self.add('Top1Mod', recipe='recipe.py', sources=['other'])
         self.write(self.mods / 'top1mod/recipe.py', 'def build(job):\n    raise SystemExit("ran")\n')
@@ -311,7 +337,7 @@ class PortRetries(unittest.TestCase):
     def port(self, bad, count=64, whole=False, modes=('map', 'omit')):
         port = bundled.tf2port.Port.__new__(bundled.tf2port.Port)
         port.profile, port.change, port.whole, port.runs = {'port': {'collision': list(modes)}}, None, whole, 0
-        port.checked = False
+        port.checked = port.outside = False
         port.source = mock.Mock(cockpits=lambda: set())
         port.tools = mock.Mock(porter=mock.Mock(return_value={'status': 'complete', 'rpak': 'merged.rpak'}))
         port.work, port.cache = Path('work'), Path('work/cache')

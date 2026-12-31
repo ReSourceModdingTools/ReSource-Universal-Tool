@@ -83,15 +83,16 @@ bool read_hit_rules(const Json& rows, std::vector<std::string>& out, Problems& p
         const std::string where = "hit_rules " + std::to_string(i);
         const Json& row = rows[i];
         std::string does;
-        if (!row.IsObject() || !text(row, "does", does) || (does != "head" && does != "gib" && does != "burn"))
+        if (!row.IsObject() || !text(row, "does", does) ||
+            (does != "head" && does != "gib" && does != "burn" && does != "death"))
         {
-            problems.push_back(where + ": \"does\" is not head, gib or burn");
+            problems.push_back(where + ": \"does\" is not head, gib, burn or death");
             good = false;
             continue;
         }
         report_unknown_keys(row,
-                            {"about", "does", "weapons", "except", "flags", "head", "titan", "living", "share", "within",
-                             "chance", "adds", "effect", "attach", "sound", "seconds"},
+                            {"about", "does", "weapons", "except", "classes", "flags", "head", "titan", "living", "share",
+                             "within", "chance", "adds", "removes", "effect", "attach", "sound", "seconds"},
                             where, problems);
         std::string lines;
         const auto add = [&lines](const char* name, const std::string& values) {
@@ -99,7 +100,7 @@ bool read_hit_rules(const Json& rows, std::vector<std::string>& out, Problems& p
                 lines += std::string(name) + ' ' + values + '\n';
         };
         add("does", does);
-        for (const char* const name : {"weapons", "except", "flags", "adds"})
+        for (const char* const name : {"weapons", "except", "classes", "flags", "adds", "removes"})
         {
             std::string words;
             for (const std::string& word : texts(row, name))
@@ -601,7 +602,7 @@ bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, P
                              {"format", "about", "leg_fallback", "leg_fallback_combat",
                               "salute_condition", "can_shoot_condition", "friend_in_way_condition", "grenade_schedule", "melee_schedule", "long_bursts", "aim_model",
                               "patrol_turns", "salute", "captain", "turn_schedule", "fighting_leg", "script_jobs",
-                              "disabled_clips", "hit_rules", "deadly_events", "body_event", "body_bones", "priorities",
+                              "disabled_clips", "hit_rules", "deadly_events", "body_event", "body_bones", "spare_actions", "priorities",
                               "corner", "ended_clips_fade", "alert_idle", "own_behavior", "mechanical_lacks",
                               "height_point", "upright"},
                              "actuation", problems);
@@ -703,6 +704,7 @@ bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, P
     read.deadly_events = texts(document, "deadly_events");
     text(document, "body_event", read.body_event);
     read.body_bones = texts(document, "body_bones");
+    read.spare_actions = texts(document, "spare_actions");
     const Json* const captain = member(document, "captain");
     if (!captain)
     {

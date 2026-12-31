@@ -5,6 +5,7 @@ fill_routes writes it then. Changes to the game's own scripts are kept as operat
 text is stored in RUT and they apply to the scripts the user has.
 """
 
+import itertools
 import json
 from pathlib import Path
 import re
@@ -96,11 +97,45 @@ def port(job, folder, pack, models=(), change=None, source=None, looks=(), parti
             manifests = step(manifests)
         return manifests
 
-    routes = tf2port.port_models(names, folder, pack, game=job.game, source_root=root, work=Path(job.work) / 'port', change=changed if steps else None,
-                                 tools=tools, source=source, drawn=effects and effects.paks, report=job.report)
-    fill_routes(folder, routes)
+    given = [p for p in Path(folder).rglob('*') if p.is_file()]
+    there = tf2port.Installed(tools, job.game, job.addition) if job.addition else None
+    routes = tf2port.port_models(names, folder, job.own_name(pack), game=job.game, source_root=root, work=Path(job.work) / 'port', change=changed if steps else None,
+                                 tools=tools, source=source, drawn=effects and effects.paks, addition=there, report=job.report)
+    if there:
+        if not routes:
+            raise ValueError('Every model of this mod is installed already')
+        only_new(job, folder, given, routes)
+    fill_routes(folder, {**(there.routes if there else {}), **routes})
     precache_types(job.game, folder)
     return routes
+
+
+def only_new(job, folder, given, routes):
+    """Make a mod folder one that only adds to what is installed: its own id, and of the files it was given only the NPC types
+    that name a model in routes, each under a name no type has yet."""
+    folder, new = Path(folder), {}
+    have = {p.stem.casefold() for place in ai_data.data_folders(job.game, SETTINGS['folder']) for p in place.glob('*' + SETTINGS['suffix'])}
+    types = {p for place in ai_data.data_folders(folder / 'overrides', SETTINGS['folder']) for p in place.glob('*' + SETTINGS['suffix'])}
+    for path in given:
+        if path.relative_to(folder).as_posix() == 'mod.vdf':
+            continue
+        text = path.read_bytes().decode('utf-8') if path in types and path.name != SETTINGS['index'] else ''
+        path.unlink()
+        if routes.keys() & set(MARK.findall(text)):
+            name = next(n for i in itertools.count(2) if (n := f'{path.stem}_{i}').casefold() not in have)
+            have.add(name.casefold())
+            new[path.with_name(name + path.suffix)] = re.sub(rf'(?mi)^(\s*"?){re.escape(path.stem)}(?="?\s*(?:\{{|$))', rf'\g<1>{name}', text)
+    for path, text in new.items():
+        path.write_bytes(text.encode('utf-8'))
+    settings, bom = kv.read_config(folder / 'mod.vdf')
+    for key, change in (('id', lambda old: job.addition), ('name', lambda old: old + ', more variants')):
+        settings, count = re.subn(rf'(?mi)^(\s*"?{key}"?\s+")([^"]*)"', lambda m: f'{m[1]}{change(m[2])}"', settings)
+        if count != 1:
+            raise ValueError(f'mod.vdf has {count} rows named {key}')
+    kv.write_config(folder / 'mod.vdf', settings, bom)
+    if new:
+        add_types(job.game, folder)
+    job.report(f'{len(routes)} new models, {len(new)} NPC types: ' + ', '.join(sorted(p.stem for p in new)))
 
 
 def drawn_models(root):
@@ -199,6 +234,8 @@ def sounds(job, folder, name, needs=(), stock=(), root=None):
 
     root = root or next(iter(_only(job.sources).values()))
     folder = Path(folder)
+    if job.addition:  # the installed mod has its bank
+        needs, name = [*needs, name + '_audio'], job.own_name(name)
     report = mod_banks.add_bank(job.game, folder, job.output, Path(job.work) / 'sounds', name, sources=[root], needs=needs,
                                 packages=sorted((folder / 'paks/Win64').glob('*.rpak')),
                                 scripts=[folder, *(ai_data.required([job.game], 'scripts/vscripts', s) for s in stock)])
@@ -373,15 +410,37 @@ def set_values(game, folder, name, edits):
     kv.write_config(_settings_file(out, name), text, bom)
 
 
+def _others_have(game, folder, names):
+    """Which of these models a mod other than the one in folder brings under the same name. NPC types that name one keep it."""
+    import rut_paths
+
+    rut_paths.bootstrap()
+    import universal_tf2port as tf2port
+
+    guids = {tf2port.name_guid(name): name for name in names}
+    return {guids[g] for g in guids.keys() & tf2port.installed_guids(tf2port.Tools(), game, without=[Path(folder).name])[0]} if guids else set()
+
+
 def edit_types(game, folder, edits_file):
-    """Set values of the game's own NPC types: {"npc_x.txt": edits for set_values}."""
+    """Set values of the game's own NPC types: {"npc_x.txt": edits for set_values}.
+    A marked model does not replace one that another installed mod gives the type."""
+    out = Path(folder) / 'overrides'
     for name, edits in json.loads(Path(edits_file).read_text(encoding='utf-8')).items():
-        set_values(game, folder, name, edits)
+        marked = {e['key'].casefold() for e in edits if MARK.fullmatch(e['value'])}
+        block = ai_data.settings_block(kv.read_config(ai_data.required([out, game], SETTINGS['folder'], name))[0]).children if marked else ()
+        now = {n.key.value.casefold(): n.value.value for n in block if n.key.value.casefold() in marked}
+        kept = _others_have(game, folder, set(now.values()))
+        set_values(game, folder, name, [e for e in edits if now.get(e['key'].casefold()) not in kept])
 
 
 def route_settings(game, folder, routes):
-    """Point the user's NPC types at the ported models. Season 3 names source models it does not have."""
+    """Point the user's NPC types at the ported models. Season 3 names source models it does not have.
+    A model that another installed mod brings under that name stays with the types that name it."""
     rows = {re.sub(r'\.mdl$', '.rmdl', name): route for name, route in routes.items()}
+    for name in _others_have(game, folder, rows):
+        del rows[name]
+    if not rows:
+        return []
     find = re.compile('(?<![^"\\s])(' + '|'.join(map(re.escape, sorted(rows))) + ')(?![^"\\s])', re.I)
     done = []
     for source in ai_data.data_folders(game, SETTINGS['folder']):

@@ -301,7 +301,7 @@ struct ActuationSettings
     ScriptJobs jobs;
     // A soldier can only be disabled while his model has 1 of these to lie there with.
     std::vector<std::string> disabled_clips;
-    // Hits that tear apart or burn. The scripts judge them, each row is written as lines "name value value ...".
+    // Hits that tear apart or burn, and how a death is shown. The scripts judge them, each row is written as lines "name value value ...".
     std::vector<std::string> hit_rules;
     // Events of a clip that kill who plays it, by their name or their options.
     std::vector<std::string> deadly_events;
@@ -309,6 +309,8 @@ struct ActuationSettings
     std::string body_event;
     // Parts of bone names. A clip that gives all these bones no weight leaves the body alone.
     std::vector<std::string> body_bones;
+    // How the names of the activities begin that an NPC's body can do without.
+    std::vector<std::string> spare_actions;
     CaptainRule captain;
     double leg_retry_s = 0;  // no movement for this long after the order: the fallback schedule is tried
     double leg_give_up_s = 0;

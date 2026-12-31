@@ -1,13 +1,14 @@
 // ReSource Universal Tool: NPC Intellect. Hits that do more than take health: a head that bursts, a body that is torn
-// apart, clothes that burn. Which hits do it is said by "hit_rules" in platform/npc_intellect/actuation.json.
+// apart, clothes that burn. And how the game shows a death. Which hits do it is said by "hit_rules" in platform/npc_intellect/actuation.json.
 global function NpcIntellect_HitRule
 global function NpcIntellect_ApplyHitRules
 
 struct HitRule
 {
-    string does            // "head", "gib" or "burn"
+    string does            // "head", "gib", "burn" or "death"
     array<string> weapons  // parts of the names of the weapon or the damage source, empty: any
     array<string> except   // the same: never these
+    array<string> classes  // the "weaponSubClass" of the weapon, empty: any
     int flags              // he needs 1 of these damage flags, 0: any
     bool head              // only a hit on the head
     bool titan             // only from a Titan
@@ -16,6 +17,7 @@ struct HitRule
     float within           // greatest distance to the attacker, 0: any
     float chance = 1.0
     int adds               // damage flags the hit gets, for the game's own way to show the death
+    int removes            // and those it loses
     asset effect           // played on him as well
     string attach          // at this attachment
     string sound
@@ -54,6 +56,12 @@ bool function NpcIntellect_HitRule( string row, int index )
                 break
             case "flags":
                 rule.flags = DamageFlags( words )
+                break
+            case "classes":
+                rule.classes = words
+                break
+            case "removes":
+                rule.removes = DamageFlags( words )
                 break
             case "adds":
                 rule.adds = DamageFlags( words )
@@ -127,14 +135,39 @@ bool function NpcIntellect_ApplyHitRules( entity npc, var damageInfo )
             continue
         }
 
+        if ( rule.does == "death" )
+        {
+            ChangeFlags( damageInfo, rule )
+            continue
+        }
+
         ShowHit( npc, rule )
-        DamageInfo_AddCustomDamageType( damageInfo, rule.adds )
+        ChangeFlags( damageInfo, rule )
         DamageInfo_SetDamage( damageInfo, max( DamageInfo_GetDamage( damageInfo ),
             float( npc.GetHealth() + npc.GetShieldHealth() ) ) )
         DamageInfo_SetForceKill( damageInfo, true )
         return true
     }
     return false
+}
+
+// The game's script chooses the death by these flags, after this.
+void function ChangeFlags( var damageInfo, HitRule rule )
+{
+    if ( rule.removes != 0 )
+        DamageInfo_RemoveCustomDamageType( damageInfo, rule.removes )
+    if ( rule.adds != 0 )
+        DamageInfo_AddCustomDamageType( damageInfo, rule.adds )
+}
+
+// The class its weapon file gives the weapon of this hit, "" when it has none.
+string function HitClass( var damageInfo )
+{
+    string ornull weapon = GetWeaponClassNameFromDamageInfo( damageInfo )
+    if ( weapon == null )
+        return ""
+    var text = GetWeaponInfoFileKeyField_Global( expect string( weapon ), "weaponSubClass" )
+    return text == null ? "" : string( text )
 }
 
 // The weapon and the damage source, for some hits only 1 of them is known.
@@ -160,6 +193,8 @@ bool function RuleTakes( HitRule rule, entity npc, var damageInfo, string name )
         return false
     if ( rule.flags != 0 && ( DamageInfo_GetCustomDamageType( damageInfo ) & rule.flags ) == 0 )
         return false
+    if ( rule.classes.len() > 0 && !rule.classes.contains( HitClass( damageInfo ) ) )
+        return false
     if ( rule.head && DamageInfo_GetHitGroup( damageInfo ) != HITGROUP_HEAD )
         return false
 
@@ -171,7 +206,10 @@ bool function RuleTakes( HitRule rule, entity npc, var damageInfo, string name )
         return false
 
     float damage = DamageInfo_GetDamage( damageInfo )
-    if ( damage < float( npc.GetHealth() ) && damage < rule.share * float( npc.GetMaxHealth() ) )
+    bool deadly = damage >= float( npc.GetHealth() )
+    if ( rule.does == "death" )
+        return deadly
+    if ( !deadly && damage < rule.share * float( npc.GetMaxHealth() ) )
         return false
     return rule.chance >= 1.0 || RandomFloat( 1.0 ) < rule.chance
 }

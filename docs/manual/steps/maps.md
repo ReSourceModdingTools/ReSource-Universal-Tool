@@ -130,12 +130,12 @@ Place, size and cut solid blocks.
 
 1. **The Place panel.** Place holds everything you can add to a map. The column of buttons lists the categories. Click a category to see what it offers.
 2. **Open Geometry.** Click Add shape (Geometry). Geometry holds brushes. A brush is a solid block, and floors, walls and ramps are all built from brushes.
-3. **Pick Box brush.** Click Box brush. After you click it, an outline of the block follows the cursor in the view.
+3. **Pick Box.** Click Box. Every shape has a picture. After you click one, an outline of the block follows the cursor in the view.
 4. **Place it in the map.** Click a free spot on the floor. An orange outline means the block fits, and red means something is in the way. Click to place the block at the size shown. To set the size yourself, drag to draw its floor area, then move the cursor to set the height and click.
 5. **While you place.** Press R to turn the outline. Hold Shift while you click to keep placing blocks, and press Esc to stop. The block you placed stays selected, so you can change it right away.
 6. **Type an exact size.** Change Width, Depth or Height of the selected block. The Object tab in Properties shows the selected block. Width, Depth and Height are its size in units. Exact sizes help blocks line up without gaps.
 7. **Drag a side.** Drag a handle on the block. A selected block also has handles on its sides. Drag a handle to pull that side out or push it in. The opposite side stays where it is. Each drag is 1 undo step.
-8. **Other shapes.** Click Cylinder, then click in the view. Cylinder, Wedge, Arch, Stairs, Spike, Curved wall and Cone are placed the same way. Use a wedge as a ramp and an arch as a round doorway.
+8. **Other shapes.** Click Cylinder, then click in the view. Every other shape is placed the same way. Use a wedge as a ramp and an arch as a round doorway. While a shape follows the cursor, Properties shows its settings.
 9. **Cut a brush.** Click Clip. Clip cuts the selected brush along a line. With the tool active, click 2 points across the brush. A 3rd point tilts the cut. You can keep the front, the back or both halves.
 
 ## Faces and materials

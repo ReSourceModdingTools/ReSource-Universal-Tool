@@ -45,50 +45,44 @@ bool tiles(const Group &g, const std::string &filter, std::string &armed, bool t
     if (shown.empty())
         return false;
     std::stable_partition(shown.begin(), shown.end(), [&](const Entry *e) { return enabled(e->classname); });
-    ImGui::PushID(g.spec->label);
     bool picked = false;
-    const bool open = panel_ui::group(g.spec->label);
-    tk::tip(g.spec->about);
-    if (open)
-    {
-        const float edge = tk::tile_edge();
-        const int columns = tk::tile_columns(edge);
-        int column = 0;
-        for (const auto *e : shown)
-        {
-            if (column++ % columns)
-                ImGui::SameLine();
-            ImGui::PushID(e->classname.data(), e->classname.data() + e->classname.size());
-            ID3D11ShaderResourceView *preview = nullptr;
-            const auto placed = tools().models.find(std::string(e->classname));
-            const std::string &model = placed != tools().models.end() ? placed->second : class_model(e->classname);
-            const auto shown = model.empty() ? nullptr : tk::model_for_preview(model, rsr::map::npc_asset_package);
-            if (shown)
-                preview = tk::model_thumbnail(device, shown, tk::tile_image_edge(edge));
-            // No image and a reason (the model or the game data is unreadable): the tile shows the failure.
-            std::string note;
-            const auto why = preview ? std::string{} : model_missing(model, note);
-            const bool on = enabled(e->classname);
-            ImGui::BeginDisabled(!on);
-            if (tk::image_tile("tile", ImTextureRef(reinterpret_cast<ImTextureID>(preview)), preview != nullptr,
-                               e->caption.c_str(), armed == e->classname, edge, e->icon, e->slash,
-                               tk::tile_caption_lines, !why.empty(), [&](float big) {
-                                   return ImTextureRef(
-                                       reinterpret_cast<ImTextureID>(tk::model_thumbnail(device, shown, big)));
-                               }))
-            {
-                armed = toggle && armed == e->classname ? std::string{} : std::string(e->classname);
-                picked = true;
-            }
-            ImGui::EndDisabled();
-            if (!why.empty() || !note.empty())
-                tk::tip((e->about + "\n" + (why.empty() ? note : why)).c_str());
-            else
-                tk::tip(e->about.c_str());
-            ImGui::PopID();
-        }
-    }
-    ImGui::PopID();
+    if (kit::section_header((g.title + (filter.empty() ? "" : "##found")).c_str(), int(shown.size()), true))
+        place_ui::grid(
+            g.title.c_str(), 2, shown.size(),
+            [&](std::size_t i) {
+                static std::string line;
+                line = shown[i]->about.substr(0, shown[i]->about.find('\n'));
+                return place_ui::GridCell{shown[i]->caption.c_str(), line.c_str()};
+            },
+            [&](std::size_t i) { return armed == shown[i]->classname; },
+            [&](std::size_t i, ImVec2 lo, ImVec2 hi) {
+                const auto cls = shown[i]->classname;
+                const bool on = enabled(cls);
+                // A class of this map shows the model it was placed with.
+                const auto placed = tools().models.find(std::string(cls));
+                if (placed == tools().models.end() ||
+                    !place_ui::model_picture(device, placed->second, lo, hi, 0, false))
+                    place_ui::class_picture(device, cls, lo, hi);
+                if (!on)
+                    ImGui::GetWindowDrawList()->AddRectFilled(lo, hi, kit::with_alpha(kit::tok().raised, .6f));
+            },
+            [&](std::size_t i, bool clicked) {
+                const auto &e = *shown[i];
+                const bool on = enabled(e.classname);
+                if (clicked && on)
+                {
+                    armed = toggle && armed == e.classname ? std::string{} : std::string(e.classname);
+                    picked = true;
+                }
+                if (!ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+                    return;
+                const auto placed = tools().models.find(std::string(e.classname));
+                std::string note;
+                const auto why =
+                    model_missing(placed != tools().models.end() ? placed->second : class_model(e.classname), note);
+                const auto &more = !on ? std::string("It cannot be drawn as a box here") : why.empty() ? note : why;
+                ImGui::SetTooltip("%s%s%s", e.about.c_str(), more.empty() ? "" : "\n", more.c_str());
+            });
     return picked;
 }
 // Engine keys of the selected entity, edited as text (Advanced only).
@@ -490,7 +484,8 @@ inline void npc_panel(State &s, ID3D11Device *device, bool can_edit)
     for (const auto &g : npc_tiles())
         if (tiles(g, t.npc_search, t.npc_armed, true, device, [](std::string_view) { return true; }))
         {
-            t.npc_graph = g.spec->ai_graph;
+            if (const auto *e = find_entry(npc_tiles(), t.npc_armed))
+                t.npc_graph = e->ai_graph;
             t.pick = Pick::None;
         }
     ImGui::EndDisabled();

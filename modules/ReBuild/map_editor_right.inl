@@ -2135,7 +2135,7 @@ void authoring_panel(State &s, ID3D11Device *device, bool embedded = false)
     }
     if (s.authoring_page == 4)
     {
-        auto action = draw_map_audio_panel(s.editor, s.audio_panel, s.camera.eye, can_edit);
+        auto action = draw_map_audio_panel(s.editor, s.audio_panel, s.camera.eye, can_edit, place_ui::sound_kinds);
         // A picked point class places through the shared hologram (R turns, Shift keeps placing); volume classes
         // keep their drag-a-box tool in audio_viewport, since the drag defines their size.
         auto &a = s.audio_panel;
@@ -3611,7 +3611,7 @@ bool class_row(State &s, const std::vector<const Entity *> &picked)
         };
         if (list.grouped)
             draw_entity_class_groups(
-                list.groups, !list.filter.empty(), only,
+                list.groups, !list.filter.empty(),
                 [&](const EntityClassRow &row) { return visible(row.classname); },
                 [&](const EntityClassRow &row) {
                     if (ImGui::Selectable(row.label.c_str(), row.classname == only))

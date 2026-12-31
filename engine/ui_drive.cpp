@@ -64,6 +64,9 @@ struct Pane
     ImVec2 scroll, scroll_max;
     bool popup = false, child = false, takes_mouse = true;
     bool waits = false; // an open menu or box takes the mouse first
+    bool pans = false;  // it scrolls sideways, so what lies past its edge can be reached
+    ImRect splitter;    // of a docked window: the strip that sets its width
+    int widens = 0;     // the way to drag that strip for more width, 0 without one
 };
 struct Screen
 {
@@ -417,6 +420,16 @@ Screen look_now()
         p.child = w->Flags & ImGuiWindowFlags_ChildWindow;
         p.takes_mouse = !(w->Flags & ImGuiWindowFlags_NoMouseInputs);
         p.waits = !ImGui::IsWindowContentHoverable(w);
+        p.pans = w->Flags & (ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_AlwaysHorizontalScrollbar);
+        const auto *node = w->DockNode;
+        while (node && node->ParentNode && node->ParentNode->SplitAxis != ImGuiAxis_X)
+            node = node->ParentNode;
+        if (const auto *split = node ? node->ParentNode : nullptr)
+        {
+            const auto *left = split->ChildNodes[0], *right = split->ChildNodes[1];
+            p.splitter = {left->Pos.x + left->Size.x, node->Pos.y, right->Pos.x, node->Pos.y + node->Size.y};
+            p.widens = node == left ? 1 : -1;
+        }
         s.panes.push_back(std::move(p));
     }
     for (auto &i : s.items)
@@ -1234,6 +1247,22 @@ void screen_json(Value &out, const Screen &s, Json &d, bool widgets)
         put(out, "widgets", std::move(list), d);
     }
 }
+// The widgets in the window of a widget, and in the windows inside it, that go past its left or right edge.
+std::vector<Item> past_edge(const Item &around, const Screen &s)
+{
+    std::vector<Item> out;
+    for (const auto &i : s.items)
+    {
+        if (!i.id || i.is_window || i.is_scrollbar)
+            continue;
+        const auto *own = s.pane(i.window), *p = own;
+        while (p && p->id != around.window)
+            p = s.pane(p->parent);
+        if (p && !own->pans && (i.rect.Min.x < own->inner.Min.x - 1.5f || i.rect.Max.x > own->inner.Max.x + 1.5f))
+            out.push_back(i);
+    }
+    return out;
+}
 bool on_screen(const Screen &s, const std::string &wanted)
 {
     for (const auto &t : s.texts)
@@ -1391,6 +1420,15 @@ std::string unmet(const Value &c, const Screen &s, Json &json)
         const bool fits = (!member(v, "is") || double(n) == number_at(v, "is", 0)) &&
                           double(n) >= number_at(v, "at_least", 0) && double(n) <= number_at(v, "at_most", double(n));
         return fits ? std::string() : std::to_string(n) + " widgets fit " + spec_name(*of);
+    });
+    test("inside", [&](const Value &v) {
+        const auto around = find(v);
+        if (!around)
+            return "no widget on the screen is called " + spec_name(v);
+        std::string cut;
+        for (const auto &i : past_edge(*around, s))
+            cut += (cut.empty() ? "" : "\n") + brief(i, s) + " goes past the edge of its window";
+        return cut;
     });
     test("module", [&](const Value &v) {
         const std::string now = s.module < 0 ? "" : universal_module_key(s.module);
@@ -1700,6 +1738,45 @@ void drag_step(const Value &v)
     release(end, b);
     frames(2);
 }
+// Drags the edge of a docked window until the window is that wide.
+void widen_step(const Value &v)
+{
+    const auto *of = member(v, "panel");
+    const float wanted = float(number_at(v, "to", 0));
+    if (!of || wanted <= 0)
+        throw Fail("\"widen\" needs \"panel\" and \"to\", the width");
+    const auto pane_now = [&] {
+        const auto s = look();
+        const auto i = single_match(*of, s, true);
+        const auto *p = i ? s.pane(i->window) : nullptr;
+        while (p && !p->widens)
+            p = s.pane(p->parent);
+        if (!p)
+            throw Fail(spec_name(*of) + (i ? " is in no docked window with an edge to drag" : " is not on the screen"));
+        return *p;
+    };
+    const auto before = pane_now();
+    const float now = before.rect.GetWidth();
+    if (std::abs(now - wanted) < 2)
+        return;
+    const ImVec2 from = before.splitter.GetCenter(), to{from.x + (wanted - now) * float(before.widens), from.y};
+    const auto b = button_named("");
+    move_to(from);
+    frames(4); // the edge takes the mouse after a moment
+    press(from, b);
+    frames(2);
+    for (int i = 1; i <= 8; ++i)
+    {
+        move_to(from + (to - from) * (float(i) / 8));
+        if (!frames(1))
+            break;
+    }
+    frames(2);
+    release(to, b);
+    frames(3);
+    if (const float after = pane_now().rect.GetWidth(); std::abs(after - wanted) > 4)
+        throw Fail(spec_name(*of) + " stayed " + std::to_string(int(after)) + " wide");
+}
 void wheel_step(const Value &v)
 {
     const auto *on = member(v, "on");
@@ -1796,6 +1873,8 @@ void do_step(const Value &step, Json &json)
         std::this_thread::sleep_for(std::chrono::milliseconds(int(number_at(step, "for", .8) * 1000)));
         frames(2);
     }
+    else if (const auto *widen = has("widen"))
+        widen_step(*widen);
     else if (const auto *drag = has("drag"))
     {
         held(true);

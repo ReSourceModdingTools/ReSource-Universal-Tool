@@ -1,68 +1,38 @@
 // Inside the map editor's namespace. Use the existing Place and Details panes.
-// Picking a class (or typing one and pressing Enter) arms the cursor hologram at once: click places, Shift keeps
-// placing, Esc cancels. Script and logic classes carry no model, so the picker lists them by name.
-void place_script_entity(State &s)
+// A class by its typed name, for one the tiles do not show. Enter puts it on the cursor: a click places it, Shift keeps
+// placing, Esc cancels.
+void place_class_by_name(State &s)
 {
-    if (!ImGui::CollapsingHeader("Script and logic entities"))
-        return;
-    auto valid = [](const std::string &name) {
-        const auto *cls = rb_find_entity_s3(name);
-        return !name.empty() && entity_io::script_class(cls ? cls->classname : std::string_view(name)) &&
-               name.size() <= 255 && name.back() != '_' &&
-               name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZ") ==
-                   name.npos;
-    };
-    auto arm = [&s](const std::string &name) {
+    const auto &name = s.io_class;
+    const auto *cls = rb_find_entity_s3(name);
+    const bool valid = !name.empty() && name.size() <= 255 && name.back() != '_' &&
+                       name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZ") ==
+                           name.npos &&
+                       entity_io::script_class(cls ? cls->classname : std::string_view(name));
+    rsr::ui::section_title("Place a class by its name");
+    const float button = ImGui::CalcTextSize("Place").x + ImGui::GetStyle().FramePadding.x * 2;
+    ImGui::SetNextItemWidth(
+        std::max(1.f, ImGui::GetContentRegionAvail().x - button - ImGui::GetStyle().ItemSpacing.x));
+    const bool entered = ImGui::InputTextWithHint("##io-class", "For example script_ref", &s.io_class,
+                                                  ImGuiInputTextFlags_EnterReturnsTrue);
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!valid);
+    if ((ImGui::Button("Place##io-class") || entered) && valid)
+    {
         Entity e;
         e.set_property("classname", name);
         arm_entity_placement(s, std::move(e));
-    };
-    ImGui::SetNextItemWidth(-1);
-    if (ImGui::InputTextWithHint("##io-class", "Type a class name, Enter places", &s.io_class,
-                                 ImGuiInputTextFlags_EnterReturnsTrue) &&
-        valid(s.io_class))
-        arm(s.io_class);
-    ImGui::SetNextItemWidth(-1);
-    if (ImGui::BeginCombo("##io-factory", "Pick a class", ImGuiComboFlags_HeightLarge))
-    {
-        static std::string filter;
-        if (ImGui::IsWindowAppearing())
-            filter.clear();
-        ImGui::SetNextItemWidth(-1);
-        ImGui::InputTextWithHint("##filter", "Search classes", &filter);
-        std::vector<std::string_view> names;
-        for (const auto &cls : rb_entity_schema_s3())
-            if (entity_io::script_class(cls.classname))
-                names.push_back(cls.classname);
-        draw_entity_class_groups(
-            group_entity_classes(names), !filter.empty(), s.io_class,
-            [&](const EntityClassRow &row) {
-                return filter.empty() || contains_text(row.label, filter) ||
-                       contains_text(std::string(row.classname), filter);
-            },
-            [&](const EntityClassRow &row) {
-                const std::string name(row.classname);
-                if (ImGui::Selectable(row.label.c_str(), s.io_class == row.classname))
-                {
-                    s.io_class = name;
-                    arm(name);
-                }
-                ImGui::SetItemTooltip("%.*s", int(row.classname.size()), row.classname.data());
-                place_drag_source(s, name.c_str(), [&] {
-                    s.io_class = name;
-                    arm(name);
-                });
-            });
-        ImGui::EndCombo();
     }
-    const auto &name = s.io_class;
-    if (const auto *cls = rb_find_entity_s3(name))
+    ImGui::EndDisabled();
+    ImGui::PushTextWrapPos(0);
+    if (cls)
     {
         if (const auto about = rb_entity_description_s3(cls->classname); !about.empty())
-            ImGui::TextWrapped("%s", std::string(about).c_str());
+            ImGui::TextUnformatted(about.data(), about.data() + about.size());
     }
     else if (!name.empty())
-        ImGui::TextDisabled("Not a known class");
+        ImGui::TextDisabled("The game has no class with this name. A script of yours can still use it");
+    ImGui::PopTextWrapPos();
 }
 
 #include "map_entity_io_choices.inl"

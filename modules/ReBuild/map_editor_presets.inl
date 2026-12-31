@@ -442,6 +442,18 @@ bool generate(Panel &p, const std::string &material, const Assets *assets /* = n
         for (int i = 0; i < o.steps; ++i)
             box(w * i / o.steps, 0, 0, w * (i + 1) / o.steps, d, h * (i + 1) / o.steps);
     }
+    else if (o.kind == Wedge)
+    {
+        // A box whose top and low end give way to 1 slope, low at -x.
+        box(0, 0, 0, w, d, h);
+        auto &wedge = g.brushes.back();
+        wedge.faces.pop_back();
+        wedge.faces.erase(wedge.faces.begin());
+        Face ramp;
+        ramp.material = material;
+        ramp.points = {Vec3{w / 2, d / 2, h}, Vec3{w / 2, -d / 2, h}, Vec3{-w / 2, -d / 2, 0}};
+        wedge.faces.push_back(std::move(ramp));
+    }
     else if (o.kind == Room)
     {
         if (w <= 2 * t + 96 || d <= 2 * t || h <= 2 * t + 96)

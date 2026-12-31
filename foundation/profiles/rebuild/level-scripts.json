@@ -1,0 +1,9 @@
+{
+  "schema": "resource-level-scripts-v1",
+  "meaning": "What each level script of a map is for, by the realm it runs in. icon is the ui::Icon on its tile.",
+  "scripts": [
+    {"realm": "SERVER", "icon": "Jobs", "about": "Runs on the server. Rules, spawns, doors, damage"},
+    {"realm": "CLIENT", "icon": "Person", "about": "Runs on each player's PC. Screen text, sounds, effects"},
+    {"realm": "SERVER || CLIENT", "icon": "Layers", "about": "Runs on both. Names and numbers that both sides use"}
+  ]
+}

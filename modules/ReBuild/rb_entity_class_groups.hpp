@@ -1,31 +1,38 @@
 #pragma once
 
-// Categories for lists of entity classes, derived from the classnames themselves: the first word is the
-// category and the second a sub-category ("info_spawnpoint_flag" is under Info, then Spawnpoint).
+// Groups for lists of entity classes: what the things do, from foundation/profiles/rebuild/entity-purposes.json.
 
 #include "imgui.h"
 #include "engine/ui_kit.hpp"
+#include "foundation/rb_profile.hpp"
 
 #include <cctype>
-#include <map>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace rsr::map
 {
 
+// What pictures a class without a model of its own.
+struct EntityClassIcon
+{
+    ui::Icon icon = ui::Icon::Cube;
+    bool slash = false;  // crossed out: the class forbids it
+    bool volume = false; // the class fills an area, so it is drawn in a box
+};
 struct EntityClassRow
 {
     std::string_view classname;
-    std::string label; // readable name without the words its headers already say
+    std::string label; // the class name in words
+    EntityClassIcon icon;
 };
 
 struct EntityClassGroup
 {
     std::string title;
     std::vector<EntityClassRow> rows;
-    std::vector<EntityClassGroup> groups;
 };
 
 inline std::string entity_class_words(std::string_view text)
@@ -39,88 +46,108 @@ inline std::string entity_class_words(std::string_view text)
     return out;
 }
 
-// names must outlive the result. A word shared by fewer than 2 classes makes no category.
+struct EntityPurposes
+{
+    struct Group
+    {
+        std::string title;
+        std::vector<std::pair<std::string, EntityClassIcon>> classes;
+    };
+    std::vector<Group> groups;
+    std::string rest;
+    std::unordered_map<std::string, std::pair<std::size_t, std::size_t>> at; // lower case class: group, place in it
+};
+inline std::string entity_class_lower(std::string_view name)
+{
+    std::string out(name);
+    for (auto &c : out)
+        c = char(std::tolower(static_cast<unsigned char>(c)));
+    return out;
+}
+inline const EntityPurposes &entity_purposes()
+{
+    static const EntityPurposes purposes = [] {
+        EntityPurposes p;
+        const auto *doc = rb_profile_json("rebuild/entity-purposes.json");
+        if (!doc || !doc->IsObject())
+            return p;
+        p.rest = rb_profile::text(*doc, "rest");
+        if (const auto *list = rb_profile::member(doc, "groups"); list && list->IsArray())
+            for (const auto &row : list->GetArray())
+            {
+                EntityPurposes::Group g;
+                g.title = rb_profile::text(row, "title");
+                const bool volume = rb_profile::text(row, "picture") == "volume";
+                if (const auto *classes = rb_profile::member(&row, "classes"); classes && classes->IsObject())
+                    for (auto kv = classes->MemberBegin(); kv != classes->MemberEnd(); ++kv)
+                    {
+                        p.at.try_emplace(entity_class_lower(kv->name.GetString()), p.groups.size(), g.classes.size());
+                        auto icon = rb_profile::text(kv->value);
+                        const bool slash = icon.starts_with("no ");
+                        if (slash)
+                            icon.remove_prefix(3);
+                        g.classes.push_back({kv->name.GetString(), {ui::icon_named(icon), slash, volume}});
+                    }
+                p.groups.push_back(std::move(g));
+            }
+        return p;
+    }();
+    return purposes;
+}
+inline EntityClassIcon entity_class_icon(std::string_view classname)
+{
+    const auto &p = entity_purposes();
+    const auto found = p.at.find(entity_class_lower(classname));
+    return found == p.at.end() ? EntityClassIcon{}
+                               : p.groups[found->second.first].classes[found->second.second].second;
+}
+
+// names must outlive the result. Classes the data does not name come last.
 inline std::vector<EntityClassGroup> group_entity_classes(const std::vector<std::string_view> &names)
 {
-    auto word = [](std::string_view name, std::size_t at) {
-        if (at > name.size())
-            return std::string();
-        std::string out(name.substr(at, name.find('_', at) - at));
-        for (auto &c : out)
-            c = char(std::tolower(static_cast<unsigned char>(c)));
-        return out;
-    };
-    std::map<std::string, std::vector<std::string_view>> families;
+    const auto &p = entity_purposes();
+    std::unordered_map<std::string, std::string_view> asked;
+    EntityClassGroup rest{p.rest, {}};
     for (auto name : names)
-        families[word(name, 0)].push_back(name);
-
-    std::vector<EntityClassGroup> out;
-    EntityClassGroup other{"Other", {}, {}};
-    for (const auto &[family, members] : families)
     {
-        if (family.empty() || members.size() < 2)
-        {
-            for (auto name : members)
-                other.rows.push_back({name, entity_class_words(name)});
-            continue;
-        }
-        const std::size_t second = family.size() + 1;
-        std::map<std::string, std::vector<std::string_view>> subs;
-        for (auto name : members)
-            subs[word(name, second)].push_back(name);
-        EntityClassGroup group{entity_class_words(family), {}, {}};
-        for (const auto &[sub, list] : subs)
-        {
-            // A sub-category holding the whole category would only repeat it.
-            const bool fold = !sub.empty() && list.size() > 1 && list.size() < members.size();
-            const std::size_t cut = fold ? second + sub.size() + 1 : second;
-            EntityClassGroup child{entity_class_words(sub), {}, {}};
-            for (auto name : list)
-            {
-                const auto rest = name.size() > cut ? name.substr(cut) : name;
-                (fold ? child : group).rows.push_back({name, entity_class_words(rest)});
-            }
-            if (fold)
-                group.groups.push_back(std::move(child));
-        }
-        out.push_back(std::move(group));
+        const auto key = entity_class_lower(name);
+        if (p.at.contains(key))
+            asked.try_emplace(key, name);
+        else
+            rest.rows.push_back({name, entity_class_words(name), {}});
     }
-    if (!other.rows.empty())
-        out.push_back(std::move(other));
+    std::vector<EntityClassGroup> out;
+    for (const auto &g : p.groups)
+    {
+        EntityClassGroup group{g.title, {}};
+        for (const auto &[name, icon] : g.classes)
+            if (const auto found = asked.find(entity_class_lower(name)); found != asked.end())
+                group.rows.push_back({found->second, entity_class_words(found->second), icon});
+        if (!group.rows.empty())
+            out.push_back(std::move(group));
+    }
+    if (!rest.rows.empty())
+        out.push_back(std::move(rest));
     return out;
 }
 
-inline int count_entity_classes(const EntityClassGroup &group, const auto &visible)
-{
-    int count = 0;
-    for (const auto &row : group.rows)
-        count += visible(row) ? 1 : 0;
-    for (const auto &child : group.groups)
-        count += count_entity_classes(child, visible);
-    return count;
-}
-
-// Collapsible categories. Searching opens them all; the category holding `current` starts open.
-// draw_row(row) draws one visible class. Returns false when nothing is visible.
-inline bool draw_entity_class_groups(const std::vector<EntityClassGroup> &groups, bool searching,
-                                     std::string_view current, const auto &visible, const auto &draw_row)
+// The groups of a class picker, open. draw_row(row) draws 1 visible class. Returns false when nothing is visible.
+inline bool draw_entity_class_groups(const std::vector<EntityClassGroup> &groups, bool searching, const auto &visible,
+                                     const auto &draw_row)
 {
     bool any = false;
     for (const auto &group : groups)
     {
-        const int count = count_entity_classes(group, visible);
+        int count = 0;
+        for (const auto &row : group.rows)
+            count += visible(row) ? 1 : 0;
         if (!count)
             continue;
         any = true;
-        const bool holds =
-            !current.empty() &&
-            count_entity_classes(group, [&](const EntityClassRow &row) { return row.classname == current; });
         // Search folds keep their own state, so searching never changes what is open while browsing.
         const std::string header = group.title + (searching ? "##found" : "");
         ImGui::PushID(group.title.c_str());
-        if (ui::section_header(header.c_str(), count, searching || holds))
-        {
-            ImGui::Indent();
+        if (ui::section_header(header.c_str(), count, true))
             for (const auto &row : group.rows)
                 if (visible(row))
                 {
@@ -128,9 +155,6 @@ inline bool draw_entity_class_groups(const std::vector<EntityClassGroup> &groups
                     draw_row(row);
                     ImGui::PopID();
                 }
-            draw_entity_class_groups(group.groups, searching, current, visible, draw_row);
-            ImGui::Unindent();
-        }
         ImGui::PopID();
     }
     return any;

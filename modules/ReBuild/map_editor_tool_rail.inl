@@ -144,6 +144,7 @@ float tool_rail_width(bool labels)
 }
 void draw_tool_rail(State &s)
 {
+    RSR_TUT_TARGET_WINDOW("rebuild.editor.panel.rail");
     auto &rt = layout_rt;
     const auto &m = ui::met();
     const bool labels = ImGui::GetContentRegionAvail().x >= (tool_rail_width(true) + tool_rail_width(false)) / 2;

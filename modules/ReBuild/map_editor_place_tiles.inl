@@ -1,7 +1,8 @@
 // Included in map_editor_place_ui.cpp after map_editor_presets_browser.inl (editor anonymous namespace).
-// The picture tiles of the Spawns, Entities, Lighting and Structure Templates panes, and the view of the object that
-// is placed next, shown in Properties while it is on the cursor. What the 3 panes show first is data:
-// foundation/profiles/rebuild/place-panes.json.
+// The picture tiles of the Place panes, of every entity class and of the kinds of sound, and the view of the object that
+// is placed next, shown in Properties while it is on the cursor. What they show is data in foundation/profiles/rebuild:
+// place-panes.json (what a pane shows first), entity-purposes.json (groups and pictures of the classes),
+// entity-descriptions.json (what a class is) and audio-entities.json (the kinds of sound).
 namespace place_ui
 {
 namespace qpu = quick_presets_ui;
@@ -13,10 +14,15 @@ struct Tile
 {
     std::string label, about, key, model;
     std::string category, card; // a card of another Place category instead of an entity
+    std::string preset;         // the shipped preset this tile places, so no list shows it again
     std::string drawing;
     ImU32 box = 0;
     std::optional<Entity> entity;
     std::optional<GameplayKind> gameplay;
+    // A shape of the brush code: a brush_presets::Kind or a BrushPrimitiveKind.
+    int solid = -1, primitive = -1;
+    std::vector<std::pair<std::string, double>> sizes; // times the size a new shape has at this zoom
+    bool menu = false;                                 // also in the viewport menu
 };
 struct Section
 {
@@ -42,6 +48,9 @@ struct Pane
 struct Ui
 {
     std::vector<Pane> panes;
+    std::map<int, std::vector<Section>> classes; // every class of a Place category, once per game
+    const S3EntityClass *classes_of = nullptr;
+    bool bind = false; // the next class takes the selected brushes
     std::uint64_t generation = ~std::uint64_t{};
     // The tile or template on the cursor, known by the serial of its hologram.
     std::string picked;
@@ -52,6 +61,7 @@ struct Ui
     std::uint64_t recent_serial = 0;
     int segment = 0;
     int details_frame = -10;
+    std::map<std::string, qpu::Content> shapes; // pictures of the shape tiles by tile key
     // Objects of this map for the rows of the next object, redone when the map changes.
     std::uint64_t rows_revision = ~std::uint64_t{};
     std::string rows_key;
@@ -84,8 +94,12 @@ const rsr::map::GameplayPreset *gameplay_named(std::string_view kind)
                     return &p;
     return nullptr;
 }
+std::string preset_key(const qpu::qp::Preset &p)
+{
+    return p.name + '\x1f' + p.file.string() + '\x1f' + std::to_string(p.index);
+}
 // The entity a class tile places: the shipped preset of the class, else a bare entity when the game has the class.
-std::optional<Entity> entity_of_class(State &s, std::string_view cls)
+std::optional<Entity> entity_of_class(State &s, std::string_view cls, std::string *preset = nullptr)
 {
     for (const auto &p : qpu::rt().lib.presets)
         if (p.kind == "entity" && p.source != "harvest" && p.entities.size() == 1 && iequal(qpu::classname_of(p), cls))
@@ -93,7 +107,11 @@ std::optional<Entity> entity_of_class(State &s, std::string_view cls)
             std::vector<Brush> brushes;
             std::vector<Entity> entities;
             if (qpu::entity_payload(s, p, brushes, entities) && entities.size() == 1)
+            {
+                if (preset)
+                    *preset = preset_key(p);
                 return std::move(entities.front());
+            }
         }
     if (!rb_find_entity_s3(cls))
         return {};
@@ -110,6 +128,7 @@ void load(State &s)
         return;
     u.generation = qpu::rt().generation;
     u.panes.clear();
+    u.shapes.clear();
     const auto *list = rb_profile::member(rsr::map::rb_profile_json("rebuild/place-panes.json"), "panes");
     if (!list || !list->IsArray())
         return;
@@ -175,14 +194,34 @@ void load(State &s)
                     if (t.model.empty())
                         t.model = preset->model;
                 }
+                else if (const auto shape = rb_profile::text(v, "shape"); !shape.empty())
+                {
+                    for (int k = 0; k < int(brush_presets::Custom); ++k)
+                        if (shape == brush_presets::names[k])
+                            t.solid = k;
+                    for (int k = 0; k < int(std::size(rsr::map::brush_primitive_names)); ++k)
+                        if (shape == rsr::map::brush_primitive_names[k])
+                            t.primitive = k;
+                    if (t.solid < 0 && t.primitive < 0)
+                        return;
+                    if (const auto *own = rb_profile::member(&v, "sizes"); own && own->IsObject())
+                        for (auto kv = own->MemberBegin(); kv != own->MemberEnd(); ++kv)
+                            if (kv->value.IsNumber())
+                                t.sizes.emplace_back(kv->name.GetString(), kv->value.GetDouble());
+                    if (const auto *b = rb_profile::member(&v, "menu"))
+                        t.menu = b->IsBool() && b->GetBool();
+                }
                 else if (t.card.empty())
                 {
-                    t.entity = entity_of_class(s, rb_profile::text(v, "classname"));
+                    t.entity = entity_of_class(s, rb_profile::text(v, "classname"), &t.preset);
                     if (!t.entity)
                         return;
                     if (const auto *own = rb_profile::member(&v, "properties"); own && own->IsObject())
+                    {
+                        t.preset.clear(); // the tile places something else than its preset
                         for (auto kv = own->MemberBegin(); kv != own->MemberEnd(); ++kv)
                             t.entity->set_property(kv->name.GetString(), std::string(rb_profile::text(kv->value)));
+                    }
                 }
                 // Resolved while drawing: the character data loads in the background.
                 if (const auto shows = rb_profile::text(v, "shows"); t.model.empty() && !shows.empty())
@@ -384,36 +423,100 @@ bool model_picture(ID3D11Device *device, const std::string &name, ImVec2 lo, ImV
     d->PopClipRect();
     return true;
 }
-// A class without a model: its marker box, and a line the way it faces.
-void marker_picture(State &s, const Entity &e, ImVec2 lo, ImVec2 hi, ImU32 box)
+// A class without a model: what it does as an icon, inside a box when it fills an area.
+void class_icon_picture(std::string_view classname, ImVec2 lo, ImVec2 hi, ImU32 colour)
 {
-    static MarkerDefaultsCache cache;
-    const auto style = marker_style(cache, e, e.property("classname"), s.effects.marker_size);
-    qpu::Content c;
-    auto corner = [&](int k) {
-        return Vec3{k & 1 ? style.maxs.x : style.mins.x, k & 2 ? style.maxs.y : style.mins.y,
-                    k & 4 ? style.maxs.z : style.mins.z};
-    };
-    for (int k = 0; k < 8; ++k)
-        for (int bit : {1, 2, 4})
-            if (!(k & bit))
-                c.edges.push_back({corner(k), corner(k | bit)});
-    if (style.oriented)
-    {
-        const Vec3 mid = (style.mins + style.maxs) * .5;
-        c.edges.push_back({mid, mid + placement::angle_axes(style.angles)[0] * (style.maxs.x - style.mins.x)});
-    }
-    qpu::frame_outline(c);
-    if (c.framed)
-        qpu::draw_outline(c, lo, hi, box ? box : ui::tok().text);
+    auto *d = ImGui::GetWindowDrawList();
+    const auto shown = entity_class_icon(classname);
+    const float u = std::min(hi.x - lo.x, hi.y - lo.y);
+    const ImVec2 c{(lo.x + hi.x) * .5f, (lo.y + hi.y) * .5f};
+    if (shown.volume)
+        box_drawing(d, lo, hi, ui::with_alpha(colour, .6f));
+    const float size = u * (shown.volume ? .3f : .44f);
+    ui::draw_icon(d, shown.icon, c, size, colour);
+    if (shown.slash)
+        d->AddLine({c.x - size * .6f, c.y + size * .6f}, {c.x + size * .6f, c.y - size * .6f}, ui::tok().err,
+                   studio_px(3));
+}
+void class_picture(ID3D11Device *device, std::string_view classname, ImVec2 lo, ImVec2 hi)
+{
+    if (const std::string &model = placement::class_model(classname);
+        model.empty() || !model_picture(device, model, lo, hi, 0, false))
+        class_icon_picture(classname, lo, hi, ui::tok().text);
+}
+std::string class_line(std::string_view classname)
+{
+    const auto about = rb_entity_description_s3(classname);
+    return std::string(about.substr(0, about.find('\n')));
 }
 ImU32 light_colour(const Entity &e)
 {
     const auto c = ql::colour(e);
     return rgb_of(std::clamp(c[0] / 255, 0., 1.), std::clamp(c[1] / 255, 0., 1.), std::clamp(c[2] / 255, 0., 1.));
 }
-void tile_picture(State &s, ID3D11Device *device, const Tile &t, ImVec2 lo, ImVec2 hi)
+// The generator options of a shape tile. A size the tile does not name keeps the one of its template.
+brush_presets::Options solid_options(const Tile &t, double unit)
 {
+    auto o = brush_presets::defaults(brush_presets::Kind(t.solid));
+    const std::pair<const char *, int *> fields[] = {
+        {"width", &o.width}, {"depth", &o.depth}, {"height", &o.height}, {"thickness", &o.thickness}};
+    for (const auto &[name, times] : t.sizes)
+        for (const auto &[key, value] : fields)
+            if (name == key)
+                *value = std::max(1, int(std::lround(times * unit)));
+    return o;
+}
+rsr::map::BrushPrimitiveOptions primitive_options(const Tile &t, double unit)
+{
+    auto o = new_primitive(BrushPrimitiveKind(t.primitive), unit);
+    const std::pair<const char *, double *> fields[] = {
+        {"radius", &o.radius}, {"top_radius", &o.top_radius}, {"height", &o.height}, {"thickness", &o.thickness}};
+    for (const auto &[name, times] : t.sizes)
+        for (const auto &[key, value] : fields)
+            if (name == key)
+                *value = times * unit;
+    return o;
+}
+// A shape tile shows the brushes it places, made by the same code.
+const qpu::Content &shape_content(const Tile &t)
+{
+    const auto [at, fresh] = ui_state().shapes.try_emplace(t.key);
+    auto &c = at->second;
+    if (!fresh)
+        return c;
+    const double unit = brush_presets::Options{}.width; // only the proportions show
+    std::string error;
+    if (t.solid == int(brush_presets::Building))
+    {
+        qpu::qp::Preset p;
+        p.kind = brush_presets::shape_kind;
+        p.name = brush_presets::names[t.solid];
+        p.index = std::size_t(t.solid);
+        p.raw = brush_presets::raw_text("shape", p.name);
+        qpu::generator_content(p, c);
+    }
+    else if (t.solid >= 0)
+    {
+        brush_presets::Panel panel;
+        panel.options = solid_options(t, unit);
+        if (brush_presets::generate(panel, "picture"))
+            c.payload_brushes = std::move(panel.preview.brushes);
+    }
+    else
+    {
+        auto o = primitive_options(t, unit);
+        o.material = "picture";
+        primitive_payload(std::move(o), c.payload_brushes, c.payload_entities, error);
+    }
+    c.brushes = c.payload_brushes.size();
+    c.models = 0;
+    qpu::outline(c);
+    return c;
+}
+void tile_picture(ID3D11Device *device, const Tile &t, ImVec2 lo, ImVec2 hi)
+{
+    if (t.solid >= 0 || t.primitive >= 0)
+        return qpu::content_picture(device, shape_content(t), lo, hi);
     auto *d = ImGui::GetWindowDrawList();
     if (t.drawing == "volume")
         return box_drawing(d, lo, hi, t.box ? t.box : ui::tok().warn);
@@ -427,9 +530,9 @@ void tile_picture(State &s, ID3D11Device *device, const Tile &t, ImVec2 lo, ImVe
     const bool facing = t.entity && ql::declared(t.entity->property("classname"), "angles");
     if (!name.empty() && model_picture(device, name, lo, hi, t.box, facing))
         return;
-    if (t.entity && name.empty())
-        marker_picture(s, *t.entity, lo, hi, t.box);
-    else // the model is still loading, or no installed package has it
+    if (t.entity) // no model, one that still loads, or one no installed package has
+        class_icon_picture(t.entity->property("classname"), lo, hi, t.box ? t.box : ui::tok().text);
+    else
         ui::draw_icon(d, ui::Icon::Cube, {(lo.x + hi.x) * .5f, (lo.y + hi.y) * .5f}, studio_px(28), ui::tok().faint);
 }
 
@@ -530,7 +633,17 @@ void pick(State &s, const Tile t)
         layout_rt.place_request = {category.c_str(), card.c_str()};
         return;
     }
-    if (t.gameplay)
+    if (t.solid == int(brush_presets::Building))
+    {
+        // Needs models or materials first, so it opens with its settings.
+        brush_presets::open(s, t.solid);
+        return;
+    }
+    if (t.solid >= 0)
+        brush_presets::place(s, solid_options(t, place_default_size(s)));
+    else if (t.primitive >= 0)
+        place_primitive(s, primitive_options(t, place_default_size(s)));
+    else if (t.gameplay)
     {
         auto &z = s.zipline_panel;
         auto &g = z.gameplay;
@@ -559,6 +672,50 @@ void pick(State &s, const Tile t)
 bool on_cursor(const State &s)
 {
     return placing(s) && ui_state().picked_serial == s.place.armed_serial;
+}
+// A shape has sizes instead of keys. Its settings redo the hologram, which keeps its serial.
+bool shape_held(const State &s)
+{
+    const auto &t = ui_state().picked_tile;
+    return on_cursor(s) && !ui_state().picked.empty() && (t.solid >= 0 || t.primitive >= 0);
+}
+bool shape_settings(State &s)
+{
+    if (!shape_held(s))
+        return false;
+    ImGui::PushID("shape-settings");
+    if (ui_state().picked_tile.solid >= 0)
+        brush_presets::placed_settings(s);
+    else
+        primitive_settings(s);
+    ImGui::PopID();
+    return true;
+}
+std::vector<const Tile *> menu_shapes(State &s)
+{
+    std::vector<const Tile *> list;
+    if (const auto *p = pane_of(s, "Geometry"))
+        for (const auto &section : p->sections)
+            for (const auto &t : section.tiles)
+                if (t.menu)
+                    list.push_back(&t);
+    return list;
+}
+std::size_t menu_shape_count(State &s)
+{
+    return menu_shapes(s).size();
+}
+const char *menu_shape_label(State &s, std::size_t i)
+{
+    return menu_shapes(s)[i]->label.c_str();
+}
+void menu_shape_picture(State &s, std::size_t i, ImVec2 lo, ImVec2 hi)
+{
+    qpu::content_picture(nullptr, shape_content(*menu_shapes(s)[i]), lo, hi);
+}
+void menu_shape_pick(State &s, std::size_t i)
+{
+    pick(s, *menu_shapes(s)[i]);
 }
 bool same_preset(const qpu::qp::Preset &a, const qpu::qp::Preset &b)
 {
@@ -592,29 +749,152 @@ void note_recent(State &s)
     std::erase_if(u.recent, [&](const Tile &r) { return r.key == t.key; });
     u.recent.insert(u.recent.begin(), std::move(t));
 }
-void tiles(State &s, const char *id, int columns, const std::vector<const Tile *> &list, ID3D11Device *device)
+// Draws the tiles and returns the clicked one. dropped runs for one that is dragged into the view.
+std::optional<Tile> tile_list(State &s, const char *id, int columns, const std::vector<const Tile *> &list,
+                              ID3D11Device *device, bool by_class, const std::function<void(const Tile &)> &dropped)
 {
     std::optional<Tile> chosen;
     grid(
         id, columns, list.size(),
         [&](std::size_t i) { return GridCell{list[i]->label.c_str(), list[i]->about.c_str()}; },
         [&](std::size_t i) { return on_cursor(s) && ui_state().picked == list[i]->key; },
-        [&](std::size_t i, ImVec2 lo, ImVec2 hi) { tile_picture(s, device, *list[i], lo, hi); },
+        [&](std::size_t i, ImVec2 lo, ImVec2 hi) { tile_picture(device, *list[i], lo, hi); },
         [&](std::size_t i, bool clicked) {
             const auto &t = *list[i];
             if (t.entity && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
-                if (const auto about = rb_entity_description_s3(t.entity->property("classname")); !about.empty())
+                if (const auto about = rb_entity_description_s3(t.entity->property("classname"));
+                    studio_tip_adds(about, t.label + " " + t.about))
                     ImGui::SetTooltip("%.*s", int(about.size()), about.data());
-            RSR_TUT_CONTROL_N("rebuild.create.tile.", t.label.c_str());
+            if (by_class)
+            {
+                RSR_TUT_CONTROL_N("rebuild.create.entity.", t.key.c_str());
+            }
+            else
+            {
+                RSR_TUT_CONTROL_N("rebuild.create.tile.", t.label.c_str());
+            }
             if (t.card.empty())
-                place_drag_source(s, t.label.c_str(), [&] { pick(s, t); });
+                place_drag_source(s, t.label.c_str(), [&] { dropped(t); });
             if (clicked)
                 chosen = t;
         });
-    if (chosen)
+    return chosen;
+}
+void tiles(State &s, const char *id, int columns, const std::vector<const Tile *> &list, ID3D11Device *device)
+{
+    if (auto chosen = tile_list(s, id, columns, list, device, false, [&](const Tile &t) { pick(s, t); }))
         pick(s, std::move(*chosen));
 }
-bool pane(State &s, std::string_view category, const char *filter, bool tool_open, ID3D11Device *device, bool &drew)
+bool tile_places(State &s, std::string_view category, const qpu::qp::Preset &preset)
+{
+    const auto *p = pane_of(s, category);
+    if (!p || p->showcase) // its tiles are only under Common
+        return false;
+    const auto key = preset_key(preset);
+    for (const auto &section : p->sections)
+        for (const auto &t : section.tiles)
+            if (t.preset == key)
+                return true;
+    return false;
+}
+// Which classes a Place category lists; the others list none.
+bool category_lists(int category, std::string_view name)
+{
+    return category == 1                       ? true
+           : category == scripts_category      ? entity_io::script_class(name)
+           : category == script_props_category ? rb_class_is_s3("script_prop", name)
+           : category == movers_category       ? rb_class_is_s3("mover", name)
+                                               : false;
+}
+bool class_tiles(State &s, int category, const char *filter, ID3D11Device *device)
+{
+    if (category != 1 && category != scripts_category && category != script_props_category &&
+        category != movers_category)
+        return false;
+    const auto classes = rb_entity_schema_s3();
+    if (classes.empty())
+    {
+        const auto why = rb_entity_schema_error_s3();
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextUnformatted(why.data(), why.data() + why.size());
+        ImGui::PopTextWrapPos();
+        return true;
+    }
+    auto &u = ui_state();
+    // Built again only when another game is chosen.
+    if (u.classes_of != classes.data())
+        u.classes.clear();
+    u.classes_of = classes.data();
+    const auto [list, fresh] = u.classes.try_emplace(category);
+    if (fresh)
+    {
+        std::vector<std::string_view> names;
+        for (const auto &cls : classes)
+            if (category_lists(category, cls.classname))
+                names.push_back(cls.classname);
+        for (const auto &group : group_entity_classes(names))
+        {
+            Section section{group.title, 2, {}};
+            for (const auto &row : group.rows)
+            {
+                Tile t;
+                t.key = row.classname;
+                t.label = row.label;
+                t.about = class_line(row.classname);
+                t.entity.emplace();
+                t.entity->set_property("classname", t.key);
+                section.tiles.push_back(std::move(t));
+            }
+            list->second.push_back(std::move(section));
+        }
+    }
+    auto visible = [&](const Tile &t) {
+        if (!filter || !*filter || s3_editor::matches(t.label, filter) || s3_editor::matches(t.key, filter) ||
+            s3_editor::matches(rb_entity_description_s3(t.key), filter))
+            return true;
+        // A key, input or output finds the classes that have it.
+        const auto *cls = rb_find_entity_s3(t.key);
+        return cls && std::any_of(cls->fields.begin(), cls->fields.end(),
+                                  [&](const auto &field) { return s3_editor::matches(field.name, filter); });
+    };
+    bool any = false;
+    std::optional<Tile> chosen;
+    ImGui::PushID("classes");
+    ImGui::BeginDisabled(s3_editor::busy(s));
+    for (const auto &section : list->second)
+    {
+        std::vector<const Tile *> shown;
+        for (const auto &t : section.tiles)
+            if (visible(t))
+                shown.push_back(&t);
+        if (shown.empty())
+            continue;
+        if (!any && !s.editor.selection().empty())
+        {
+            ImGui::Checkbox("Use selected brushes", &u.bind);
+            ImGui::PushTextWrapPos(0);
+            ImGui::TextDisabled("Turns the selected brushes into the entity you pick, instead of placing a point");
+            ImGui::PopTextWrapPos();
+        }
+        any = true;
+        // Search folds keep their own state, so searching never changes what is open while browsing.
+        const auto header = section.title + (filter && *filter ? "##found" : "");
+        if (ui::section_header(header.c_str(), int(shown.size()), true))
+            if (auto hit = tile_list(s, section.title.c_str(), section.columns, shown, device, true,
+                                     [&](const Tile &t) { s3_editor::place(s, t.key, false); }))
+                chosen = std::move(hit);
+    }
+    ImGui::EndDisabled();
+    ImGui::PopID();
+    if (chosen)
+    {
+        s3_editor::place(s, chosen->key, std::exchange(u.bind, false) && !s.editor.selection().empty());
+        if (placing(s))
+            mark(s, *chosen);
+    }
+    return any;
+}
+bool pane(State &s, std::string_view category, const char *filter, ID3D11Device *device, bool &drew)
 {
     drew = false;
     note_recent(s);
@@ -622,8 +902,6 @@ bool pane(State &s, std::string_view category, const char *filter, bool tool_ope
     if (!p)
         return true;
     auto &u = ui_state();
-    // A tutorial names rows of the full lists.
-    const bool all_lists = tool_open || rsr::ui::tutorial::g_live;
     bool lists = true;
     ImGui::PushID("place-pane");
     if (filter && *filter)
@@ -671,20 +949,255 @@ bool pane(State &s, std::string_view category, const char *filter, bool tool_ope
             }
         if (p->showcase)
         {
-            lists = segment == 1 || all_lists;
+            // A tutorial names rows of the full lists.
+            lists = segment == 1 || rsr::ui::tutorial::g_live;
             if (studio_button("showcase", "Open entity showcase", SI::World, SS::Tool, false,
                               ImGui::GetContentRegionAvail().x, "Opens the map that holds 1 of everything",
                               studio_px(42)))
                 choose_start(s, {StartMap::Reference, {}});
         }
-        else
-        {
-            const auto title = "More " + std::string(category == "Lighting" ? "lights" : "spawns");
-            lists = rsr::ui::section_header(title.c_str(), -1, false) || all_lists;
-        }
     }
     ImGui::PopID();
     return lists;
+}
+
+// ---------------------------------------------------------------- the kinds of sound
+struct SoundKind
+{
+    std::string classname, label, about, picture;
+};
+struct SoundGroup
+{
+    std::string title, about;
+    std::vector<SoundKind> kinds;
+};
+const std::vector<SoundGroup> &sound_groups()
+{
+    static const auto groups = [] {
+        std::vector<SoundGroup> out;
+        const auto *list = rb_profile::member(rsr::map::rb_profile_json("rebuild/audio-entities.json"), "groups");
+        if (!list || !list->IsArray())
+            return out;
+        for (const auto &row : list->GetArray())
+        {
+            SoundGroup g{std::string(rb_profile::text(row, "title")), std::string(rb_profile::text(row, "about")), {}};
+            if (const auto *kinds = rb_profile::member(&row, "kinds"); kinds && kinds->IsArray())
+                for (const auto &v : kinds->GetArray())
+                {
+                    const auto cls = rb_profile::text(v, "classname");
+                    const auto *spec = find_audio_entity(cls);
+                    g.kinds.push_back({std::string(cls), std::string(spec ? spec->label : cls),
+                                       std::string(rb_profile::text(v, "about")),
+                                       std::string(rb_profile::text(v, "picture"))});
+                }
+            out.push_back(std::move(g));
+        }
+        return out;
+    }();
+    return groups;
+}
+// What a kind of sound is, drawn. False for a picture it does not know.
+bool sound_drawing(ImDrawList *d, std::string_view kind, ImVec2 lo, ImVec2 hi, ImU32 colour)
+{
+    const float u = std::min(hi.x - lo.x, hi.y - lo.y), thin = studio_px(1.5f);
+    const ImVec2 c{(lo.x + hi.x) * .5f, (lo.y + hi.y) * .5f};
+    const ImU32 soft = ui::with_alpha(colour, .45f), faint = ui::with_alpha(colour, .14f);
+    auto at = [&](float x, float y) { return ImVec2{c.x + u * x, c.y + u * y}; };
+    // A sound point: what is heard around it gets weaker to its range.
+    auto point = [&](ImVec2 p, float range) {
+        radial(d, p, range, range, ui::with_alpha(colour, .4f), ui::with_alpha(colour, .04f));
+        d->AddCircle(p, range, soft, 48, thin);
+        d->AddCircle(p, range * .55f, soft, 48, thin);
+        d->AddCircleFilled(p, u * .04f, colour, 24);
+    };
+    auto arrow = [&](ImVec2 a, ImVec2 b) {
+        const float length = std::max(1.f, std::hypot(b.x - a.x, b.y - a.y)), h = u * .06f;
+        const ImVec2 v{(b.x - a.x) / length * h, (b.y - a.y) / length * h};
+        d->AddLine(a, b, colour, thin);
+        d->AddTriangleFilled(b, {b.x - v.x * 1.6f - v.y, b.y - v.y * 1.6f + v.x},
+                             {b.x - v.x * 1.6f + v.y, b.y - v.y * 1.6f - v.x}, colour);
+    };
+    // Waves that leave p to the right.
+    auto waves = [&](ImVec2 p, float first) {
+        for (int i = 0; i < 3; ++i)
+        {
+            d->PathArcTo(p, u * (first + .09f * float(i)), -.7f, .7f, 16);
+            d->PathStroke(i ? soft : colour, 0, thin);
+        }
+    };
+    d->PushClipRect(lo, hi, true);
+    bool known = true;
+    if (kind == "point")
+        point(c, u * .4f);
+    else if (kind == "room")
+    {
+        box_drawing(d, lo, hi, colour);
+        ui::draw_icon(d, ui::Icon::Wave, c, u * .34f, colour);
+    }
+    else if (kind == "floors")
+    {
+        // The storeys of a volume, the lowest one marked.
+        const float x = u * .3f, y = x * .5f;
+        for (int i = 0; i < 3; ++i)
+        {
+            const ImVec2 m = at(0, .22f - .2f * float(i));
+            const ImVec2 q[] = {{m.x, m.y - y}, {m.x + x, m.y}, {m.x, m.y + y}, {m.x - x, m.y}};
+            d->AddConvexPolyFilled(q, 4, i ? faint : soft);
+            d->AddPolyline(q, 4, i ? soft : colour, ImDrawFlags_Closed, thin);
+        }
+        arrow(at(.42f, -.18f), at(.42f, .22f));
+    }
+    else if (kind == "ambience")
+    {
+        // Several sounds that play together around 1 point.
+        d->AddCircle(c, u * .4f, soft, 48, thin);
+        ui::draw_icon(d, ui::Icon::Wave, at(-.15f, -.12f), u * .2f, colour);
+        ui::draw_icon(d, ui::Icon::Wind, at(.16f, -.06f), u * .2f, colour);
+        ui::draw_icon(d, ui::Icon::Water, at(-.02f, .18f), u * .2f, colour);
+    }
+    else if (kind == "link")
+    {
+        d->AddCircle(at(-.3f, .2f), u * .1f, colour, 32, thin);
+        arrow(at(-.2f, .14f), at(.02f, .0f));
+        point(at(.22f, -.12f), u * .2f);
+    }
+    else if (kind == "switch")
+    {
+        box_drawing(d, at(-.48f, -.2f), at(.0f, .28f), colour);
+        ui::draw_icon(d, ui::Icon::Person, at(-.24f, .04f), u * .14f, colour);
+        arrow(at(-.02f, .04f), at(.12f, .04f));
+        point(at(.3f, .04f), u * .16f);
+    }
+    else if (kind == "hearing")
+    {
+        ui::draw_icon(d, ui::Icon::Bolt, at(-.3f, .0f), u * .2f, colour);
+        waves(at(-.3f, .0f), .16f);
+        ui::draw_icon(d, ui::Icon::Person, at(.24f, .0f), u * .36f, colour);
+    }
+    else if (kind == "attached")
+    {
+        ui::draw_icon(d, ui::Icon::Cube, at(-.14f, .02f), u * .38f, colour);
+        waves(at(-.06f, .02f), .24f);
+    }
+    else
+        known = false;
+    d->PopClipRect();
+    return known;
+}
+std::string sound_kinds(std::string_view active)
+{
+    std::string chosen;
+    ImGui::PushID("sound-kinds");
+    for (const auto &g : sound_groups())
+    {
+        rsr::ui::section_title(g.title.c_str());
+        if (!g.about.empty())
+        {
+            ImGui::PushTextWrapPos(0);
+            ImGui::TextDisabled("%s", g.about.c_str());
+            ImGui::PopTextWrapPos();
+        }
+        grid(
+            g.title.c_str(), 2, g.kinds.size(),
+            [&](std::size_t i) { return GridCell{g.kinds[i].label.c_str(), g.kinds[i].about.c_str()}; },
+            [&](std::size_t i) { return active == g.kinds[i].classname; },
+            [&](std::size_t i, ImVec2 lo, ImVec2 hi) {
+                sound_drawing(ImGui::GetWindowDrawList(), g.kinds[i].picture, lo, hi, ui::tok().text);
+            },
+            [&](std::size_t i, bool clicked) {
+                if (clicked)
+                    chosen = g.kinds[i].classname;
+                RSR_TUT_CONTROL_N("rebuild.create.sound.", g.kinds[i].classname.c_str());
+            });
+    }
+    ImGui::PopID();
+    return chosen;
+}
+
+// ---------------------------------------------------------------- the check
+void test_panes()
+{
+    auto need = [](bool ok, const std::string &what) {
+        if (!ok)
+            throw std::runtime_error("Place pane: " + what);
+    };
+    State s;
+    load(s);
+    const auto &panes = ui_state().panes;
+    need(!panes.empty(), "place-panes.json has no panes");
+    std::set<int> solids, primitives;
+    std::set<std::string> looks;
+    for (const auto &p : panes)
+        for (const auto &section : p.sections)
+            for (const auto &t : section.tiles)
+            {
+                const auto name = p.category + " > " + t.label;
+                need(!t.label.empty() && !t.about.empty(), name + " has no line that explains it");
+                if (t.solid < 0 && t.primitive < 0)
+                {
+                    need(!t.drawing.empty() || !t.model.empty() ||
+                             (t.entity && entity_purposes().at.contains(
+                                              entity_class_lower(t.entity->property("classname")))),
+                         name + " has no picture");
+                    continue;
+                }
+                (t.solid >= 0 ? solids : primitives).insert(t.solid >= 0 ? t.solid : t.primitive);
+                const auto &c = shape_content(t);
+                need(!c.faces.empty(), name + " has no picture of its form");
+                std::string look;
+                for (const auto &face : c.faces)
+                    for (const auto &at : face.at)
+                        look += std::to_string(std::lround(at.x * 100)) + ',' +
+                                std::to_string(std::lround(at.y * 100)) + ' ';
+                need(looks.insert(look).second, name + " looks the same as another shape");
+            }
+    for (int k = 0; k < int(brush_presets::Custom); ++k)
+        need(solids.contains(k), std::string("no tile makes the shape ") + brush_presets::names[k]);
+    for (int k = 0; k < int(std::size(rsr::map::brush_primitive_names)); ++k)
+        need(primitives.contains(k), std::string("no tile makes the shape ") + rsr::map::brush_primitive_names[k]);
+    // Every class that has a description is in 1 group with a picture no neighbour has, and the other way round.
+    const auto &purposes = entity_purposes();
+    need(!purposes.groups.empty() && !purposes.rest.empty(), "entity-purposes.json has no groups");
+    std::size_t listed = 0;
+    for (const auto &g : purposes.groups)
+    {
+        std::set<std::pair<ui::Icon, bool>> icons;
+        need(!g.title.empty() && !g.classes.empty(), "a group of entity-purposes.json has no title or no classes");
+        for (const auto &[cls, icon] : g.classes)
+        {
+            ++listed;
+            need(icon.icon != ui::Icon::None, cls + " has no picture in entity-purposes.json");
+            need(icons.emplace(icon.icon, icon.slash).second, cls + " has the picture of another class in " + g.title);
+            need(!class_line(cls).empty(), cls + " has no line in entity-descriptions.json");
+        }
+    }
+    need(listed == purposes.at.size(), "entity-purposes.json names a class twice");
+    if (const auto *rows = rb_profile::member(rsr::map::rb_profile_json("rebuild/entity-descriptions.json"),
+                                              "descriptions");
+        rows && rows->IsArray())
+        for (const auto &row : rows->GetArray())
+        {
+            const auto cls = rb_profile::text(row[0]);
+            need(purposes.at.contains(entity_class_lower(cls)),
+                 std::string(cls) + " is in no group of entity-purposes.json");
+        }
+    std::set<std::string> sounds, sound_pictures;
+    for (const auto &g : sound_groups())
+        for (const auto &k : g.kinds)
+        {
+            ImDrawList scratch(ImGui::GetDrawListSharedData());
+            scratch.PushTexture(ImGui::GetIO().Fonts->TexRef);
+            scratch.PushClipRectFullScreen();
+            need(!g.title.empty() && !k.about.empty(), k.classname + " has no line in audio-entities.json");
+            need(sound_drawing(&scratch, k.picture, {0, 0}, {100, 100}, IM_COL32_WHITE) &&
+                     sound_pictures.insert(k.picture).second,
+                 k.classname + " has no picture of its own in audio-entities.json");
+            need(find_audio_entity(k.classname) != nullptr, k.classname + " is no kind of sound");
+            need(sounds.insert(k.classname).second, k.classname + " is in 2 groups of audio-entities.json");
+        }
+    for (const auto &item : audio_entity_catalog())
+        need(sounds.contains(std::string(item.classname)),
+             std::string(item.classname) + " is in no group of audio-entities.json");
 }
 
 // ---------------------------------------------------------------- the next object
@@ -1145,6 +1658,18 @@ bool next_object(State &s, ID3D11Device *device)
     // Every new hologram of a template generator keeps its template.
     if (!u.preset.name.empty() && placing(s) && s.place.source == PlaceHologram::BrushPreset && s.presets.editing)
         u.picked_serial = s.place.armed_serial;
+    if (shape_held(s))
+    {
+        ImGui::PushID("next-shape");
+        const auto shown = u.picked_tile;
+        heading(shown.label, shown.about);
+        picture_box([&](ImVec2 lo, ImVec2 hi) { tile_picture(device, shown, lo, hi); });
+        shape_settings(s);
+        if (placing(s))
+            place_button(s);
+        ImGui::PopID();
+        return true;
+    }
     if (next_template(s, device))
         return true;
     if (!placing(s))
@@ -1169,7 +1694,7 @@ bool next_object(State &s, ID3D11Device *device)
         shown.box = ui::tok().text;
     }
     heading(shown.label, cls);
-    picture_box([&](ImVec2 lo, ImVec2 hi) { tile_picture(s, device, shown, lo, hi); });
+    picture_box([&](ImVec2 lo, ImVec2 hi) { tile_picture(device, shown, lo, hi); });
     auto *lights = pane_of(s, "Lighting"), *spawns = pane_of(s, "Spawns"), *entities = pane_of(s, "Entities");
     const bool spawn = !light && (rb_class_is_s3("spawn_point", cls) || rb_class_is_s3("player_spawn", cls) ||
                                   rb_class_is_s3("npc", cls));

@@ -13,7 +13,7 @@ constexpr const char *in_place = "Open Place from the tabs on the left, or from 
 constexpr const char *in_strip = "The tool strip is the column of buttons at the left edge of the 3D view.";
 constexpr const char *in_props = "Open Properties from the tabs on the right, or from the Window menu.";
 constexpr const char *in_content = "Open Content from the tabs on the left, or from the Window menu.";
-constexpr const char *in_build = "Open the Build tab next to Properties, or choose Testing options... in the Build menu.";
+constexpr const char *in_build = "Open the Build tab next to Properties, or choose Test settings... in the Build menu.";
 
 void begin(Tutorial &t)
 {

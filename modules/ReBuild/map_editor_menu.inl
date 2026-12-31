@@ -100,7 +100,7 @@ void place_point_light(State &s)
     e.set_property("classname", std::string(rb_class_of_kind_s3("point_light")));
     e.set_property("_light", "255 255 255 300");
     arm_entity_placement(s, std::move(e));
-    s.status += " Edit _light as red green blue intensity in the inspector.";
+    s.status += " Its color and brightness are in Properties.";
 }
 void displacement_from_face(State &s)
 {
@@ -150,7 +150,7 @@ void draw_map_editor_menu()
             }
             ImGui::EndMenu();
         }
-        if (ImGui::MenuItem("Open retail Apex map..."))
+        if (ImGui::MenuItem("Open a map from the game..."))
         {
             s.retail_maps_error.clear();
             if (!s.retail_maps_job.valid()) // the scan reads every map VPK directory: keep it off the UI thread
@@ -170,7 +170,7 @@ void draw_map_editor_menu()
         if (ImGui::MenuItem("Save as...", shortcut_label("file.save_as").c_str()))
             save(s, true);
         ImGui::Separator();
-        if (ImGui::MenuItem("Recovery snapshots..."))
+        if (ImGui::MenuItem("Older versions..."))
             s.show_recovery_popup = true;
         ImGui::EndMenu();
     }
@@ -286,10 +286,10 @@ void draw_map_editor_menu()
         if (ImGui::MenuItem("Background grid", nullptr, &s.show_grid))
             changed(s);
         ImGui::MenuItem("Grid on geometry", nullptr, &s.effects.surface_grid);
-        ImGui::MenuItem("Antialias viewport edges", nullptr, &s.effects.antialias);
+        ImGui::MenuItem("Smooth edges", nullptr, &s.effects.antialias);
         if (ImGui::MenuItem("Wireframe", nullptr, &s.wire))
             changed(s);
-        if (ImGui::MenuItem("Imported BSP sky sealing planes", nullptr, &s.show_import_sky_planes))
+        if (ImGui::MenuItem("Sky planes of imported maps", nullptr, &s.show_import_sky_planes))
             changed(s);
         ImGui::EndMenu();
     }
@@ -297,7 +297,7 @@ void draw_map_editor_menu()
     if (editor_menu("Add"))
     {
         RSR_TUT_TARGET_WINDOW("rebuild.editor.menu.add.list");
-        if (ImGui::MenuItem("Curved brushes & primitives..."))
+        if (ImGui::MenuItem("Curved brushes..."))
         {
             focus_prop_tab(s, PropTab::Tool);
             s.show_primitives = true;
@@ -307,9 +307,9 @@ void draw_map_editor_menu()
             s.primitives.options.grid = s.grid;
             s.primitives.dirty = true;
         }
-        if (ImGui::MenuItem("Displacement surface from face..."))
+        if (ImGui::MenuItem("Displacement from face..."))
             displacement_from_face(s);
-        if (ImGui::MenuItem("Scatter static props / clutter..."))
+        if (ImGui::MenuItem("Vegetation and scatter..."))
             activate_authoring(s, AuthoringMode::Vegetation);
         ImGui::Separator();
         if (ImGui::MenuItem("Box brush"))
@@ -337,7 +337,7 @@ void draw_map_editor_menu()
             layout_rt.clip = true;
             focus_prop_tab(s, PropTab::Object);
         }
-        if (ImGui::MenuItem("Material paint"))
+        if (ImGui::MenuItem("Material paint", nullptr, s.paint_mode))
             paint_mode(s, !s.paint_mode);
         if (ImGui::MenuItem("Surface properties"))
             focus_prop_tab(s, PropTab::Surface);
@@ -355,7 +355,7 @@ void draw_map_editor_menu()
             focus_prop_tab(s, PropTab::Authoring);
             changed(s);
         }
-        if (ImGui::MenuItem("Create displacement from brush face..."))
+        if (ImGui::MenuItem("Displacement from face..."))
             displacement_from_face(s);
         ImGui::Separator();
         if (ImGui::MenuItem("Paint new terrain"))
@@ -408,7 +408,7 @@ void draw_map_editor_menu()
                 build_tools::pane_tab = 0;
                 focus_prop_tab(s, PropTab::Build);
             }
-            if (ImGui::MenuItem("Live test", nullptr, false, idle))
+            if (ImGui::MenuItem("Test in game", nullptr, false, idle))
             {
                 start_map_live_test(s.path);
                 build_tools::pane_tab = 1;
@@ -416,16 +416,19 @@ void draw_map_editor_menu()
             }
             ImGui::Separator();
         }
-        if (ImGui::MenuItem("Testing options..."))
+        if (ImGui::MenuItem("Test settings..."))
         {
             build_tools::pane_tab = 1;
             focus_prop_tab(s, PropTab::Build);
         }
-        if (ImGui::MenuItem("BSP generation settings..."))
+        if (ImGui::MenuItem("Build settings..."))
         {
             build_tools::pane_tab = 0;
             focus_prop_tab(s, PropTab::Build);
         }
+        ImGui::Separator();
+        if (ImGui::MenuItem("Cancel build", nullptr, false, map_compile_running()))
+            cancel_map_compile();
         ImGui::EndMenu();
     }
     RSR_TUT_CONTROL("rebuild.editor.menu.build");
@@ -433,17 +436,9 @@ void draw_map_editor_menu()
     {
         RSR_TUT_TARGET_WINDOW("rebuild.editor.menu.window.list");
         draw_layout_menu(s);
-        if (editor_menu("NavMesh"))
-        {
-            if (ImGui::MenuItem("Generation settings..."))
-                focus_prop_tab(s, PropTab::NavMesh);
-            ImGui::BeginDisabled(!map_compile_running());
-            if (ImGui::MenuItem("Cancel running build"))
-                cancel_map_compile();
-            ImGui::EndDisabled();
-            ImGui::EndMenu();
-        }
-        if (ImGui::MenuItem("Audio entities..."))
+        if (ImGui::MenuItem("NavMesh..."))
+            focus_prop_tab(s, PropTab::NavMesh);
+        if (ImGui::MenuItem("Sounds..."))
         {
             activate_authoring(s, AuthoringMode::None);
             s.authoring_page = 4;
@@ -451,7 +446,7 @@ void draw_map_editor_menu()
         }
         if (ImGui::MenuItem("Keyboard shortcuts..."))
             s.show_shortcuts = true;
-        if (ImGui::MenuItem("NPC / AI authoring..."))
+        if (ImGui::MenuItem("NPC nodes..."))
         {
             activate_authoring(s, AuthoringMode::None);
             s.authoring_page = 3;
@@ -463,13 +458,13 @@ void draw_map_editor_menu()
             s.authoring_page = 1;
             focus_prop_tab(s, PropTab::Authoring);
         }
-        if (ImGui::MenuItem("Sky camera..."))
+        if (ImGui::MenuItem("Skybox..."))
         {
             activate_authoring(s, AuthoringMode::None);
             s.authoring_page = 2;
             focus_prop_tab(s, PropTab::Authoring);
         }
-        if (ImGui::MenuItem("Trigger browser / designer..."))
+        if (ImGui::MenuItem("Triggers..."))
         {
             activate_authoring(s, AuthoringMode::None);
             focus_prop_tab(s, PropTab::Triggers);
@@ -478,14 +473,14 @@ void draw_map_editor_menu()
             activate_authoring(s, AuthoringMode::TerrainPaint);
         if (ImGui::MenuItem("Place decals"))
             activate_authoring(s, AuthoringMode::Decal);
-        if (ImGui::MenuItem("Paint vegetation"))
+        if (ImGui::MenuItem("Vegetation and scatter..."))
             activate_authoring(s, AuthoringMode::Vegetation);
-        if (ImGui::MenuItem("Place particle systems"))
+        if (ImGui::MenuItem("Place particles"))
             activate_authoring(s, AuthoringMode::Particles);
-        if (ImGui::MenuItem("Water volumes..."))
+        if (ImGui::MenuItem("Water..."))
             activate_authoring(s, AuthoringMode::Water);
         ImGui::Separator();
-        if (ImGui::MenuItem("Paint faces", nullptr, s.paint_mode))
+        if (ImGui::MenuItem("Material paint", nullptr, s.paint_mode))
             paint_mode(s, !s.paint_mode);
         if (ImGui::MenuItem("Terrain settings..."))
             focus_prop_tab(s, PropTab::Authoring);

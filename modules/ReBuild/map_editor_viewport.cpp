@@ -256,7 +256,7 @@ void viewport(State &s, ID3D11Device *device)
                                                                   std::vector<std::uint8_t> &dds, std::string &error) {
                     if (state.get() != owner || !owner->canvas)
                     {
-                        error = "Open the map viewport to capture env_cubemaps";
+                        error = "open the map in ReBuild first, the reflections are captured there";
                         return false;
                     }
                     auto &e = *owner;
@@ -426,7 +426,7 @@ void viewport(State &s, ID3D11Device *device)
     catch (const std::exception &e)
     {
         s.status = e.what();
-        ImGui::TextWrapped("Viewport unavailable: %s", e.what());
+        ImGui::TextWrapped("The 3D view cannot be shown: %s", e.what());
         return;
     }
     StallTimer vp_tail{"vp:tail"};

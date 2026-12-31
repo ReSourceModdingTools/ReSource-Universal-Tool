@@ -76,7 +76,7 @@ RSR_TUTORIAL("rebuild.editor.start", "rebuild", "First look at ReBuild", "What a
 
     t.step("3 ways to start",
            "New map gives you the empty map: a floor, a player spawn and a skybox. Open map... opens a map file from your "
-           "disk. Open retail Apex map... reads a map that came with the game, so it needs the game's files on this PC. "
+           "disk. Open a map from the game... reads a map that came with the game, so it needs the game's files on this PC. "
            "To open the reference map, a sample that holds 1 of everything, use Start on in the bar above the view.")
         .target("rebuild.editor.menu.file.list")
         .focus("rebuild.editor.menu.file")
@@ -978,7 +978,7 @@ RSR_TUTORIAL("rebuild.editor.menus", "rebuild", "Every menu", "What each menu co
     MENU_OPEN("file", "File", "File holds the commands for whole maps.", "Click File.");
     MENU_LIST("file", "Inside File",
               "Recent projects lists the maps you opened last. Save writes to the same file, and Save as... asks for a "
-              "new name. Recovery snapshots... restores work after a crash.");
+              "new name. Older versions... brings back work after a crash.");
 
     MENU_OPEN("edit", "Edit", "Edit holds the commands for selected objects.", "Click Edit.");
     MENU_LIST("edit", "Inside Edit",
@@ -995,8 +995,8 @@ RSR_TUTORIAL("rebuild.editor.menus", "rebuild", "Every menu", "What each menu co
 
     MENU_OPEN("add", "Add", "Add puts new objects into the map.", "Click Add.");
     MENU_LIST("add", "Inside Add",
-              "Box brush, Player start and Point light are the basics. Curved brushes & primitives... makes round "
-              "shapes. Scatter static props / clutter... spreads many small models over an area.");
+              "Box brush, Player start and Point light are the basics. Curved brushes... makes round "
+              "shapes. Vegetation and scatter... spreads many small models over an area.");
 
     MENU_OPEN("brush", "Brush", "Brush holds the commands for solid shapes.", "Click Brush.");
     MENU_LIST("brush", "Inside Brush",
@@ -1010,7 +1010,7 @@ RSR_TUTORIAL("rebuild.editor.menus", "rebuild", "Every menu", "What each menu co
 
     MENU_OPEN("build", "Build", "Build turns your map into something the game can load.", "Click Build.");
     MENU_LIST("build", "Inside Build",
-              "Build map makes the map file. Build mod makes a folder the game can install. Live test starts the game "
+              "Build map makes the map file. Build mod makes a folder the game can install. Test in game starts the game "
               "in your map. The tutorials Build a map, Build a mod and Live test explain them, so do not click them "
               "yet.");
 
@@ -1140,22 +1140,22 @@ RSR_TUTORIAL("rebuild.editor.saving", "rebuild", "Saving and recovery", "Save ma
         .target("rebuild.editor.menu.file")
         .missing(MENU_WHERE);
 
-    room_step(t, "Recovery snapshots",
-              "A snapshot is a spare copy of your map that ReBuild makes automatically. If the program or the PC "
+    room_step(t, "Older versions",
+              "An older version is a spare copy of your map that ReBuild makes automatically. If the program or the PC "
               "crashes, you can restore your work from it.")
         .target("rebuild.editor.menu.file")
-        .action("Click File, then Recovery snapshots...")
+        .action("Click File, then Older versions...")
         .missing(MENU_WHERE)
         .on_state("rebuild.editor.recovery_open")
         .request("rebuild.editor.window", "recovery");
 
-    room_step(t, "The recovery window",
-              "Automatically save recovery copies turns snapshots on, and Recovery interval sets the seconds between "
-              "them. Restore as unsaved map opens a snapshot as a new map, so your files are never replaced. Click "
+    room_step(t, "The Older versions window",
+              "Keep older versions while I work turns this on, and Save one every sets the seconds between them. Open as "
+              "a new map opens the selected version as a new map, so your files are never replaced. Click "
               "Close when you are done.")
         .open("rebuild.editor.window", "recovery")
         .target("rebuild.editor.recovery")
-        .missing("Click File, then Recovery snapshots... to open the window.");
+        .missing("Click File, then Older versions... to open the window.");
 
     t.step("You know the editor",
            "You can now open, move around, select, change and save a map. The next tutorials are about building. Start "

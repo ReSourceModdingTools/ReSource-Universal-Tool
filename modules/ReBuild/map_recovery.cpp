@@ -57,7 +57,7 @@ void plain(const std::filesystem::path &path, bool directory)
     const auto a = GetFileAttributesW(path.c_str());
     if (a == INVALID_FILE_ATTRIBUTES || bool(a & FILE_ATTRIBUTE_DIRECTORY) != directory ||
         (a & FILE_ATTRIBUTE_REPARSE_POINT))
-        throw Error("Recovery path is unavailable or is a link");
+        throw Error("the folder or file is missing, or is a link");
 }
 std::string digest(std::string_view text)
 {
@@ -97,7 +97,7 @@ std::string first_line(std::ifstream &input)
             break;
         line.push_back(char(c));
     }
-    throw Error("Recovery header is truncated or excessive");
+    throw Error("the file is incomplete");
 }
 bool snapshot_budget(const Document &d)
 {
@@ -166,7 +166,7 @@ void store(const std::filesystem::path &dir, const std::string &session, unsigne
         plain(item.path(), false);
         auto n = item.file_size();
         if (n > SIZE_MAX - used)
-            throw Error("Recovery directory size overflows the address space");
+            throw Error("the folder of older versions is too large");
         used += std::size_t(n);
     }
     std::string metadata = "{\"schema\":\"resource-map-recovery-v1\",\"source\":" + json_string(source) +
@@ -180,14 +180,14 @@ void store(const std::filesystem::path &dir, const std::string &session, unsigne
         replaced = std::size_t(std::filesystem::file_size(file));
     }
     if (used < replaced)
-        throw Error("Recovery directory changed while it was scanned");
+        throw Error("the folder changed while it was read. ReBuild tries again later");
     static std::atomic_uint64_t serial{};
     auto temporary = file;
     temporary += L".tmp-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(++serial);
     HANDLE handle = CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
                                 FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH, nullptr);
     if (handle == INVALID_HANDLE_VALUE)
-        throw Error("Cannot create a recovery temporary file (Windows error " + std::to_string(GetLastError()) + ")");
+        throw Error("Windows cannot write to the folder of older versions (error " + std::to_string(GetLastError()) + ")");
     bool okay = true;
     for (const auto &part : {std::string_view(metadata), std::string_view(payload)})
         for (std::size_t at = 0; at < part.size();)
@@ -207,12 +207,12 @@ void store(const std::filesystem::path &dir, const std::string &session, unsigne
     if (!okay)
     {
         DeleteFileW(temporary.c_str());
-        throw Error("Cannot finish recovery snapshot; previous slots are preserved");
+        throw Error("the file could not be written. Earlier versions are kept");
     }
     if (!MoveFileExW(temporary.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
     {
         DeleteFileW(temporary.c_str());
-        throw Error("Cannot publish recovery snapshot; previous slots are preserved");
+        throw Error("the file could not be put in place. Earlier versions are kept");
     }
 }
 }
@@ -258,7 +258,7 @@ bool MapRecoveryService::schedule(const Document &document, const std::filesyste
         auto &s = *impl_;
         if (s.running)
         {
-            error = "A recovery snapshot is already running";
+            error = "a version is already being saved";
             return false;
         }
         if (!snapshot_budget(document))
@@ -266,10 +266,10 @@ bool MapRecoveryService::schedule(const Document &document, const std::filesyste
             if (!s.oversize_reported)
             {
                 s.oversize_reported = true;
-                error = "Recovery snapshots paused: map exceeds the 64 MiB recovery source-memory budget";
+                error = "this map needs more memory than the computer has free. Save the map yourself, or close other programs";
                 return false;
             }
-            s.message = "Recovery snapshot skipped: map exceeds the 64 MiB recovery budget";
+            s.message = "No older version saved: too little free memory for this map";
             s.saved = true;
             s.revision = revision;
             s.finished.store(true, std::memory_order_release);
@@ -291,12 +291,12 @@ bool MapRecoveryService::schedule(const Document &document, const std::filesyste
                     try
                     {
                         store(s.directory, s.session, slot, snapshot, source_text, revision);
-                        s.message = "Recovery snapshot saved (revision " + std::to_string(revision) + ")";
+                        s.message = "An older version was saved";
                         s.saved = true;
                     }
                     catch (const std::exception &e)
                     {
-                        s.message = std::string("Recovery: ") + e.what();
+                        s.message = std::string("The older version was not saved: ") + e.what();
                     }
                     s.finished.store(true, std::memory_order_release);
                 });
@@ -334,7 +334,7 @@ std::filesystem::path default_map_recovery_directory()
     wchar_t file[32768]{};
     auto n = GetModuleFileNameW(nullptr, file, 32768);
     if (!n || n >= 32768)
-        throw Error("Cannot determine recovery directory");
+        throw Error("the folder of older versions cannot be found");
     return std::filesystem::path(file).parent_path() / L"editor-recovery";
 }
 bool list_map_recovery(const std::filesystem::path &dir, std::vector<RecoveryEntry> &output, std::string &error)
@@ -345,7 +345,7 @@ bool list_map_recovery(const std::filesystem::path &dir, std::vector<RecoveryEnt
         std::error_code ec;
         const bool exists = std::filesystem::exists(dir, ec);
         if (ec)
-            throw Error("Cannot inspect recovery directory: " + ec.message());
+            throw Error("The folder of older versions cannot be read: " + ec.message());
         if (!exists)
         {
             output.clear();
@@ -390,26 +390,26 @@ bool load_map_recovery(const std::filesystem::path &dir, const RecoveryEntry &en
         plain(dir, true);
         if (!owned_name(entry.file) ||
             std::filesystem::weakly_canonical(entry.file.parent_path()) != std::filesystem::canonical(dir))
-            throw Error("Selected recovery file is outside its directory");
+            throw Error("the file is not in the folder of older versions");
         plain(entry.file, false);
         auto size = std::filesystem::file_size(entry.file);
         if (size > map_memory_budget(0))
-            throw Error("Recovery file exceeds available memory");
+            throw Error("there is not enough free memory. Close other programs and try again");
         std::ifstream input(entry.file, std::ios::binary);
         const auto metadata = first_line(input);
         auto stored = header(metadata, entry.file);
         if (stored.source != entry.source || stored.revision != entry.revision)
-            throw Error("Recovery slot changed since selection; refresh the list");
+            throw Error("the list is out of date. Click Refresh");
         rapidjson::Document h;
         h.Parse(metadata.data(), metadata.size());
         const auto header_bytes = metadata.size() + 1;
         if (size < header_bytes)
-            throw Error("Recovery file is truncated");
+            throw Error("the file is incomplete");
         std::string payload(std::size_t(size - header_bytes), '\0');
         input.read(payload.data(), std::streamsize(payload.size()));
         if (input.gcount() != std::streamsize(payload.size()) || input.bad() || input.peek() != EOF ||
             digest(payload) != std::string(h["sha256"].GetString(), 64))
-            throw Error("Recovery snapshot payload hash differs; file was truncated or changed");
+            throw Error("the file is damaged. Choose another version");
         Document result;
         if (!parse_project(payload, result, error))
             return false;

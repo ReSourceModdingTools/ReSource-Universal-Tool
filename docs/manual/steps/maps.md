@@ -106,8 +106,8 @@ Save maps and recover work after a crash.
 3. **Save.** Click Save map, or press Ctrl+S. Save writes the open map to its file and replaces the previous contents.
 4. **Saving happens in the background.** You can keep working while a map is being written. When it is done, the status text shows Saved and the file name.
 5. **Save under a new name.** Save as... in the File menu asks for a name and a place. From then on, you are working on that new file. Use it before a big change to keep the older version. ReBuild asks before it replaces an existing file.
-6. **Recovery snapshots.** Click File, then Recovery snapshots... A snapshot is a spare copy of your map that ReBuild makes automatically. If the program or the PC crashes, you can restore your work from it.
-7. **The recovery window.** Automatically save recovery copies turns snapshots on, and Recovery interval sets the seconds between them. Restore as unsaved map opens a snapshot as a new map, so your files are never replaced. Click Close when you are done.
+6. **Older versions.** Click File, then Older versions... An older version is a spare copy of your map that ReBuild makes automatically. If the program or the PC crashes, you can restore your work from it.
+7. **The Older versions window.** Keep older versions while I work turns this on, and Save one every sets the seconds between them. Open as a new map opens the selected version as a new map, so your files are never replaced. Click Close when you are done.
 8. **You know the editor.** You can now open, move around, select, change and save a map. Start with Tools and the tool strip, then Your first brush.
 
 ## Tools and the tool strip

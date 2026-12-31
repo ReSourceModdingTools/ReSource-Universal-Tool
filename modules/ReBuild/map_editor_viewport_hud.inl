@@ -233,19 +233,19 @@ void draw_viewport_hud(State &s, ImRect r)
                     double(s.camera.eye.z));
         ImGui::Text("View angles  pitch %.2f, yaw %.2f", pitch, yaw);
         ImGui::Text("Selected  %zu", s.editor.selection().size());
-        ImGui::Text("%zu props, %.2fM prop tris", s.canvas->visible_props(),
+        ImGui::Text("%zu props with %.2fM triangles", s.canvas->visible_props(),
                     double(s.canvas->visible_prop_triangles()) / 1e6);
         const auto &c = s.canvas->culling_stats();
         if (c.ready)
-            ImGui::Text("GPU frustum  %zu / %zu chunks   %zu / %zu triangles submitted", c.visible_chunks,
+            ImGui::Text("In view  %zu of %zu parts, %zu of %zu triangles", c.visible_chunks,
                         c.total_chunks, c.submitted_triangles, c.total_triangles);
         if (::rsr::tex_stream::enabled())
         {
             const auto ts = ::rsr::tex_stream::stats();
-            ImGui::Text("Textures  %.0f / %.0f MiB   VRAM %.0f / %.0f MiB", double(ts.resident_bytes) / 1048576.,
+            ImGui::Text("Textures  %.0f of %.0f MiB   Graphics memory %.0f of %.0f MiB", double(ts.resident_bytes) / 1048576.,
                         double(ts.full_bytes) / 1048576., double(ts.vram_use) / 1048576.,
                         double(ts.vram_budget) / 1048576.);
-            ImGui::Text("%u pending, %u in flight, %u demoted", unsigned(ts.pending), unsigned(ts.in_flight),
+            ImGui::Text("%u waiting, %u loading, %u made smaller", unsigned(ts.pending), unsigned(ts.in_flight),
                         unsigned(ts.demoted));
         }
         ImGui::EndTooltip();
@@ -260,15 +260,17 @@ void draw_viewport_hud(State &s, ImRect r)
         bottom -= h;
     };
     if (s.sky_preview_active)
-        warning("Projected sky preview / editor only");
+        warning("Sky preview. The game shows the built sky.");
     if (s.geometry().invalid_lights)
-        warning(("Point-light preview  " + std::to_string(s.geometry().invalid_lights) + " invalid lights. See View.")
+        warning((std::to_string(s.geometry().invalid_lights) + (s.geometry().invalid_lights == 1 ? " light has" : " lights have") +
+                 " values that cannot be used. See View.")
                     .c_str());
     if (s.build_job && s.geometry_generation == 0)
         warning("Building viewport...");
     if (s.geometry().model_budget_deferred)
-        warning(("Model bounds  " + std::to_string(s.geometry().model_budget_deferred) +
-                 " budget. Select bounds to prioritize.")
+        warning((std::to_string(s.geometry().model_budget_deferred) +
+                 (s.geometry().model_budget_deferred == 1 ? " model is" : " models are") +
+                 " shown as a box: too many triangles at once. Select a box to load it first.")
                     .c_str());
     ui::pop_font();
     draw_loading_card(s, r);
@@ -277,11 +279,13 @@ void draw_viewport_hints(State &s, ImRect r)
 {
     if (!layout_rt.hide_all && !s.flying)
         return;
+    const std::string sculpt = "Drag to sculpt    " + shortcut_label("brush.invert") + " to lower    " +
+                               shortcut_label("terrain.smaller") + " / " + shortcut_label("terrain.larger") + " size";
     ui::push_font_small();
     studio_text({r.Min.x + studio_px(12), r.Max.y - studio_px(32)}, r.GetWidth() - studio_px(24), ui::met().control_h,
-                s.flying        ? "FLYING    Release RMB to edit"
-                : s.sculpt_mode ? "Drag to brush    Ctrl to lower    [ / ] radius"
-                                : "RMB + WASD to fly    Q/E up/down    Shift to boost    F to focus",
+                s.flying        ? "Flying    Release the right mouse button to edit"
+                : s.sculpt_mode ? sculpt.c_str()
+                                : "Right mouse + WASD to fly    Q/E up/down    Shift to boost    F to focus",
                 ui::tok().text);
     ui::pop_font();
 }

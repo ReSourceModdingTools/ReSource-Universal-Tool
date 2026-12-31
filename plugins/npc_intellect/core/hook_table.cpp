@@ -663,9 +663,14 @@ void hook_gather(void* npc)
     if (!g_running.load(std::memory_order_acquire) || !npc)
         return;
     const Dispatch lock;
-    if (left_alone(npc))
-        return;
     Snapshot now;
+    if (left_alone(npc))
+    {
+        fill(npc, now);
+        for (const Entry& entry : g_entries)
+            at_work(entry, [&](Module& module) { module.seen(g_core, npc, now); });
+        return;
+    }
     fill(npc, now);
     g_npcs.insert(npc);
     for (const Entry& entry : g_entries)

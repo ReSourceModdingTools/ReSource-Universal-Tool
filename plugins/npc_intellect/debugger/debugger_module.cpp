@@ -183,6 +183,12 @@ class DebuggerModule final : public Module
         (void)host;
     }
 
+    // The recording shows what the game does with an NPC the plugin leaves alone as well.
+    void seen(Host& host, void* npc, const Snapshot& now) override
+    {
+        decision(host, npc, now);
+    }
+
     void removed(void* npc) override
     {
         const std::lock_guard<std::recursive_mutex> held(own_);

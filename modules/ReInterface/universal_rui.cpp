@@ -17,7 +17,17 @@ namespace universal_internal
 #include "universal_rui_ui.inl"
 #include "prompts/prompts_ui.inl"
 #include "prompts/prompts_screen.inl"
+#ifndef RUT_RELEASE
+#include "tests/rui_preview_values_tests.inl"
+#endif
 } // namespace universal_internal
+
+#ifndef RUT_RELEASE
+void test_rui_preview_values(const std::filesystem::path &game, const std::string &python)
+{
+    universal_internal::interact::test_preview_values(game, python);
+}
+#endif
 
 void list_rui_images(const std::filesystem::path &folder, std::ostream &out)
 {

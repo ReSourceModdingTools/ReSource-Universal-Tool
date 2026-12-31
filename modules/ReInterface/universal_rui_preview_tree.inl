@@ -856,3 +856,18 @@ NativeRuiPreview load_native_rui_preview(J &project, const std::string &path, ID
         return preview;
     }
 }
+
+/* Loads the preview of one evaluated frame. The frame holds the values a script gave the RUI, so the preview values
+   that a RUI without a frame gets must not be evaluated over them. */
+NativeRuiPreview load_played_rui_preview(J &project, const V &frame, const std::string &path, ID3D11Device *device,
+                                         native_rui_preview::PackageSnapshot packages, RuiPreviewInputs inputs,
+                                         const std::string &python,
+                                         std::shared_ptr<native_rui_preview::PreviewTree> tree = {},
+                                         std::shared_ptr<native_rui_preview::CompositePipeline> pipeline = {})
+{
+    rui_live_merge_frame(project, frame);
+    inputs.simulated = true;
+    inputs.dummyText = false; // text the game leaves empty stays empty
+    return load_native_rui_preview(project, path, device, std::move(packages), inputs, python, std::move(tree),
+                                   std::move(pipeline));
+}

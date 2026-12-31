@@ -44,7 +44,10 @@ GROUPS = ('pilot', 'owner pilot', 'friendlies pilot', 'enemies pilot', 'enemies'
 PRIORITIES = ('USABLE_PRIORITY_LOW', 'USABLE_PRIORITY_MEDIUM', 'USABLE_PRIORITY_HIGH')
 # Prompt placeholders each slot is triggered by (sh_survival_loot.gnut SURVIVAL_BuildStringForAction).
 SLOT_KEYS = {'tap': ('%use%', '%&use%'), 'hold': ('%use_long%', '%&use_long%'), 'alt': ('%use_alt%', '%&use_alt%')}
-EXTENDED_USE_RUI = 'ui/health_use_progress.rpak'
+# The progress RUI of the stock hold actions, filled by the stock DefaultExtendedUseRui (sh_extended_use.gnut).
+HOLD_RUI = 'ui/extended_use_hint.rpak'
+# The progress RUI of the stock hold actions that show a picture.
+HOLD_PICTURE_RUI = 'ui/health_use_progress.rpak'
 # Defaults that come from the game: ExtendedUseSettings.duration = 1.0; 0.3 s is the stock
 # tap/hold split for loot swaps, death boxes and the zipline panel.
 DEFAULT_HOLD = 1.0
@@ -220,7 +223,7 @@ def item_defaults():
             'busy': '',
             'duration': DEFAULT_HOLD,
             'tapWindow': DEFAULT_TAP_WINDOW,
-            'icon': '',  # no picture: the RUI skips an image with an empty name
+            'icon': '',  # no picture: the hold looks like the game's own holds
             'lockMovement': False,
             'holster': False,
             'exclusive': False,
@@ -722,9 +725,18 @@ def _item_script(doc, parsed, n, level):
         o += [
             '#if CLIENT',
             f'\tsettings.hint = {sq_str(prompt["busy"])}',
-            f'\tsettings.displayRui = ${sq_str(EXTENDED_USE_RUI)}',
-            f'\tsettings.displayRuiFunc = {f}_HoldRui',
-            f'\tsettings.icon = ${sq_str(h["icon"])}',
+            *(
+                [
+                    f'\tsettings.displayRui = ${sq_str(HOLD_PICTURE_RUI)}',
+                    f'\tsettings.displayRuiFunc = {f}_HoldRui',
+                    f'\tsettings.icon = ${sq_str(h["icon"])}',
+                ]
+                if h['icon']
+                else [
+                    f'\tsettings.displayRui = ${sq_str(HOLD_RUI)}',
+                    '\tsettings.displayRuiFunc = DefaultExtendedUseRui',
+                ]
+            ),
             '#endif',
             '#if SERVER',
             f'\tsettings.holsterWeapon = {sq_bool(h["holster"])}',
@@ -744,7 +756,7 @@ def _item_script(doc, parsed, n, level):
             '#endif',
         ]
     o += ['}']
-    if hold:
+    if hold and item['hold']['icon']:
         o += [
             '',
             '#if CLIENT',
@@ -759,6 +771,7 @@ def _item_script(doc, parsed, n, level):
             '}',
             '#endif',
         ]
+    if hold:
         o += [
             '',
             f'void function {f}_HoldDone( entity ent, entity player, ExtendedUseSettings settings )',

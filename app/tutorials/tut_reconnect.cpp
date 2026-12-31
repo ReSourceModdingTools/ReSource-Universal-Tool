@@ -301,7 +301,7 @@ RSR_TUTORIAL("reconnect.prompts", "reconnect", "Prompts, hold and actions",
         .request("reconnect.load_example", kExample)
         .missing(kBar);
     t.step("Turn on Hold",
-           "With Hold, the player keeps the key down while a bar fills. Use it for things that should take effort or "
+           "With Hold, the player keeps the key down while a ring fills. Use it for things that should take effort or "
            "should not happen by accident. Press and Hold can both be on and share the same key.")
         .need("reconnect.practice_items", kNeedItems)
         .open("reconnect.show_pane", "prompts")
@@ -319,7 +319,7 @@ RSR_TUTORIAL("reconnect.prompts", "reconnect", "Prompts, hold and actions",
         .on_edit()
         .type("reconnect.hold.prompt", "Hold %use_long% to reset")
         .missing(kHoldCard);
-    t.step("While holding", "Text under While holding replaces the prompt while the bar fills.")
+    t.step("While holding", "Text under While holding is shown beside the ring while it fills.")
         .need("reconnect.hold_on", kNeedHold)
         .open("reconnect.show_pane", "prompts")
         .target("reconnect.hold.busy")

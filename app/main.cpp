@@ -274,6 +274,9 @@ int run_ui_capture(const std::vector<std::string> &args);
 static int run_command(int argc, wchar_t **argv);
 namespace rsr::map { int run_map_reference_self_test(const std::string &save_path = {}); }
 namespace rsr { void list_rui_images(const std::filesystem::path &folder, std::ostream &out); }
+#ifndef RUT_RELEASE
+namespace rsr { void test_rui_preview_values(const std::filesystem::path &game, const std::string &python); }
+#endif
 // Same exit contract as the GUI (imgui_gui.cpp) and --ui-capture: once a command has its result, the process ends
 // here. Detached background readers (shared asset index and its package scans, sky presets, prop pick trees) may
 // still run and use module statics; returning would destroy those statics under them during static destruction.
@@ -520,6 +523,12 @@ static int run_command(int argc, wchar_t **argv)
             return 0;
         }
 #ifndef RUT_RELEASE
+        if (args.size() == 3 && args[0] == "rui-preview-values-self-test")
+        {
+            rsr::test_rui_preview_values(rsr::path_utf8(args[1]), args[2]);
+            std::cout << "{\"passed\":true,\"suite\":\"rui-preview-values\"}\n";
+            return 0;
+        }
         if (args == std::vector<std::string>{"scene-self-test"})
         {
             rsr::test_scene_view();

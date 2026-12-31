@@ -298,7 +298,7 @@ def convert_opaque(
     material_name = materials._safe_name(material_name)
     if destination.exists():
         raise ValueError("Choose a fresh opaque material output directory.")
-    parsed = materials.parse_vmt(source.read_text(encoding="utf-8-sig"))
+    parsed = materials.parse_vmt(materials.shown_text(source, source_root))
     profile = inspect_opaque(parsed, runtime_proxy_contract=runtime_proxy_contract)
     if draw_family != "rgdp" and profile.get("bound_sonar_input"):
         raise ValueError("The sonar binding requires packed rigid geometry.")

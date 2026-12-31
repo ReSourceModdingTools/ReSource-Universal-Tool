@@ -380,7 +380,7 @@ def convert_vgui(
 
     if policy != "compatible":
         raise ValueError("Strict policy requires original VGUI composite pixel equivalence.")
-    parsed = materials.parse_vmt(source.read_text(encoding="utf-8-sig"))
+    parsed = materials.parse_vmt(materials.shown_text(source, source_root))
     transform = inspect_vgui(parsed, runtime_proxy_contract=runtime_proxy_contract)
     state = json.loads(template.read_bytes())
     additive = parsed["values"].get("$additive") == "1"

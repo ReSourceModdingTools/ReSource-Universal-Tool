@@ -122,7 +122,7 @@ def convert_camera_monitor(source, destination, package_name, material_name, sou
     from port_vmt_proxies import write_wrapper
     from port_vtf_atlas import inspect_vtf_frames
 
-    parsed = materials.parse_vmt(source.read_text(encoding="utf-8-sig"))
+    parsed = materials.parse_vmt(materials.shown_text(source, source_root))
     params = inspect_camera_monitor(parsed)
     texture = materials._texture_path(source, parsed["values"]["$texture2"], source_root)
     info = inspect_vtf_frames(texture)

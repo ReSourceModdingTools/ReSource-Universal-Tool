@@ -1075,8 +1075,11 @@ def discover_model_materials(source, root, material_policy="compatible", source_
         try:
             text = file.read_text(encoding="utf-8-sig")
             if file.suffix.casefold() == ".vmt":
-                from port_materials import material_texture_references, vmt_material_references
+                from port_materials import material_texture_references, shown_vmt, vmt_material_references
 
+                if (shown := shown_vmt(file, root)) != file:
+                    material(shown.relative_to(root).as_posix(), file.name)
+                    continue
                 for reference in material_texture_references(text, policy=material_policy):
                     companion(reference, "texture", file.name)
                 for reference in vmt_material_references(text):

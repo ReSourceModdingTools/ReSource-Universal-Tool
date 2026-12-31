@@ -1434,7 +1434,10 @@ def prepare_model_dependencies(rows, run, target, dependencies, options, emit, c
     for row in materials:
         if Path(row['path']).suffix.casefold() != '.vmt':
             continue
-        for reference in port_materials.material_texture_references(Path(row['path']).read_text(encoding='utf-8-sig')):
+        shown = port_materials.shown_vmt(row['path'], row['_root'])
+        if shown != Path(row['path']):
+            copy(shown, Path(row['_root']), row.get('_origin_ids') or [row['id']])
+        for reference in port_materials.material_texture_references(shown.read_text(encoding='utf-8-sig')):
             relative = Path(reference.replace('\\', '/')).with_suffix('.vtf').as_posix().casefold()
             if found := material_texture(row, reference, (*texture_roots[:1], *texture_providers.get(relative, ()))):
                 copy(*found, row.get('_origin_ids') or [row['id']])
@@ -2586,7 +2589,9 @@ def run_port(rows, options, emit=None, cancel=None):
                 emit({'kind': 'asset', 'id': alias['from_id'], 'status': 'Shared'})
         if any(row.get('_source_material') for row in active):
             from weapons.material_twins import convert_source_materials
-            convert_source_materials(active, run / 'source_materials')
+            convert_source_materials(active, run / 'source_materials', refusals.refuse)
+            active = refusals.wanted(active)
+            refusals.none_left(options, emit)
         # Resolve required target templates before any model/material converter.
         target_failures = []
         import port_materials

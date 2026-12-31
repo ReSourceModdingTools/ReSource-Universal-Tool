@@ -247,30 +247,53 @@ def _use_source(name, row):
     cut = port_materials.subrect(row['path'])
     if not cut or cut[1:3] != (0, 0):
         return False
+    beside = port_materials.beside(row['path'], cut[0])
     asset = 'material/' + cut[0].replace('/', '\\') + '_wld.rpak'
     for files in port_resolution.installed_source_games():
         if packages := next(iter(files.source.holders({tf2port.name_guid(asset)}).values()), []):
             _use(row, cut[0] + '_wld', 'rgdu', {'package': None, 'guid': None},
-                 f'This material shows {cut[0]}. It is converted from {Path(packages[0]).name} of {files.source.data["label"]}.', rename=name)
+                 ' '.join(filter(None, [
+                     f'This material shows {cut[0]}. It is converted from {Path(packages[0]).name} of {files.source.data["label"]}.',
+                     beside and f'The {cut[0]} beside it has no Season 3 form, so the image can differ.',
+                     port_materials.mark_note(row['path'])])), rename=name)
             row.update(_source_material=asset, _source_size=cut[3:], _source_game=files.source.id)
             return True
     return False
 
 
-def convert_source_materials(rows, work):
-    """Convert what _use_source() found. The rows then take their material from the new package."""
+def convert_source_materials(rows, work, refuse):
+    """Convert what _use_source() found. The rows then take their material from the new package. refuse(row, error) is told of the others."""
     import port_resolution
     import universal_redeploy as redeploy
     from weapons import assets
 
     for files in port_resolution.installed_source_games(work):
         source = files.source
-        if mine := [row for row in rows if row.get('_source_game') == source.id]:
-            pak = assets.native_materials([row['_source_material'] for row in mine], Path(work, source.id), 'source_materials', tools=files.tools,
+
+        def convert(mine, folder):
+            pak = assets.native_materials([row['_source_material'] for row in mine], folder, 'source_materials', tools=files.tools,
                                           source=source, profile=tf2port.load_profile(), game=redeploy.game_root())
-            made = {row['name'].replace('\\', '/').casefold(): row['guid'] for row in files.tools.list([pak])}
+            made = {}
+            for asset in files.tools.list([pak]):
+                if match := ROUTE.fullmatch(asset['name'].replace('\\', '/').casefold()):
+                    made.setdefault(match[1], {})[match[2]] = asset['guid']
             for row in mine:
-                row.update(_target_package=str(pak), _target_guid=made[f'material/{row["_target_name"]}_{row["_target_family"]}.rpak'])
+                forms = made[row['_target_name']]  # the family follows from the shader of the source
+                family = next((f for f in port_materials.USES if f in forms), min(forms))
+                row.update(_target_package=str(pak), _target_guid=forms[family], _target_family=family)
+
+        if mine := [row for row in rows if row.get('_source_game') == source.id]:
+            try:
+                convert(mine, Path(work, source.id))
+            except Exception as error:
+                if len(mine) == 1:
+                    refuse(mine[0], error)
+                    continue
+                for index, row in enumerate(mine):  # 1 of them stopped the others
+                    try:
+                        convert([row], Path(work, f'{source.id}_{index}'))
+                    except Exception as reason:
+                        refuse(row, reason)
 
 
 def _use(row, name, family, held, note, rename=None):

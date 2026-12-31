@@ -10,12 +10,13 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 PORTING = ROOT / 'modules/RePort/porting'
-sys.path[:0] = [str(p) for p in (ROOT / 'app/scripts', ROOT / 'foundation/scripts', PORTING, PORTING / 'shader_tool/converter-prototype')]
+sys.path[:0] = [str(p) for p in (ROOT / 'tests', ROOT / 'app/scripts', ROOT / 'foundation/scripts', PORTING, PORTING / 'shader_tool/converter-prototype')]
 
 import port_materials  # noqa: E402
 import porting_core  # noqa: E402
 import port_resolution  # noqa: E402
 from model_material_capabilities import drawn_by_the_game  # noqa: E402
+from vtf_images_tests import vtf  # noqa: E402
 from weapons import material_twins  # noqa: E402
 from weapons.source_files import SourceFiles  # noqa: E402
 
@@ -53,6 +54,20 @@ class Connected(unittest.TestCase):
         self.assertEqual(port_materials.subrect(self.vmt('cut', text)), ('decals/mark', 64, 0, 32, 16))
         self.assertIsNone(port_materials.subrect(self.vmt('other', '"UnlitGeneric"\n{\n"$basetexture" "white"\n}\n')))
         self.assertIsNone(port_materials.subrect(self.root / 'absent.vmt'))
+
+    def test_a_subrect_of_all_of_the_page_beside_it_draws_the_page(self):
+        page = self.vmt('decals/mark', '"LightmappedGeneric"\n{\n"$basetexture" "decals/mark_col"\n"$translucent" "1"\n}\n')
+        (page.parent / 'mark_col.vtf').write_bytes(vtf(13, 32, 16, 5)[0])
+        text = '"Subrect"\n{{\n"$material" "decals/mark"\n"$pos" "{}"\n"$size" "{}"\n"$decalscale" ".25"\n}}\n'
+        cut = self.vmt('decals/cut', text.format('0 0', '32 16'))
+        self.assertEqual(port_materials.shown_vmt(cut), page.resolve())
+        self.assertEqual(port_materials.shown_vmt(page), page)
+        found = port_materials.inspect_material_use(cut, owned=False)
+        self.assertEqual((found['supported'], found['draw_family']), (True, 'rgdp'))
+        self.assertIn('scale 0.25', ' '.join(found['notes']))
+        for place, size in (('16 0', '16 16'), ('0 0', '16 16')):
+            part = self.vmt('decals/part', text.format(place, size))
+            self.assertEqual(port_materials.shown_vmt(part), part)
 
     def test_a_subrect_from_the_corner_is_taken_from_the_source_game(self):
         source = mock.Mock(id='some', data={'label': 'Some Game'})

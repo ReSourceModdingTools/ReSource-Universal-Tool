@@ -416,7 +416,7 @@ def resolve_vmt_textures(root, packages, rsx_exe, emit=None, cancel=None, cache=
     for source in port_packages.tree_files(root):
         if source.suffix.casefold() != '.vmt':
             continue
-        for reference in port_materials.material_texture_references(source.read_text(encoding='utf-8-sig')):
+        for reference in port_materials.material_texture_references(port_materials.shown_text(source, root)):
             route = vmt_texture_route(reference)
             # As the converters look: below a materials folder or the root, never by the end of a name alone.
             available = local_textures[0].get(route.removeprefix('materials/')) or _local_lookup(local_textures, {route})

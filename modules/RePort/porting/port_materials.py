@@ -209,7 +209,7 @@ def inspect_material(
     from port_vmt_declared import declared
 
     try:
-        parsed = parse_vmt(Path(path).read_text(encoding='utf-8-sig'))
+        parsed = parse_vmt(shown_text(path, source_root))
     except (OSError, ValueError, UnicodeError) as error:
         return {'supported': False, 'profile': None, 'notes': [], 'required_texture_refs': [], 'error': str(error)}
     context = {'draw_family': draw_family, 'vertex_color_stream': vertex_color_stream}
@@ -268,12 +268,71 @@ def subrect(path):
         return None
 
 
+def shown_vmt(path, source_root=None):
+    """The VMT that says what this one draws: the page beside it for a Subrect that shows all of the page, else itself."""
+    cut = subrect(path)
+    if not cut or cut[1:3] != (0, 0):
+        return Path(path)
+    try:
+        page = _source_file(path, cut[0], '.vmt', source_root)
+        base = parse_vmt(page.read_text(encoding='utf-8-sig'))['values']['$basetexture']
+    except (OSError, KeyError, ValueError, UnicodeError):
+        return Path(path)
+    try:
+        size = _vtf_size(_source_file(path, base, '.vtf', source_root))
+    except (OSError, ValueError):
+        return page  # Its image is still in a package. The conversion comes back here with it.
+    return page if size == cut[3:] else Path(path)
+
+
+def beside(path, material):
+    """The VMT of this name in the source files that this VMT is part of, or None."""
+    try:
+        return _source_file(path, material, '.vmt')
+    except ValueError:
+        return None
+
+
+def mark_note(path):
+    """What the port of a mark cannot hold: the game finds no value of its own in a material from a package."""
+    try:
+        values = parse_vmt(Path(path).read_text(encoding='utf-8-sig'))['values']
+        scale, change = (float(values.get(key, 0)) for key in ('$decalscale', '$decalscalevariation'))
+    except (OSError, ValueError, UnicodeError):
+        return ''
+    if not scale:
+        return ''
+    return (f'Its size as a mark (scale {scale:g}' + (f', changing by {change:g}' if change else '')
+            + ') is no part of a Season 3 material. Set it where the mark is placed.')
+
+
+def _vtf_size(path):
+    with open(path, 'rb') as file:
+        return struct.unpack_from('<HH', file.read(20), 16)
+
+
+def shown_text(path, source_root=None, errors='strict'):
+    """The text of the VMT that says what this one draws."""
+    return shown_vmt(path, source_root).read_text(encoding='utf-8-sig', errors=errors)
+
+
 def inspect_material_use(path, source_root=None, policy='compatible', *, owned=True, **context):
     """inspect_material() for a port that does not say what draws the material or which live inputs it has.
 
     The material is tried as given first. Without an owner (owned=False) it is then tried for each kind of geometry that a
     converter writes, and last with the live inputs that it names itself.
     """
+    shown = shown_vmt(path, source_root)
+    if shown != Path(path):
+        for family in () if owned else ('rgdu', 'rgdp'):  # A Subrect is a mark, and a mark has no skeleton.
+            result = inspect_material(shown, source_root, policy, **{**context, 'draw_family': family})
+            if result['supported']:
+                result = _for_use(result, family, owned)
+                break
+        else:
+            result = inspect_material_use(shown, source_root, policy, owned=owned, **context)
+        result['notes'] = [f'It shows all of {shown.name}, whose image it takes.', *filter(None, [mark_note(path)]), *result['notes']]
+        return result
     result = inspect_material(path, source_root, policy, **context)
     if result['supported'] or policy != 'compatible' or context.get('runtime_proxy_contract') or 'parsed' not in result:
         return result
@@ -434,6 +493,7 @@ def _inspect_parsed(parsed, policy, *, draw_family, vertex_color_stream, runtime
             return result
         if parsed['shader'] in LIT_SHADERS:
             _check(policy == 'compatible', 'Strict material policy requires the original lit pixel behavior.')
+            _check(draw_family in {None, 'sknp', 'rgdp', 'rgdc'}, 'A lit material needs a model here, not a flat panel.')
             surface = inspect_surface(parsed)
             result.update(
                 supported=True,
@@ -587,10 +647,14 @@ def _inspect_parsed(parsed, policy, *, draw_family, vertex_color_stream, runtime
 
 
 def _texture_path(source, reference, source_root=None):
+    return _source_file(source, reference, '.vtf', source_root)
+
+
+def _source_file(source, reference, suffix, source_root=None):
     raw = reference.replace('\\', '/')
     path = PurePosixPath(raw)
     _check(raw and not path.is_absolute() and ':' not in raw and '..' not in path.parts, 'Unsafe VMT texture path.')
-    relative = Path(*path.parts).with_suffix('.vtf')
+    relative = Path(*path.parts).with_suffix(suffix)
     roots = []
     if source_root:
         roots.append(Path(source_root).resolve())
@@ -613,7 +677,7 @@ def missing_textures(source, source_root, chosen=()):
     chosen: the texture files that are selected with it, in any folder.
     """
     missing = {}
-    for reference in material_texture_references(Path(source).read_text(encoding='utf-8-sig', errors='surrogateescape')):
+    for reference in material_texture_references(shown_text(source, source_root, 'surrogateescape')):
         if reference.casefold().startswith('_rt_') or reference.casefold() == 'env_cubemap' or engine_texture(reference):
             continue
         try:

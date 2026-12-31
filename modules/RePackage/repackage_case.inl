@@ -622,7 +622,10 @@ void pk_case_cells(PkCase &c)
             std::snprintf(line, sizeof line, "%s", r.sizeText);
         plate::text_within(fine, {a.x, b.y + 25 * s}, 20 * s, b.x, bad ? plate::rgb(0xa8321f) : plate::kInkDim, line);
         if (clicked)
-            selectRow(r.index, ImGui::GetIO().KeyCtrl, ImGui::GetIO().KeyShift);
+            {
+                const auto shown = pk_shown_entries();
+                selectRow(r.index, ImGui::GetIO().KeyCtrl, ImGui::GetIO().KeyShift, &shown);
+            }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
         {
             char tl[96];
@@ -761,7 +764,10 @@ void pk_table(float width, float height)
                     {
                         if (ImGui::Selectable("##row", chosen,
                                               ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap))
-                            selectRow(i, ImGui::GetIO().KeyCtrl, ImGui::GetIO().KeyShift);
+                            {
+                                const auto shown = pk_shown_entries();
+                                selectRow(i, ImGui::GetIO().KeyCtrl, ImGui::GetIO().KeyShift, &shown);
+                            }
                         RSR_TUT_CONTROL_N("repackage.asset.", r.name.c_str());
                         selectionDrawn = true;
                         pk_card_menu(r);

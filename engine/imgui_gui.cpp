@@ -193,6 +193,17 @@ void drop_paths(App &a, std::vector<fs::path> paths)
         load(a, std::move(paths));
 }
 WindowDropTarget window_drop_target;
+// The window that takes the keyboard also gets the release of the keys that are down. A dialog opened by a key keeps the
+// interface from drawing until it closes, so ImGui sees the focus leave and return within 1 frame, drops both, and would
+// hold the key down and ignore its next press.
+void release_keys()
+{
+    auto &io = ImGui::GetIO();
+    for (int key = ImGuiKey_NamedKey_BEGIN; key < ImGuiKey_GamepadStart; ++key)
+        io.AddKeyEvent(ImGuiKey(key), false);
+    for (const auto mod : {ImGuiMod_Ctrl, ImGuiMod_Shift, ImGuiMod_Alt, ImGuiMod_Super})
+        io.AddKeyEvent(ImGuiKey(mod), false);
+}
 LRESULT CALLBACK procedure(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
 {
     auto *a = reinterpret_cast<App *>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
@@ -215,6 +226,8 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
     }();
     if (driven && msg == WM_MOUSELEAVE)
         return 0;
+    if (msg == WM_KILLFOCUS && ImGui::GetCurrentContext())
+        release_keys();
     if (ImGui::GetCurrentContext() && ImGui_ImplWin32_WndProcHandler(hwnd, msg, w, l))
         return 1;
     if (driven && ImGui::GetCurrentContext())

@@ -15,6 +15,9 @@ struct StagedFile
     std::string path, sha256;
     std::uint64_t bytes = 0;
 };
+// Assets with different GUIDs can hold the same name, but only 1 of them can name its files by it. This names the files
+// of another one by its GUID, which RePackage reads as its identity.
+void name_files_by_guid(ExportResult &result, std::string_view asset_name, std::uint64_t guid);
 // Owns only a newly created private sibling directory. Payloads are released
 // after each worker stages its result; the whole job need not fit in memory.
 class StagedExport

@@ -43,12 +43,16 @@ internal static class Geometry
             studio = named;
         }
         var vertexGroup = input.KeepClientOnly ? ReadVertexGroup(input, ".vg") : null;
+        if (vertexGroup is not null)
+            RequireSameModel(input, studio, vertexGroup, ".vg");
         var streamedSize = vertexGroup is null ? 0u : Align((uint)vertexGroup.Length, 4096);
         var physicsPath = WithExtension(input.Path, ".phy");
         var physicsSize = ReadI32(studio, 476);
         var physics = File.Exists(input.Resolve(physicsPath)) ? input.Read(physicsPath) : null;
         if (physicsSize < 0 || physics?.Length == 0 || (physicsSize > 0 && physics?.Length != physicsSize))
             throw Invalid(input, $"expected {physicsSize} bytes of physics data in '{physicsPath}'");
+        if (physics is not null)
+            RequirePhysics(input, studio, physics, physicsPath);
 
         var isStaticProp = (ReadI32(studio, 156) & 0x10) != 0;
         byte[]? staticCache = null;
@@ -56,6 +60,8 @@ internal static class Geometry
         {
             var staticCachePath = WithExtension(input.Path, ".vg_static");
             staticCache = File.Exists(input.Resolve(staticCachePath)) ? ReadVertexGroup(input, ".vg_static") : vertexGroup;
+            if (staticCache != vertexGroup)
+                RequireSameModel(input, studio, staticCache, ".vg_static");
             // The engine copies the resident group using the aligned stream size.
             if (staticCache.Length < streamedSize)
                 Array.Resize(ref staticCache, checked((int)streamedSize));
@@ -304,6 +310,74 @@ internal static class Geometry
         if (length < VgHeaderSize || length > data.Length)
             throw Invalid(input, $"'{path}' declares a VG length outside the loose file");
         return data;
+    }
+
+    // The engine goes through the LODs, bodyparts, models and meshes of the studio header in step with the mesh table of
+    // the VG. A VG has no checksum, so these counts are what ties it to its model.
+    private static void RequireSameModel(AssetInput input, byte[] studio, byte[] group, string extension)
+    {
+        const int lodSize = 8, meshSize = 72, studioMeshSize = 92, studioModelSize = 136, bodyPartSize = 16;
+        var path = WithExtension(input.Path, extension);
+        InvalidDataException Other(string reason) => Invalid(input, $"'{path}' belongs to another model: {reason}");
+        (int Offset, int Count) Section(int at, int width)
+        {
+            var offset = BinaryPrimitives.ReadInt64LittleEndian(group.AsSpan(at));
+            var count = BinaryPrimitives.ReadInt64LittleEndian(group.AsSpan(at + 8));
+            if (count < 0 || count > group.Length / width || (count > 0 && (offset < VgHeaderSize || offset > group.Length - count * width)))
+                throw Invalid(input, $"'{path}' has a table outside the file");
+            return ((int)offset, (int)count);
+        }
+
+        var vertices = new List<int>();
+        var (bodyCount, bodyStart) = (ReadI32(studio, 236), ReadI32(studio, 240));
+        RequireTable(input, studio, bodyStart, bodyCount, bodyPartSize, StudioHeaderSize, "studio bodypart");
+        for (var body = bodyStart; body < bodyStart + bodyCount * bodyPartSize; body += bodyPartSize)
+        {
+            var (modelCount, modelStart) = (ReadI32(studio, body + 4), checked(body + ReadI32(studio, body + 12)));
+            RequireTable(input, studio, modelStart, modelCount, studioModelSize, StudioHeaderSize, "studio model");
+            for (var model = modelStart; model < modelStart + modelCount * studioModelSize; model += studioModelSize)
+            {
+                var (meshCount, meshStart) = (ReadI32(studio, model + 76), checked(model + ReadI32(studio, model + 80)));
+                RequireTable(input, studio, meshStart, meshCount, studioMeshSize, StudioHeaderSize, "studio mesh");
+                for (var mesh = 0; mesh < meshCount; ++mesh)
+                    vertices.Add(meshStart + mesh * studioMeshSize + 52);
+            }
+        }
+
+        var (boneStart, boneCount) = Section(16, 1);
+        var (tableStart, tableCount) = Section(32, meshSize);
+        var (lodStart, lodCount) = Section(112, lodSize);
+        var bones = ReadI32(studio, 160);
+        foreach (var bone in group.AsSpan(boneStart, boneCount))
+            if (bone >= bones)
+                throw Other($"it uses bone {bone} and the model has {bones}");
+        for (var lod = 0; lod < lodCount; ++lod)
+        {
+            var first = BinaryPrimitives.ReadUInt16LittleEndian(group.AsSpan(lodStart + lod * lodSize));
+            var count = BinaryPrimitives.ReadUInt16LittleEndian(group.AsSpan(lodStart + lod * lodSize + 2));
+            if (count != vertices.Count)
+                throw Other($"it has {count} meshes and the model has {vertices.Count}");
+            if (first + count > tableCount)
+                throw Invalid(input, $"'{path}' has a LOD outside its mesh table");
+            // The studio header has room for the vertex counts of 8 LODs. Equal vertices may be merged in the VG.
+            for (var mesh = 0; lod < 8 && mesh < count; ++mesh)
+            {
+                var (found, most) = (ReadI32(group, tableStart + (first + mesh) * meshSize + 16), ReadI32(studio, vertices[mesh] + lod * 4));
+                if (found > most)
+                    throw Other($"mesh {mesh} has {found} vertices and the model has {most}");
+            }
+        }
+    }
+
+    // A PHY has the checksum of its model. The engine does not compare them, and some models of the game differ, so a
+    // difference is only said.
+    private static void RequirePhysics(AssetInput input, byte[] studio, byte[] physics, string path)
+    {
+        // Season 3 PHY has a header of 20 bytes and id 1, the older form 16 bytes and id 0.
+        if (physics.Length < 20 || (ReadI32(physics, 0), ReadI32(physics, 4)) is not ((20, 1) or (16, 0)))
+            throw Invalid(input, $"'{path}' is not a PHY file that Season 3 loads");
+        if (ReadI32(physics, 12) != ReadI32(studio, 8))
+            Console.WriteLine($"note: {path} was made for another version of its model. Look at the collision in the game");
     }
 
     private static ushort AddNameAndGuids(PakBuilder builder, string path, ulong[] first, ulong[] second, out uint firstOffset)

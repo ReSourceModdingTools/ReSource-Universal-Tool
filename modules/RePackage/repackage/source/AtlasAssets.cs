@@ -62,8 +62,10 @@ internal static class AtlasAssets
         if (list.ValueKind != JsonValueKind.Array)
             throw new InvalidDataException("'images' must be an array.");
         int count = list.GetArrayLength();
+        if (count == 0)
+            throw new InvalidDataException("The atlas has no pictures.");
         int cap = manifest.ExpandedUiRegistry ? 32768 : ushort.MaxValue;
-        if (manifest.ReservedUiEntries < 0 || manifest.ReservedUiEntries > cap || count == 0 || count > cap - manifest.ReservedUiEntries)
+        if (manifest.ReservedUiEntries < 0 || manifest.ReservedUiEntries > cap || count > cap - manifest.ReservedUiEntries)
             throw new InvalidDataException($"Atlas image count exceeds the available registry capacity ({cap} total).");
 
         input.Note = $"{count} images";

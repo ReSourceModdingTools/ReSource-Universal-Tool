@@ -15,18 +15,45 @@ internal static class FontAssets
             throw new InvalidDataException("FONT native data needs a header block and at least 1 data block.");
         var pages = new ushort[blocks.Length];
         for (int i = 0; i < blocks.Length; i++)
-        {
-            var block = blocks[i];
-            pages[i] = builder.AddPage(Convert.FromHexString(block.RequiredString("hex")),
-                block.GetProperty("flags").GetUInt32(), block.GetProperty("alignment").GetUInt32());
-        }
+            pages[i] = builder.AddPage(Bytes(blocks[i], i), Number(blocks[i], "flags", $"Block {i}"),
+                Number(blocks[i], "alignment", $"Block {i}"));
+        int row = 0;
         foreach (var link in root.GetProperty("relocations").EnumerateArray())
-            builder.Relocate(new(pages[link.GetProperty("sourceBlock").GetInt32()], link.GetProperty("sourceOffset").GetUInt32()),
-                new(pages[link.GetProperty("targetBlock").GetInt32()], link.GetProperty("targetOffset").GetUInt32()));
+        {
+            string owner = $"Relocation {row++}";
+            builder.Relocate(Place("source"), Place("target"));
+
+            PakPtr Place(string end)
+            {
+                uint block = Number(link, end + "Block", owner);
+                if (block >= pages.Length)
+                    throw new InvalidDataException($"{owner}: '{end}Block' is {block} and the font has {pages.Length} blocks.");
+                return new(pages[block], Number(link, end + "Offset", owner));
+            }
+        }
         ulong atlas = manifest.Reference(input.Entry.GetProperty("atlas"));
         if (atlas == 0)
             throw new InvalidDataException($"Font '{input.Path}' names no atlas texture.");
         builder.Reference(new(pages[0], 32), atlas);
         builder.AddAsset(input.Guid, "font", 7, new(pages[0], 0), 40);
+    }
+
+    private static uint Number(JsonElement row, string name, string owner) =>
+        row.ValueKind == JsonValueKind.Object && row.TryGetProperty(name, out var value) &&
+        value.ValueKind == JsonValueKind.Number && value.TryGetUInt32(out uint number)
+            ? number : throw new InvalidDataException($"{owner} needs a number for '{name}'.");
+
+    private static byte[] Bytes(JsonElement block, int index)
+    {
+        if (block.ValueKind == JsonValueKind.Object && block.TryGetProperty("hex", out var value) &&
+            value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } text)
+            try
+            {
+                return Convert.FromHexString(text);
+            }
+            catch (FormatException)
+            {
+            }
+        throw new InvalidDataException($"Block {index} needs its data as hexadecimal text in 'hex'.");
     }
 }

@@ -452,8 +452,12 @@ void stop()
 #include "reaudition_export.inl"
 void task(const char *cmd)
 {
+    // Keys come here at any time; the buttons are off then.
     if (stock || events.empty() || !busy.empty())
+    {
+        notice = busy.empty() ? "Open a Miles project, bank or WAV first." : "Still at work. Try again when it is done.";
         return;
+    }
     busy = cmd;
     notice.clear();
     if (native.decode && busy != "save")

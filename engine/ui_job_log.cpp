@@ -139,18 +139,6 @@ bool read_from(const fs::path &path, std::uint64_t offset, std::string &out)
     CloseHandle(file);
     return ok;
 }
-// Creation time of a process that runs now, 0 when there is none.
-std::uint64_t birth(std::uint32_t pid)
-{
-    const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-    if (!process)
-        return 0;
-    FILETIME made{}, end{}, kernel{}, user{};
-    DWORD code = 0;
-    const bool ok = GetProcessTimes(process, &made, &end, &kernel, &user) && GetExitCodeProcess(process, &code);
-    CloseHandle(process);
-    return ok && code == STILL_ACTIVE ? (std::uint64_t(made.dwHighDateTime) << 32) | made.dwLowDateTime : 0;
-}
 std::string seconds(double value)
 {
     char text[48];
@@ -199,12 +187,7 @@ Status read_status(const std::string &id)
     out.total = (long long)number_of(value, "total");
     out.finished = (long long)number_of(value, "finished");
     out.failed = (long long)number_of(value, "failed");
-    if (out.live() && (!birth(out.pid) || (out.birth && birth(out.pid) != out.birth)))
-    {
-        // Its process is gone and it never wrote an end.
-        std::error_code problem;
-        out.state = fs::exists(folder(id) / "cancelled", problem) ? "cancelled" : "crashed";
-    }
+    out.state = rsr::job_log::state_now(folder(id), out.state, out.pid, out.birth);
     if (const auto rows = value.FindMember("items"); out.live() && rows != value.MemberEnd() && rows->value.IsArray())
         for (const auto &row : rows->value.GetArray())
             if (row.IsObject())

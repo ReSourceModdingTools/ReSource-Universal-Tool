@@ -1,7 +1,10 @@
 #include "formats/ui_preview.hpp"
+#include "formats/native_blocks.hpp"
 #include "formats/ui_image_profiles.hpp"
+#include <algorithm>
 #include <bit>
 #include <cmath>
+#include <map>
 #include <sstream>
 #include <set>
 
@@ -297,6 +300,144 @@ std::vector<UiQuad> find_ui_image(std::span<const Package> packages, std::string
             }
     return found;
 }
+// The RUIP file RePackage builds a Titanfall 2 RUI from (modules/RePackage/repackage/source/LegacyAssets.cs): counts and
+// file offsets in a header of 160 bytes, then the tables with every pointer turned into an offset.
+Bytes ruip_file(const Package &p, const Asset &a)
+{
+    constexpr U header_size = 160, argument_size = 8, cluster_size = 18, style_size = 52, curve_size = 16;
+    constexpr std::array<U, 3> job_sizes{18, 42, 26};
+    const Reader r(p);
+    const auto &v = r.v;
+    const U h = a.header.offset;
+    const auto links = relocation_table(p);
+    const auto linked = [&](U at) { return std::ranges::binary_search(*links, at); };
+    const auto table = [&](U field, U bytes) {
+        if (!linked(field))
+        {
+            if (bytes)
+                bad("a table has entries but no pointer");
+            return Range{};
+        }
+        return r.ptr(field, bytes);
+    };
+    // A table without a stored size ends where the next object of its page starts.
+    const auto open_table = [&](U field) {
+        if (!linked(field))
+            return Range{};
+        const U begin = r.ptr(field, 0).offset;
+        const auto &page = p.segments[v.u32(field)];
+        U end = page.file_offset + page.size;
+        const auto starts = [&](U at) {
+            if (at > begin)
+                end = std::min(end, at);
+        };
+        for (const U link : *links)
+            if (v.u32(link) == v.u32(field))
+                starts(page.file_offset + v.u32(link + 4));
+        for (const auto &asset : p.assets)
+            starts(asset.header.offset);
+        return Range{begin, end - begin};
+    };
+    Bytes out(header_size);
+    const auto put = [](Bytes &to, U at, U value, unsigned bytes) {
+        for (unsigned i = 0; i < bytes; ++i)
+            to[static_cast<std::size_t>(at + i)] = static_cast<std::uint8_t>(value >> (8 * i));
+    };
+    const auto small = [&](U at, U value) {
+        if (value > UINT16_MAX)
+            bad("a table is larger than a RUIP file can say");
+        put(out, at, value, 2);
+    };
+    const auto place = [&](U field, const Bytes &data) {
+        put(out, field, data.empty() ? 0 : out.size(), 8);
+        out.insert(out.end(), data.begin(), data.end());
+    };
+    const auto copied = [&](Range from) {
+        const auto bytes = v.slice(from.offset, from.size).bytes;
+        return Bytes(bytes.begin(), bytes.end());
+    };
+    const auto terminated = [](const std::string &value) {
+        Bytes bytes(value.begin(), value.end());
+        bytes.push_back(0);
+        return bytes;
+    };
+    const U arguments = v.u16(h + 64), curves = v.u16(h + 66), instance = v.u16(h + 68), defaults = v.u16(h + 70),
+            styles = v.u16(h + 72), jobs = v.u16(h + 76), clusters = v.u16(h + 78);
+
+    const auto name = terminated(r.string(h));
+    const auto argument_table = table(h + 56, arguments * argument_size);
+    U names_size = 0;
+    if (linked(h + 40))
+        for (U i = 0; i < arguments; ++i)
+            if (const U at = argument_table.offset + i * argument_size; v.u8(at))
+                names_size = std::max(names_size, v.u16(at + 4) + r.string_at(r.ptr(h + 40, 1).offset + v.u16(at + 4)).size() + 1);
+
+    U jobs_size = 0;
+    const U first_job = table(h + 88, jobs ? 2 : 0).offset;
+    for (U i = 0; i < jobs; ++i)
+    {
+        const auto kind = v.u16(r.at(first_job + jobs_size, 2).offset);
+        if (kind >= job_sizes.size())
+            bad("unknown render job");
+        jobs_size += job_sizes[kind];
+    }
+
+    // The text of a default stands after the defaults, and its pointer holds the offset into the text.
+    const auto default_table = table(h + 8, defaults);
+    auto values = copied(default_table);
+    Bytes texts, fixups;
+    std::map<U, U> placed;
+    for (auto link = std::ranges::lower_bound(*links, default_table.offset);
+         link != links->end() && *link < default_table.offset + defaults; ++link)
+    {
+        const U field = *link - default_table.offset, target = r.ptr(*link, 1).offset;
+        if (field + 8 > defaults)
+            bad("a text pointer exceeds the defaults");
+        const auto [entry, fresh] = placed.emplace(target, texts.size());
+        if (fresh)
+        {
+            const auto text = terminated(r.string_at(target));
+            texts.insert(texts.end(), text.begin(), text.end());
+        }
+        put(values, field, entry->second, 8);
+        fixups.resize(fixups.size() + 2);
+        put(fixups, fixups.size() - 2, field, 2);
+    }
+
+    // Curves: what each one holds first, then the values of all.
+    const auto curve_table = table(h + 96, curves * curve_size);
+    Bytes keys(static_cast<std::size_t>(curves * 8)), key_values;
+    for (U i = 0; i < curves; ++i)
+    {
+        const U at = curve_table.offset + i * curve_size, count = v.u32(at), channels = v.u16(at + 4);
+        const bool smooth = v.u8(at + 6) != 0;
+        put(keys, i * 8, count, 4), put(keys, i * 8 + 4, channels, 2), put(keys, i * 8 + 6, smooth, 2);
+        const auto data = copied(table(at + 8, count * (1 + channels * (smooth ? 2 : 1)) * 4));
+        key_values.insert(key_values.end(), data.begin(), data.end());
+    }
+    keys.insert(keys.end(), key_values.begin(), key_values.end());
+    const auto transforms = open_table(h + 16);
+
+    put(out, 0, 0x50495552, 4), put(out, 4, 1, 2), put(out, 6, a.version, 2); // "RUIP"
+    const auto dimensions = v.slice(h + 24, 16).bytes;
+    std::ranges::copy(dimensions, out.begin() + 16);
+    small(32, defaults), small(34, instance), small(36, styles), small(38, v.u16(h + 74)), small(40, jobs), small(42, clusters);
+    small(44, arguments), small(46, curves), small(48, transforms.size), small(50, name.size());
+    small(52, fixups.size() / 2);
+    put(out, 56, names_size, 4), put(out, 60, jobs_size, 4), put(out, 64, keys.size(), 4), put(out, 152, texts.size(), 8);
+    place(8, name);
+    place(72, copied(table(h + 40, names_size)));
+    place(80, copied(table(h + 48, clusters * cluster_size)));
+    place(88, copied(argument_table));
+    place(96, copied(table(h + 80, styles * style_size)));
+    place(104, copied(table(h + 88, jobs_size)));
+    place(112, keys);
+    place(120, copied(transforms));
+    place(128, values);
+    place(136, texts);
+    place(144, fixups);
+    return out;
+}
 ExportResult export_ui(const Package &p, const Asset &a)
 {
     const auto preview = preview_ui(p, a);
@@ -329,7 +470,11 @@ ExportResult export_ui(const Package &p, const Asset &a)
     }
     out << "]}\n";
     const auto text = out.str();
-    return {{{"ui/" + path_text(checked_relative(preview.name)) + ".json", Bytes(text.begin(), text.end())}},
-            {"Typed UI defaults and exact atlas rectangles; engine layout execution/re-import is not claimed."}};
+    const auto stem = "ui/" + path_text(checked_relative(preview.name));
+    ExportResult result{{{stem + ".json", Bytes(text.begin(), text.end())}},
+                        {"Typed UI defaults and exact atlas rectangles; engine layout execution/re-import is not claimed."}};
+    if (a.type == "ui" && a.version == 30)
+        result.files.push_back({stem + ".ruip", ruip_file(p, a)});
+    return result;
 }
 }

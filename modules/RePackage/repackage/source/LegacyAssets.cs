@@ -102,8 +102,8 @@ internal static class LegacyAssets
 
     private static void EncodeLegacyUi(AssetInput input, PakBuilder builder)
     {
-        if (input.Version != 7 || !input.HasDynamicLibrary)
-            throw new InvalidDataException("A legacy UI asset requires RPak version 7 with hasDynamicLibrary enabled.");
+        if (input.Version != 7)
+            throw new InvalidDataException("This is a Titanfall 2 RUI. It needs a package for Titanfall 2 (version 7).");
         byte[] source = input.Read(Path.ChangeExtension(input.Path, ".ruip"));
         if (source.Length < RuipHeaderSize || !source.AsSpan(0, 4).SequenceEqual("RUIP"u8) ||
             U16(source, 4) != 1 || U16(source, 6) != 30)
@@ -150,6 +150,7 @@ internal static class LegacyAssets
         Put16(header, 68, dataSize);
         Put16(header, 70, defaultSize);
         Put16(header, 72, styleCount);
+        Put16(header, 74, U16(source, 38)); // How many transforms the widget has.
         Put16(header, 76, jobsCount);
         Put16(header, 78, clusterCount);
         ushort head = builder.AddPage(header, Client);

@@ -33,6 +33,30 @@ def is_panel_image(parsed):
     )
 
 
+def widget_pixels(pixels, *, additive, premultiplied):
+    """The sRGB RGBA pixels of a panel material as an image style of a RUI widget draws them the same way.
+
+    The style draws rgb over background * (1 - alpha), and multiplies rgb by alpha first unless it is premultiplied. The
+    blend happens in linear light. Light that is only added covers nothing: alpha 0. A style that is not premultiplied
+    cannot draw that, so there the light is as solid as it is bright.
+    """
+    from texture_recolor import _LINEAR, _from_linear
+
+    result = bytearray(pixels)
+    for at in range(0, len(result), 4):
+        rgb, alpha = [_LINEAR[value] for value in result[at : at + 3]], result[at + 3] / 255
+        if additive and premultiplied:
+            result[at + 3] = 0
+            continue
+        if additive:
+            alpha = max(rgb)
+            rgb = [value / alpha if alpha else 0 for value in rgb]
+        elif premultiplied:
+            rgb = [value * alpha for value in rgb]
+        result[at : at + 4] = bytes((*map(_from_linear, rgb), round(255 * alpha)))
+    return bytes(result)
+
+
 def _inspect_image(parsed):
     from port_vmt_visual_math import OPERATORS, UV_SINKS, VisualMath, number, references
 

@@ -157,6 +157,7 @@ std::vector<fs::path> package_files(const std::vector<std::string> &patterns, fs
                 if (it->is_regular_file(ec) && matches(path_text(it->path().filename(), false), name))
                     hits.push_back(it->path());
             std::sort(hits.begin(), hits.end());
+            hits = newest_patches(hits);
             all = all && !hits.empty();
             files.insert(files.end(), hits.begin(), hits.end());
         }
@@ -185,18 +186,19 @@ Opened open(const std::vector<std::string> &patterns)
         return r; // the game is not installed: the pages go without its pictures
     std::vector<std::optional<Package>> opened(files.size());
     std::vector<std::string> errors(files.size());
-    map::ParallelOptions options;
-    map::map_parallel_for(files.size(), options, [&](std::size_t i) {
-        try
-        {
-            opened[i] = lower(path_text(files[i].extension(), false)) == ".vpk" ? open_vpk(files[i])
-                                                                                 : open_rpak_mapped(files[i]);
-        }
-        catch (const std::exception &e)
-        {
-            errors[i] = path_text(files[i], false) + ": " + e.what();
-        }
-    });
+    parallel_for_budgeted(
+        files.size(), [&](std::size_t i) { return package_memory_cost(files[i]); }, available_physical_memory() / 8,
+        [&](std::size_t i) {
+            try
+            {
+                opened[i] = lower(path_text(files[i].extension(), false)) == ".vpk" ? open_vpk(files[i])
+                                                                                     : open_rpak_mapped(files[i]);
+            }
+            catch (const std::exception &e)
+            {
+                errors[i] = path_text(files[i], false) + ": " + e.what();
+            }
+        });
     auto packages = std::make_shared<std::vector<Package>>();
     for (std::size_t i = 0; i < files.size(); ++i)
         if (opened[i])

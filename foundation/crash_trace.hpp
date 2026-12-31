@@ -4,6 +4,7 @@
 // then lets the crash proceed. Diagnostic only. write_to() does the same into a file, also for an exception nobody caught.
 #include <csignal>
 #include <cstdio>
+#include <cstring>
 #include <exception>
 #include <filesystem>
 #include <string>
@@ -22,6 +23,7 @@ struct Output
     {
         if (FILE *f = nullptr; !file.empty() && !_wfopen_s(&f, file.c_str(), L"a") && f)
             to = f;
+        std::setvbuf(to, nullptr, _IONBF, 0); // what is known so far stays when the process dies while writing
     }
     ~Output() { to == stderr ? std::fflush(to) : std::fclose(to); }
 };
@@ -41,8 +43,40 @@ inline LONG CALLBACK handler(EXCEPTION_POINTERS *info)
     write_stack(out.to, *info->ContextRecord);
     return EXCEPTION_CONTINUE_SEARCH;
 }
+// Module and offset of each frame, which a link map can name. Reading symbols needs the heap; this does not, so it also
+// works when the heap is what broke.
+inline void write_offsets(FILE *out, CONTEXT context)
+{
+    DWORD64 previous = 0;
+    while (context.Rip && context.Rsp > previous)
+    {
+        previous = context.Rsp;
+        DWORD64 base = 0;
+        auto *const entry = RtlLookupFunctionEntry(context.Rip, &base, nullptr);
+        char name[MAX_PATH]{};
+        if (base)
+            GetModuleFileNameA(reinterpret_cast<HMODULE>(base), name, MAX_PATH);
+        const char *const slash = std::strrchr(name, '\\');
+        std::fprintf(out, "crash:  %s+0x%llx\n", slash ? slash + 1 : "?", (unsigned long long)(context.Rip - base));
+        if (entry)
+        {
+            void *data = nullptr;
+            DWORD64 frame = 0;
+            RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, context.Rip, entry, &context, &data, &frame, nullptr);
+        }
+        else // a function without a frame: the return address is on top of the stack
+        {
+            MEMORY_BASIC_INFORMATION page{};
+            if (!VirtualQuery(reinterpret_cast<void *>(context.Rsp), &page, sizeof page) || page.State != MEM_COMMIT)
+                break;
+            context.Rip = *reinterpret_cast<DWORD64 *>(context.Rsp);
+            context.Rsp += 8;
+        }
+    }
+}
 inline void write_stack(FILE *out, CONTEXT context)
 {
+    write_offsets(out, context);
     HANDLE process = GetCurrentProcess();
     SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS | SYMOPT_LOAD_LINES);
     SymInitialize(process, nullptr, TRUE);

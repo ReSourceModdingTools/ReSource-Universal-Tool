@@ -52,6 +52,11 @@ struct ChainDecodeScope
     ~ChainDecodeScope();
     ChainDecodeCache *previous;
 };
+// A package and its numbered patches are 1 family: name.rpak, name(01).rpak, ... patch: the number, 0 without one.
+std::wstring package_family(const fs::path &path, unsigned long *patch = nullptr);
+// The newest patch of each family, in the order given. It holds the whole package as the game loads it; the older ones
+// are the same package again, before its later patches.
+std::vector<fs::path> newest_patches(std::span<const fs::path> packages);
 // What opening a package holds in memory at most, worked out from the headers of the files it is made of. The size on
 // disk says little: a patch of a few KB unpacks its whole family.
 std::uint64_t package_memory_cost(const fs::path &path);

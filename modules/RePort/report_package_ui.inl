@@ -1070,9 +1070,9 @@ void porting_ui(State &s)
         std::snprintf(view.logLabel, sizeof view.logLabel, view.log.lines ? "Log %d lines" : "Log", view.log.lines);
     }
     std::snprintf(view.portLabel, sizeof view.portLabel,
-                  view.rows.Empty()       ? "Port"
-                  : view.rows.Size() == 1 ? "Port 1 asset"
-                                          : "Port %u assets",
+                  view.rows.Empty() || ready != view.rows.Size() ? "Port" // a count only of what a click would port
+                  : view.rows.Size() == 1                        ? "Port 1 asset"
+                                                                 : "Port %u assets",
                   view.rows.Size());
     const bool porting = active && view.awaiting != 0 && !view.inspecting;
     const bool startPage = view.start && view.items.empty() && !active && !view.logDock;

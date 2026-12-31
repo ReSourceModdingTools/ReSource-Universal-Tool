@@ -1,5 +1,6 @@
 """Model porting takes only the limits the format or the engine has, on made up data."""
 
+import ast
 import struct
 import sys
 import tempfile
@@ -96,6 +97,20 @@ class Materials(unittest.TestCase):
     def test_a_long_proxy_program(self):
         steps = [('add', (float(i), 1.0)) for i in range(1000)]
         self.assertIn('proxyValue999', shader_defines({'instructions': steps, 'outputs': {next(iter(ALL_SINKS)): 999}}))
+
+    def test_the_limit_reader_is_not_hidden_by_a_local(self):
+        # A local of the same name makes every earlier call in the function fail, in branches few models reach.
+        for file in (ROOT / 'modules/RePort/porting').rglob('*.py'):
+            tree = ast.parse(file.read_text(encoding='utf-8'))
+            if not any(isinstance(n, ast.ImportFrom) and any(a.name == 'limit' for a in n.names) for n in tree.body):
+                continue
+            for function in ast.walk(tree):
+                if not isinstance(function, ast.FunctionDef):
+                    continue
+                inside = list(ast.walk(function))
+                called = any(isinstance(n, ast.Call) and getattr(n.func, 'id', '') == 'limit' for n in inside)
+                stored = any(isinstance(n, ast.Name) and n.id == 'limit' and isinstance(n.ctx, ast.Store) for n in inside)
+                self.assertFalse(called and stored, f'{file.name}: {function.name}')
 
 
 if __name__ == '__main__':

@@ -765,22 +765,21 @@ std::uint64_t package_memory_cost(const fs::path &path)
 }
 fs::path beside_package(const fs::path &package, const fs::path &name)
 {
-    const auto folder = package.parent_path();
-    std::error_code ec;
-    if (fs::exists(folder / name, ec))
-        return folder / name;
-    fs::path inside; // the folder as the game names it: paks/<platform>
-    for (auto at = folder; at.has_relative_path(); at = at.parent_path())
+    // The folder as the game names it: paks/<platform>. A STARPAK is found the same way.
+    fs::path inside;
+    for (auto at = package.parent_path(); at.has_relative_path(); at = at.parent_path())
     {
         inside = at.filename() / inside;
-        if (_wcsicmp(at.filename().c_str(), L"paks"))
-            continue;
-        for (auto above = at.parent_path(); above.has_relative_path(); above = above.parent_path())
-            if (auto file = (above.parent_path() / inside).parent_path() / name; fs::exists(file, ec))
-                return file;
-        break;
+        if (!_wcsicmp(at.filename().c_str(), L"paks"))
+            return streaming_companion(package, path_text(inside / name));
     }
-    return folder / name;
+    return package.parent_path() / name;
+}
+// A name without a folder means the package folder of the game.
+static fs::path stream_file(const fs::path &package, const std::string &name)
+{
+    const auto declared = path_utf8(name);
+    return declared.has_parent_path() ? streaming_companion(package, name) : beside_package(package, declared);
 }
 std::vector<std::uint64_t> patch_asset_guids(const fs::path &path, const Bytes &top)
 {
@@ -800,18 +799,20 @@ std::vector<std::uint64_t> patch_asset_guids(const fs::path &path, const Bytes &
 RpakChain reconstruct_rpak_chain(const fs::path &topPath, Bytes top_bytes)
 {
     using namespace chain_detail;
-    const auto source = std::filesystem::canonical(topPath);
+    // With its bytes given the top file does not have to exist yet.
+    const bool unsaved = !top_bytes.empty() && !fs::exists(topPath);
+    const auto source = unsaved ? fs::weakly_canonical(topPath) : fs::canonical(topPath);
     std::vector<Input> inputs;
     size_t budget = 0;
-    auto load = [cache = active_cache](const std::filesystem::path &path, Bytes bytes) {
-        const auto file = std::filesystem::canonical(path);
+    auto load = [cache = active_cache, &source](const std::filesystem::path &path, Bytes bytes) {
+        const auto file = path == source ? source : fs::canonical(path);
         return cache ? *cache->state().load(file, std::move(bytes)) : LoadInput(file, std::move(bytes));
     };
     auto accept = [&](Input file) {
         for (const auto &old : inputs)
         {
             std::error_code ec;
-            const bool same = std::filesystem::equivalent(old.path, file.path, ec);
+            const bool same = fs::exists(old.path) && fs::equivalent(old.path, file.path, ec);
             Need(!ec, "Cannot verify chain file identity");
             Need(!same, "Patch chain repeats the same physical file");
         }
@@ -1006,9 +1007,9 @@ RpakChain reconstruct_rpak_chain(const fs::path &topPath, Bytes top_bytes)
     }
     const auto paths = [&](size_t begin, size_t bytes, bool optional) {
         size_t handle = 0;
-        ForEachStreamPath(*inputs[0].image, begin, bytes, [&](const std::string &name, const fs::path &filename) {
+        ForEachStreamPath(*inputs[0].image, begin, bytes, [&](const std::string &name, const fs::path &) {
             (optional ? output.optional_streams : output.mandatory_streams).push_back(name);
-            output.streams.push_back({name, beside_package(source, filename), handle++, optional});
+            output.streams.push_back({name, stream_file(source, name), handle++, optional});
         });
         Need(handle <= 4096, "Chain stream handle count exceeds encoded 12-bit namespace");
     };
@@ -1026,7 +1027,7 @@ RpakChain reconstruct_rpak_chain(const fs::path &topPath, Bytes top_bytes)
         return output;
     }
     auto digest = std::async(std::launch::async, [&, place = rsr::job_log::here] { const rsr::job_log::Bind bound(place); return sha256_hex(output.image); });
-    verify_rpak_chain_sources(output);
+    verify_rpak_chain_sources(output, unsaved);
     output.normalized_sha256 = digest.get();
     return output;
 }
@@ -1042,7 +1043,14 @@ RpakChain open_rpak_family(const fs::path &path)
     const auto &file = *input.image;
     const ChainView view(file);
     RpakChain result;
-    result.image = view.header.version == 7 ? normalize_legacy_rpak(file).image : file;
+    result.image = file;
+    if (view.header.version == 7)
+    {
+        // The header still says how the file was stored; its data is out of that already.
+        Put(result.image, 6, uint16_t(view.header.flags & ~0x8300));
+        Put(result.image, 24, uint64_t(file.size()));
+        result.image = normalize_legacy_rpak(std::move(result.image)).image;
+    }
     auto header = Get<PakHdr_v8_t>(result.image, 0);
     header.flags = static_cast<uint16_t>(header.flags & ~PAK_HEADER_FLAGS_COMPRESSED);
     header.cmpSize = header.dcmpSize = result.image.size();
@@ -1060,9 +1068,9 @@ RpakChain open_rpak_family(const fs::path &path)
     result.ranges.push_back({0, file.size() - view.metadataEnd, view.metadataEnd, 0});
     const auto paths = [&](size_t begin, size_t size, bool optional) {
         size_t handle = 0;
-        ForEachStreamPath(result.image, begin, size, [&](const std::string &name, const fs::path &filename) {
+        ForEachStreamPath(result.image, begin, size, [&](const std::string &name, const fs::path &) {
             (optional ? result.optional_streams : result.mandatory_streams).push_back(name);
-            result.streams.push_back({name, beside_package(source, filename), handle++, optional});
+            result.streams.push_back({name, stream_file(source, name), handle++, optional});
         });
     };
     paths(128, header.streamingFilesBufSize, false);
@@ -1116,7 +1124,11 @@ std::vector<Equal> equal_parts(std::span<const std::uint8_t> before, std::span<c
                 auto next = std::ranges::lower_bound(all, q);
                 if (next != all.begin() && *std::prev(next) >= used && (next == all.end() || q - *std::prev(next) < *next - q))
                     --next;
-                if (next != all.end())
+                // Going on in place is better while most of it is equal there: what is passed over cannot be used again.
+                std::size_t there = 0, here = 0;
+                for (; next != all.end() && p + there < now.size() && *next + there < before.size() && now[p + there] == before[*next + there]; ++there)
+                    here += q + there < before.size() && now[p + there] == before[q + there];
+                if (here * 2 < there)
                 {
                     q = *next;
                     continue;
@@ -1373,7 +1385,7 @@ NextPatch next_rpak_patch(const RpakChain &base, std::span<const std::uint8_t> i
     }
     return result;
 }
-void verify_rpak_chain_sources(const RpakChain &chain)
+void verify_rpak_chain_sources(const RpakChain &chain, bool unsaved)
 {
     using namespace chain_detail;
     Need(!chain.inputs.empty() && chain.inputs.size() <= 257 && chain.inputs.front().path == chain.selected_path,
@@ -1382,6 +1394,8 @@ void verify_rpak_chain_sources(const RpakChain &chain)
         chain.inputs.size(), [&](size_t i) { return std::uint64_t(chain.inputs[i].stored_bytes); },
         parallel_package_budget, [&](size_t i) {
             const auto &input = chain.inputs[i];
+            if (unsaved && !i)
+                return;
             const auto bytes = Read(input.path);
             Need(bytes.size() == input.stored_bytes && sha256_hex(bytes) == input.sha256,
                  "A chain source changed since reconstruction: " + path_text(input.path));
@@ -1438,7 +1452,7 @@ Bytes serialize_flattened_rpak_chain(const RpakChain &chain)
     Need(normalized.image == chain.image, "Native v7 serialization changed normalized content");
     return result;
 }
-fs::path save_flattened_rpak_chain(const RpakChain &chain, const fs::path &outputDirectory)
+fs::path save_flattened_rpak_chain(const RpakChain &chain, const fs::path &outputDirectory, std::string_view word)
 {
     using namespace chain_detail;
     ValidateImage(chain.image);
@@ -1459,9 +1473,9 @@ fs::path save_flattened_rpak_chain(const RpakChain &chain, const fs::path &outpu
     std::vector<size_t> mandatory, optional;
     const ChainView top(chain.image);
     const auto paths = [&](size_t begin, size_t bytes, std::vector<size_t> &refs) {
-        ForEachStreamPath(chain.image, begin, bytes, [&](const std::string &name, const fs::path &leaf) {
+        ForEachStreamPath(chain.image, begin, bytes, [&](const std::string &name, const fs::path &) {
             const auto stream = std::ranges::find(chain.streams, name, &ChainStreamReference::reference);
-            auto path = stream != chain.streams.end() ? stream->path : beside_package(chain.selected_path, leaf);
+            auto path = stream != chain.streams.end() ? stream->path : stream_file(chain.selected_path, name);
             Need(fs::is_regular_file(path), "Missing referenced STARPAK: " + path_text(path));
             size_t index = 0;
             for (; index < banks.size(); ++index)
@@ -1531,7 +1545,7 @@ fs::path save_flattened_rpak_chain(const RpakChain &chain, const fs::path &outpu
     const auto parent = fs::canonical(outputDirectory);
     const auto token = std::chrono::system_clock::now().time_since_epoch().count();
     const auto stage = parent / (".rsr-flatten-" + std::to_string(token)),
-               destination = parent / path_utf8(chain.family + "_flattened_" + std::to_string(token));
+               destination = parent / path_utf8(chain.family + std::string(word) + std::to_string(token));
     Need(!fs::exists(destination) && fs::create_directory(stage), "Cannot create exclusive flattening directory");
     rsr::own_scratch(stage);
     try

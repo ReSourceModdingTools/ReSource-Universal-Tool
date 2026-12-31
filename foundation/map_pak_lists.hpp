@@ -199,6 +199,19 @@ inline std::string preload_list(const std::vector<std::string> &paks)
         out += "    \"" + pak + "\"\n";
     return out + "]\n";
 }
+// The packages of preload.rson in their order, with 1 more at the end.
+inline std::string preload_with(std::string text, const std::string &pak)
+{
+    const auto line = "    \"" + pak + "\"\n";
+    if (text.empty())
+        return "Paks:\n[\n" + line + "]\n";
+    const auto end = text.rfind(']');
+    if (end == text.npos)
+        throw Error("preload.rson has no package list");
+    if (text.find('"' + pak + '"') != text.npos)
+        return text;
+    return text.insert(end, (end && text[end - 1] != '\n' ? "\n" : "") + line);
+}
 // Takes packages (lower-case names) out of a preload list. Empty when nothing at all is left in the file.
 inline std::string preload_without(std::string text, const std::set<std::string> &paks)
 {

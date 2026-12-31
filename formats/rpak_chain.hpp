@@ -88,9 +88,12 @@ struct NextPatch
     std::vector<fs::path> needs;  // the files of the chain it reads
 };
 NextPatch next_rpak_patch(const RpakChain &base, std::span<const std::uint8_t> image);
-void verify_rpak_chain_sources(const RpakChain &chain);
+// unsaved: the selected file is not on the drive yet.
+void verify_rpak_chain_sources(const RpakChain &chain, bool unsaved = false);
 // Serialize the normalized image in its original engine container version.
 Bytes serialize_flattened_rpak_chain(const RpakChain &chain);
-fs::path save_flattened_rpak_chain(const RpakChain &chain, const fs::path &output_directory);
+// Into the new folder <family><word><number> of output_directory.
+fs::path save_flattened_rpak_chain(const RpakChain &chain, const fs::path &output_directory,
+                                   std::string_view word = "_flattened_");
 void test_rpak_chain();
 }

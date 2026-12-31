@@ -245,9 +245,9 @@ class Tester:
         yield "take out"
 
 
-def small(exe, root):
+def small(exe, root, version=8):
     """Packages of the packer itself: an image, its atlas, a texture that streams, a text."""
-    (root / "texture").mkdir()
+    (root / "texture").mkdir(parents=True)
     for name, width in (("one", 1), ("two", 1), ("big", 1024), ("large", 1024)):
         levels = width.bit_length()
         words = [124, 0x2100F, width, width, width * 4, 0, levels] + [0] * 11 + [32, 0x41, 0, 32, 0xFF, 0xFF00, 0xFF0000, 0xFF000000]
@@ -261,7 +261,9 @@ def small(exe, root):
         files = [{"_type": "txtr", "_path": f"texture/{texture}.rpak"}, {"_type": "txtr", "_path": f"texture/{stream}.rpak"},
                  {"_type": "uimg", "_path": f"ui/{name}.rpak", "atlas": f"texture/{texture}.rpak", "images": [image]},
                  {"_type": "wrap", "_path": f"{texture}.txt"}]
-        document = {"name": name, "version": 8, "assetsDir": ".", "outputDir": "built", "keepDevOnly": True,
+        if version == 7:  # Titanfall 2 has no such asset
+            files.pop()
+        document = {"name": name, "version": version, "assetsDir": ".", "outputDir": "built", "keepDevOnly": True,
                     "streamFileMandatory": f"{name}.starpak", "streamFileOptional": f"{name}.opt.starpak",
                     "files": files}
         (root / "build.json").write_text(json.dumps(document), encoding="utf-8")

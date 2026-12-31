@@ -133,6 +133,21 @@ class Connected(unittest.TestCase):
         self.assertTrue(found['visual_program'])
         self.assertIsNone(self.panel(steps % (turn % 'translateVar')))
 
+    def test_a_texture_comes_from_the_game_of_its_material(self):
+        first, second = self.root / 'first', self.root / 'second'
+        for game, names in ((first, ('both',)), (second, ('both', 'one'))):
+            for name in names:
+                path = game / 'materials/fx' / f'{name}.vtf'
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b'VTF')
+        row = {'path': str(second / 'materials/fx/a.vmt'), '_root': str(second)}
+        for name in ('both', 'one'):
+            found = porting_core.material_texture(row, 'fx/' + name, [first])
+            self.assertEqual(found, (second / 'materials/fx' / f'{name}.vtf', second))
+        beside = {**row, '_root': str(first / 'materials')}
+        self.assertEqual(porting_core.material_texture(beside, 'fx/one', [first])[1], second)
+        self.assertIsNone(porting_core.material_texture(row, 'fx/none', [first]))
+
     def test_a_template_brings_its_texture_animation(self):
         export, files = self.root / 'export', {}
         for name, kind, version in (('material/a.json', 'matl', 15), ('texture_anim/b.txan', 'txan', 1), ('model/c.rmdl', 'mdl_', 10)):

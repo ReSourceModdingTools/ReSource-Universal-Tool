@@ -1341,6 +1341,19 @@ def apply_map_material_fallback(row, found, absent):
         row['missing_dependencies'] = [item for item in row['missing_dependencies'] if item not in removed]
 
 
+def material_texture(row, reference, roots):
+    """(file, its asset folder) of a texture that a VMT names: from its own asset folder, else from the others."""
+    from port_materials import _texture_path
+    for root in dict.fromkeys((Path(row['_root']), *roots)):
+        try:
+            source = _texture_path(Path(row['path']), reference, root)
+        except ValueError:
+            continue
+        # It also looks beside the VMT, which can be in none of these folders.
+        return source, root if source.is_relative_to(root.resolve()) else infer_root(source)
+    return None
+
+
 def prepare_model_dependencies(rows, run, target, dependencies, options, emit, cancel, reads):
     """Unify selected loose exports, then batch-fetch only absent dependencies."""
     import port_models, port_materials, port_resolution, port_packages
@@ -1418,15 +1431,8 @@ def prepare_model_dependencies(rows, run, target, dependencies, options, emit, c
             continue
         for reference in port_materials.material_texture_references(Path(row['path']).read_text(encoding='utf-8-sig')):
             relative = Path(reference.replace('\\', '/')).with_suffix('.vtf').as_posix().casefold()
-            # _texture_path also checks the VMT's own materials ancestor.
-            # Keep the first root for that fallback, then exact providers in order.
-            for root in dict.fromkeys((texture_roots[0], *texture_providers.get(relative, ()))):
-                try:
-                    source = port_materials._texture_path(Path(row['path']), reference, root)
-                except ValueError:
-                    continue
-                copy(source, root, row.get('_origin_ids') or [row['id']])
-                break
+            if found := material_texture(row, reference, (*texture_roots[:1], *texture_providers.get(relative, ()))):
+                copy(*found, row.get('_origin_ids') or [row['id']])
     # Relocate each unique local export receipt only once after local discovery.
     for identity, items in root_evidence.items():
         root = Path(identity)

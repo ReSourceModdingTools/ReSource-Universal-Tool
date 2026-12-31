@@ -3185,20 +3185,29 @@ void draw(const State &st, ID3D11Device *device)
     }
     else
     {
-        ImGui::BeginChild("efct-centre", {sides.rest, bodyH}, 0, still);
+        // A body too low for the preview tools, the bench and the tabs of the stack scrolls instead of cutting them off.
+        // Only the bar scrolls: the wheel belongs to the preview.
+        const float stackLeast = showS ? kStackTabs * u : 0, gap = showS ? split : 0;
+        float centreW = sides.rest, centreH = bodyH;
+        if (viewport_least(centreW) + gap + stackLeast > bodyH)
+        {
+            centreW = std::max(1.f, centreW - ImGui::GetStyle().ScrollbarSize);
+            centreH = std::max(bodyH, viewport_least(centreW) + gap + stackLeast);
+        }
+        ImGui::BeginChild("efct-centre", {sides.rest, bodyH}, 0, ImGuiWindowFlags_NoScrollWithMouse);
         // The stack fits its content until its divider is dragged; the preview keeps at least half of the room that
         // the bench leaves.
-        const float least = viewport_least(sides.rest);
-        const float preferred = std::min(stack_content_height(sides.rest), (bodyH - bench_height(sides.rest)) * .5f);
-        const auto rows = kit::pane_sides(ImGui::GetCursorScreenPos(), {sides.rest, bodyH}, {},
-                                          {showS ? "efct.stack" : nullptr, preferred, 76 * u}, least, split, true);
-        ImGui::BeginChild("efct-viewport", {sides.rest, rows.rest}, 0, still);
+        const float least = viewport_least(centreW);
+        const float preferred = std::min(stack_content_height(centreW), (centreH - bench_height(centreW)) * .5f);
+        const auto rows = kit::pane_sides(ImGui::GetCursorScreenPos(), {centreW, centreH}, {},
+                                          {showS ? "efct.stack" : nullptr, preferred, stackLeast}, least, split, true);
+        ImGui::BeginChild("efct-viewport", {centreW, rows.rest}, 0, still);
         viewport(device);
         ImGui::EndChild();
         if (showS)
         {
-            ImGui::Dummy({sides.rest, split});
-            ImGui::BeginChild("efct-stack", {sides.rest, 0}, 0, still);
+            ImGui::Dummy({centreW, split});
+            ImGui::BeginChild("efct-stack", {centreW, rows.second}, 0, still);
             stack_area(st);
             ImGui::EndChild();
         }

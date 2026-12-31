@@ -8,6 +8,11 @@ namespace skit
 {
 /* Types (Param .. Ui) and the shared entry points are declared in universal_redirect.hpp. */
 /* A short plain message above the module; the technical reason, if any, shows on hover. */
+/* The log line for a worker that ended without an answer. */
+std::string no_answer(const std::string &what, int code)
+{
+    return what + " gave no answer (code " + std::to_string(code) + ")";
+}
 void tell(Ui &u, std::string text, std::string detail = {})
 {
     if (!detail.empty())
@@ -629,20 +634,20 @@ void load_registry(Ui &u, Registry r)
     if (!parse_object(u.inspect, r.inspect.out))
     {
         u.registryError = failed;
-        u.registryDetail = "sequence inspect returned no JSON (exit " + std::to_string(r.inspect.code) + ")";
+        u.registryDetail = no_answer("The list of actors and clips", r.inspect.code);
         return;
     }
     if (!parse_object(u.schema, r.schema.out))
     {
         u.registryError = failed;
-        u.registryDetail = "sequence schema returned no JSON (exit " + std::to_string(r.schema.code) + ")";
+        u.registryDetail = no_answer("The list of settings", r.schema.code);
         return;
     }
     if (!parse_object(u.emptyScene, r.fresh.out))
     {
         u.registryError = failed;
         u.registryDetail = r.fresh.error.empty()
-                               ? "sequence new returned no JSON (exit " + std::to_string(r.fresh.code) + ")"
+                               ? no_answer("The empty scene", r.fresh.code)
                                : r.fresh.error;
         return;
     }
@@ -703,7 +708,7 @@ void load_registry(Ui &u, Registry r)
     if (u.types.empty())
     {
         u.registryError = failed;
-        u.registryDetail = "sequence inspect listed no clip types";
+        u.registryDetail = "The list of actors and clips holds no clip types. Reinstall RUT.";
         return;
     }
     u.registry = true;
@@ -799,11 +804,11 @@ void apply_check(Ui &u, Check c)
     else
     {
         u.hasValidation = false;
-        u.checkError = "Could not check the scene. See the job log.";
+        u.checkError = "The scene could not be checked. Change something to check again. The job log has the reason.";
         u.logQueue.push_back("ReDirect check: " +
                              (!c.validate.error.empty()
                                   ? c.validate.error
-                                  : "sequence validate returned no JSON (exit " + std::to_string(c.validate.code) + ")"));
+                                  : no_answer("The check", c.validate.code)));
     }
     J p;
     if (parse_object(p, c.preview.out) && p.HasMember("ok") && p["ok"].IsBool() && p["ok"].GetBool())
@@ -925,8 +930,7 @@ void apply_package_preview(Ui &u, const Run &r)
         u.pkgError = "The game files could not be searched for models and animations. Details in the job log.";
         u.logQueue.push_back("ReDirect: game file lookup failed\n" +
                              (!r.error.empty() ? r.error
-                                               : "sequence preview-data returned no JSON (exit " +
-                                                     std::to_string(r.code) + ")"));
+                                               : no_answer("The search", r.code)));
     }
 }
 /* Off the UI thread, 1 at a time, only when the models or sequences named changed since the last lookup. */
@@ -1245,10 +1249,10 @@ void poll(Ui &u, State &s)
             }
             else
             {
-                u.exportError = u.exportInstall ? "Could not install the scene. See the job log."
-                                                : "Could not save the scene as a mod. See the job log.";
+                u.exportError = u.exportInstall ? "The scene could not be installed. Try again. The job log has the reason."
+                                                : "The scene could not be saved as a mod. Try again or pick another folder. The job log has the reason.";
                 u.logQueue.push_back("ReDirect: the " + std::string(u.exportInstall ? "install" : "export") +
-                                     " gave no result (exit " + std::to_string(code) + ").");
+                                     " stopped without a result (code " + std::to_string(code) + ").");
             }
         }
     }
@@ -4499,9 +4503,9 @@ ActorModel load_actor_model(const std::string &ref, const fs::path &file,
                     }
                 }
             else if (guids.size() > 1)
-                errors += "; several game assets carry this name, the game file lookup picks one";
+                errors += "; several models have this name, the game file check picks the one the game loads";
         }
-        r.error = ref + ": not in the loaded or indexed game packages" + errors;
+        r.error = ref + ": not found in the game files" + errors;
     }
     catch (const std::exception &e)
     {
@@ -6517,8 +6521,9 @@ void problems_pane(Ui &u, const std::vector<Problem> &list)
             for (auto &e : apis->GetArray())
                 (member(e, "verified") && e["verified"].IsTrue() ? ok : bad)++;
             row(bad ? Tone::Warn : Tone::Ok, ui::Icon::Code,
-                count_text(ok, "game function confirmed", "game functions confirmed") + ", " +
-                    count_text(bad, "not confirmed", "not confirmed"),
+                bad ? count_text(bad, "game function the scene uses may be missing",
+                                 "game functions the scene uses may be missing")
+                    : "The game has all " + count_text(ok, "function", "functions") + " the scene uses",
                 "", "");
             for (auto &e : apis->GetArray())
                 if (!(member(e, "verified") && e["verified"].IsTrue()))
@@ -6921,6 +6926,66 @@ void flush_log(Ui &u, State &s)
         s.log += line + "\n";
     u.logQueue.clear();
 }
+/* Snap and the folder for Save as mod stay between runs; the tutorial's own values are never kept. */
+struct Kept
+{
+    bool snap = false;
+    std::string folder;
+    bool operator==(const Kept &) const = default;
+};
+void keep_choices(Ui &u)
+{
+    static std::optional<Kept> kept;
+    const Kept now{u.snap, u.exportDir};
+    if (kept && (now == *kept || ui::tutorial::g_live || tut::in_practice(u)))
+        return;
+    const auto file = rsr::workspace_root() / "universal-settings.json";
+    std::scoped_lock lock(rsr::user_settings_mutex);
+    J d;
+    const auto load = [&] {
+        try
+        {
+            if (fs::exists(file))
+                d.Parse(read(file).c_str());
+        }
+        catch (const std::exception &)
+        {
+            return false; /* never replace a settings file that could not be read */
+        }
+        if (d.HasParseError() || !d.IsObject())
+            d.SetObject();
+        return true;
+    };
+    if (!kept)
+    {
+        if (load())
+            if (const V *o = member(d, "redirect"); o && o->IsObject())
+            {
+                if (const V *snap = member(*o, "snap"); snap && snap->IsBool())
+                    u.snap = snap->GetBool();
+                u.exportDir = text_of(member(*o, "mod_folder"));
+            }
+        kept = Kept{u.snap, u.exportDir};
+        return;
+    }
+    kept = now;
+    if (!load())
+        return;
+    auto &a = d.GetAllocator();
+    V o(rapidjson::kObjectType);
+    o.AddMember("snap", now.snap, a);
+    o.AddMember("mod_folder", V(now.folder.c_str(), a), a);
+    d.RemoveMember("redirect");
+    d.AddMember("redirect", o, a);
+    try
+    {
+        write(file, json(d));
+    }
+    catch (const std::exception &e)
+    {
+        u.logQueue.push_back(std::string("ReDirect: Snap and the mod folder could not be kept: ") + e.what());
+    }
+}
 void draw_page(Ui &u, State &s);
 void draw(State &s)
 {
@@ -6931,6 +6996,7 @@ void draw(State &s)
     tips::frame_begin();
     {
         const EditFrame editFrame{u};
+        keep_choices(u);
         draw_page(u, s);
     }
     flush_log(u, s);
@@ -6943,7 +7009,7 @@ void notices(Ui &u)
     {
         ui::hint_box(u.notice.c_str(), Tone::Warn, ui::Icon::Warning);
         if (!u.noticeDetail.empty())
-            tips::show("Details are in the log");
+            tips::show(u.noticeDetail);
         if (ui::link_button("Dismiss##sequence-notice"))
             tell(u, {});
         tips::show(tips::Id::NoticeDismiss);
@@ -6974,7 +7040,7 @@ void draw_page(Ui &u, State &s)
         notices(u);
         if (!u.registryError.empty())
         {
-            ui::hint_box((u.registryError + ". Details are in the log.").c_str(), Tone::Err, ui::Icon::Error);
+            ui::hint_box((u.registryError + ". Press Retry. The job log has the reason.").c_str(), Tone::Err, ui::Icon::Error);
             if (ui::secondary_button("Retry", ui::Icon::Refresh))
             {
                 u.registryError.clear();

@@ -170,6 +170,7 @@ enum class Why : int
     CopyFirst,
     CheckBusy,
     PickAnimation,
+    PickThing,
     NoGameFolder,
     Count
 };
@@ -194,6 +195,7 @@ inline const char *why_text(Why w)
         "Copy something first",
         "The game files are already being checked",
         "Pick an animation first",
+        "Pick something in the list above first",
         "Set the game folder in Settings first",
     };
     static_assert(sizeof(text) / sizeof(*text) == std::size_t(Why::Count), "every reason needs text");

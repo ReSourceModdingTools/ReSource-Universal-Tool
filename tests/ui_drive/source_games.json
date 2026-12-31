@@ -23,7 +23,8 @@
     {"click": {"tip": "Skip tutorial"}},
     {"wait": {"no_text": "Scanning"}, "timeout": 300},
     {"click": "Add"},
-    {"wait": {"widget": {"id": "redeploy.source.tf1"}}, "timeout": 120, "picture": "redeploy"},
+    {"wait": {"no_text": "Loading"}, "timeout": 120},
+    {"scroll_to": {"id": "redeploy.source.tf1"}, "timeout": 120, "picture": "redeploy"},
     {"close": true}
   ]
 }

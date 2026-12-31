@@ -499,11 +499,14 @@ class Mod:
         return texts.decode(path.read_bytes())[0] if path.is_file() else self.games.own_text(place.removeprefix('overrides/'))[0]
 
     def check_models(self, place):
-        """Tell where only 1 model of a finished weapon is ours: the model in the world then shows other parts than the one in the hands."""
+        """Tell where only 1 model of a finished weapon is ours, so the one in the world shows other parts than the one in the hands,
+        and where nothing holds the one in the world."""
         made = {route.casefold() for route in self.routes.values()}
         tree = config_edits.flat(place, self.finished_text)
         for where in configs.split_pairs(tree, lambda model: model.casefold() in made):
             self.games.report(f'{place}: {"/".join(filter(None, where))} is not from the same game as the other model of the weapon')
+        if configs.loose_world_model(tree, lambda model: model.casefold() in made):
+            self.games.report(f'{place}: the model in the world is not held by the bones of its owner, so its own sequences move it away from the hand')
 
     def check_attachments(self, scripts):
         """Tell what the finished weapons name and their models, the scripts or the game lack, before a match ends on it."""

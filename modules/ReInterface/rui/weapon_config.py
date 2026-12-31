@@ -367,6 +367,8 @@ def adapt_s3_sustained_fire(text: str) -> str:
     return rewrite_weapon_config(text, settings={'rapid_fire_overrides_min_ammo': '1'})
 
 
+BONE_MERGE = 'bone_merge_world_model'
+
 # The distances within which the view model is blurred, from the hip and aiming. 0 and 0 is no blur in both games.
 S3_NEAR_BLUR = ('dof_nearDepthStart', 'dof_nearDepthEnd', 'dof_zoom_nearDepthStart', 'dof_zoom_nearDepthEnd')
 
@@ -394,7 +396,32 @@ def adapt_s3_near_blur(text: str) -> str:
     return rewrite_weapon_config(text, settings={name: '0' for name in S3_NEAR_BLUR})
 
 
+def merges_world_model(settings: Mapping[str, str]) -> bool:
+    """Whether TF2 merges the bones of this weapon in the world with those of its owner. settings: those of the source game.
+
+    TF2 always does, unless the weapon is held by the attachment of a hand. The root bone of its models is then the one
+    of the body, and what their own sequences do with it is never seen: some stand far from the hand there.
+    """
+    settings = {key.casefold(): value for key, value in settings.items()}
+
+    def is_on(name):
+        return bool(re.match(r'\s*[+-]?0*[1-9]', settings.get(name, '')))
+
+    return bool(settings.get('playermodel', '').strip()) and not is_on('projectile_adjust_to_hand')
+
+
+def adapt_s3_world_model(text: str) -> str:
+    """Hold the weapon in the world by the bones of its owner. S3 only does that for a weapon that asks for it."""
+    if re.search(r'(?im)^\s*"?#base\b', text[: parse_weapon_config(text).weapon.key.start]):
+        return text  # The other file can name the model and the hand.
+    settings = scalar_settings(text)
+    if any(key.casefold() == BONE_MERGE for key in settings) or not merges_world_model(settings):
+        return text
+    return rewrite_weapon_config(text, settings={BONE_MERGE: '1'})
+
+
 def adapt_s3_weapon_config(text: str) -> str:
+    text = adapt_s3_world_model(text)
     text = adapt_s3_near_blur(adapt_s3_sustained_fire(adapt_s3_kick_scale(text)))
     text = adapt_s3_burst_ammo(adapt_s3_lock_display(adapt_s3_shot_type(text)))
     return adapt_s3_lifetime_shots(

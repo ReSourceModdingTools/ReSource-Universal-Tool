@@ -94,12 +94,28 @@ class StockImport:
     event_names: dict[str, str]
 
 
+class Aliases(dict):
+    """{alias: name} that knows its aliases without case."""
+
+    def __init__(self):
+        super().__init__()
+        self.folded = set()
+
+    def __setitem__(self, alias, name):
+        super().__setitem__(alias, name)
+        self.folded.add(alias.casefold())
+
+
 def safe_alias(original, aliases, *, source=False):
+    """A free alias. aliases: those in use; of sources they are lower case already."""
     preferred = original.lower() if source else original
     preferred = re.sub(r"[^A-Za-z0-9_]", "_", preferred)
     if not preferred or not preferred[0].isalpha():
         preferred = ("source_" if source else "event_") + preferred
-    aliases_folded = {name.casefold() for name in aliases}
+    if source:
+        aliases_folded = aliases
+    else:
+        aliases_folded = aliases.folded if isinstance(aliases, Aliases) else {name.casefold() for name in aliases}
     stem = preferred[:NAME_MAX]
     index = 2
     while stem.casefold() in aliases_folded:
@@ -123,7 +139,7 @@ class EventReader:
         self.directory = shared_directory(catalog)
         self.event_index = self.directory["events"]
         self.source_index = self.directory["sources"]
-        self.aliases, self.event_names, self.events = {}, {}, {}
+        self.aliases, self.event_names, self.events = {}, Aliases(), {}
         self.sources, self.source_aliases = {}, {}
         # Several threads compare the sounds of 1 bank through the same reader. A name is looked up and taken in 1 step.
         self.naming = RLock()

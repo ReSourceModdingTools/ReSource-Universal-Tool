@@ -6,6 +6,12 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 
 ## Jobs on this page
 
+- [The ReBuild window](#the-rebuild-window)
+- [The Outliner](#the-outliner)
+- [The Properties panel](#the-properties-panel)
+- [Arrange the ReBuild window](#arrange-the-rebuild-window)
+- [The menus of ReBuild](#the-menus-of-rebuild)
+- [Keyboard shortcuts in ReBuild](#keyboard-shortcuts-in-rebuild)
 - [Moving around the 3D view](#moving-around-the-3d-view)
 - [Selecting objects](#selecting-objects)
 - [Move, rotate and scale](#move-rotate-and-scale)
@@ -29,6 +35,108 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 - [Build a map](#build-a-map)
 - [Build a mod](#build-a-mod)
 - [Live test](#live-test)
+
+## The ReBuild window
+
+What each part of the map editor is for.
+
+1. **What ReBuild is.** ReBuild is a map editor. A map is a place in the game: its floors and walls, the objects in it, the lights and the points where players appear. You put the map together here, and ReBuild turns it into a file the game can load.
+2. **Words you will see.** A brush is a simple solid shape, such as a wall or a floor. A prop is a finished 3D model, such as a crate or a tree. An entity is an object with a job, such as a light, a door or a player start. Together they are called objects.
+3. **The File menu.** Click File. Making, opening and saving maps all start in this menu.
+4. **3 ways to start.** New map gives you the empty map: a floor, a player spawn and a skybox. Open map... opens a map file from your disk. Open a map from the game... reads a map that came with the game, so it needs the game's files on this PC. To open the reference map, a sample that holds 1 of everything, use Start on in the bar above the view.
+5. **If you have unsaved changes.** New map and Open map... replace the map you have open. If it has unsaved changes, a window named Unsaved map appears first. It offers Save and continue, Discard, which throws the changes away, and Cancel.
+6. **The 3D view.** The viewport is your window into the map. This is where you select, move and build things.
+7. **The Outliner.** The Outliner lists everything in the map. Use it to find an object that is hidden behind another one, or one that you only know by name.
+8. **The Properties panel.** Properties shows the settings of the selected object, such as its position, size and material. The icons at its edge switch between pages of settings.
+9. **The Place panel.** Place is the catalogue of things you can add to a map.
+10. **The Content panel.** Content is where you browse assets. An asset is a finished piece of game content, such as a model or a material. A material defines how a surface looks: its image, its shine and its bumps.
+11. **The bar above the view.** This bar holds New map, Open map, Save map, Undo and Redo, Start on, a search button and the layout buttons. Start on picks the map ReBuild opens when it starts. Rest the mouse on an icon to read its name.
+12. **The status text.** Here ReBuild tells you what it just did, or why something did not work. When a click seems to do nothing, read this line first. Rest the mouse on it to see the full text.
+
+## The Outliner
+
+Find, select and hide objects in the list of the map.
+
+1. **A list of the whole map.** Objects are listed by class. The class of an entity is its type and decides what it does. For example, light is a light source and info_player_start is a place where a player appears.
+2. **Open a class.** Each heading shows a class name and the number of objects in it. Click a heading to open or close it. func_group is the class of brush groups.
+3. **Select from the list.** Click a row to select that object in the map. Hold Ctrl to add it to the selection.
+4. **Find by name.** Type part of a name, a class or a target name to shorten the list. A target name is a label you give an entity so that other entities can refer to it.
+5. **Clear the filter.** Delete the text in the filter field. While there is text in the field, only matching objects are listed. If an object seems to be missing, clear the field.
+6. **Show only 1 type.** Click Brushes. These buttons limit the list to brushes, props or gameplay entities.
+7. **Show everything again.** Click All. All removes the limit and lists every object.
+8. **Layers.** Click Layers. The switches in Layers hide whole kinds of objects in the 3D view: Static props, Point entities and Decals. A decal is an image laid on a surface, such as a poster. Hidden objects stay in the map.
+9. **Hide the markers.** Click Point entities. Point entities have no shape of their own, so ReBuild draws a marker for each. This switch hides the markers. Click it again to show them.
+10. **List options.** Click the Filter options button. This button holds Expand and Collapse for the whole list, and Auto focus. With Auto focus on, the camera moves to each object you click in the list.
+
+## The Properties panel
+
+The pages of settings and what is on each.
+
+1. **Settings follow the selection.** Properties always shows the selected object. With nothing selected, the Object page shows the map's own scripts instead.
+2. **The Object page.** Class at the top says what type of entity this is. Below it are the properties that class understands, such as Position and Rotation. Each property is a row with a name and a value.
+3. **Change a value.** Position holds 3 numbers, for X, Y and Z. Z is the height. Type a new number and press Enter to move the object there.
+4. **Size of a brush.** For brushes, the top of the page shows Width, Depth and Height. Width runs along X, Depth along Y and Height along Z. Type a number and press Enter to resize the brush exactly.
+5. **The Material page.** Click the Material icon. This page chooses a material and applies it to surfaces. See [Faces and materials](#faces-and-materials).
+6. **The Surface page.** Click the Surface icon. Surface sets how a material lies on the selected faces: its scale, its rotation and where it starts. A face is 1 flat side of a brush.
+7. **The 3D view and lighting page.** Click the 3D view and lighting icon. This page sets what the viewport shows and how it is lit. These settings belong to the editor, not to the selected object.
+8. **The Skybox page.** Click the Skybox icon. A skybox is the sky you see around the map. See [Sky](#sky).
+9. **The Notes page.** Click the Notes icon. Notes are reminders for you and your team, pinned to a place in the map. See [Notes](#notes).
+10. **Search the pages.** If you know the name of a page but not where it is, type the name here. ReBuild opens the page that matches.
+
+## Arrange the ReBuild window
+
+Move panels, pick a layout and find commands.
+
+1. **Panels can move.** Every panel has a tab with its name. Drag the tab to another panel or to an edge of the window, and drop it on 1 of the marks that appear. To resize 2 panels, drag the line between them.
+2. **Ready made layouts.** Click the Layout button. A preset is a saved arrangement of all panels. Click this button to see the presets, each with a small picture. ReBuild starts with Studio.
+3. **Try Workbench.** Studio has Place and Content on the left, and the Outliner above Properties on the right. Workbench puts the Outliner and Properties on the left and Content along the bottom.
+4. **Floating panels.** Click Floating. Docked panels sit side by side. Floating panels lie on top of a larger 3D view, and you can put them anywhere.
+5. **Dock them again.** Click Docked. Docked returns every panel to its column.
+6. **Only the 3D view.** Click the full viewport button, or press Ctrl+Space. This button hides all panels, so the map fills the whole window. The default shortcut is Ctrl+Space.
+7. **Bring the panels back.** Click the button again, or press Ctrl+Space. The same button or shortcut shows all panels again.
+8. **Hide only the right side.** Click the Right panels button. These buttons show or hide 1 side of the window. They are useful on a small screen.
+9. **Workspaces.** A workspace is set up for 1 kind of work, such as Terrain or Lighting. Each has its own tools and remembers its own layout. Click a name to switch. Layout is the workspace for brushes, props and everyday work.
+10. **Find any command.** Click the search field, or press F3 or Ctrl F. The search window finds tools, settings, panels, layouts and the objects in your map. It is the quickest way when you forget where something is. The default keys are F3 and Ctrl F.
+11. **Use the search.** Type a few letters, such as grid, and pick a result with the mouse, or with the arrow keys and Enter. Escape closes the window.
+12. **Keep your own layout.** To keep an arrangement you like, open the Layout list and use Save current layout to give it a name. Import or export presets shares it as a file.
+
+## The menus of ReBuild
+
+What is in each menu.
+
+1. **The menu bar.** Every command of ReBuild is in 1 of these menus. The keys written beside a command are its shortcut.
+2. **File.** File holds the commands for whole maps.
+3. **Inside File.** Recent projects lists the maps you opened last. Save writes to the same file, and Save as... asks for a new name. Older versions... brings back work after a crash.
+4. **Edit.** Edit holds the commands for selected objects.
+5. **Inside Edit.** Here you find Undo and Redo, the copy commands, Delete selection and the group commands. Snap selection puts objects back on the grid.
+6. **View.** View controls what you see. Nothing in it changes the map.
+7. **Inside View.** The top part sets the layout and opens panels. Below it are Frame selection, the grid switches and Wireframe. Text size makes all text larger or smaller, from 75 to 175 percent.
+8. **Asset problems.** Asset problems lists models and materials that ReBuild could not find or read. Check it when a surface or a model is missing.
+9. **Add.** Add puts new objects into the map.
+10. **Inside Add.** Box brush, Player start and Point light are the basics. Curved brushes... makes round shapes. Vegetation and scatter... spreads many small models over an area.
+11. **Brush.** Brush holds the commands for solid shapes.
+12. **Inside Brush.** Clip brushes cuts a brush in 2. Presets... and Building... place ready-made shapes. Material paint and Surface properties change how faces look.
+13. **Terrain.** Terrain is ground with hills and valleys.
+14. **Inside Terrain.** Add terrain tile makes a flat piece of ground that you can sculpt. Stitch terrain tiles... joins the edges of neighbouring pieces. See [Terrain](#terrain).
+15. **Build.** Build turns your map into something the game can load.
+16. **Inside Build.** Build map makes the map file. Build mod makes a folder the game can install. Test in game starts the game in your map. See [Build a map](#build-a-map), [Build a mod](#build-a-mod) and [Live test](#live-test).
+17. **Window.** Window opens the specialised tools.
+18. **Inside Window.** This menu lists the tools for triggers, NPCs, ziplines, water, sky and more. An NPC is a character the computer controls. The NavMesh marks where NPCs can walk.
+19. **Help.** Help holds explanations and the tutorials.
+20. **Inside Help.** Editor controls shows a short list of mouse and key controls. The tutorials also start from here.
+
+## Keyboard shortcuts in ReBuild
+
+Look up a key and change it. Every key is in [Controls and shortcuts](../controls.md).
+
+1. **Open the list.** Click Window, then Keyboard shortcuts... This window lists every command that can have a key. Open it with Keyboard shortcuts... in the Window menu.
+2. **Look up a key.** Type the name of a command or a key in the search field. Click a key in the list to change it. Changes apply to your own ReBuild, so change a key only if you mean to.
+3. **Presets and files.** The preset list replaces all keys with a ready-made set. Export... writes your keys to a file, so you can take them to another PC.
+4. **Where keys work.** Copy, paste and save work anywhere in ReBuild. Undo, delete and the tool keys only work while the mouse is over the 3D view, so typing in a panel does not change the map.
+5. **Practice: rotate.** Put the mouse over the view and press Ctrl+R. Tools have shortcuts too. The default for Rotate is Ctrl+R.
+6. **Practice: scale.** Put the mouse over the view and press S. The default key for Scale is S.
+7. **Practice: grid size.** Hold Shift and turn the mouse wheel over the view. Hold Shift and turn the mouse wheel over the view to double or halve the grid size. A large grid suits walls and a small one suits details.
+8. **A short list on 1 page.** Editor controls in the Help menu shows the most used mouse and key controls.
 
 ## Moving around the 3D view
 

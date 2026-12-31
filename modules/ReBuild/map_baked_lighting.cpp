@@ -64,7 +64,7 @@ static bool packCharts(std::vector<ChartRect> &charts, int limit, int gutter, in
 #include <functional>
 #include <mutex>
 #include <new>
-#include <xmmintrin.h>
+#include <emmintrin.h>
 #include <thread>
 #include <fstream>
 #include <limits>
@@ -1431,8 +1431,10 @@ class ProbeTracer final : public JobTracer
 // notes: what the user should know of how the probes were traced.
 void emit_probes(const CompileResult &scene, const bsp::StaticPropDictionary &props, bsp::Container &image,
                  BakedLightingOptions options, std::size_t samples, std::size_t &count,
-                 std::vector<std::string> *notes = nullptr)
+                 std::vector<std::string> *notes = nullptr, std::vector<PhaseTiming> *timings = nullptr)
 {
+    std::vector<PhaseTiming> phases;
+    PhaseClock clock{phases};
     for (auto id : probe_lumps)
         need(image.lumps[id].bytes.empty(), "Cannot replace an existing probe binding");
     options.memory_budget = map_memory_budget(options.memory_budget);
@@ -1555,6 +1557,7 @@ void emit_probes(const CompileResult &scene, const bsp::StaticPropDictionary &pr
     const auto own_of = [&](std::size_t probe) {
         return of_prop(probe) ? surface->instance(props.instances[probe - triangles].entity) : SurfaceLight::none;
     };
+    clock.mark("ray scene");
     // The game finds the probe of a moving model by distance alone, so probes that do not speak for the open space
     // around them stay out of that lookup: those inside solids, and those of static props, which name their probe
     // themselves (retail maps list none of theirs either).
@@ -1644,6 +1647,7 @@ void emit_probes(const CompileResult &scene, const bsp::StaticPropDictionary &pr
         const auto checked = run_traced_jobs(total, probing, side_tracer, side_samples, side_job);
         need(!checked.cancelled && !(options.cancel && options.cancel->load()), "Probe bake cancelled");
     }
+    clock.mark("points inside solids");
     std::size_t total_placed = total; // probes there before the sun refinement
     // A map whose every probe is in a solid still needs a lookup.
     if (std::all_of(unlisted.begin(), unlisted.end(), [](auto x) { return x != 0; }))
@@ -1668,6 +1672,7 @@ void emit_probes(const CompileResult &scene, const bsp::StaticPropDictionary &pr
         if (gathered.size() > spare(total) / sizeof(ProbeBounce))
             gathered = std::vector<ProbeBounce>(); // frees it
     }
+    clock.mark("probes where the sun changes");
     std::vector<ApexProbe48> packed_probes(total);
     std::vector<Ref> refs(total);
     std::vector<Vec3> sky_ways;
@@ -1868,6 +1873,7 @@ void emit_probes(const CompileResult &scene, const bsp::StaticPropDictionary &pr
         [&](std::size_t job, std::vector<MapVisibilitySample> &list) { probe_samples(lit_probes[job], list); },
         [&](std::size_t job, const std::uint8_t *states) { sample(lit_probes[job], states, true); });
     need(!parallel.cancelled && !(options.cancel && options.cancel->load()), "Probe bake cancelled");
+    clock.mark("light of every probe");
     rsr::load_trace("LightProbes: the GPU traced " + std::to_string(gpu_report.rays) + " rays to surfaces and answered " +
                     std::to_string(gpu_report.known) + ", the CPU traced the others");
     if (notes)
@@ -1900,6 +1906,9 @@ void emit_probes(const CompileResult &scene, const bsp::StaticPropDictionary &pr
     image.lumps[Profile::tree].bytes = std::move(nodes);
     image.lumps[Profile::refs].bytes = std::move(references);
     count = total;
+    clock.mark("probe lookup");
+    if (timings)
+        *timings = std::move(phases);
 }
 
 void project_probes(bsp::Container &image)
@@ -2000,6 +2009,100 @@ double nearest_on_triangle(const std::array<Point2, 3> &t, Point2 q, std::array<
     }
     return best;
 }
+// The largest and the smallest of a few values. The standard library compares an initializer list through a call, which
+// costs more than the comparison where it is made for every texel.
+template <class T> constexpr T most(T a, T b, T c)
+{
+    return std::max(std::max(a, b), c);
+}
+template <class T> constexpr T least(T a, T b, T c)
+{
+    return std::min(std::min(a, b), c);
+}
+// nearest_on_triangle for the points of a lattice row: the same distances, 2 points at a time. Each point goes through
+// the operations of nearest_on_triangle in their order, so the results are the same to the last bit.
+struct TriangleRow
+{
+    struct Edge
+    {
+        __m128d x, y, dx, dy, square, across; // across: the part of the way along the edge that the row decides
+        bool point{};
+    };
+    std::array<Edge, 3> edges;
+    __m128d row_y, area, a_row, a_x, a_step, b_row, b_x, b_step;
+    bool flat{};
+    TriangleRow(const std::array<Point2, 3> &t, double y)
+    {
+        row_y = _mm_set1_pd(y);
+        const double whole = cross2(t[0], t[1], t[2]);
+        flat = whole == 0;
+        area = _mm_set1_pd(whole);
+        a_row = _mm_set1_pd((t[2][0] - t[1][0]) * (y - t[1][1]));
+        a_step = _mm_set1_pd(t[2][1] - t[1][1]);
+        a_x = _mm_set1_pd(t[1][0]);
+        b_row = _mm_set1_pd((t[0][0] - t[2][0]) * (y - t[2][1]));
+        b_step = _mm_set1_pd(t[0][1] - t[2][1]);
+        b_x = _mm_set1_pd(t[2][0]);
+        for (std::size_t i = 0; i < 3; ++i)
+        {
+            const auto &a = t[i], &b = t[(i + 1) % 3];
+            const double dx = b[0] - a[0], dy = b[1] - a[1], square = dx * dx + dy * dy;
+            edges[i] = {_mm_set1_pd(a[0]),   _mm_set1_pd(a[1]),           _mm_set1_pd(dx), _mm_set1_pd(dy),
+                        _mm_set1_pd(square), _mm_set1_pd((y - a[1]) * dy), !(square > 0)};
+        }
+    }
+    __m128d distance(__m128d x) const
+    {
+        const __m128d zero = _mm_setzero_pd(), one = _mm_set1_pd(1);
+        __m128d inside = zero;
+        if (!flat)
+        {
+            const auto a = _mm_div_pd(_mm_sub_pd(a_row, _mm_mul_pd(a_step, _mm_sub_pd(x, a_x))), area),
+                       b = _mm_div_pd(_mm_sub_pd(b_row, _mm_mul_pd(b_step, _mm_sub_pd(x, b_x))), area),
+                       c = _mm_sub_pd(_mm_sub_pd(one, a), b);
+            inside = _mm_and_pd(_mm_and_pd(_mm_cmpge_pd(a, zero), _mm_cmpge_pd(b, zero)), _mm_cmpge_pd(c, zero));
+            if (_mm_movemask_pd(inside) == 3)
+                return zero;
+        }
+        auto best = _mm_set1_pd(std::numeric_limits<double>::infinity());
+        for (const auto &e : edges)
+        {
+            const auto at =
+                e.point ? zero
+                        : _mm_min_pd(one, _mm_max_pd(zero, _mm_div_pd(_mm_add_pd(_mm_mul_pd(_mm_sub_pd(x, e.x), e.dx),
+                                                                                e.across),
+                                                                     e.square)));
+            const auto to_x = _mm_sub_pd(_mm_add_pd(e.x, _mm_mul_pd(e.dx, at)), x),
+                       to_y = _mm_sub_pd(_mm_add_pd(e.y, _mm_mul_pd(e.dy, at)), row_y);
+            best = _mm_min_pd(_mm_add_pd(_mm_mul_pd(to_x, to_x), _mm_mul_pd(to_y, to_y)), best);
+        }
+        return _mm_andnot_pd(inside, best);
+    }
+    // Of 4 points: their distances in the precision the owners are compared in.
+    __m128 distances(const double *x) const
+    {
+        return _mm_movelh_ps(_mm_cvtpd_ps(distance(_mm_loadu_pd(x))), _mm_cvtpd_ps(distance(_mm_loadu_pd(x + 2))));
+    }
+};
+// The box of a triangle on its lattice plane. solid: the triangle is no sliver, so no point is nearer to it than to its
+// box by more than plane_rounding, however nearest_on_triangle rounds.
+constexpr double plane_rounding = 1e-9;
+struct PlaneBox
+{
+    double lo[2]{}, hi[2]{};
+    bool solid{};
+    PlaneBox(const std::array<Point2, 3> &t)
+    {
+        constexpr double sliver = 1e-3;
+        for (std::size_t axis = 0; axis < 2; ++axis)
+        {
+            lo[axis] = least(t[0][axis], t[1][axis], t[2][axis]);
+            hi[axis] = most(t[0][axis], t[1][axis], t[2][axis]);
+        }
+        const double wide = hi[0] - lo[0], tall = hi[1] - lo[1];
+        solid = std::abs(cross2(t[0], t[1], t[2])) >= sliver * (wide * wide + tall * tall);
+    }
+};
 // Two triangles of one plane that overlap or come within `reach` of each other.
 bool triangles_touch(const std::array<Point2, 3> &a, const std::array<Point2, 3> &b, double reach)
 {
@@ -2311,10 +2414,53 @@ struct NearSurfaces
     std::vector<std::uint32_t> stack;
     std::vector<const CompileCollision *> solids;
     std::vector<std::size_t> triangles;
+    // An open surface as the samples of a run of texels see it: its box, and its plane in the axes of their lattice.
+    struct Surface
+    {
+        std::size_t triangle{};
+        ChartTree::Box box;
+        std::array<double, 3> normal;
+        double distance{}, size{};
+        bool solid{};
+        // Every point of the box (in the axes of the lattice) is on 1 side of the plane, so no way between 2 of them
+        // meets the surface. margin is far above what the test of a ray against a triangle rounds by; it holds for
+        // triangles that are not slivers, those are always tested.
+        bool aside(const ChartTree::Box &points) const
+        {
+            constexpr double margin = 1e-3;
+            double side = -distance, reach = margin * size;
+            for (std::size_t i = 0; i < 3; ++i)
+            {
+                side += normal[i] * (points.lo[i] + points.hi[i]) * .5;
+                reach += std::abs(normal[i]) * (points.hi[i] - points.lo[i]) * .5;
+            }
+            return solid && std::abs(side) > reach;
+        }
+    };
+    std::vector<Surface> surfaces; // of the last collect, one for each of its triangles
+    // The planes of the collected surfaces in the axes of a lattice.
+    void measure(const RayScene &rays, const ChartLattice &lattice)
+    {
+        constexpr double sliver = 1e-6, square = 1e-9;
+        const auto &u = lattice.u, &v = lattice.v, &n = lattice.n;
+        const bool upright = std::abs(dot3(u, u) - 1) < square && std::abs(dot3(v, v) - 1) < square &&
+                             std::abs(dot3(n, n) - 1) < square && std::abs(dot3(u, v)) < square &&
+                             std::abs(dot3(u, n)) < square && std::abs(dot3(v, n)) < square;
+        for (auto &surface : surfaces)
+        {
+            const auto &t = rays.triangles[surface.triangle];
+            const auto normal = cross3(t.e1, t.e2);
+            surface.normal = {dot3(normal, u), dot3(normal, v), dot3(normal, n)};
+            surface.distance = dot3(normal, minus(t.a, lattice.origin));
+            surface.size = std::sqrt(dot3(normal, normal));
+            surface.solid = upright && surface.size > sliver * (dot3(t.e1, t.e1) + dot3(t.e2, t.e2));
+        }
+    }
     void collect(const RayScene &rays, const ChartTree::Box &box)
     {
         solids.clear();
         triangles.clear();
+        surfaces.clear();
         visit(rays.scene, box, [&](const CompileCollision &primitive) {
             if (primitive.kind == CompileCollision::Kind::ConvexBrush && primitive.triangle_count &&
                 !primitive.planes.empty())
@@ -2329,7 +2475,10 @@ struct NearSurfaces
                 for (const auto &vertex : rays.scene.world_triangles[j].vertices)
                     bounds.add(vertex.position);
                 if (bounds.touches(box))
+                {
                     triangles.push_back(j);
+                    surfaces.push_back({j, bounds});
+                }
             }
         });
     }
@@ -2381,6 +2530,11 @@ struct NearSurfaces
     }
     // The first open surface between p and q is crossed from its back: p is behind it.
     bool behind_surface(const RayScene &rays, Vec3 p, Vec3 q, std::size_t ignored) const
+    {
+        return behind_surface(rays, p, q, ignored, triangles);
+    }
+    static bool behind_surface(const RayScene &rays, Vec3 p, Vec3 q, std::size_t ignored,
+                               std::span<const std::size_t> triangles)
     {
         const auto delta = q - p;
         const double size = length(delta);
@@ -2536,8 +2690,11 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
     error.clear();
     try
     {
+        std::vector<PhaseTiming> phases;
+        PhaseClock clock{phases};
         std::string why;
         need(bsp::validate_authored_candidate(base, why), why);
+        clock.mark("check of the map without light");
         need(scene.success && !scene.world_triangles.empty(), "Bake needs admitted compiled solid geometry");
         options.memory_budget = map_memory_budget(options.memory_budget);
         need(options.memory_budget >= map_parallel_min_memory, "Bake scratch budget must be at least 1 MiB");
@@ -2670,8 +2827,10 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
             without_area.fetch_add(degenerate, std::memory_order_relaxed);
         });
         degenerate_charts = without_area.load();
+        clock.mark("mesh charts");
         const ChartTree tree(charts, preparing);
         const auto lattices = build_lattices(charts, tree, options.luxel_size, options.cancel, preparing);
+        clock.mark("chart lattices");
         auto measured = [&](WorkChart &chart) {
             const auto &lattice = lattices[chart.lattice];
             // Chart edges on a texel line stay on it: rounding below the ray contact distance is not surface.
@@ -2889,7 +3048,7 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
                                                         std::size_t(chart.public_chart.height + 2 * margin));
         workers.bytes_per_worker =
             std::max({map_parallel_min_memory, scene.collision_bvh.size() * sizeof(std::uint32_t),
-                      largest_chart * (sizeof(std::uint32_t) + 2 * sizeof(float) + 1)});
+                      largest_chart * (sizeof(std::uint32_t) + 2 * sizeof(float) + 1 + sizeof(SurfacePoint) + 8)});
 
         // Which triangle of the surface each texel of a chart samples: the one it lies on, else the nearest one. The
         // choice depends on the lattice point only, so charts of 1 surface agree on every texel they share.
@@ -2897,6 +3056,7 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
         {
             std::vector<std::uint32_t> nearby, owner, stack;
             std::vector<float> distance, own; // squared; own: to the chart's own triangle
+            std::vector<double> x, across;    // of each column: its place on the lattice plane, and how far off a box
             int top{};
         };
         // Rows top to bottom - 1 of the chart, counted from its first margin row.
@@ -2930,28 +3090,40 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
             // triangle is nearer than its bounding box: where that box is already farther than the chart's own
             // triangle or the best one so far, the triangle is skipped without measuring it. The owners stay the same.
             out.own.assign(out.owner.size(), std::numeric_limits<float>::infinity());
+            out.x.resize(columns);
+            out.across.resize(columns);
+            double farthest = 0; // of the columns from the lattice's origin
+            for (int x = 0; x < columns; ++x)
+            {
+                out.x[x] = (chart.x0 - margin + x) * lattice.step_u;
+                farthest = std::max(farthest, std::abs(out.x[x]));
+            }
             if (std::binary_search(out.nearby.begin(), out.nearby.end(), std::uint32_t(index)))
                 for (int y = top; y < bottom; ++y)
-                    for (int x = 0; x < columns; ++x)
-                        out.own[std::size_t(y - top) * columns + x] = float(nearest_on_triangle(
-                            chart.xy,
-                            {(chart.x0 - margin + x) * lattice.step_u, (chart.y0 - margin + y) * lattice.step_v},
-                            weights));
+                {
+                    const double place = (chart.y0 - margin + y) * lattice.step_v;
+                    const TriangleRow row(chart.xy, place);
+                    auto *own = out.own.data() + std::size_t(y - top) * columns;
+                    int x = 0;
+                    for (; x + 4 <= columns; x += 4)
+                        _mm_storeu_ps(own + x, row.distances(out.x.data() + x));
+                    for (; x < columns; ++x)
+                        own[x] = float(nearest_on_triangle(chart.xy, {out.x[x], place}, weights));
+                }
             // rounding: far above what nearest_on_triangle rounds a point of a triangle by, far below a distance that
             // decides an owner. It holds for triangles that are not slivers; those are always measured.
-            constexpr double rounding = 1e-9, sliver = 1e-3;
+            constexpr double rounding = plane_rounding;
             for (const auto i : out.nearby)
             {
                 const auto &near = charts[i];
                 int first[2]{0, top}, last[2]{columns - 1, bottom - 1};
-                double low[2]{}, high[2]{};
+                const PlaneBox around(near.xy);
+                const auto &low = around.lo, &high = around.hi;
                 for (std::size_t axis = 0; axis < 2; ++axis)
                 {
                     const double step = axis ? lattice.step_v : lattice.step_u;
                     const int zero = (axis ? chart.y0 : chart.x0) - margin;
-                    const auto [lo, hi] = std::minmax({near.xy[0][axis], near.xy[1][axis], near.xy[2][axis]});
-                    low[axis] = lo;
-                    high[axis] = hi;
+                    const double lo = low[axis], hi = high[axis];
                     if (i != index)
                     {
                         first[axis] =
@@ -2960,33 +3132,68 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
                             int(std::min(double(last[axis]), std::ceil(hi / step) + owner_reach - zero));
                     }
                 }
-                const double wide = high[0] - low[0], tall = high[1] - low[1],
-                             coordinates =
-                                 std::max({std::abs(low[0]), std::abs(high[0]), std::abs(low[1]), std::abs(high[1])});
-                const bool boxed = i != index && std::abs(cross2(near.xy[0], near.xy[1], near.xy[2])) >=
-                                                     sliver * (wide * wide + tall * tall);
-                for (int y = first[1]; y <= last[1]; ++y)
+                const double coordinates = std::max(std::max(std::abs(low[0]), std::abs(high[0])),
+                                                    std::max(std::abs(low[1]), std::abs(high[1])));
+                const bool boxed = i != index && around.solid;
+                const auto take = [&](std::size_t at, float distance) {
+                    if (distance < out.distance[at])
+                    {
+                        out.distance[at] = distance;
+                        out.owner[at] = i;
+                    }
+                };
+                // How far each column is off the box, less what any row of these can add to the rounding.
+                const double lowest = std::max(std::abs((chart.y0 - margin + first[1]) * lattice.step_v),
+                                               std::abs((chart.y0 - margin + last[1]) * lattice.step_v));
+                if (boxed)
                     for (int x = first[0]; x <= last[0]; ++x)
                     {
-                        const auto at = std::size_t(y - top) * columns + x;
-                        const Point2 q{(chart.x0 - margin + x) * lattice.step_u,
-                                       (chart.y0 - margin + y) * lattice.step_v};
+                        const double slack = rounding * (1 + coordinates + std::abs(out.x[x]) + lowest),
+                                     off = most(0., low[0] - out.x[x] - slack, out.x[x] - high[0] - slack);
+                        out.across[x] = off * off;
+                    }
+                for (int y = first[1]; y <= last[1]; ++y)
+                {
+                    const auto from = std::size_t(y - top) * columns;
+                    if (i == index)
+                    {
+                        for (int x = first[0]; x <= last[0]; ++x)
+                            take(from + x, out.own[from + x]);
+                        continue;
+                    }
+                    const double place = (chart.y0 - margin + y) * lattice.step_v,
+                                 slack = rounding * (1 + coordinates + farthest + std::abs(place)),
+                                 off = most(0., low[1] - place - slack, place - high[1] - slack), down = off * off;
+                    const TriangleRow row(near.xy, place);
+                    const auto below = _mm_set1_pd(down);
+                    int x = first[0];
+                    for (; x + 3 <= last[0]; x += 4)
+                    {
+                        const auto known = _mm_loadu_ps(out.distance.data() + from + x);
                         if (boxed)
                         {
-                            const double slack = rounding * (1 + coordinates + std::abs(q[0]) + std::abs(q[1])),
-                                         across = std::max({0., low[0] - q[0] - slack, q[0] - high[0] - slack}),
-                                         down = std::max({0., low[1] - q[1] - slack, q[1] - high[1] - slack});
-                            if (float(across * across + down * down) > std::min(out.distance[at], out.own[at]))
+                            const auto off_box = _mm_movelh_ps(
+                                _mm_cvtpd_ps(_mm_add_pd(_mm_loadu_pd(out.across.data() + x), below)),
+                                _mm_cvtpd_ps(_mm_add_pd(_mm_loadu_pd(out.across.data() + x + 2), below)));
+                            if (_mm_movemask_ps(_mm_cmpgt_ps(
+                                    off_box, _mm_min_ps(known, _mm_loadu_ps(out.own.data() + from + x)))) == 15)
                                 continue;
                         }
-                        const auto distance =
-                            i == index ? out.own[at] : float(nearest_on_triangle(near.xy, q, weights));
-                        if (distance < out.distance[at])
+                        alignas(16) float distance[4];
+                        const auto measured_here = row.distances(out.x.data() + x);
+                        _mm_store_ps(distance, measured_here);
+                        for (unsigned nearer = unsigned(_mm_movemask_ps(_mm_cmplt_ps(measured_here, known))); nearer;
+                             nearer &= nearer - 1)
                         {
-                            out.distance[at] = distance;
-                            out.owner[at] = i;
+                            const auto k = std::countr_zero(nearer);
+                            take(from + x + k, distance[k]);
                         }
                     }
+                    for (; x <= last[0]; ++x)
+                        if (!boxed ||
+                            !(float(out.across[x] + down) > std::min(out.distance[from + x], out.own[from + x])))
+                            take(from + x, float(nearest_on_triangle(near.xy, {out.x[x], place}, weights)));
+                }
             }
         };
         auto owner_at = [&](const Owners &owners, const BakedLightingChart &c, int x, int y) {
@@ -3202,6 +3409,7 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
         };
         std::vector<Baked> baked(bands.size());
         const std::size_t sources = ray_sources, first_sky = scene.lights.size() + std::size_t(scene.sun.enabled);
+        clock.mark("chart packing");
         const RayScene rays(scene, sources, workers);
         auto bake_band = [&](std::size_t job, const std::uint8_t *states) {
             const auto &band = bands[job];
@@ -3215,8 +3423,15 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
                 Owners owners;
                 NearSurfaces near;
                 std::vector<std::uint8_t> buried;
+                std::vector<std::size_t> between, beside_texel, inside_texel;
                 BandRays shared;
                 std::vector<std::size_t> lights;
+                struct Point
+                {
+                    SurfacePoint point;
+                    bool known{};
+                };
+                std::vector<Point> points;
             };
             thread_local Scratch scratch_space;
             auto &owners = scratch_space.owners;
@@ -3244,26 +3459,46 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
                            : texel - std::size_t(found - shared.repeats.begin());
             };
             auto owner_of = [&](int column, int row) { return owner_at(owners, c, left + column, left + row); };
-            auto point_of = [&](int column, int row) {
-                return texel_point(chart, owner_of(column, row), left + column, left + row);
+            // The point of a texel is asked for by every texel beside it: worked out once.
+            auto &points = scratch_space.points;
+            const int points_top = above - 1, points_wide = columns + 2;
+            points.assign(std::size_t(points_wide) * (below + 1 - points_top), {});
+            auto point_of = [&](int column, int row) -> const SurfacePoint & {
+                auto &kept = points[std::size_t(row - points_top) * points_wide + std::size_t(column + 1)];
+                if (!kept.known)
+                {
+                    kept.point = texel_point(chart, owner_of(column, row), left + column, left + row);
+                    kept.known = true;
+                }
+                return kept.point;
             };
-            // What lies around a sample follows from its origin alone, and texels on 1 corner follow each other in a
-            // row: the surfaces collected for an origin serve until another origin is asked for.
-            bool collected = false;
-            Vec3 collected_at{};
-            auto surfaces_near = [&](Vec3 origin) {
-                if (collected && origin == collected_at)
-                    return;
+            // What lies around the samples of a run of texels is collected once. Each texel takes from it what touches
+            // the box around its own sample, 1 texel to each side.
+            constexpr int run_length = 16;
+            int run_of = -1, run_row = -1;
+            auto around = [&](Vec3 origin, ChartTree::Box &box) {
                 const auto across = lattice.u * lattice.step_u, down = lattice.v * lattice.step_v;
-                auto box = ChartTree::Box::empty();
                 box.add(origin + across + down);
                 box.add(origin + across - down);
                 box.add(origin - across + down);
                 box.add(origin - across - down);
-                near.collect(rays, box);
-                collected = true;
-                collected_at = origin;
             };
+            auto surfaces_near = [&](int column, int row) {
+                if (run_of == column / run_length && run_row == row)
+                    return;
+                run_of = column / run_length;
+                run_row = row;
+                auto box = ChartTree::Box::empty();
+                for (int x = run_of * run_length; x < std::min(columns, (run_of + 1) * run_length); ++x)
+                    around(point_of(x, row).origin, box);
+                near.collect(rays, box);
+                near.measure(rays, lattice);
+            };
+            auto on_lattice = [&](Vec3 p) {
+                const auto from = minus(p, lattice.origin);
+                return Vec3{dot3(from, lattice.u), dot3(from, lattice.v), dot3(from, lattice.n)};
+            };
+            auto &between = scratch_space.between;
             // Texels whose sample lies inside another solid or behind another surface see no light although the
             // surface beside them does. They are never visible themselves, but the filter would mix their black into
             // the texels along every contact, so they take their light from the visible texels around them instead.
@@ -3278,14 +3513,28 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
                     const auto origin = point_of(column, row).origin;
                     if (row >= band.top && row < band.bottom)
                         band_box.add(origin);
-                    surfaces_near(origin);
+                    surfaces_near(column, row);
                     bool hidden = near.inside_solid(origin);
-                    if (!near.triangles.empty())
+                    between.clear();
+                    if (!hidden && !near.surfaces.empty())
+                    {
+                        // Only the surfaces that can lie between this sample and the ones beside it.
+                        auto box = ChartTree::Box::empty(), ways = ChartTree::Box::empty();
+                        around(origin, box);
+                        for (int y = -1; y <= 1; ++y)
+                            for (int x = -1; x <= 1; ++x)
+                                ways.add(on_lattice(point_of(column + x, row + y).origin));
+                        for (const auto &surface : near.surfaces)
+                            if (!surface.aside(ways) && surface.box.touches(box))
+                                between.push_back(surface.triangle);
+                    }
+                    if (!between.empty())
                         for (int y = -1; y <= 1 && !hidden; ++y)
                             for (int x = -1; x <= 1 && !hidden; ++x)
                                 hidden = (x || y) &&
                                          near.behind_surface(rays, origin, point_of(column + x, row + y).origin,
-                                                             charts[owner_of(column, row)].public_chart.triangle);
+                                                             charts[owner_of(column, row)].public_chart.triangle,
+                                                             between);
                     buried[std::size_t(row - above) * columns + column] = hidden ? waiting : 0;
                     any_buried |= hidden;
                 }
@@ -3299,9 +3548,9 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
             for (std::size_t source = 0; source < scene.lights.size(); ++source)
             {
                 const auto &from = source_rays[source].position;
-                const Vec3 gap{std::max({0., band_box.lo[0] - from.x, from.x - band_box.hi[0]}),
-                               std::max({0., band_box.lo[1] - from.y, from.y - band_box.hi[1]}),
-                               std::max({0., band_box.lo[2] - from.z, from.z - band_box.hi[2]})};
+                const Vec3 gap{most(0., band_box.lo[0] - from.x, from.x - band_box.hi[0]),
+                               most(0., band_box.lo[1] - from.y, from.y - band_box.hi[1]),
+                               most(0., band_box.lo[2] - from.z, from.z - band_box.hi[2])};
                 if (!(length(gap) >= light_reach[source]))
                     lights.push_back(source);
             }
@@ -3398,7 +3647,16 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
                 } state{};
             };
             std::array<Part, std::size_t(grid) * grid> parts;
-            std::vector<std::uint32_t> beside;
+            struct Beside
+            {
+                std::uint32_t chart;
+                PlaneBox box;
+            };
+            std::vector<Beside> beside;
+            // The open surfaces beside the texel, and of them the ones that a way inside `texel_box` can meet.
+            auto &beside_texel = scratch_space.beside_texel;
+            auto &inside_texel = scratch_space.inside_texel;
+            auto texel_box = ChartTree::Box::empty();
             int parts_column = -1, parts_row = -1;
             auto part_at = [&](int column, int row, int i, int j) -> const Part & {
                 if (parts_column != column || parts_row != row)
@@ -3407,18 +3665,31 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
                     parts_row = row;
                     for (auto &part : parts)
                         part.state = Part::unknown;
-                    surfaces_near(point_of(column, row).origin);
+                    surfaces_near(column, row);
+                    beside_texel.clear();
+                    inside_texel.clear();
+                    const auto origin = point_of(column, row).origin;
+                    auto box = ChartTree::Box::empty();
+                    around(origin, box);
+                    const auto middle = on_lattice(origin);
+                    texel_box = {{middle.x - lattice.step_u, middle.y - lattice.step_v, middle.z - bake_surface_offset / 2},
+                                 {middle.x + lattice.step_u, middle.y + lattice.step_v, middle.z + bake_surface_offset / 2}};
+                    for (const auto &surface : near.surfaces)
+                        if (surface.box.touches(box))
+                        {
+                            beside_texel.push_back(surface.triangle);
+                            if (!surface.aside(texel_box))
+                                inside_texel.push_back(surface.triangle);
+                        }
                     beside.clear();
                     const double x = (chart.x0 + left + column) * lattice.step_u,
                                  y = (chart.y0 + left + row) * lattice.step_v;
                     for (const auto other : owners.nearby)
                     {
-                        const auto &xy = charts[other].xy;
-                        const auto [x_lo, x_hi] = std::minmax({xy[0][0], xy[1][0], xy[2][0]});
-                        const auto [y_lo, y_hi] = std::minmax({xy[0][1], xy[1][1], xy[2][1]});
-                        if (x_lo <= x + lattice.step_u && x_hi >= x - lattice.step_u && y_lo <= y + lattice.step_v &&
-                            y_hi >= y - lattice.step_v)
-                            beside.push_back(other);
+                        const PlaneBox at(charts[other].xy);
+                        if (at.lo[0] <= x + lattice.step_u && at.hi[0] >= x - lattice.step_u &&
+                            at.lo[1] <= y + lattice.step_v && at.hi[1] >= y - lattice.step_v)
+                            beside.push_back({other, at});
                     }
                 }
                 auto &part = parts[std::size_t(j) * grid + i];
@@ -3428,10 +3699,17 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
                 auto owner = owner_of(column, row);
                 double best = std::numeric_limits<double>::infinity();
                 std::array<double, 3> weights;
-                for (const auto other : beside)
+                const Point2 at{(chart.x0 + x) * lattice.step_u, (chart.y0 + y) * lattice.step_v};
+                for (const auto &[other, box] : beside)
                 {
-                    const double distance = nearest_on_triangle(
-                        charts[other].xy, {(chart.x0 + x) * lattice.step_u, (chart.y0 + y) * lattice.step_v}, weights);
+                    if (best == 0)
+                        break; // nothing is nearer
+                    const double gap_x = most(0., box.lo[0] - at[0], at[0] - box.hi[0]) - plane_rounding,
+                                 gap_y = most(0., box.lo[1] - at[1], at[1] - box.hi[1]) - plane_rounding;
+                    if (box.solid && (gap_x > 0 || gap_y > 0) &&
+                        (gap_x > 0 ? gap_x * gap_x : 0) + (gap_y > 0 ? gap_y * gap_y : 0) > best)
+                        continue;
+                    const double distance = nearest_on_triangle(charts[other].xy, at, weights);
                     if (distance < best)
                     {
                         best = distance;
@@ -3440,9 +3718,13 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
                 }
                 part.point = texel_point(chart, owner, x, y);
                 part.triangle = charts[owner].public_chart.triangle;
+                const auto place = on_lattice(part.point.origin);
+                const bool inside = place.x >= texel_box.lo[0] && place.x <= texel_box.hi[0] &&
+                                    place.y >= texel_box.lo[1] && place.y <= texel_box.hi[1] &&
+                                    place.z >= texel_box.lo[2] && place.z <= texel_box.hi[2];
                 part.state = near.inside_solid(part.point.origin) ||
                                      near.behind_surface(rays, part.point.origin, point_of(column, row).origin,
-                                                         part.triangle)
+                                                         part.triangle, inside ? inside_texel : beside_texel)
                                  ? Part::covered
                                  : Part::open;
                 return part;
@@ -3602,12 +3884,14 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
                 out.buried.assign(own, own_end);
             out.counts = local;
         };
+        clock.mark("ray scene");
         result.parallel = run_visibility_jobs(rays, source_rays, bands.size(), workers, band_samples, bake_band);
         need(!result.parallel.cancelled && !(options.cancel && options.cancel->load()),
              "Native lightmap bake cancelled");
         // The sky of the shared samples is done with: its bytes serve the gathers that texels share below.
         std::vector<std::atomic<std::uint8_t>>().swap(sky_state);
         sky_value.reset();
+        clock.mark("direct light");
         ParallelOptions gathering = workers;
         gathering.bytes_per_worker = map_parallel_min_memory;
         const auto step = [&](std::size_t jobs, const std::function<void(std::size_t)> &job) {
@@ -3842,9 +4126,11 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
             };
             const SurfaceLight::Color sky{scene.sun.ambient[0], scene.sun.ambient[1], scene.sun.ambient[2]};
             // Half of the smallest step the first plane stores.
+            clock.mark("surface light cells");
             surface.solve(std::move(grids), std::move(cells), direct, sky, options.luxel_size, .5 * linear(1. / 255) / 64,
                           gathering, surface_tracer);
             drop_lost_tracer();
+            clock.mark("light between surfaces");
             result.bounces = surface.bounces();
             result.bounce_cells = surface.cells() + surface.model_cells();
         };
@@ -3993,6 +4279,7 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
                 gathers_alone += traced.alone;
                 drop_lost_tracer();
             };
+            clock.mark("gather points");
             std::vector<SurfacePoint> where(corners.size());
             step((corners.size() + batch - 1) / batch, [&](std::size_t job) {
                 for (auto i = job * batch; i < std::min(corners.size(), (job + 1) * batch); ++i)
@@ -4070,6 +4357,7 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
                     beside->second = sum;
                 return !clipped && *std::max_element(sum.color.begin(), sum.color.end()) > 4;
             };
+            clock.mark("gathers shared by texels");
             // Texels that gather their own light wait for the tracer when there is one: all of them go through it
             // together after the bands. As many wait as a quarter of the memory budget holds; the others, and all of
             // them without a tracer, gather where they are found.
@@ -4186,6 +4474,7 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
                         out.counts.saturated += add_light(out, c, column, row, light, beside);
                     }
             });
+            clock.mark("light of every texel");
             if (!waiting_texels.empty())
             {
                 // Waiting texels that take 1 sample share its gather: each sample is asked for once.
@@ -4219,6 +4508,7 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
                     }
                 });
             }
+            clock.mark("gathers of single texels");
             result.bounce_texels = std::accumulate(own_gathers.begin(), own_gathers.end(), std::size_t{});
         };
         // Light from other surfaces, and the sky the placed models hide, on every texel that shows. Before the fill
@@ -4235,6 +4525,7 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
                 }
                 surface = own;
             }
+            clock.mark("surface light shape");
             result.surface_light = surface;
             if (surface->solved() || surface->has_models())
             {
@@ -4324,6 +4615,7 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
                 }
             }
         });
+        clock.mark("fill of buried texels");
         result.parallel.milliseconds += fill.milliseconds;
         need(!fill.cancelled && !(options.cancel && options.cancel->load()), "Native lightmap bake cancelled");
         for (const auto &band : baked)
@@ -4441,6 +4733,7 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
             bytes.insert(bytes.end(), page.first.begin(), page.first.end());
             bytes.insert(bytes.end(), page.second.begin(), page.second.end());
         }
+        clock.mark("lightmap pages");
         emit_empty_realtime_atlas(next);
         emit_world_lighting(scene, next, options);
         assign_mesh_cubemaps(next);
@@ -4493,8 +4786,11 @@ bool bake_native_lighting(const CompileResult &scene, const bsp::Container &base
                 "No point lights were authored; native atlas pages contain the selected ambient irradiance, the sky and the light surfaces send on");
             result.alerts.push_back(result.warnings.back());
         }
+        clock.mark("world lighting");
         // The base was checked when the bake began and is the same since.
         need(validate_bake(base, next, result, why), why);
+        clock.mark("check of the lit map");
+        result.phases = std::move(phases);
         auto g = baked_geometry(geometry, result.warnings);
         output = std::move(next);
         output_geometry = std::move(g);
@@ -4922,8 +5218,11 @@ bsp::CandidateBakedLightingCallback make_candidate_baked_lighting_callback(Baked
         result.reused = reused;
         if (!note.empty())
             result.warnings.push_back(std::move(note));
+        result.phases = std::move(info.phases);
+        result.probe_phases = std::make_shared<std::vector<PhaseTiming>>();
         result.probe_notes = std::make_shared<std::vector<std::string>>();
-        result.bake_probes = [options, samples = info.samples, notes = result.probe_notes](
+        result.bake_probes = [options, session, samples = info.samples, notes = result.probe_notes,
+                              timings = result.probe_phases](
                                  const CompileResult &source, const bsp::StaticPropDictionary &props,
                                  bsp::Container &target, std::size_t &count, std::string &why,
                                  const std::atomic_bool *stop) {
@@ -4931,7 +5230,31 @@ bsp::CandidateBakedLightingCallback make_candidate_baked_lighting_callback(Baked
             {
                 auto settings = options;
                 settings.cancel = stop;
-                emit_probes(source, props, target, settings, samples, count, notes.get());
+                if (!session)
+                {
+                    emit_probes(source, props, target, settings, samples, count, notes.get(), timings.get());
+                    return true;
+                }
+                // The same probes from the same inputs are taken back, as the bake itself is.
+                PhaseClock clock{*timings};
+                for (const auto id : probe_lumps)
+                    need(target.lumps[id].bytes.empty(), "Cannot replace an existing probe binding");
+                const auto ticket = baked_cache::admit_probes(*session, source, props, target, settings, samples);
+                std::string changed;
+                const bool kept = baked_cache::load_probes(ticket, probe_lumps, target, count, *notes, changed);
+                clock.mark("kept probes");
+                if (kept)
+                    return true;
+                std::vector<PhaseTiming> baking;
+                emit_probes(source, props, target, settings, samples, count, notes.get(), &baking);
+                clock.mark("baking").parts = std::move(baking);
+                std::string unkept;
+                if (!baked_cache::store_probes(ticket, probe_lumps, target, count, *notes, unkept) && !unkept.empty())
+                    changed += (changed.empty() ? "" : " ") +
+                               ("The light probes could not be kept for the next build: " + unkept + ".");
+                clock.mark("keeping the probes");
+                if (!changed.empty())
+                    notes->push_back(std::move(changed));
                 return true;
             }
             catch (const std::exception &e)

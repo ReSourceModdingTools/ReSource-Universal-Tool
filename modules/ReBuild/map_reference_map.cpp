@@ -1048,10 +1048,13 @@ std::map<std::string, std::map<std::string, StockAudioUse>> stock_map_audio_even
 {
     std::map<std::string, std::map<std::string, StockAudioUse>> out;
     std::string error;
-    for (const auto &vpk : list_retail_apex_maps(error))
-    {
+    const auto maps = list_retail_apex_maps(error);
+    std::vector<std::map<std::string, std::map<std::string, StockAudioUse>>> of_map(maps.size());
+    map_parallel_for(maps.size(), {.memory_budget_bytes = map_memory_budget(0)}, [&](std::size_t job) {
+        const auto &vpk = maps[job];
+        auto &found = of_map[job];
         if (stop.stop_requested())
-            break;
+            return;
         try
         {
             const auto package = open_vpk(vpk.dir_vpk);
@@ -1099,7 +1102,7 @@ std::map<std::string, std::map<std::string, StockAudioUse>> stock_map_audio_even
                             for (const auto event_key : spec->event_keys)
                                 if (const auto event = value(event_key); !event.empty())
                                 {
-                                    auto &use = out[std::string(spec->classname)][rsr::lower(std::string(event))];
+                                    auto &use = found[std::string(spec->classname)][rsr::lower(std::string(event))];
                                     if (use.name.empty())
                                         use.name = event;
                                     use.maps.insert(vpk.map);
@@ -1113,7 +1116,17 @@ std::map<std::string, std::map<std::string, StockAudioUse>> stock_map_audio_even
         catch (const std::exception &)
         {
         }
-    }
+    });
+    for (const auto &found : of_map)
+        for (const auto &[classname, events] : found)
+            for (const auto &[key, use] : events)
+            {
+                auto &sum = out[classname][key];
+                if (sum.name.empty())
+                    sum.name = use.name;
+                sum.maps.insert(use.maps.begin(), use.maps.end());
+                sum.placed += use.placed;
+            }
     return out;
 }
 void run_scan(std::stop_token stop, ScanInput in, std::shared_ptr<ScanResult> out, std::shared_ptr<std::mutex> m,
@@ -2897,11 +2910,17 @@ bool reference_map_poll(Editor &editor)
         }
     }
     // Exhibits stand on the section floors, so they are placed after the scan; asking ready() starts their own lookups,
-    // which run next to it.
+    // which run next to it. They are placed in their own order, whichever lookup ends first, so the same game gives the
+    // same map with the same numbers.
+    bool waiting = !s.scan_applied;
     for (std::size_t n = 0; s.scan_started && n < s.exhibits.size(); ++n)
     {
         const auto &x = s.exhibits[n];
-        if (!s.pending.count(x.name) || (x.ready && !x.ready()) || !s.scan_applied)
+        if (!s.pending.count(x.name))
+            continue;
+        if (x.ready && !x.ready())
+            waiting = true;
+        if (waiting)
             continue;
         if (x.missing && x.missing())
         {

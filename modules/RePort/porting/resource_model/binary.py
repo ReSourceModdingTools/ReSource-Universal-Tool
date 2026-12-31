@@ -1,5 +1,6 @@
 """Original bounded binary I/O primitives; standard library only."""
 
+from functools import cached_property, lru_cache
 import math
 import struct
 
@@ -13,15 +14,24 @@ class FormatError(ValueError):
         self.offset, self.field = offset, field
 
 
+@lru_cache(maxsize=None)
+def _layout(fmt):
+    """The struct of a format of this package, little endian unless it says otherwise."""
+    return struct.Struct(fmt if fmt and fmt[0] in '<>!' else '<' + fmt)
+
+
 class Reader:
     def __init__(self, data, *, maximum=None):
         # maximum: optional caller-declared size (e.g. the container entry size); no fixed cap.
         if not isinstance(data, (bytes, bytearray, memoryview)) or (maximum is not None and len(data) > maximum):
             raise FormatError('Input is not a bounded binary buffer')
         self.data = memoryview(data).toreadonly()
-        # Searchable view for terminator scans without copying the remaining input.
-        self._bytes = data if isinstance(data, bytes) else self.data.tobytes()
         self.size = len(self.data)
+
+    @cached_property
+    def _bytes(self):
+        """Searchable input for terminator scans. Only these need a copy of a view, and a reader is made for each small part of a file."""
+        return self.data.obj if isinstance(self.data.obj, bytes) and len(self.data.obj) == self.size else self.data.tobytes()
 
     def range(self, offset, size, field=None):
         if (
@@ -42,10 +52,9 @@ class Reader:
     bytes = slice
 
     def unpack(self, fmt, offset, field=None):
-        if fmt and fmt[0] not in '<>!':
-            fmt = '<' + fmt
-        self.range(offset, struct.calcsize(fmt), field)
-        return struct.unpack_from(fmt, self.data, offset)
+        layout = _layout(fmt)
+        self.range(offset, layout.size, field)
+        return layout.unpack_from(self.data, offset)
 
     def u8(self, offset):
         return self.unpack('B', offset)[0]
@@ -107,7 +116,7 @@ class Reader:
 
     def finite(self, offset, count, *, field=None):
         values = self.unpack(str(count) + 'f', offset, field)
-        if not all(math.isfinite(value) for value in values):
+        if not all(map(math.isfinite, values)):
             raise FormatError('Nonfinite floating-point field', offset=offset, field=field)
         return values
 

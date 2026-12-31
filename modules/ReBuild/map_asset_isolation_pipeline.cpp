@@ -9,6 +9,7 @@
 #include "formats/map_scripts.hpp"
 #include "formats/sequence_root_repair.hpp"
 #include "formats/shader_vertex_alpha.hpp"
+#include "modules/ReBuild/map_baked_cache.hpp"
 #include "modules/ReBuild/map_entity_io_partition.hpp"
 #include "modules/ReBuild/map_script_model_names.hpp"
 #include "modules/ReBuild/map_terrain_blend.hpp"
@@ -1313,7 +1314,7 @@ bool isolate_document_assets(const Document &source, std::string_view map_name, 
     }
 }
 bsp::CandidateAssetIsolationCallback make_candidate_asset_isolation_callback(
-    std::shared_ptr<const std::vector<Package>> packages)
+    std::shared_ptr<const std::vector<Package>> packages, std::filesystem::path keep)
 {
     // ReSearch may also hold VPKs and other unrelated file formats. The snapshot is
     // immutable, so its RPAK subset is selected once here, not copied on every compile.
@@ -1325,7 +1326,7 @@ bsp::CandidateAssetIsolationCallback make_candidate_asset_isolation_callback(
                 rpaks->push_back(p);
         packages = std::move(rpaks);
     }
-    return [packages = std::move(packages)](const Document &document, std::string_view map_name,
+    return [packages = std::move(packages), keep = std::move(keep)](const Document &document, std::string_view map_name,
                                             bsp::CandidateAssetIsolationOutput &out, std::string &error,
                                             const std::atomic_bool *cancel) {
         if (cancel && cancel->load())
@@ -1355,6 +1356,23 @@ bsp::CandidateAssetIsolationCallback make_candidate_asset_isolation_callback(
         MapDocumentAssetIsolation isolated;
         const bool bind_terrain_blends = out.bind_terrain_blends;
         const auto keep_static = out.keep_static;
+        // The assets of an earlier build that read the same are taken back instead of packed again.
+        const auto ticket = baked_cache::admit_assets(keep, document, map_name, sources, out, cancel);
+        std::string changed;
+        const bool kept = baked_cache::load_assets(ticket, document, out, cancel, changed);
+        clock.mark("kept assets");
+        const auto tell = [&](bsp::CandidateAssetIsolationOutput &to) {
+            if (notice.empty())
+                return;
+            to.warnings.push_back(notice);
+            to.alerts.push_back(notice);
+        };
+        if (kept)
+        {
+            tell(out);
+            out.phases = std::move(phases);
+            return true;
+        }
         if (!isolate_document_assets(document, map_name, sources, isolated, error, cancel, bind_terrain_blends,
                                      &keep_static, out.cubemap_projections))
             return false;
@@ -1366,11 +1384,6 @@ bsp::CandidateAssetIsolationCallback make_candidate_asset_isolation_callback(
         next.script_models = std::move(isolated.script_models);
         next.warnings = std::move(isolated.warnings);
         next.alerts = std::move(isolated.alerts);
-        if (!notice.empty())
-        {
-            next.warnings.push_back(notice);
-            next.alerts.push_back(std::move(notice));
-        }
         next.diagnostics = std::move(isolated.diagnostics);
         next.unpacked = std::move(isolated.unpacked);
         next.assets = isolated.assets.identities.size();
@@ -1384,6 +1397,14 @@ bsp::CandidateAssetIsolationCallback make_candidate_asset_isolation_callback(
         next.manifest_json = isolated.assets.receipt_json;
         for (auto &file : isolated.assets.files)
             next.files.push_back({map_layout_folder("pakFolder") + file.path, std::move(file.bytes)});
+        // Keeping them is no part of the build: a build whose assets could not be kept is still whole.
+        std::string unkept;
+        if (!baked_cache::store_assets(ticket, document, next, unkept) && !unkept.empty())
+            next.warnings.push_back("The packed assets were not kept for the next build: " + unkept + ".");
+        clock.mark("keeping the assets");
+        tell(next);
+        if (!changed.empty())
+            next.warnings.push_back(std::move(changed));
         next.phases = std::move(phases);
         out = std::move(next);
         return true;

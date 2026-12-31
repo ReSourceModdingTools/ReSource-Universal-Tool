@@ -10,6 +10,7 @@ import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 import rut_scratch  # noqa: E402
 
 import argparse
+import ctypes
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import html
@@ -192,6 +193,9 @@ def build_component(name, sdk, compiler, env, out):
             'dwmapi.lib',
             'imm32.lib',
             'delayimp.lib',
+            'gdi32.lib',
+            'ole32.lib',
+            'windowscodecs.lib',
             str(sdk / 'lib/libdetours/Release/libdetours.lib'),
         ]
         flags = ['/LTCG', '/DELAYLOAD:d3d11.dll', '/DELAYLOAD:d3dcompiler_47.dll']
@@ -357,6 +361,99 @@ def inspect_capture(args):
     return emit(result)
 
 
+PICTURES = ('.png', '.jpg', '.jpeg', '.bmp', '.tif', '.tiff')
+
+
+def read_finished(path):
+    """The text of a file that another program moves into place, or None while it is not there or still held."""
+    try:
+        return path.read_text(encoding='utf-8')
+    except (FileNotFoundError, PermissionError):
+        return None
+
+
+def screenshot(args):
+    """Ask the running game for 1 picture or a series, and wait until they are saved."""
+    root, plugins = game_layout(args.game, args.game_root)
+    if not installed_path(plugins, 'graphics').is_file():
+        raise ValueError(
+            f"{COMPONENTS['graphics'][0]} is not installed in {root}. Install it with RePlug or the install action"
+        )
+    base = root / 'platform' / COMPONENTS['graphics'][0]
+    base.mkdir(parents=True, exist_ok=True)
+    out = Path(args.output).resolve() if args.output else base / time.strftime('screenshots-%Y%m%d-%H%M%S')
+    if out.exists() and any(out.iterdir()):
+        raise ValueError(f'The output folder is not empty: {out}')
+    if args.delay_ms:
+        time.sleep(args.delay_ms / 1000)
+    request = base / 'screenshots.request'
+    order = dict(
+        count=args.count,
+        intervalMs=args.interval_ms,
+        sheet=args.sheet,
+        columns=args.columns,
+        tileWidth=args.tile_width,
+        folder=str(out),
+    )
+    part = request.with_name(request.name + '.part')
+    part.write_text(json.dumps(order), encoding='utf-8')
+    part.replace(request)
+    # The time limit is for silence: every new picture starts it again.
+    result, seen, limit = out / 'screenshots.json', -1, args.timeout + args.interval_ms / 1000
+    last = time.monotonic()
+    while (text := read_finished(result)) is None:
+        now = len(list(out.glob('*.png'))) if out.exists() else -1
+        if now != seen:
+            seen, last = now, time.monotonic()
+            if now > 0:
+                print(f'{now} of {args.count} pictures', file=sys.stderr, flush=True)
+        if time.monotonic() - last > limit:
+            if request.exists():
+                request.unlink(missing_ok=True)
+                raise RuntimeError(
+                    f'The game did not take the request in {limit:g} s. It has to run, past its first window, '
+                    f'with {COMPONENTS["graphics"][0]} loaded'
+                )
+            raise RuntimeError(f'The game stopped after {max(seen, 0)} of {args.count} pictures; see {base / "status.txt"}')
+        time.sleep(0.02)
+    done = json.loads(text)
+    if done['error']:
+        raise RuntimeError(f"The pictures could not be saved: {done['error']}")
+    return emit(
+        dict(
+            folder=str(out),
+            pictures=[dict(s, file=str(out / s['file'])) for s in done['shots']],
+            contactSheet=str(out / done['sheet']) if done['sheet'] else None,
+        )
+    )
+
+
+def number_order(name):
+    """Sorts names with their numbers as numbers, so picture 10 comes after picture 9."""
+    parts = re.split(r'(\d+)', name.lower())
+    return [(not part.isdigit(), int(part) if part.isdigit() else 0, part) for part in parts if part]
+
+
+def contact_sheet(args):
+    """Put every picture of a folder on 1 page, in the order of their names."""
+    folder = required_path(args.pictures, 'picture folder')
+    out = Path(args.output).resolve() if args.output else folder / 'contact-sheet.png'
+    files = [p for p in folder.iterdir() if p.suffix.lower() in PICTURES and p.resolve() != out]
+    files.sort(key=lambda path: number_order(path.name))
+    if not files:
+        raise ValueError(f'There are no pictures in {folder}')
+    source = Path(args.build_dir).resolve() if args.build_dir else ROOT / 'build'
+    call = ctypes.CDLL(str(required_path(source / COMPONENTS['graphics'][2], 'graphics plugin'))).RSGD_ContactSheet
+    call.argtypes = [ctypes.c_wchar_p] * 3 + [ctypes.c_uint] * 2 + [ctypes.c_char_p, ctypes.c_uint]
+    call.restype = ctypes.c_bool
+    error = ctypes.create_string_buffer(1024)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    names, labels = '\n'.join(map(str, files)), '\n'.join(p.stem for p in files)
+    if not call(names, labels, str(out), args.columns, args.tile_width, error, len(error)):
+        raise RuntimeError(f"The contact sheet could not be made: {error.value.decode('utf-8', 'replace')}")
+    return emit(dict(contactSheet=str(out), pictures=len(files)))
+
+
 def read_settings(root, component):
     """The settings file the plugin keeps in the game, and what it says; empty until the plugin ran once."""
     path = Path(root) / 'platform' / COMPONENTS[component][0] / 'settings.json'
@@ -490,6 +587,16 @@ def sdk_accessor(args):
     return emit(result)
 
 
+def at_least(low):
+    def number(text):
+        value = int(text)
+        if value < low:
+            raise argparse.ArgumentTypeError(f'must be at least {low}')
+        return value
+
+    return number
+
+
 def build_parser():
     p = argparse.ArgumentParser(description=__doc__)
     commands = p.add_subparsers(dest='action', required=True)
@@ -510,6 +617,27 @@ def build_parser():
         )
         c.add_argument('capture', metavar='FOLDER')
         c.set_defaults(handler=inspect_capture)
+    def sheet_options(command):
+        command.add_argument('--columns', type=at_least(0), default=0, help='Pictures in a row; 0 makes the page about square')
+        command.add_argument('--tile-width', type=at_least(1), default=480, metavar='PIXELS')
+
+    sc = commands.add_parser('screenshot', help='Save 1 picture or a series from the running game')
+    sc.add_argument('--game', choices=list(GAMES), required=True)
+    sc.add_argument('--game-root', metavar='FOLDER', required=True)
+    sc.add_argument('--count', type=at_least(1), default=1, help='How many pictures')
+    sc.add_argument('--interval-ms', type=at_least(0), default=250, help='Time between pictures; 0 takes every frame')
+    sc.add_argument('--delay-ms', type=at_least(0), default=0, help='Wait before the first picture')
+    sc.add_argument('--output', metavar='FOLDER', help='A new or empty folder')
+    sc.add_argument('--sheet', action='store_true', help='Also put the pictures on 1 contact sheet')
+    sc.add_argument('--timeout', type=at_least(1), default=20, metavar='SECONDS', help='Give up after this long without a picture')
+    sheet_options(sc)
+    sc.set_defaults(handler=screenshot)
+    cs = commands.add_parser('contact-sheet', help='Put the pictures of a folder on 1 page')
+    cs.add_argument('pictures', metavar='FOLDER')
+    cs.add_argument('--output', metavar='FILE.png')
+    cs.add_argument('--build-dir', metavar='FOLDER')
+    sheet_options(cs)
+    cs.set_defaults(handler=contact_sheet)
     s = commands.add_parser('settings', help='Read or update persisted game capture settings')
     s.add_argument('--game', choices=list(GAMES), required=True)
     s.add_argument('--game-root', metavar='FOLDER', required=True)

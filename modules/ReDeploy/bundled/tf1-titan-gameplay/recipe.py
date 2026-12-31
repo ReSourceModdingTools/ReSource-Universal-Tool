@@ -13,6 +13,7 @@ for _folder in ('modules/RePort/porting', 'modules/ReBuild/ai_authoring', 'modul
 
 import npc_mods  # noqa: E402
 import port_materials  # noqa: E402
+import port_vmt_vgui  # noqa: E402
 import port_vtf_atlas  # noqa: E402
 import rui_universal_port  # noqa: E402
 import titan_classes  # noqa: E402
@@ -81,19 +82,14 @@ def icon_name(material):
 
 
 def picture(old_files, material):
-    """(width, height, RGBA pixels) of a HUD material. One that adds its light to the view is as solid as it is bright."""
+    """(width, height, RGBA pixels) of a HUD material for the core meter, whose style takes premultiplied pictures."""
     values = port_materials.parse_vmt(old_files.text(f'materials/vgui/{material}.vmt'))['values']
     (texture,) = old_files.unpack([f'materials/{values["$basetexture"]}.vtf']).values()
     info = port_vtf_atlas.inspect_vtf_frames(texture)
     with texture.open('rb') as stream:
         stream.seek(info['mip_offsets'][0])
         pixels = port_vtf_atlas.decode_frame(stream.read(info['frame_bytes'][0]), info['width'], info['height'], info['format'])
-    if values.get('$additive', '0') != '0':
-        for at in range(0, len(pixels), 4):
-            if solid := max(pixels[at : at + 3]):
-                pixels[at : at + 3] = bytes(value * 255 // solid for value in pixels[at : at + 3])
-            pixels[at + 3] = solid
-    return info['width'], info['height'], bytes(pixels)
+    return info['width'], info['height'], port_vmt_vgui.widget_pixels(pixels, additive=values.get('$additive', '0') != '0', premultiplied=True)
 
 
 def titan_class(chassis, read_old, read, known):

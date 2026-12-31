@@ -14,7 +14,7 @@ import os
 from pathlib import Path
 import struct
 
-from miles_v40_pack import bink_info
+from miles_v40_pack import Recording, bink_info
 from reaudition_stock_catalog import load_stock_catalog, read_project, u32
 from reaudition_stock_import import safe_alias
 from reaudition_tf2 import SourceReader, source_names
@@ -71,14 +71,10 @@ def read_source(catalog, source):
     raise ValueError(f"Expected one complete source stream for {source.name} in {path.name}")
 
 
-def export_sources(bank, output, find="", names=None, *, resume=False, language=None):
-    bank, output = Path(bank).resolve(), Path(output).resolve()
-    catalog, reader = open_sources(bank, language)
-    if output.exists() and not resume:
-        raise FileExistsError(output)
+def _wanted(bank, reader, find="", names=None):
+    """[(alias, source)] of the recordings of these names, in the order of the bank."""
     if names is not None:
         names = {name.casefold() for name in names}
-    output.mkdir(parents=True, exist_ok=resume)
     aliases, wanted = {}, []
     for name, _ in source_names(bank):
         if find.casefold() not in name.casefold() or (names is not None and name.casefold() not in names):
@@ -86,17 +82,31 @@ def export_sources(bank, output, find="", names=None, *, resume=False, language=
         alias = safe_alias(name, aliases, source=True)
         aliases[alias] = name
         wanted.append((alias, describe_source(reader, name)))
+    return wanted
+
+
+def recordings(bank, names, *, language=None):
+    """[(name, alias, Recording)] for a new bank: each is read from its stream when the bank is written."""
+    bank = Path(bank).resolve()
+    catalog, reader = open_sources(bank, language)
+    return [(source.name, alias, Recording(source.name, lambda source=source: read_source(catalog, source)[0]))
+            for alias, source in _wanted(bank, reader, names=names)]
+
+
+def export_sources(bank, output, find="", names=None, *, resume=False, language=None):
+    bank, output = Path(bank).resolve(), Path(output).resolve()
+    catalog, reader = open_sources(bank, language)
+    if output.exists() and not resume:
+        raise FileExistsError(output)
+    output.mkdir(parents=True, exist_ok=resume)
+    wanted = _wanted(bank, reader, find, names)
 
     def export(item):
         alias, source = item
         raw, stream = read_source(catalog, source)
         file = output / (alias + ".bcf")
+        bink_info(file, for_preview=True, data=raw)
         file.write_bytes(raw)
-        try:
-            bink_info(file, for_preview=True)
-        except ValueError:
-            file.unlink()
-            raise
         return dict(
             name=source.name,
             alias=alias,

@@ -33,6 +33,7 @@ from collections import Counter, deque
 import contextlib
 import hashlib
 import io
+from itertools import chain
 import json
 import math
 from operator import add, sub
@@ -44,6 +45,7 @@ import zipfile
 import zlib
 
 import bc7_blocks
+import recolor_native as native
 from code_version import code_version
 from port_vtf_atlas import decode_frame
 from porting_core import inspect_still_vtf, shader_module
@@ -134,6 +136,9 @@ class Texture:
             both = b''.join(blocks[at : at + 8] + bytes(8) for at in range(0, len(blocks), 8))
             raw = decode_frame(both, width, height, 15)
             return array('I', (v * 0x10101 | 0xFF000000 for v in bytes(raw)[3::4]))
+        done = native.decode_bc(blocks, width, height, 3 if self.format in BC3 else 1) if self.format in BC1 | BC3 else None
+        if done is not None:
+            return done
         raw = decode_frame(blocks, width, height, self.format)
         packed = array('I')
         packed.frombytes(bytes(raw))
@@ -162,6 +167,9 @@ class Dds(Texture):
 
 
 def _bc7_pixels(blocks, width, height):
+    done = native.decode_bc7(blocks, width, height)
+    if done is not None:
+        return done
     out, across, known = array('I', bytes(4 * width * height)), (width + 3) // 4, {}
     for index in range(len(blocks) // 16):
         if index % across == 0:
@@ -376,7 +384,22 @@ def write_texture(source, before, after, destination):
     data = bytearray(source.data)
     alpha_blocks = source.format in BC3
     _check(source.format in BC1 | BC3 | BC7, f'{source.path.name}: no encoder for format {source.format}.')
-    stride = 8 if source.format in BC1 else 16
+    width, height = source.width, source.height
+    vtf = not isinstance(source, Dds)
+    blocks = 1 if source.format in BC1 else 3 if alpha_blocks else 7
+    done = native.write(before, after, width, height, blocks, data[61] if vtf else 0, [at for at, _ in source.mips], data)
+    data, small, linear, count = done or _encode(source, before, after, data)
+    if vtf:
+        _write_thumbnail(data, small)
+        struct.pack_into('<3f', data, 32, *linear)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_bytes(data)
+    return count
+
+
+def _encode(source, before, after, data):
+    """(the file with the new blocks, the level for the thumbnail of a VTF, its mean color in linear light, changed texels)"""
+    alpha_blocks, stride, vtf = source.format in BC3, 8 if source.format in BC1 else 16, not isinstance(source, Dds)
     width, height = source.width, source.height
     changed = bytearray((a & 0xFFFFFF != b & 0xFFFFFF) | (a >> 24 != b >> 24) << 1 for a, b in zip(before, after))
     pixels, count = after, sum(map(bool, changed))
@@ -401,7 +424,7 @@ def write_texture(source, before, after, destination):
                         data[here : here + 8] = encode_alpha([v >> 24 for v in values])
                     here += 8
                 data[here : here + 8] = encode_color([_split(v) for v in values])
-        if small is None and not isinstance(source, Dds) and width <= data[61]:
+        if small is None and vtf and width <= data[61]:
             small = pixels, width, height
         if mip + 1 < len(source.mips):
             old, w = changed, width
@@ -410,13 +433,8 @@ def write_texture(source, before, after, destination):
             for index, value in enumerate(old):
                 if value:
                     changed[min(index // w // 2, height - 1) * width + min(index % w // 2, width - 1)] |= value
-    if not isinstance(source, Dds):
-        _write_thumbnail(data, small)
-        linear = [sum(_LINEAR[v >> s & 255] for v in pixels) / len(pixels) for s in (0, 8, 16)]
-        struct.pack_into('<3f', data, 32, *linear)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_bytes(data)
-    return count
+    linear = [sum(_LINEAR[v >> s & 255] for v in pixels) / len(pixels) for s in (0, 8, 16)] if vtf else None
+    return data, small, linear, count
 
 
 def _write_thumbnail(data, level):
@@ -521,6 +539,9 @@ def uv_triangles(root, models):
 
 def pieces(triangles, width, height):
     """Label every texel with its UV piece; the padding around a piece belongs to that piece."""
+    done = native.pieces(triangles, width, height)
+    if done is not None:
+        return done
     parent = {}
 
     def find(p):
@@ -673,6 +694,9 @@ def blurred(pixels, width, height, radius):
     """Box blur, so that thread and compression noise does not break up a color key."""
     if not radius:
         return pixels
+    done = native.blur(pixels, width, height, radius)
+    if done is not None:
+        return done
     result = array('I', bytes(4 * len(pixels)))
     for shift in (0, 8, 16):
 
@@ -711,9 +735,12 @@ class Spread:
     """Lightness quantiles of a set of texels and the mean a, b at each lightness."""
 
     def __init__(self, counts):
+        _check(counts, 'A part or swatch selects no texels.')
+        if isinstance(counts, native.Measured):
+            self.levels, self.tones = counts.levels, counts.tones
+            return
         rows = sorted((to_lab(_split(v)), n) for v, n in counts.items())
         total = sum(n for _, n in rows)
-        _check(total, 'A part or swatch selects no texels.')
         self.levels, seen, at = [], 0, 0
         for quantile in QUANTILES:
             while seen + rows[at][1] < quantile * total and at < len(rows) - 1:
@@ -975,14 +1002,21 @@ def _count(pixels, weights):
 
 def swatch_spreads(root, swatch):
     """Color and specular spread of the places named by a swatch (several places may be pooled)."""
-    color, specular = Counter(), Counter()
+    places = []
     for place in swatch if isinstance(swatch, list) else [swatch]:
         _, maps = read_material(root, place['material'])
         texture = open_texture(root, maps[COLOR])
         w, h = texture.width, texture.height
-        place = scaled(place, *_scale(place, w, h))
+        shine = open_texture(root, maps[SPECULAR]) if SPECULAR in maps else None
+        shine = shine.pixels() if shine and (shine.width, shine.height) == (w, h) else None
+        places.append((scaled(place, *_scale(place, w, h)), texture.pixels(), shine, w, h))
+    done = native.swatch(places, QUANTILES)
+    if done:
+        color, specular = done
+        return Spread(color), Spread(specular) if specular else None
+    color, specular = Counter(), Counter()
+    for place, pixels, shine, w, h in places:
         mask = area_mask(place, array('H', bytes(2 * w * h)), w, h)
-        pixels = texture.pixels()
         weight = {}
         chosen = bytearray()
         for on, v in zip(mask, pixels):
@@ -991,10 +1025,8 @@ def swatch_spreads(root, swatch):
                 weight[v] = key_weight(place.get('key'), to_lab(_split(v))) > 0.5
             chosen.append(on and weight[v])
         color += _count(pixels, chosen)
-        if SPECULAR in maps:
-            shine = open_texture(root, maps[SPECULAR])
-            if (shine.width, shine.height) == (w, h):
-                specular += _count(shine.pixels(), chosen)
+        if shine:
+            specular += _count(shine, chosen)
     return Spread(color), Spread(specular) if specular else None
 
 
@@ -1029,6 +1061,65 @@ def _areas(parts, label, width, height):
     return combined, sets
 
 
+def _shares(parts, label, smooth, dull, soft, width, height):
+    """(per texel the number of its mix of parts, the mixes as ((part, share), ...)). Many colors have the same mix, and
+    mix 0 is no part at all. dull and soft are the blurred gloss and reflection with their width and height, or None."""
+    done = native.shares(parts, label, smooth, dull, soft, width, height)
+    if done:
+        return done
+    gloss = mirror = None
+    if dull:
+        values, w, h = dull
+        gloss = bytes(values[y * h // height * w + x * w // width] >> 2 & 63 for y in range(height) for x in range(width))
+    if soft:
+        values, w, h = soft
+        mirror = array('I', (values[y * h // height * w + x * w // width] & 0xFFFFFF for y in range(height) for x in range(width)))
+    combined, sets = _areas(parts, label, width, height)
+
+    def weight_of(bits, v, shine, reflection):
+        """Final share of every part: a later rule covers the earlier ones."""
+        left, found, lab = 1.0, [], to_lab(_split(v))
+        for bit in reversed(range(len(parts))):
+            if bits >> bit & 1 and left > 0:
+                w = left * key_weight(parts[bit].get('key'), lab)
+                if w and 'gloss' in parts[bit]:
+                    w *= _band(shine / 63, parts[bit]['gloss'], parts[bit].get('gloss_soft', 0.06))
+                if w and 'shine_key' in parts[bit]:
+                    w *= key_weight(parts[bit]['shine_key'], to_lab(_split(reflection)))
+                if w > 0.004:
+                    found.append((bit, w))
+                    left -= w
+        return tuple(found)
+
+    mixes, numbers, known = [()], {(): 0}, {}
+    shares = array('B', bytes(width * height))
+    for i, (area, v) in enumerate(zip(combined, smooth)):
+        if not area:
+            continue
+        shine, reflection = gloss[i] if gloss else 0, mirror[i] if mirror else 0
+        key = ((area << 6 | shine) << 24 | reflection) << 24 | v & 0xFFFFFF
+        number = known.get(key)
+        if number is None:
+            mix = weight_of(sets[area], v & 0xFFFFFF, shine, reflection)
+            number = numbers.get(mix)
+            if number is None:
+                number = numbers[mix] = len(mixes)
+                mixes.append(mix)
+                shares = _numbered(shares, number)
+            known[key] = number
+        shares[i] = number
+    return shares, mixes
+
+
+def _measured(pixels, shares, mixes, members):
+    """Per group of parts the colors of the texels that are mostly of that group, for Spread."""
+    done = native.spreads(pixels, shares, mixes, members, QUANTILES)
+    if done:
+        return done
+    owns = ([sum(w for bit, w in mix if bit in group) for mix in mixes] for group in members)
+    return [_count(pixels, map(own.__getitem__, shares)) for own in owns]
+
+
 def recolor_material(root, rules, variant, name, triangles, output, suffix):
     rule = {**rules['materials'][name], **rules['variants'][variant].get('materials', {}).get(name, {})}
     if rule.get('use'):
@@ -1060,79 +1151,33 @@ def recolor_material(root, rules, variant, name, triangles, output, suffix):
     smooth = blurred(ground, width, height, rule.get('smooth', 1))
     palette = rules['variants'][variant]['palette']
     parts = [scaled(p, *scale) for p in all_parts(rules, rule) if palette.get(p['part'])]
-    gloss = None
+    dull = soft = None
     if any('gloss' in p for p in parts):
         _check(GLOSS in maps, name + ' has no gloss texture for a gloss range.')
         shine = load(maps[GLOSS])
-        dull = blurred(shine.pixels(), shine.width, shine.height, rule.get('smooth', 1))
-        gloss = bytes(
-            dull[y * shine.height // height * shine.width + x * shine.width // width] >> 2 & 63
-            for y in range(height)
-            for x in range(width)
-        )
-        del dull
-    mirror = None
+        dull = blurred(shine.pixels(), shine.width, shine.height, rule.get('smooth', 1)), shine.width, shine.height
     if any('shine_key' in p for p in parts):
         _check(spec, name + ' has no reflection texture for a shine_key.')
-        soft = blurred(spec_before or spec.pixels(), spec.width, spec.height, rule.get('smooth', 1))
-        mirror = array('I', (
-            soft[y * spec.height // height * spec.width + x * spec.width // width] & 0xFFFFFF
-            for y in range(height)
-            for x in range(width)
-        ))
-        del soft
-    combined, sets = _areas(parts, label, width, height)
-    del label
-
-    def weight_of(bits, v, shine, reflection):
-        """Final share of every part: a later rule covers the earlier ones."""
-        left, found, lab = 1.0, [], to_lab(_split(v))
-        for bit in reversed(range(len(parts))):
-            if bits >> bit & 1 and left > 0:
-                w = left * key_weight(parts[bit].get('key'), lab)
-                if w and 'gloss' in parts[bit]:
-                    w *= _band(shine / 63, parts[bit]['gloss'], parts[bit].get('gloss_soft', 0.06))
-                if w and 'shine_key' in parts[bit]:
-                    w *= key_weight(parts[bit]['shine_key'], to_lab(_split(reflection)))
-                if w > 0.004:
-                    found.append((bit, w))
-                    left -= w
-        return tuple(found)
-
-    # Every texel has the number of its mix of parts. Many colors have the same mix, and mix 0 is no part at all.
-    mixes, numbers, known = [()], {(): 0}, {}
-    shares = array('B', bytes(width * height))
-    for i, (area, v) in enumerate(zip(combined, smooth)):
-        if not area:
-            continue
-        shine, reflection = gloss[i] if gloss else 0, mirror[i] if mirror else 0
-        key = ((area << 6 | shine) << 24 | reflection) << 24 | v & 0xFFFFFF
-        number = known.get(key)
-        if number is None:
-            mix = weight_of(sets[area], v & 0xFFFFFF, shine, reflection)
-            number = numbers.get(mix)
-            if number is None:
-                number = numbers[mix] = len(mixes)
-                mixes.append(mix)
-                shares = _numbered(shares, number)
-            known[key] = number
-        shares[i] = number
-    del combined, smooth, gloss, mirror, known, numbers
+        soft = blurred(spec_before or spec.pixels(), spec.width, spec.height, rule.get('smooth', 1)), spec.width, spec.height
+    shares, mixes = _shares(parts, label, smooth, dull, soft, width, height)
+    del label, smooth, dull, soft
 
     if same and spec_before is None:
         spec_before = spec_ground = spec.pixels()
 
     # A group is measured as one, so its pieces keep their differences to each other.
     groups = [(p['part'], p.get('group', '')) for p in parts]
-    transfers = {}
-    for group in dict.fromkeys(groups):
-        members = {i for i, g in enumerate(groups) if g == group}
-        own = [sum(w for bit, w in mix if bit in members) for mix in mixes]
-        counts = _count(ground, map(own.__getitem__, shares))
+    transfers, kinds = {}, list(dict.fromkeys(groups))
+    choices = [palette[kind[0]] for kind in kinds]
+    choices = [{'swatch': c} if isinstance(c, str) else c for c in choices]
+    members = [{i for i, g in enumerate(groups) if g == kind} for kind in kinds]
+    colors = _measured(ground, shares, mixes, members)
+    shines = None
+    if same and any('shine' in c or 'swatch' in c for c in choices):
+        shines = _measured(spec_ground, shares, mixes, members)
+    for index, (choice, counts) in enumerate(zip(choices, colors)):
         if not counts:
             continue
-        choice = palette[group[0]]
-        choice = {'swatch': choice} if isinstance(choice, str) else choice
         own_spread = Spread(counts)
         if 'color' in choice:
             color, shine = Paint(choice['color'], own_spread, choice), None
@@ -1143,16 +1188,20 @@ def recolor_material(root, rules, variant, name, triangles, output, suffix):
         transfer = color and Transfer(own_spread, color, choice)
         gloss = None
         if same and shine:
-            gloss = Transfer(Spread(_count(spec_ground, map(own.__getitem__, shares))), shine, {'dirt': 0.0, 'tone_only': True})
+            gloss = Transfer(Spread(shines[index]), shine, {'dirt': 0.0, 'tone_only': True})
         elif 'shine' in choice:
             _check(same, name + ' has a reflection of another size than its paint.')
             # Bare metal colors the reflection, not the albedo: a paint over it needs a reflection of its own.
-            own_shine = Spread(_count(spec_ground, map(own.__getitem__, shares)))
+            own_shine = Spread(shines[index])
             gloss = Transfer(own_shine, Paint(choice['shine'], own_shine, choice), {'dirt': 0.0})
-        for i in members:
+        for i in members[index]:
             transfers[i] = transfer, gloss
 
     def apply(pixels, which):
+        moves = [transfers.get(bit, (None, None))[which] for bit in range(len(parts))]
+        done = native.apply(pixels, shares, mixes, moves)
+        if done is not None:
+            return done
         out, memo = array('I', pixels), {}
         for i, number in enumerate(shares):
             if not number:
@@ -1164,7 +1213,7 @@ def recolor_material(root, rules, variant, name, triangles, output, suffix):
                 old = to_lab(_split(value & 0xFFFFFF))
                 left, total = 1.0, [0.0, 0.0, 0.0]
                 for bit, w in mixes[number]:
-                    move = transfers.get(bit, (None, None))[which]
+                    move = moves[bit]
                     if move:
                         new = move(old)
                         left -= w
@@ -1237,7 +1286,7 @@ def recolor_version():
     import port_vtf_atlas
     import vtf_mips
 
-    used = __file__, bc7_blocks.__file__, port_vtf_atlas.__file__, port_materials.__file__, porting_core.__file__, vtf_mips.__file__
+    used = __file__, bc7_blocks.__file__, native.__file__, port_vtf_atlas.__file__, port_materials.__file__, porting_core.__file__, vtf_mips.__file__
     return code_version([(__file__, 'recolor_material')], used)
 
 
@@ -1272,7 +1321,7 @@ def recolor_kept(version, cache, root, rules, variant, name, triangles, output, 
     for mark in marks.values():
         read(mark['texture'])
     bound = dict(version=version, name=name, suffix=suffix, rule=rule, look=look, swatches=swatches, marks=marks,
-                 kits=rules.get('kits'), files=files, uvs=hashlib.sha256(repr(triangles).encode()).hexdigest())
+                 kits=rules.get('kits'), files=files, uvs=hashlib.sha256(array('d', chain.from_iterable(chain.from_iterable(triangles)))).hexdigest())
 
     def make():
         made = recolor_material(root, rules, variant, name, triangles, output, suffix)

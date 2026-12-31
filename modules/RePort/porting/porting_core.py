@@ -2008,7 +2008,10 @@ def _convert_material_row(index, row, job, options):
     if len(main) != 1:
         raise ValueError('The material converter did not identify one unambiguous main material.')
     entry, material = main[0]
+    from import_unlit_trans_skn import keeps_scene_in_front
     report.update(entry=entry, shader_type=material['shaderType'], source_relative=source_relative)
+    if keeps_scene_in_front(material):
+        report['draws_first'] = True
     return report
 
 
@@ -2286,6 +2289,7 @@ def _relink_bundle(task, links_by_frame, allow_external):
     """Edit a single project's models sequentially under its own receipt."""
     import port_models
     import runtime_skins
+    import studio_skins
     from resource_model.receipts import record_native_edits
     source, files, assets, manifest, widened = task
     results = []
@@ -2293,16 +2297,23 @@ def _relink_bundle(task, links_by_frame, allow_external):
         def made(name, kind, links=links_by_frame[frame]):
             return port_models.linked_material(links, name, kind)
         decals = runtime_skins.decals(source, file, made)
-        if runtime_skins.add(source, file, made):
-            record_native_edits(assets, [file.relative_to(assets).as_posix()], stage='runtime-skins')
+        skins = runtime_skins.add(source, file, made)
         linked = port_models.relink_materials(
             file, links_by_frame[frame], required_rigid_shader='rgdc' if widened else None
         )
         if decals:
             linked['decals'] = decals
+        if first := port_models.materials_drawn_first(links_by_frame[frame]):
+            before = file.read_bytes()
+            if (ordered := studio_skins.draw_first(before, first)) != before:
+                staged = file.with_suffix('.ordered')
+                staged.write_bytes(ordered)
+                rut_scratch.replace(staged, file)
+                linked['sha256'] = hashlib.sha256(ordered).hexdigest()
         native_receipt = assets / 'conversion.json'
         if native_receipt.is_file():
-            record_native_edits(assets, [file.relative_to(assets).as_posix()], stage='material-relink', details=linked)
+            record_native_edits(assets, [file.relative_to(assets).as_posix()], stage='material-relink', details=linked,
+                                before=('runtime-skins',) if skins else ())
         conversion_receipt = manifest.parent / 'model-conversion.json'
         if conversion_receipt.is_file():
             receipt = json.loads(conversion_receipt.read_bytes())
@@ -2858,6 +2869,8 @@ def run_port(rows, options, emit=None, cancel=None):
                 link = {'path': entry['_path'], 'shader_type': material['shaderType']}
                 if entry.get('$guid'):
                     link['guid'] = entry['$guid']
+                if result.get('draws_first'):
+                    link['draws_first'] = True
                 register_material_links(
                     aliases, link, row.get('_source_guid'), frame=row.get('_material_frame_encoding', 'packed')
                 )

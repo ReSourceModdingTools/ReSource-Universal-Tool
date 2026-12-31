@@ -10,9 +10,10 @@ from pathlib import Path
 import struct
 import subprocess
 import sys
-from rut_scratch import TemporaryDirectory
 import wave
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+from rut_scratch import TemporaryDirectory  # noqa: E402
 from miles_s3_mod import bink_decoder
 from reaudition_multichannel import PreviewWave, mix_planes
 from miles_v40_pack import bink_info, pcm_info

@@ -1217,6 +1217,8 @@ def material_links(mapping):
             guid = int(guid, 0)
         _check(type(guid) is int and 0 < guid <= 0xFFFFFFFFFFFFFFFF, "Invalid target material GUID")
         target = {"path": route, "name": name, "guid": guid, "kind": MATERIAL_TYPES[shader]}
+        if value.get("draws_first"):
+            target["draws_first"] = True
         if original.startswith('guid:'):
             source_guid = int(original[5:], 0)
             _check(
@@ -1246,6 +1248,11 @@ def material_links(mapping):
         _check(key not in current_targets or current_targets[key] == target, "Ambiguous target material mapping")
         current_targets[key] = target
     return MaterialLinks(targets, guid_targets, family_targets, current_targets)
+
+
+def materials_drawn_first(links):
+    """The GUIDs of the converted materials whose meshes come before all others of a model."""
+    return {target["guid"] for target in links.current.values() if target.get("draws_first")}
 
 
 def linked_material(links, name, kind):

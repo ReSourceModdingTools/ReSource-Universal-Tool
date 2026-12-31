@@ -333,10 +333,11 @@ class SameSounds:
         self.alike = alike or (lambda a, b: globals()['alike'](a, b, isolated=True))
         self.opening = Lock()
         project = Path(project or self.ship / 'audio.mprj')
-        data = project.read_bytes()
+        self.project = data = project.read_bytes()
         self.axes = occlusion_axes(data)
         self.buses = {index: name for name, rows in project_buses(data)[1].items() for index in rows}
         self.rows, self.unread, self.reasons, self.recordings, self.catalog = {}, {}, {}, {}, None
+        self.readers, self.failed = [], False
         for path in banks:
             try:
                 catalog = load_stock_catalog(project, path)
@@ -344,7 +345,22 @@ class SameSounds:
             except (OSError, ValueError) as error:
                 self.unread[Path(path).stem] = str(error)
                 continue
+            self.readers.append(reader)
             self.rows.update((event_key(event), (reader, event)) for event in reader.event_index)
+
+    def basis(self):
+        """Everything an answer of why() depends on besides the code, as JSON: the banks, their recordings and the decoders."""
+        from kept_sounds import digest, stamp
+        from reaudition_legacy_export import open_sources
+        from reaudition_preview import bink_codec
+
+        if self.catalog is None:
+            self.catalog = open_sources(self.source.path)
+        catalogs = [self.catalog[0], *(reader.catalog for reader in self.readers)]
+        streams = [path for catalog in catalogs for pair in catalog.patches for path in (pair.base, pair.localized) if path]
+        codecs = [bink_codec(Path('source.bcf'), ship) for ship in (self.source.path.parent, self.ship)]
+        return [digest(self.source.data), digest(self.project), [[r.catalog.bank.stem, digest(r.data)] for r in self.readers],
+                [catalog.language for catalog in catalogs], [stamp(path) for path in (*streams, *codecs)], sorted(self.unread)]
 
     def owner(self, name):
         """(bank, event) that plays under this name."""
@@ -449,7 +465,8 @@ class SameSounds:
             try:
                 a, b = self._encoded(name, None), self._encoded(other, reader)
                 self.recordings[key] = a[0] == b[0] or self.alike(a, b)
-            except (OSError, ValueError, KeyError, struct.error):
+            except (OSError, ValueError, KeyError, struct.error) as error:
+                self.failed |= isinstance(error, OSError)  # A later try can go another way.
                 # Not shown to be the same, so the original is brought along.
                 self.recordings[key] = False
         return self.recordings[key]

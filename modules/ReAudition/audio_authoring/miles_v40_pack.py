@@ -173,8 +173,17 @@ def filter_pcm(samples, rate, cutoff, *, highpass, channels=2):
             x2, x1, y2, y1 = x1, value, y1, filtered
 
 
-def bink_info(path, *, for_preview=False):
-    data = path.read_bytes()
+class Recording:
+    """An encoded Bink recording inside another file, as a source of build_project(). It is read when it is written."""
+
+    def __init__(self, name, read):
+        self.name, self.read = name, read
+
+
+def bink_info(path, *, for_preview=False, data=None):
+    """(bytes, frames, rate, size of the resident part) of a Bink recording. data: its bytes, when they are read already."""
+    if data is None:
+        data = path.read_bytes()
     if len(data) < 24 or data[:4] != b"1FCB" or data[4] not in ((0, 1, 2) if for_preview else (2,)):
         raise ValueError(f"Expected a supported Bink Audio source: {path}")
     channels, rate, frames, maximum, _, encoded_size, seek_count, seek_step = struct.unpack_from("<BHIHHIHH", data, 5)
@@ -1267,17 +1276,18 @@ def build_project(ship, spec, base, out, *, legacy_source_event=None, stock_proj
     source_directory, source_data = bytearray(), bytearray()
     source_results = {}
     for index, (name, wav) in enumerate(sorted(spec["sources"].items())):
-        if not isinstance(wav, str) or not wav:
+        inside = isinstance(wav, Recording)
+        if not inside and (not isinstance(wav, str) or not wav):
             raise ValueError(f"Source {name} must name a WAVE or Bink Audio file")
-        wav_spec = base / wav
-        is_bink = wav_spec.suffix.lower() == ".bcf"
+        wav_spec = wav.name if inside else base / wav
+        is_bink = inside or wav_spec.suffix.lower() == ".bcf"
         size_limit = 0xFFFFFFFF
-        if not wav_spec.is_file() or wav_spec.stat().st_size > size_limit:
+        if not inside and (not wav_spec.is_file() or wav_spec.stat().st_size > size_limit):
             raise ValueError(f"Missing audio source or source exceeds supported size: {wav_spec}")
         if is_bink:
             if processing.get(name):
                 raise ValueError(f"{name} needs a PCM WAV for fades or loop crossfades")
-            audio_data, frame_count, rate, prefix_size = bink_info(wav_spec)
+            audio_data, frame_count, rate, prefix_size = bink_info(wav_spec, data=wav.read() if inside else None)
         else:
             audio_data, frame_count = pcm_info(wav_spec, processing.get(name))
             with wave.open(io.BytesIO(audio_data), "rb") as audio:

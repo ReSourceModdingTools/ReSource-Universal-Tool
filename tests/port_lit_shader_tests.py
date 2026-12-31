@@ -45,7 +45,7 @@ class LitShaders(unittest.TestCase):
                     found = lit._source_shaders()
                 lit._source_shaders.cache_clear()
         self.assertEqual(len(started), 1)
-        wanted = {guid for pair in lit.table()['shaders'].values() for guid in pair}
+        wanted = {guid for pair in lit.table()['shaders'].values() for guid in pair if guid}
         self.assertEqual(found, {guid: f'shaderset/{guid}.rpak'.encode() for guid in wanted})
 
 

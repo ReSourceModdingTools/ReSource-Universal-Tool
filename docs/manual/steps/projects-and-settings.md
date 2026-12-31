@@ -14,8 +14,10 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 - [Projects: what is out of date](#projects-what-is-out-of-date)
 - [Projects: your own project](#projects-your-own-project)
 - [Projects: batch workflow](#projects-batch-workflow)
+- [Settings: find your way](#settings-find-your-way)
 - [Settings: interface and tutorials](#settings-interface-and-tutorials)
 - [Settings: theme and colours](#settings-theme-and-colours)
+- [Settings: keyboard shortcuts](#settings-keyboard-shortcuts)
 - [Settings: game and tool paths](#settings-game-and-tool-paths)
 - [Settings: export options](#settings-export-options)
 - [Settings: preview options](#settings-preview-options)
@@ -142,6 +144,17 @@ Run the same steps on many files.
 10. **Changed wires.** A workflow uses the wires you changed in the graph. It cannot use a moved output wire, because it always writes to its own new folder.
 11. **The Workflow menu.** Click "Workflow". The "Workflow" menu has the same actions.
 
+## Settings: find your way
+
+The 8 pages, the search and saving.
+
+1. **What Settings is for.** Settings holds the options that apply to all of RUT: how it looks, which keys it uses, where your game is and how files are exported.
+2. **Pages.** The list on the left has 8 pages: "Interface", "Theme", "Keymap", "Paths", "Export", "Preview", "Blender" and "Files". Click one to show it on the right.
+3. **Start with the paths.** Click "Paths". Paths shows where your game and a few helper programs are. RUT finds them by itself, so you only change a path when RUT did not find it or when you want another one.
+4. **The game folder.** This is the folder where the game is installed. RUT looks for it when it starts. Click the folder icon at the right to choose it, or type the path.
+5. **Find an option by name.** You do not need to know which page an option is on. The search covers every page. Type a word, and only the matching options stay.
+6. **Saving.** Changes are saved automatically a moment after you make them. "Save now" saves at once and confirms with "Settings saved".
+
 ## Settings: interface and tutorials
 
 1. **Full asset paths.** Click the option to change it. An asset is 1 item inside a game package. Its path works like a file path, for example the path of a model. With "Show full asset paths in the browser" on, ReSearch lists show the whole path.
@@ -149,9 +162,9 @@ Run the same steps on many files.
 3. **Status bar.** Click "Status bar" and watch the bottom of the window. This shows or hides the bar along the bottom of the window. It shows messages and work in progress, so it is best to keep it on.
 4. **Asset list as a table.** "Asset list as a details table" shows the ReSearch list with columns. When it is off, the list has a simpler layout.
 5. **Reset panel layout.** Panels can be moved and resized. This button returns them all to their original places. It does not delete files, but your current layout is lost, so click it only if you want that.
-6. **offers.** Turn it off if you already know your way around.
-7. **Your progress.** Click "Settings" in the list. Click a module name to see them.
-8. **Start again.** Click it only if you want to begin again.
+6. **Tutorial offers.** With this on, RUT offers its tutorials the first time you open a module. Turn it off if you already know your way around.
+7. **Your progress.** The list below shows every module and how many of its tutorials you have finished. Click a module name to see them.
+8. **Start again.** "Reset all tutorial progress" marks every tutorial as not started and changes nothing else.
 
 ## Settings: theme and colours
 
@@ -165,6 +178,20 @@ Themes, your own palette and list colours.
 6. **Undo your colours.** "Reset custom palette" returns the custom colours to their defaults.
 7. **More colors.** This section has more colour options. "Theme" is a list of ready-made looks. A colorway is a named set of colours. "Customize colorway" lets you change the accent, backgrounds and text, and "Save colorway" keeps the result.
 8. **Colours in lists.** "Table column colors" gives each column of a list its own tint. "Asset type colors" sets a colour for each kind of asset. Both have a reset button. "Restore default theme" brings back the original look.
+
+## Settings: keyboard shortcuts
+
+Look up, change, save and share keys.
+
+1. **The Keymap page.** A shortcut is a key or key combination that runs a command. This page lists all of them.
+2. **Find a shortcut.** The search finds actions by name or by key. Type part of the action's name, or a key such as Ctrl+Z to see what uses it.
+3. **Read the table.** Each module has its own section. "Action" is what happens and "Shortcut" is the key. Rows marked "(fixed)" cannot be changed.
+4. **Change a key.** To change a key, click it in the Shortcut column and press the new keys. Esc cancels. Backspace leaves the action without a key. Right-click to add a second shortcut to the same action.
+5. **Keys used twice.** If another action uses the same key, the row says "Also used by" and its name. Choose a different key if you need both actions on the same page.
+6. **Reset 1 key.** A row you changed gets a reset button. It restores the default key of that action only.
+7. **Reset everything.** "Reset all" restores every default key. Your own changes are lost, so use "Export..." first if you want to keep them.
+8. **Save or share your keys.** "Export..." writes your keys to a file, and "Import..." reads such a file. Use them to take your keys to another computer.
+9. **Presets.** The list next to the search has ready-made sets of keys. A preset is applied as soon as you choose it, so export your own keys first.
 
 ## Settings: game and tool paths
 

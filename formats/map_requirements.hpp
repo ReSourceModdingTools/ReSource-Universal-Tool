@@ -51,8 +51,10 @@ std::string map_requirements_label(const Document &, const MapRequirements &);
 std::optional<Entity> map_requirements_entity(const Document &);
 // The signals and flags in every animation the map can play: the sequences of its models, of its NPCs' models and of the
 // models, rigs and sequences its scripts name, as the installed packages hold them. problems: what could not be read.
+// keep: the folder the names are kept in for the next build (baked_cache::folder_of), empty for none.
 std::set<map_scripts::EventName> collect_event_names(const Document &, const std::vector<map_scripts::File> &scripts,
                                                      const NpcModelLookup &, std::vector<std::string> &problems,
-                                                     const std::atomic_bool *cancel = nullptr);
+                                                     const std::atomic_bool *cancel = nullptr,
+                                                     const std::filesystem::path &keep = {});
 void test_map_requirements();
 }

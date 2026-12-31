@@ -424,10 +424,21 @@ class OlderGame(unittest.TestCase):
             folder = Path(folder)
             (folder / 'materials/vgui/hud').mkdir(parents=True)
             (folder / 'materials/vgui/hud/a.vtf').write_bytes(bytes(header) + bytes([0, 0, 0, 255, 50, 100, 0, 255]))
-            for extra, pixels in (('', [0, 0, 0, 255, 50, 100, 0, 255]), ('"$additive" "1"', [0, 0, 0, 0, 127, 255, 0, 100])):
+            # The core meter draws premultiplied pictures: light that is only added keeps its colors and covers nothing.
+            for extra, pixels in (('', [0, 0, 0, 255, 50, 100, 0, 255]), ('"$additive" "1"', [0, 0, 0, 0, 50, 100, 0, 0])):
                 (folder / 'materials/vgui/hud/a.vmt').write_text('"Basic" { "$basetexture" "vgui\\HUD\\a" ' + extra + ' }')
                 source = tf2port.Source(tf2port.Tools(), tf2port.load_profile(), 'tf1', folder)
                 self.assertEqual(recipe['picture'](recipe['SourceFiles'](tf2port.Tools(), source, folder / f'work{len(extra)}'), 'hud/a'), (2, 1, bytes(pixels)))
+
+    def test_a_panel_picture_follows_the_blend_of_the_widget_that_draws_it(self):
+        import port_vmt_vgui
+
+        half = bytes([255, 100, 0, 128])
+        draw = port_vmt_vgui.widget_pixels
+        self.assertEqual(draw(half, additive=False, premultiplied=False), half)
+        self.assertEqual(draw(half, additive=False, premultiplied=True), bytes([188, 72, 0, 128]))  # half of the light, not of the value
+        self.assertEqual(draw(half, additive=True, premultiplied=True), bytes([255, 100, 0, 0]))
+        self.assertEqual(draw(bytes([0, 188, 0, 255]), additive=True, premultiplied=False), bytes([0, 255, 0, 128]))
 
     def test_the_effects_the_scripts_name_are_the_ones_that_get_converted(self):
         folder = ROOT / 'modules/ReDeploy/bundled/tf2-titan-gameplay'

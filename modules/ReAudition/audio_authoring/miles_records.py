@@ -20,62 +20,73 @@ def extent(data, offset, length):
         raise ValueError("A Miles record extends outside its containing section.")
 
 
+def _extension(data, cursor):
+    """(value, next cursor) of the bytes that continue a length."""
+    value = data[cursor]
+    cursor += 1
+    if value >= 0xC0:
+        for shift in (6, 13, 20, 27):
+            continuation = data[cursor]
+            cursor += 1
+            value += continuation << shift
+            if continuation < 0x80:
+                break
+    return value, cursor
+
+
 def expand_event(data, size):
     """Unpack the event token stream of a stock event."""
-    cursor = 0
+    try:
+        return _expanded(data, size)
+    except IndexError:
+        raise ValueError("The compressed event token is truncated.") from None
+
+
+def _expanded(data, size):
+    # The banks of a game hold tens of millions of these tokens: whole runs are copied, and nothing is called per byte.
+    cursor, end, done = 0, len(data), 0
     decoded = bytearray()
-
-    def take_byte():
-        nonlocal cursor
-        if cursor >= len(data):
-            raise ValueError("The compressed event token is truncated.")
-        byte = data[cursor]
+    while done < size:
+        token = data[cursor]
         cursor += 1
-        return byte
-
-    def distance():
-        return take_byte() | (take_byte() << 8)
-
-    def extension():
-        value = take_byte()
-        if value >= 0xC0:
-            for shift in (6, 13, 20, 27):
-                continuation = take_byte()
-                value += continuation << shift
-                if continuation < 0x80:
-                    break
-        return value
-
-    while len(decoded) < size:
-        token = take_byte()
-        literals = token & 15
-        if literals == 15:
-            literals += extension()
-        if literals == 9:
-            literals = min(literals, size - len(decoded))
-        if literals > min(size - len(decoded), len(data) - cursor):
-            raise ValueError("A literal run exceeds the compressed event bounds.")
-        decoded.extend(data[cursor : cursor + literals])
-        cursor += literals
-        if len(decoded) == size:
-            break
+        if literals := token & 15:
+            if literals == 15:
+                more, cursor = _extension(data, cursor)
+                literals += more
+            elif literals == 9 and size - done < 9:
+                literals = size - done
+            if literals > size - done or literals > end - cursor:
+                raise ValueError("A literal run exceeds the compressed event bounds.")
+            decoded += data[cursor : cursor + literals]
+            cursor += literals
+            done += literals
+            if done == size:
+                break
         match = token >> 4
         if match < 15:
-            offset, length = distance(), match + 4
+            offset, length = data[cursor] | data[cursor + 1] << 8, match + 4
+            cursor += 2
         else:
-            control = take_byte()
+            control = data[cursor]
+            cursor += 1
             if control & 0x80:
                 offset, length = control & 7, (control & 127) // 8 + 4
-                if length == 19:
-                    length += extension()
+                extended = length == 19
             else:
-                offset, length = distance(), control + 19
-                if control == 127:
-                    length += extension()
-        if not 0 < offset <= len(decoded) or length > size - len(decoded):
+                offset, length = data[cursor] | data[cursor + 1] << 8, control + 19
+                cursor += 2
+                extended = control == 127
+            if extended:
+                more, cursor = _extension(data, cursor)
+                length += more
+        if not 0 < offset <= done or length > size - done:
             raise ValueError("A match exceeds the compressed event bounds.")
-        for _ in range(length):
-            decoded.append(decoded[-offset])
-    if cursor != len(data):
+        start = done - offset
+        if length <= offset:
+            decoded += decoded[start : start + length]
+        else:  # the match runs into its own output: its bytes repeat
+            decoded += (decoded[start:] * (length // offset + 1))[:length]
+        done += length
+    if cursor != end:
         raise ValueError("The compressed event has trailing bytes.")
     return bytes(decoded)

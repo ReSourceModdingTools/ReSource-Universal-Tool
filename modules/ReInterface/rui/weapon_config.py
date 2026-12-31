@@ -34,45 +34,23 @@ class WeaponConfig:
         return found[0]
 
 
+_GAP = re.compile(r'(?:[\s\ufeff]+|//[^\n]*\n?|/\*.*?\*/)*', re.S)
+_TOKEN = re.compile(r'[{}]|"([^"\\]*(?:\\.[^"\\]*)*)"|[^\s{}"][^\s{}]*', re.S)
+_ESCAPED = re.compile(r'\\(["\\])')
+
+
 def _tokens(text):
-    offset = 0
-    while offset < len(text):
-        if text[offset].isspace() or text[offset] == "\ufeff":
-            offset += 1
-            continue
-        if text.startswith("//", offset):
-            end = text.find("\n", offset)
-            offset = len(text) if end < 0 else end + 1
-            continue
-        if text.startswith("/*", offset):
-            end = text.find("*/", offset + 2)
-            if end < 0:
-                raise ValueError("Unterminated KeyValues block comment.")
-            offset = end + 2
-            continue
-        start = offset
-        if text[offset] in "{}":
-            offset += 1
-            yield Token(text[start:offset], start, offset)
-        elif text[offset] == '"':
-            offset += 1
-            content = offset
-            while offset < len(text):
-                if text[offset] == "\\" and offset + 1 < len(text):
-                    offset += 2
-                elif text[offset] == '"':
-                    value = re.sub(r'\\(["\\])', r'\1', text[content:offset])
-                    offset += 1
-                    yield Token(value, start, offset, quoted=True)
-                    break
-                else:
-                    offset += 1
-            else:
-                raise ValueError("Unterminated KeyValues string.")
+    offset, size = _GAP.match(text).end(), len(text)
+    while offset < size:
+        found = None if text.startswith("/*", offset) else _TOKEN.match(text, offset)
+        if not found:
+            raise ValueError("Unterminated KeyValues " + ("string." if text[offset] == '"' else "block comment."))
+        value = found[1]
+        if value is None:
+            yield Token(found[0], offset, found.end())
         else:
-            while offset < len(text) and not text[offset].isspace() and text[offset] not in "{}":
-                offset += 1
-            yield Token(text[start:offset], start, offset)
+            yield Token(_ESCAPED.sub(r"\1", value) if "\\" in value else value, offset, found.end(), quoted=True)
+        offset = _GAP.match(text, found.end()).end()
 
 
 def parse_keyvalues(text: str) -> WeaponConfig:

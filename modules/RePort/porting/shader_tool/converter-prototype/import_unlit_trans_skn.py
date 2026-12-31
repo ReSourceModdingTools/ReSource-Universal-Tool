@@ -210,6 +210,8 @@ UNLIT_LAYOUTS = (
         scene_panel=True,
     ),
 )
+# Any of these glueFlags bits takes a material out of the opaque pass.
+TRANSLUCENT_PASS = 0xF
 SCENE_PANEL = next(layout for layout in UNLIT_LAYOUTS if layout.scene_panel)
 SOURCE_STATE = (
     SHARED_STATE
@@ -236,6 +238,15 @@ def scene_panel_profile(data):
         return None
     names = {resource["name"] for program in programs(report, "pixel") for resource in program["resources"]}
     return SCENE_PANEL if SCENE_PANEL_INPUTS <= names else None
+
+
+def keeps_scene_in_front(material):
+    """Whether this finished material hides what is behind it and shows the scene there, as the glass above does."""
+    return (
+        material.get("blendStates", ())[:1] == TARGET_BLEND[:1]
+        and not int(material["glueFlags"], 16) & TRANSLUCENT_PASS
+        and int(material["depthStencilFlags"], 16) == 0x17
+    )
 
 
 def unlit_trans_profile(data):
@@ -408,8 +419,11 @@ def import_unlit_trans_skn(data, source_json, root, destination, package_name, m
         "surfaceProp2": data.get("surfaceProp2", ""),
     }
     if layout.scene_panel:
-        # The opaque source draws its copy of the scene; the blended glass leaves the scene itself in place.
-        material |= {"glueFlags": SOURCE_STATE["glueFlags"], "samplers": SHARED_STATE["samplers"]}
+        # The source draws a copy of the scene as an opaque surface, which hides what is behind the glass: a cockpit keeps
+        # its hatch closed there. The blended glass leaves the scene itself in place, so it must hide the same things by
+        # its depth: it draws with the opaque surfaces and before the rest of its model (studio_skins.draw_first).
+        opaque = int(SOURCE_STATE["glueFlags"], 16) & ~TRANSLUCENT_PASS
+        material |= {"glueFlags": f"0x{opaque:08X}", "samplers": SHARED_STATE["samplers"]}
     with TemporaryDirectory() as temp:
         wrapper = unlit_wrapper(Path(temp), layout)
         return save_project(destination, package_name, material_name, material, constants, wrapper, textures)

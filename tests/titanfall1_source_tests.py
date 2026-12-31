@@ -451,6 +451,29 @@ class SpecularMaps(unittest.TestCase):
         self.assertTrue(any('$reflectiontintcolor' in note for note in read['warnings']))
 
 
+class SceneGlass(unittest.TestCase):
+    def test_a_surface_that_shows_the_scene_through_a_mask_gets_the_glass_shader(self):
+        sys.path.insert(0, str(ROOT / 'modules/RePort/porting'))
+        from port_materials import parse_vmt
+        from port_vmt_surface_model import inspect_surface, table
+
+        named = lambda *keys: inspect_surface(parse_vmt((LIT % 1)[:-1] + ''.join(f' "{key}" "a/b"\n' for key in keys) + '}'))  # noqa: E731
+        plain, glass = named(), named('$cockpitscreentexture', '$cockpitscreenmask')
+        self.assertEqual(glass['features'], ['scene'])
+        self.assertEqual(glass['shaders'], table()['shaders']['scene'])
+        for key in ('$cockpitscreentexture', '$cockpitscreenmask'):
+            self.assertEqual(named(key)['shaders'], plain['shaders'])
+
+    def test_a_shader_the_source_game_lacks_for_rigid_models_is_named(self):
+        import port_vmt_surface_model
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'glass.vmt'
+            path.write_text((LIT % 0)[:-1] + ' "$cockpitscreentexture" "a/b"\n "$cockpitscreenmask" "a/b"\n}')
+            with self.assertRaisesRegex(ValueError, 'scene'):
+                port_vmt_surface_model.lift(path, Path(folder), Path(folder), 'rgdp')
+
+
 class Groups(unittest.TestCase):
     def test_models_that_draw_a_material_with_other_vertices_are_converted_in_another_run(self):
         from types import SimpleNamespace
@@ -513,16 +536,19 @@ class Counterparts(unittest.TestCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 data = model(['m'])
                 path.write_bytes(data if 'gib' in name else set_includes(data, ['models/own.mdl']))
+            seen, setting = [], 'scripts/players/mp/one.set'
+            (base / 'game' / setting).parent.mkdir(parents=True)
+            (base / 'game' / setting).write_text('key "models/r/a/one.mdl"')
             plan = base / 'plan.json'
             plan.write_text(json.dumps({'counterparts': {'models/r/': 'far', 'models/r/a/': 'near'}, 'clips_below': 'p', 'extra': names}))
             job = mock.Mock(sources={'one': base / 'game', 'two': base}, work=base / 'work')
             with (
                 mock.patch.object(npc_mods, 'marked_models', return_value=[]),
-                mock.patch.object(npc_mods, 'port', return_value={}) as port,
+                mock.patch.object(npc_mods, 'port', side_effect=lambda *_, source, **kwargs: seen.append((source[1] / setting).is_file())) as port,
                 mock.patch.object(source_set.SourceSet, 'animate_like') as like,
                 mock.patch.object(source_set.SourceSet, 'animate_own', return_value={}) as own,
                 mock.patch.object(source_set.SourceSet, 'add_materials', return_value=[]),
-                mock.patch.object(universal_tf2port, 'Source', side_effect=lambda tools, profile, ident, root: mock.Mock(root=Path(root), loose=True)),
+                mock.patch.object(universal_tf2port, 'Source', side_effect=lambda tools, profile, ident, root: mock.Mock(root=Path(root), loose=True, data={'cockpits': ['scripts/players/', 'key']})),
                 mock.patch.object(universal_tf2port, 'Tools'),
             ):
                 npc_mods.port_with_counterparts(job, base, 'pack', plan, 'one', 'two')
@@ -530,6 +556,7 @@ class Counterparts(unittest.TestCase):
             self.assertEqual([call.args[0] for call in own.call_args_list], [names[3]])
             self.assertIs(own.call_args.kwargs['other'], like.call_args.args[2])
             self.assertEqual(port.call_args.kwargs['source'][0], 'one')
+            self.assertEqual(seen, [True])  # they tell the port which models are cockpits
 
 
 class PackingTools(unittest.TestCase):

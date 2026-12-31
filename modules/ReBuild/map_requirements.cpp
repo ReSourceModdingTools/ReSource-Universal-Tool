@@ -7,6 +7,7 @@
 #include "formats/map_entity_output.hpp"
 #include "formats/map_guard_duty.hpp"
 #include "formats/map_scripts.hpp"
+#include "modules/ReBuild/map_baked_cache.hpp"
 #include "modules/ReBuild/map_reference_exhibits.hpp"
 #include "modules/ReBuild/map_spawn_profile.hpp"
 #include "foundation/rb_profile.hpp"
@@ -369,7 +370,7 @@ std::optional<Entity> map_requirements_entity(const Document &document)
 std::set<map_scripts::EventName> collect_event_names(const Document &document,
                                                      const std::vector<map_scripts::File> &scripts,
                                                      const NpcModelLookup &npcs, std::vector<std::string> &problems,
-                                                     const std::atomic_bool *cancel)
+                                                     const std::atomic_bool *cancel, const std::filesystem::path &keep)
 {
     std::set<map_scripts::EventName> out;
     const auto *rules = rb_profile_json("rebuild/map-script-names.json");
@@ -402,6 +403,9 @@ std::set<map_scripts::EventName> collect_event_names(const Document &document,
         for (auto &literal : map_scripts::script_literals(file.text))
             if (literal.find('/') != literal.npos)
                 names.insert(literal);
+    if (baked_cache::load_events(keep, names, *index, out))
+        return out;
+    const auto problems_before = problems.size();
     struct Opened
     {
         Package package;
@@ -507,6 +511,13 @@ std::set<map_scripts::EventName> collect_event_names(const Document &document,
     if (unread)
         problems.push_back("The events of " + std::to_string(unread) + (unread == 1 ? " animation" : " animations") +
                            " could not be read, so signals and flags in them are not registered (" + example + ").");
+    if (problems.size() == problems_before) // else the next build tries again
+    {
+        baked_cache::KeptEvents made{out, {elsewhere.begin(), elsewhere.end()}, {}};
+        for (const auto &one : opened)
+            made.opened.push_back(one.first);
+        baked_cache::store_events(keep, names, *index, made);
+    }
     return out;
 }
 void test_map_requirements()

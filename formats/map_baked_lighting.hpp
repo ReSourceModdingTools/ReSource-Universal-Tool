@@ -39,6 +39,7 @@ struct BakedLightingInfo
     std::vector<std::string> warnings;
     // Data-derived warnings the user must act on (severity Warning, shown with the build issues); each is also in warnings.
     std::vector<std::string> alerts;
+    std::vector<PhaseTiming> phases; // where the time of the bake went
 };
 // Original direct-light/shadow bake into real S3 native32 vertices and planar
 // type1 BSP lightmap pages. Existing overlay pages remain intact. Atomic.

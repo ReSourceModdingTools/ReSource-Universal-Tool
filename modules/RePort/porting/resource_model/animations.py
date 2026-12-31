@@ -687,9 +687,10 @@ def inspect_source_hierarchies(data, *, payload_preview_bytes=0):
 
 
 def _compressed_end(r, cursor, frames, limit):
-    samples = 0
+    samples, data = 0, r.data
     while samples < frames:
-        typ, total = r.unpack("<BB", cursor)
+        r.range(cursor, 2)
+        typ, total = data[cursor], data[cursor + 1]
         if not total or typ > 19:
             raise AnimationError("invalid channel compression block")
         if typ < 2:
@@ -700,7 +701,7 @@ def _compressed_end(r, cursor, frames, limit):
             size = 2 + 2 * (degree + 1) + 2 * ((total * bits + 15) // 16)
         if cursor + size > limit:
             raise AnimationError("compressed channel exceeds owning track")
-        r.slice(cursor, size)
+        r.range(cursor, size)
         cursor += size
         samples += total
     return cursor
@@ -835,7 +836,7 @@ def _section_bytes(r, p, bones, frames=1):
             size = header & 8191
             if size < 2:
                 raise AnimationError("nonadvancing bone track")
-            r.slice(end, size)
+            r.range(end, size)
             cursor = end + 2
             for channel, animated, raw_size in [(1, 0x8000, 6), (2, 0x4000, 8), (4, 0x2000, 6)]:
                 if not channels & channel:
@@ -2841,7 +2842,7 @@ def encode_channel(values, *, compression_error=None, compression_report=None):
     out = bytearray()
     for start in range(0, len(values), 255):
         block = values[start : start + 255]
-        if not all(-32768 <= v <= 32767 for v in block):
+        if min(block) < -32768 or max(block) > 32767:
             raise AnimationError("channel sample exceeds signed 16-bit range")
         out.extend(struct.pack("<BB" + "h" * len(block), 0, len(block), *block))
     return bytes(out)

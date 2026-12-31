@@ -178,7 +178,8 @@ def port_with_counterparts(job, folder, pack, plan_file, game, other):
     """port, for the bodies of one game that take the animations of their counterparts in another.
 
     plan_file: {"counterparts": {start of a model name: body of the other game}, "clips_below": folder for the clips only
-    this game has, "extra": models no text names, "below", "not_in", "leave_out" {model: why}: see planned_models, "looks": rules of texture_recolor that add skins}. The longest start
+    this game has, "driven" {bone only these bodies have: [bones of the counterpart that do its work]}: see SourceSet.drive_bones,
+    "extra": models no text names, "below", "not_in", "leave_out" {model: why}: see planned_models, "looks": rules of texture_recolor that add skins}. The longest start
     counts. A model that has no animation models, no counterpart or bones of another length than its counterpart keeps the
     clips of its own game; "activities" {clip: activities} and "events" name what else those are for, see SourceSet.animate_own.
     "asked_of" {start of a model name: body of the other game}: such a body is held against the activities of that one, and
@@ -230,11 +231,16 @@ def port_with_counterparts(job, folder, pack, plan_file, game, other):
             asked = _longest_start(plan.get('asked_of', {}), name)
             if asked is not None and (lacks := made.lacks(name, plan['asked_of'][asked], source)):
                 job.report(f'{name} has no clip for {len(lacks)} activities, and none is made up for them: {", ".join(lacks)}')
+    for body, bones in (made.drive_bones(plan['driven'], source) if 'driven' in plan else {}).items():
+        job.report(f'{len(bones)} bones that {body} lacks move with its animations: {", ".join(bones)}')
     made.add_animations()
     for name in made.add_materials():
         job.report(f'No material file for {name}')
     made.add_files(sorted(n for n in files.names if n.startswith('scripts/surfaceproperties')) if files
                    else [path.relative_to(root).as_posix() for path in sorted((root / 'scripts').glob('surfaceproperties*'))])
+    if settings := own.data.get('cockpits'):  # the player settings tell the port which models are cockpits
+        made.add_files(sorted(n for n in files.names if n.casefold().startswith(settings[0])) if files
+                       else [path.relative_to(root).as_posix() for path in sorted((root / settings[0]).rglob('*')) if path.is_file()])
     routes = port(job, folder, pack, extra, source=(game, made.folder), particles=source)
     for folder in (made.folder, work / 'game', work / 'look-set'):
         if folder.exists():

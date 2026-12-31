@@ -541,8 +541,11 @@ std::shared_ptr<const Catalog> shipped_catalog(const std::filesystem::path &game
     struct Source
     {
         std::string rel;
+        std::filesystem::path path;
         std::vector<std::string> lines;
+        std::vector<std::pair<std::string, std::string>> constants;
     };
+    // Each file is read on its own, on all cores; what the files say is put together in their order.
     std::vector<Source> sources;
     std::map<std::string, std::string> constants;
     static const std::regex constant(R"((?:global\s+)?const\s+string\s+(\w+)\s*=\s*"([^"]*)\")");
@@ -554,7 +557,12 @@ std::shared_ptr<const Catalog> shipped_catalog(const std::filesystem::path &game
             continue;
         Source src;
         src.rel = std::filesystem::relative(it->path(), vscripts, ec).generic_string();
-        std::ifstream in(it->path(), std::ios::binary);
+        src.path = it->path();
+        sources.push_back(std::move(src));
+    }
+    map_parallel_for(sources.size(), {}, [&](std::size_t file) {
+        auto &src = sources[file];
+        std::ifstream in(src.path, std::ios::binary);
         std::string line;
         while (std::getline(in, line))
         {
@@ -562,11 +570,13 @@ std::shared_ptr<const Catalog> shipped_catalog(const std::filesystem::path &game
                 line.pop_back();
             std::smatch m;
             if (line.find("const") != line.npos && std::regex_search(line, m, constant))
-                constants.emplace(m[1], m[2]);
+                src.constants.emplace_back(m[1], m[2]);
             src.lines.push_back(std::move(line));
         }
-        sources.push_back(std::move(src));
-    }
+    });
+    for (const auto &src : sources)
+        for (const auto &[name, value] : src.constants)
+            constants.emplace(name, value);
     auto resolve = [&](std::string arg) -> std::string {
         arg.erase(0, arg.find_first_not_of(" \t"));
         arg.erase(arg.find_last_not_of(" \t") + 1);
@@ -594,22 +604,38 @@ std::shared_ptr<const Catalog> shipped_catalog(const std::filesystem::path &game
                                  {"GetEntArrayByClass_Expensive", "classname", 1},
                                  {"GetEntArrayByName_Expensive", "targetname", 1},
                                  {"GetEntByName", "targetname", 1}};
-    std::set<std::tuple<std::string, std::string, std::string, std::string, std::string>> seen;
     std::set<std::string> base_globals, level_globals;
     std::vector<std::map<std::string, std::string>> init_candidates; // per catalog binding
     ScriptCalls script_calls;
-    for (const auto &src : sources)
+    const auto compiled = [&](const Source &src) { // by any VM
+        return src.rel.find(".bak") == std::string::npos && src.rel.find(".before") == std::string::npos &&
+               (base.contains(src.rel) || level_files.contains(src.rel));
+    };
+    struct Read
     {
-        if (src.rel.find(".bak") != std::string::npos || src.rel.find(".before") != std::string::npos)
-            continue;
+        std::set<std::string> globals;
+        std::vector<Binding> bindings;
+        std::vector<std::map<std::string, std::string>> candidates;
+    };
+    std::vector<Read> read(sources.size());
+    // The first part follows the calls between all files, the others read 1 file each.
+    map_parallel_for(sources.size() + 1, {}, [&](std::size_t job) {
+        if (!job)
+        {
+            for (const auto &src : sources)
+                if (compiled(src))
+                    script_calls.add(src.rel, src.lines, base.contains(src.rel));
+            return;
+        }
+        const auto &src = sources[job - 1];
+        if (!compiled(src))
+            return;
         const auto in_base = base.find(src.rel);
         const auto in_levels = level_files.find(src.rel);
-        if (in_base == base.end() && in_levels == level_files.end())
-            continue; // not compiled by any VM
-        script_calls.add(src.rel, src.lines, in_base != base.end());
+        std::set<std::tuple<std::string, std::string, std::string, std::string>> seen;
         const std::string file_realm =
             in_base != base.end() ? in_base->second : in_levels->second.front().second;
-        std::set<std::string> globals;
+        auto &globals = read[job - 1].globals;
         bool map_entry = false;
         std::map<std::string, bool> no_argument;
         std::map<std::string, std::set<std::string>> callers; // callee -> functions calling it
@@ -623,10 +649,7 @@ std::shared_ptr<const Catalog> shipped_catalog(const std::filesystem::path &game
             if (line.find("function") == std::string::npos)
                 continue;
             if (std::regex_search(line, m, global_decl))
-            {
                 globals.insert(m[1]);
-                (in_base != base.end() ? base_globals : level_globals).insert(m[1]);
-            }
             else if (std::regex_search(line, m, function_head))
             {
                 current = m[1];
@@ -714,7 +737,7 @@ std::shared_ptr<const Catalog> shipped_catalog(const std::filesystem::path &game
                     if (b.value.empty())
                         continue;
                 }
-                if (!seen.emplace(b.kind, b.classname, b.editorclass, b.value, src.rel).second)
+                if (!seen.emplace(b.kind, b.classname, b.editorclass, b.value).second)
                     continue;
                 b.file = src.rel;
                 b.function = current;
@@ -755,9 +778,16 @@ std::shared_ptr<const Catalog> shipped_catalog(const std::filesystem::path &game
                 if (it != callers.end())
                     stack.insert(stack.end(), it->second.begin(), it->second.end());
             }
-            init_candidates.push_back(std::move(candidates));
-            catalog->bindings.push_back(std::move(b));
+            read[job - 1].candidates.push_back(std::move(candidates));
         }
+        read[job - 1].bindings = std::move(file_bindings);
+    });
+    for (std::size_t file = 0; file < sources.size(); ++file)
+    {
+        (base.contains(sources[file].rel) ? base_globals : level_globals)
+            .insert(read[file].globals.begin(), read[file].globals.end());
+        std::move(read[file].candidates.begin(), read[file].candidates.end(), std::back_inserter(init_candidates));
+        std::move(read[file].bindings.begin(), read[file].bindings.end(), std::back_inserter(catalog->bindings));
     }
     // The init of a binding is the candidate the game itself runs, else one that some shipped script runs. A function
     // no script refers to (console and debug commands) is no init.

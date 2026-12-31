@@ -47,6 +47,31 @@ def mesh_slots(studio):
     }
 
 
+def draw_first(studio, guids):
+    """The model with the meshes of these materials before the others of their body part.
+
+    The game draws the meshes of a pass in the order of this list. A mesh keeps its number, which is its place in the
+    vertex file, so only the list changes.
+    """
+    materials = textures(studio)
+    slots = {slot for row in skins(studio) for slot, number in enumerate(row) if materials[number][1] in guids}
+    if not slots:
+        return bytes(studio)
+    studio = bytearray(studio)
+    number, start = struct.unpack_from('<2i', studio, PARTS)
+    for part in range(start, start + PART * number, PART):
+        models, offset = (struct.unpack_from('<i', studio, part + field)[0] for field in (4, 12))
+        for model in range(part + offset, part + offset + MODEL * models, MODEL):
+            count, meshes = struct.unpack_from('<2i', studio, model + 76)
+            at = range(model + meshes, model + meshes + MESH * count, MESH)
+            rows = [bytearray(studio[mesh : mesh + MESH]) for mesh in at]
+            rows.sort(key=lambda row: struct.unpack_from('<i', row)[0] not in slots)
+            for mesh, row in zip(at, rows):
+                struct.pack_into('<i', row, 4, model - mesh)
+                studio[mesh : mesh + MESH] = row
+    return bytes(studio)
+
+
 def set_skins(studio, added, rows, names):
     """The model with this list of skins.
 

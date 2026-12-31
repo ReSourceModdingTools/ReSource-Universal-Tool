@@ -6,6 +6,7 @@ one triangle list per mesh. No original converter code is used at runtime.
 
 from array import array
 from dataclasses import dataclass, field
+from itertools import chain
 import math
 import struct
 import sys
@@ -313,8 +314,10 @@ def parse_vtx(data, checksum=None, source_version=49):
                             raise GeometryError(
                                 'VTX subdivision topology has no verified native triangle-list mapping; bake tessellation into explicit triangles and recompile'
                             )
-                        vids = tuple(unpack(data, 'H', vp + 4)[0] for vp in span(data, gp + vo, nv, 9))
-                        idx = tuple(unpack(data, 'H', ip)[0] for ip in span(data, gp + io, ni, 2))
+                        # Whole tables at once: a model has hundreds of thousands of them.
+                        span(data, gp + vo, nv, 9), span(data, gp + io, ni, 2)
+                        vids = tuple(chain.from_iterable(struct.iter_unpack('<4xH3x', memoryview(data)[gp + vo : gp + vo + 9 * nv])))
+                        idx = struct.unpack_from(f'<{ni}H', data, gp + io)
                         if idx and max(idx) >= nv:
                             raise GeometryError('VTX index references vertex outside strip group')
                         strips = []
@@ -387,16 +390,14 @@ def build_geometry(model, vvd, vtx):
                     vertices, indices = [], []
                     for group in groups:
                         base = len(vertices)
-                        for vid in group.vertex_ids:
-                            if vid >= count or cursor + vid >= len(source_vertices):
-                                raise GeometryError('VTX original vertex ID outside model mesh')
-                            vertex = source_vertices[cursor + vid]
-                            if any(bone >= model.bone_count for bone in vertex.bones):
-                                raise GeometryError('Vertex bone ID outside model skeleton')
-                            vertices.append(vertex)
+                        if group.vertex_ids and max(group.vertex_ids) >= min(count, len(source_vertices) - cursor):
+                            raise GeometryError('VTX original vertex ID outside model mesh')
+                        vertices.extend([source_vertices[cursor + vid] for vid in group.vertex_ids])
+                        if any(max(bones, default=0) >= model.bone_count for bones in {v.bones for v in vertices[base:]}):
+                            raise GeometryError('Vertex bone ID outside model skeleton')
                         for strip in group.strips:
                             n, first, *_ = strip
-                            indices.extend(base + i for i in group.indices[first : first + n])
+                            indices.extend([base + i for i in group.indices[first : first + n]])
                     if len(vertices) > 65536:
                         raise GeometryError('Target mesh exceeds 16-bit index capacity')
                     meshes.append(GeometryMesh(vertices, indices, (b, m, k)))
@@ -413,22 +414,23 @@ def build_geometry(model, vvd, vtx):
 
 def pack_normal_tangent(normal, tangent):
     """Encode unit normal by dominant axis, tangent by angle in its local basis."""
-    if len(normal) != 3 or len(tangent) != 4 or not all(math.isfinite(x) for x in (*normal, *tangent)):
+    if len(normal) != 3 or len(tangent) != 4 or not all(map(math.isfinite, (*normal, *tangent))):
         raise GeometryError('Normal and tangent require finite float3/float4 components')
     length = math.hypot(*normal)
     if not length or not math.isfinite(length):
         raise GeometryError(f'Normal must have a finite nonzero direction; source vector={normal!r}')
-    n = tuple(x / length for x in normal)
-    axis = max(range(3), key=lambda i: abs(n[i]))
-    others = ((1, 2), (2, 0), (0, 1))[axis]
-    quantized = [min(511, max(0, int(256 + 255 * n[i] / abs(n[axis])))) for i in others]
+    n = x, y, z = normal[0] / length, normal[1] / length, normal[2] / length
+    ax, ay, az = abs(x), abs(y), abs(z)
+    axis = (0 if ax >= az else 2) if ax >= ay else (1 if ay >= az else 2)
+    largest, others = (ax, ay, az)[axis], ((y, z), (z, x), (x, y))[axis]
+    quantized = [min(511, max(0, int(256 + 255 * other / largest))) for other in others]
     if n[2] < -0.9999:
         u, v = (0, -1, 0), (-1, 0, 0)
     else:
-        x, y, z = n
         d = 1 / (1 + z)
         u, v = (1 - x * x * d, -x * y * d, -x), (-x * y * d, 1 - y * y * d, -y)
-    angle = math.atan2(sum(a * b for a, b in zip(tangent, v)), sum(a * b for a, b in zip(tangent, u))) % math.tau
+    t0, t1, t2, _ = tangent
+    angle = math.atan2(sum((t0 * v[0], t1 * v[1], t2 * v[2])), sum((t0 * u[0], t1 * u[1], t2 * u[2]))) % math.tau
     turn = int(angle * 1023 / math.tau) & 1023
     return (
         ((tangent[3] < 0) << 31)

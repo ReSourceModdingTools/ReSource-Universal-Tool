@@ -1,6 +1,6 @@
 # Diagnostics and program analysis
 
-ReEngineer studies program files and reads captures of a running game.
+ReEngineer studies program files and reads captures of a running game. RUT also takes pictures of the running game.
 
 Labels of buttons and panels are the ones RUT shows. For the numbers and names behind these jobs, see the [contents](../README.md).
 
@@ -17,6 +17,8 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 - [ReEngineer: read memory](#reengineer-read-memory)
 - [ReEngineer: match a capture with the code](#reengineer-match-a-capture-with-the-code)
 - [ReEngineer: read a capture of the game](#reengineer-read-a-capture-of-the-game)
+- [Take pictures of the running game](#take-pictures-of-the-running-game)
+- [Put pictures on a contact sheet](#put-pictures-on-a-contact-sheet)
 - [ReEngineer: repair the SDK for a raised asset limit](#reengineer-repair-the-sdk-for-a-raised-asset-limit)
 
 ## ReEngineer: choose a target and set up
@@ -197,6 +199,39 @@ Turn the measurements of a running game into a report you can open and share.
 2. **Choose the capture.** Open the "Runtime" menu, click "Read a capture..." and choose the folder of the capture.
 3. **Read the report.** The report is saved in the folder of the capture and opens in your web browser. If no report opens, click Log in the header to see why.
 4. **Limits of a capture.** Measuring slows the game a little, so the times are not exact. If something is missing from a capture, that does not prove the game did not draw it.
+
+## Take pictures of the running game
+
+Save 1 picture or a quick series from the game, to look at something that moves or that is over too fast to see.
+
+1. **Get the plugin.** The pictures are taken by ReSource Graphics Debug, which comes with RUT. Install "RSGD GPU Debugger" in ReDeploy, then start the game.
+2. **Take 1 picture.** Open a terminal and give the folder of your game. The answer names the folder with the pictures.
+
+   ```text
+   resource_universal.exe runtime-diagnostics screenshot --game apex --game-root "D:\Games\R5"
+   ```
+
+3. **Take a series.** `--count` is how many pictures, and `--interval-ms` is the time between them in milliseconds. 0 saves every frame. `--delay-ms` waits before the first one, so you can get back into the game. This takes 40 pictures in 10 seconds, after 3 seconds, and puts them on 1 page:
+
+   ```text
+   resource_universal.exe runtime-diagnostics screenshot --game apex --game-root "D:\Games\R5" --count 40 --interval-ms 250 --delay-ms 3000 --sheet
+   ```
+
+4. **Find the pictures.** They are PNG files in a new folder in `platform\ReSourceGraphicsDebug` in the folder of the game. `--output` chooses another folder, which has to be new or empty. `screenshots.json` in it lists the pictures.
+5. **If nothing comes.** The game has to run with the plugin loaded. RUT gives up after 20 seconds without a new picture, and `--timeout` changes that.
+
+## Put pictures on a contact sheet
+
+A contact sheet shows all pictures of a folder on 1 page, in the order of their names, with the name on each.
+
+1. **Make the sheet.** Give the folder with the pictures. The game does not have to run.
+
+   ```text
+   resource_universal.exe runtime-diagnostics contact-sheet "D:\Pictures\Embark" --output "D:\Pictures\embark.png"
+   ```
+
+2. **Choose the layout.** `--columns` is how many pictures are in a row, and 0 makes the page about square. `--tile-width` is the width of each picture in pixels, 480 if you leave it out.
+3. **Without `--output`.** The page is saved as `contact-sheet.png` in the folder of the pictures.
 
 ## ReEngineer: repair the SDK for a raised asset limit
 

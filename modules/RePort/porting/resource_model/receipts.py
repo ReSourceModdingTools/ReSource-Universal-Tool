@@ -15,10 +15,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'foundation/scripts
 import rut_scratch  # noqa: E402
 
 
-def record_native_edits(directory, names, *, stage, details=None):
+def record_native_edits(directory, names, *, stage, details=None, before=()):
+    """before: names of the stages that edited the same assets right before this one. The assets are checked once for all of them."""
     root = Path(directory).resolve()
     names = set(names)
-    if not names or not isinstance(stage, str) or not stage:
+    if not names or any(not isinstance(s, str) or not s for s in (*before, stage)):
         raise FormatError('A named edit stage and exact edited asset paths are required')
     key = hashlib.sha256(str(root).encode()).hexdigest()
     with producer_lock(root, key):
@@ -54,7 +55,9 @@ def record_native_edits(directory, names, *, stage, details=None):
             for name, current in refreshed.items():
                 if name in job.get('outputs', {}):
                     job['outputs'][name] = current
-        receipt.setdefault('edit_stages', []).append({'stage': stage, 'assets': sorted(names), 'details': details})
+        receipt.setdefault('edit_stages', []).extend(
+            {'stage': s, 'assets': sorted(names), 'details': d} for s, d in (*((s, None) for s in before), (stage, details))
+        )
         # Validate the prospective receipt against the edited files first.
         # Failed native validation must not publish replacement evidence.
         if receipt.get('target') == 'Apex ' + 'S3':

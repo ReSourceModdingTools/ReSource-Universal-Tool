@@ -6,8 +6,9 @@ import sys
 import threading
 import time
 from pathlib import Path
-from rut_scratch import TemporaryDirectory
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+from rut_scratch import TemporaryDirectory  # noqa: E402
 from miles_audio_cli import DEFAULT_SHIP
 from miles_v40_pack import build_project, checked_name, pcm_info, project_buses
 from reaudition_native_events import inspect_stock_event

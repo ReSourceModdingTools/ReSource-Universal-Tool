@@ -6,6 +6,7 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 
 ## Jobs on this page
 
+- [ReDesign: around the window](#redesign-around-the-window)
 - [ReDesign: start from a reference](#redesign-start-from-a-reference)
 - [ReDesign: fill texture slots](#redesign-fill-texture-slots)
 - [ReDesign: inspect a texture](#redesign-inspect-a-texture)
@@ -18,6 +19,8 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 - [ReDesign: opaque materials](#redesign-opaque-materials)
 - [ReDesign: validate, save and pack into RPAKs](#redesign-validate-save-and-pack-into-rpaks)
 - [ReDesign: keep work as a design](#redesign-keep-work-as-a-design)
+- [ReDesign: menus, keys and log](#redesign-menus-keys-and-log)
+- [ReShader: around the window](#reshader-around-the-window)
 - [ReShader: your first shader](#reshader-your-first-shader)
 - [ReShader: find effects](#reshader-find-effects)
 - [ReShader: work with effects](#reshader-work-with-effects)
@@ -29,11 +32,32 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 - [ReShader: compile and check a shader](#reshader-compile-and-check-a-shader)
 - [ReShader: export and use the shader](#reshader-export-and-use-the-shader)
 - [ReShader: the light of TF|2 for Season 3](#reshader-the-light-of-tf2-for-season-3)
+- [ReShader: arrange the window](#reshader-arrange-the-window)
+- [ReShader: read the code](#reshader-read-the-code)
+- [ReShader: shader files](#reshader-shader-files)
+- [ReShader: messages and what to do](#reshader-messages-and-what-to-do)
+- [ReShader: shortcuts](#reshader-shortcuts)
 - [RePaint: put a camo on a model](#repaint-put-a-camo-on-a-model)
+- [Buffers: change the parameters of a material](#buffers-change-the-parameters-of-a-material)
+- [Buffers: find parameters and make room](#buffers-find-parameters-and-make-room)
 - [Buffers: edit every kind of parameter](#buffers-edit-every-kind-of-parameter)
 - [Buffers: start from a saved .uber file](#buffers-start-from-a-saved-uber-file)
 - [Buffers: save parameters](#buffers-save-parameters)
 - [Buffers: preview the parameters](#buffers-preview-the-parameters)
+
+## ReDesign: around the window
+
+The parts of the page and the 3 kinds of material.
+
+1. **What ReDesign does.** ReDesign makes materials. A material tells the game how to draw a surface: which pictures to use, how shiny it is and which shader draws it.
+2. **The 4 parts of the screen.** Your reference materials are on the left and the preview is in the middle. The texture slots are along the bottom and the settings are on the right.
+3. **Reference materials.** This list is called "Materials". Each row is a reference, a finished material you can start from. ReDesign copies its settings, so you do not have to know every value yourself.
+4. **The preview.** Hold the left mouse button on the ball and drag to turn it. This ball shows your material, so you can judge its colour, bumps and shine.
+5. **Texture slots.** A texture is a picture that is applied to a surface. A slot is a numbered place where the shader looks for a texture. The small label shows how many slots are filled.
+6. **Look at 1 texture.** Click the slot named "Normal". A filled slot shows a small copy of its picture. Click it to open the picture in the inspector and check it closely.
+7. **Settings.** The settings have 4 tabs: "Material and parameters", "Render states", "Textures" and "Advanced and log". Hover over an icon to read its name.
+8. **3 kinds of material.** "Material" is the full editor for every type. "Particle" makes a simple glowing effect material from 1 picture. "Opaque" makes a solid surface for rigid models from a shader you already have.
+9. **Check and save.** "Validate" looks for mistakes without making a project. "Pack into RPAKs" makes the project and then an RPAK, the package file the game loads.
 
 ## ReDesign: start from a reference
 
@@ -189,6 +213,39 @@ Save a working file and open it again later.
 5. **Open design.** "Open design..." replaces what is on this page. You can also drop a design file on ReDesign.
 6. **What you can drop.** Drop pictures to fill slots, or drop a reference or design JSON to open it. Other files go to the Materials lane in RePort, the module that converts assets.
 
+## ReDesign: menus, keys and log
+
+The menus, the preview keys and the messages.
+
+1. **The Textures menu.** Click "Textures" to look. This menu can read the slots from the shader, add a slot or open the full texture list.
+2. **Texture list.** Click "Textures" at the top left, then click "Texture list". "Texture list" opens the "Textures" tab in the settings. If the settings are hidden, they are shown first.
+3. **The Parameters menu.** Click "Parameters" to look. "Load parameters" reads the shader's settings. "Edit parameters" opens the Parameters tab of ReShader.
+4. **Make more room.** Press T to hide or show the reference list, and N to hide or show the settings. The "View" menu has the same commands.
+5. **Library in the View menu.** Click "View", then click "Library". "Library" shows or hides the reference list on the left. A tick beside a name means that part is shown.
+6. **Properties in the View menu.** "Properties" shows or hides the settings on the right. When they are hidden, the preview uses the space.
+7. **Cube preview.** Click "View", then click "Cube preview". "Cube preview" switches the preview between a cube and a sphere. A tick means the cube is on. It does the same as "Sphere" and "Cube" in the preview.
+8. **Change the size of a part.** Drag the edge between 2 parts to resize them. This works for the reference list, the preview, the slots and the settings. Double-click an edge to return to the automatic size.
+9. **Preview keys.** Press O or L. Press O to turn the preview a step, L to move the light a step, and Home to reset the view.
+10. **Find any command.** F3 or Ctrl F opens the command search. Type "material" to see actions such as "Validate material". Press Esc to close it.
+11. **Read the log.** Click "Log" in the top bar. "Log" opens the messages from the last job. Read the last lines first. "Exit code: 0" means the job finished without an error.
+12. **The bottom line.** The status bar shows mouse hints and tells you whether RePackage is ready. Look here when you forget a control.
+
+## ReShader: around the window
+
+The tabs, the effects and the outputs.
+
+1. **What ReShader is.** A shader is a program that runs on the graphics card. A vertex shader calculates where each corner of a model appears, a pixel shader calculates the colour of each pixel the model covers, and a compute shader does general calculations. ReShader writes the pixel shader for you from ready made effects.
+2. **The start page.** ReShader opens with 4 ways to begin: start from a game material, start empty, convert Titanfall 2 shaders, or open a saved shader.
+3. **The 3 tabs.** Material is where you make a shader. Parameters changes the values of a finished material, and Convert turns Titanfall 2 shaders into Season 3 ones.
+4. **The preview.** This sphere is drawn with your shader. It updates after every change.
+5. **The effects.** An effect is a ready made block of shader code, for example a colour, a texture or a glow. The list on the left holds all effects in groups. Click one to add it to your shader.
+6. **The effects in use.** Every effect you add becomes a card under the preview. The cards run from left to right.
+7. **The settings of an effect.** Click a card to see its settings on the right. Each kind of effect has its own settings.
+8. **Change something.** Every change shows in the preview at once. For example, Intensity of an Emissive effect sets how strong the glow is. 0 turns it off, and higher numbers make it brighter.
+9. **The material outputs.** Effects only calculate values. A material output is where a value is applied to the surface, such as Albedo, the base colour, or Emissive, the glow.
+10. **The code.** Code opens the shader that ReShader writes for you, with a list of checks under it. Reading it is a good way to learn, but it is optional.
+11. **The status bar.** The bar at the bottom shows what is running, the first error, or that your shader is ready. Look here to see whether something is still working.
+
 ## ReShader: your first shader
 
 Build a coloured, glowing surface from an empty shader.
@@ -326,6 +383,70 @@ Make the shaders that give a Season 3 mod the bloom and exposure of TF|2. Both g
 2. **Exposure.** Exposure sets the overall brightness of the image to suit the scene. Click "Exposure..." in the same menu and choose where to save. In a mod, the 2 shaders change every scene of the game.
 3. **If the items are off.** Set the folder of the Season 3 game in Settings first.
 
+## ReShader: arrange the window
+
+Show, hide and resize the parts of the page.
+
+1. **The File menu.** Click File. File holds the shader files and also shows and hides the parts of ReShader. Hide what you do not need to give the preview more room.
+2. **Hide the effects.** Click Effects in the File menu, or press T. The T key does the same, so you can switch it quickly while you work.
+3. **Bring them back.** Press T, or click Effects in the File menu. Everything in the list is as you left it.
+4. **The right side.** The N key hides and shows the settings on the right in the same way.
+5. **Show the code.** Click Code. Code takes the place of the effects and the settings, so that both the code and the preview have room.
+6. **Hide the code again.** Click Code again. The same button brings the effects and the settings back.
+7. **Full view.** Open File and click Full view. This hides everything except the preview, so you can judge the look without distraction.
+8. **Leave the full view.** Click the button. Click this button on the preview, or press Ctrl and Space, to bring the other parts back.
+9. **Change the sizes.** Drag the thin lines beside the preview to make the parts wider or narrower.
+10. **Find any command.** Press F3 or Ctrl F to open the command search. Type a few letters of what you want, such as game material or export, and press Enter.
+11. **The menus of RUT.** File, Application menus and ribbon shows or hides the menus and the row of modules at the top of RUT.
+
+## ReShader: read the code
+
+The generated HLSL, the checks and the buffer layout.
+
+1. **HLSL.** HLSL is the programming language these shaders are written in. ReShader writes the code from your effects after every change. You cannot edit it here, but Copy takes all of it.
+2. **Pixel shader.** Click Pixel shader. Pixel shader is the short part that comes from your effects. It is the best place to start reading, because each effect has its own lines.
+3. **Compiled for the game.** Click Compiled for the game. This is the complete pixel shader for the game. It runs for each pixel that the surface covers on screen and calculates its colour. It contains your part plus everything the game needs around it.
+4. **Preview only.** Click Preview only. This is the version of the shader that draws the preview in ReShader. The game does not use it.
+5. **The checks.** The lines under the code say whether the preview compiles, whether all textures are assigned, and whether the shader is compiled for the game. Click a line to see more about it.
+6. **Shader details.** Click Shader details. Shader details holds the shader family, the game material and the vertex shader, with the results of the last compile under them.
+7. **Compile output.** Compiling translates the HLSL code into the binary form that the game loads and the graphics driver accepts. Errors, the files that were made and the log appear here.
+8. **Game check.** Click Game check. The game passes textures and buffers to a shader, each in its own slot. This page shows whether your shader reads them from the same slots as the one of the game material. Programmers call this the ABI, short for application binary interface.
+9. **Uber layout.** Click Uber layout. The uber buffer is a constant buffer, a block of numbers that a material passes to its shader. This table has 1 row for each value in it.
+10. **The columns.** Field is the name and Type is the data type, for example float3 for 3 numbers. Offset is the position in the buffer and Size is the length, both in bytes. Source says whether the value belongs to this shader or was already in the shader of the game material, where RUT keeps it in its place.
+
+## ReShader: shader files
+
+Save, open and drop files.
+
+1. **What a shader file is.** A shader is saved as a small text file ending in .json. It holds the family, the effects, their values and their connections. Images are not stored in it, only the paths to them.
+2. **Save.** Save writes to the file you opened. The first time you save a new shader, RUT asks where to put it. Ctrl and S does the same.
+3. **Save as.** This saves the shader under a new name. Use it before a large change, so that you can go back.
+4. **New.** This closes the shader and its game material and opens the start page. When there are unsaved changes, it first asks whether to save them.
+5. **Open.** Open... in the File menu asks for a file, and Ctrl and O does the same. You can also drag a shader file from Windows onto ReShader.
+6. **What you can drop on ReShader.** A .json file opens as a shader. A .msw file takes the place of the game material. An image goes to the selected effect if that effect uses one. A .hlsl file becomes the vertex shader, the program that calculates where each corner of a model appears.
+7. **The work folder.** Open work folder opens the folder where RUT keeps the files of this shader while it compiles. Each shader name has its own folder. It opens in Windows Explorer.
+
+## ReShader: messages and what to do
+
+What the checks and the status bar say.
+
+1. **The checks.** The lines under the code answer 1 question: can this shader be used in the game? Green is good, gold is something missing, and red needs your attention.
+2. **The name must start with a lower case letter.** A shader name can contain lower case letters, digits and _, but it cannot begin with a digit. While this red line is shown, the shader cannot be exported.
+3. **Reading the game shader.** This line appears for a few seconds after you pick a game material. RUT is reading which textures and values its shader expects. If that fails, the reason is shown in red. Your effects are safe: pick another game material.
+4. **Preview errors.** A red line that starts with Preview means that the preview cannot be compiled. Click it to read the whole error. Reverse your last change, or switch effects off until the line disappears.
+5. **An empty preview.** When there is nothing to draw, the preview says what to do next. Add an effect to start means that the shader has no effects. Connect an effect to a material output to see it means that nothing reaches an output such as Albedo. The outputs are on the right.
+6. **No shader families found.** No shader families found in engine/res/designer means that the effect files of RUT are missing. Put the folder engine/res/designer back, then use File, Reload effects.
+7. **The status bar.** The strip at the bottom says Compiling for the game while RUT works and Ready when it is done. If a texture is missing it names the effect, and after a problem it shows the first line of the error in red.
+
+## ReShader: shortcuts
+
+The default keys.
+
+1. **Before you start.** Keys work when ReShader is active and you are not typing in a field. If a key does nothing, click an empty part of the preview first.
+2. **The effects.** T hides and shows the list of effects.
+3. **Large preview.** Ctrl and Space hides everything except the preview. The same keys bring everything back.
+4. **The rest.** N hides the right side. O turns the view, L turns the light, and Home resets both. Ctrl and S saves, Ctrl and O opens, and Ctrl and Enter compiles. Press F3 or Ctrl F to search for a command.
+
 ## RePaint: put a camo on a model
 
 Try a camo on a model, add your own and save the result as a mod.
@@ -337,6 +458,27 @@ Try a camo on a model, add your own and save the result as a mod.
 5. **The camo mask.** The ticked materials show the camo. The game has a mask for each camo skin; change the ticks to make your own. A material needs a detail texture in its shader.
 6. **Set the camo.** Click "Set as this model's camo" at the bottom right. It reads "Take off camo" when the model already has this camo.
 7. **Save the mod.** "Save as mod" at the top right makes the mod: your camos, the camo of each model and the script that puts it on. It goes into the mods folder of your game, or into another folder that you choose. Saving again replaces your older one, and mods of other people stay as they are. RePaint Companion has to be installed in the game.
+
+## Buffers: change the parameters of a material
+
+Change values without compiling the shader again.
+
+1. **What the Parameters tab is for.** Parameters are the values a material gives to its shader, such as albedo tint, gloss and emissive strength. The game stores them in the uber buffer of the material, a .uber file. The Parameters tab changes these values without compiling the shader again.
+2. **The parameters.** Each row is 1 parameter. Known parameters are grouped by what they change. Point at a name to read the name the shader gives it.
+3. **The preview.** The preview shows every change at once. A shader set that does not come from the game shows its tint and gloss only, because the rest needs the game's textures.
+4. **Change a colour.** Click a colour and pick another one. albedo_tint, for example, colours the whole surface.
+5. **Modified parameters.** The name of a modified parameter turns gold and gets a line under it. The number of changes is at the top of the list and in the bar at the bottom.
+6. **Save the result.** Save parameters writes a new .uber file for the material. Nothing is saved before that. See [save parameters](#buffers-save-parameters).
+
+## Buffers: find parameters and make room
+
+Search, rare parameters and the log.
+
+1. **Search.** Search parameters looks at the names, the groups and the names in the shader. Empty it to see the list again.
+2. **Rarely used parameters.** Game shaders have many parameters. The list starts with the common ones and those you changed. Show rarely used parameters, under the list, shows all of them. The number beside it says how many show. A shader without common parameters always shows them all.
+3. **Hide the right side.** The N key hides and shows the right side, when you want a larger preview.
+4. **The log.** Shader details shows the size of the buffer, the path of the saved file and the log. If you ask someone for help, copy the log.
+5. **Back to the shader.** The Material tab holds the effects of a shader. The tabs keep what you have open, so you can switch at any time.
 
 ## Buffers: edit every kind of parameter
 

@@ -1,3 +1,8 @@
+#include "modules/ReBuild/map_baked_cache.hpp"
+#include "modules/ReBuild/map_light_mask.hpp"
+#include <chrono>
+#include <set>
+#include <fstream>
 #include "formats/map_asset_isolation.hpp"
 #include "formats/rpak.hpp"
 #include "foundation/guid.hpp"
@@ -377,6 +382,166 @@ void test_event_settings()
             "Settings value does not name the packed asset");
 }
 }
+// Packed assets are kept from 1 build to the next (modules/ReBuild/map_baked_cache.hpp).
+void test_kept_events()
+{
+    const auto folder = std::filesystem::temp_directory_path() /
+                        ("rut-kept-events-" +
+                         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup()
+        {
+            std::error_code ignored;
+            std::filesystem::remove_all(path, ignored);
+        }
+    } cleanup{folder};
+    std::filesystem::create_directories(folder);
+    const auto package = [&](const char *name, std::uint64_t guid, const char *asset, const char *text) {
+        Package p;
+        p.path = folder / name;
+        p.format = "rpak";
+        std::ofstream(p.path, std::ios::binary) << text;
+        Asset a;
+        a.guid = guid;
+        a.name = asset;
+        a.type = "mdl_";
+        p.assets.push_back(std::move(a));
+        return p;
+    };
+    const std::set<std::string> names{"mdl/author/crate.rmdl"};
+    const std::vector<Package> packages{package("model.rpak", 1, "mdl/author/crate.rmdl", "a"),
+                                        package("sequence.rpak", 2, "animseq/author/open.rseq", "b")};
+    AssetLocator index(folder / "index.cache");
+    index.index(packages);
+    baked_cache::KeptEvents made;
+    made.events = {{"SERVER", "signal", "Opened"}, {"CLIENT", "flag", "IsOpen"}};
+    made.looked_up = {2, 3}; // 3 is in no package
+    made.opened = {packages[0].path, packages[1].path};
+    std::set<map_scripts::EventName> events;
+    require(!baked_cache::load_events(folder, names, index, events), "Event names were taken back before any were kept");
+    baked_cache::store_events(folder, names, index, made);
+    require(baked_cache::load_events(folder, names, index, events) && events == made.events,
+            "Kept event names are not the ones that were kept");
+    require(!baked_cache::load_events({}, names, index, events), "Event names were taken back without a folder");
+    require(!baked_cache::load_events(folder, {"mdl/author/crate.rmdl", "mdl/author/door.rmdl"}, index, events),
+            "A map with another model took the event names back");
+    // An asset that was in no package is in one now.
+    AssetLocator more(folder / "more.cache");
+    more.index(packages);
+    const std::vector<Package> added{package("added.rpak", 3, "animseq/author/close.rseq", "c")};
+    more.index(added);
+    require(!baked_cache::load_events(folder, names, more, events), "A new package did not make the event names new");
+    // The file of a package that was opened is another one, and the index knows it.
+    const auto newer = package("sequence.rpak", 2, "animseq/author/open.rseq", "longer");
+    index.index(std::span<const Package>(&newer, 1));
+    require(!baked_cache::load_events(folder, names, index, events), "A changed package did not make the event names new");
+    baked_cache::store_events(folder, names, index, made);
+    require(baked_cache::load_events(folder, names, index, events), "Event names were not kept again");
+    std::ofstream(folder / "events.rutkept", std::ios::binary | std::ios::app) << "x";
+    require(!baked_cache::load_events(folder, names, index, events), "A damaged file of event names was used");
+}
+void test_kept_assets()
+{
+    const auto folder = std::filesystem::temp_directory_path() /
+                        ("rut-kept-assets-" +
+                         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup()
+        {
+            std::error_code ignored;
+            std::filesystem::remove_all(path, ignored);
+        }
+    } cleanup{folder};
+    Editor editor;
+    editor.add_box({-128, -128, -16}, {128, 128, 0}, "author/stone");
+    const auto prop = editor.add_point_entity("prop_static", {0, 0, 0});
+    editor.set_entity_property(prop, "model", "mdl/author/crate.rmdl");
+    const auto document = editor.document();
+    const std::vector<Package> packages{texture()};
+    bsp::CandidateAssetIsolationOutput asked;
+    const auto ticket_of = [&](const Document &map) {
+        auto ticket = baked_cache::admit_assets(folder, map, "mp_isolation", packages, asked, nullptr);
+        require(!ticket.file.empty(), ticket.unusable);
+        return ticket;
+    };
+    // What a packing makes: other names in the map, files, and 1 mask that 2 materials share, 1 of its levels in runs.
+    auto made = asked;
+    made.runtime_document = document;
+    for (auto &entity : made.runtime_document.entities)
+    {
+        if (entity.id == prop)
+            entity.set_property("model", "mdl/mrvn/crate.rmdl");
+        for (auto &brush : entity.brushes)
+            for (auto &face : brush.faces)
+                face.material = "mrvn/stone";
+    }
+    std::vector<std::uint8_t> picture(64 * 64, 255);
+    for (std::size_t i = 0; i < 64; ++i)
+        picture[i] = std::uint8_t(i * 4);
+    const auto mask = std::make_shared<const LightMask>(make_light_mask(64, 64, picture));
+    CompileMaterial stone;
+    stone.name = "mrvn/stone";
+    stone.light_mask = mask;
+    made.material_dimensions = {stone, stone};
+    made.files.push_back({"paks/a.rpak", Bytes(100000, std::uint8_t(7))});
+    made.files.push_back({"paks/empty.starpak", {}});
+    made.warnings = {"a warning"};
+    made.manifest_json = "{}";
+    std::string why;
+    auto taken = asked;
+    const auto ticket = ticket_of(document);
+    require(!baked_cache::load_assets(ticket, document, taken, nullptr, why) && why.empty(),
+            "Assets were taken back before any were kept");
+    require(baked_cache::store_assets(ticket, document, made, why), why);
+    require(baked_cache::load_assets(ticket, document, taken, nullptr, why), why);
+    require(taken.runtime_document.entities == made.runtime_document.entities && taken.warnings == made.warnings &&
+                taken.manifest_json == made.manifest_json && taken.files.size() == 2 &&
+                taken.files[0].path == made.files[0].path && taken.files[0].bytes == made.files[0].bytes &&
+                taken.files[1].bytes.empty(),
+            "Kept assets came back different");
+    require(taken.material_dimensions.size() == 2 && taken.material_dimensions[0].light_mask &&
+                taken.material_dimensions[0].light_mask == taken.material_dimensions[1].light_mask &&
+                taken.material_dimensions[0].light_mask->levels.size() == mask->levels.size(),
+            "A kept light mask came back different");
+    for (std::size_t i = 0; i < mask->levels.size(); ++i)
+        require(taken.material_dimensions[0].light_mask->levels[i].share == mask->levels[i].share,
+                "A kept light mask has other texels");
+    // An object that only moved keeps the assets, and stands where this build has it.
+    auto moved = document;
+    for (auto &entity : moved.entities)
+        if (entity.id == prop)
+            entity.set_property("origin", "64 0 0");
+    require(baked_cache::load_assets(ticket_of(moved), moved, taken, nullptr, why), why);
+    for (const auto &entity : taken.runtime_document.entities)
+        if (entity.id == prop)
+            require(entity.property("origin") == "64 0 0" && entity.property("model") == "mdl/mrvn/crate.rmdl",
+                    "Kept assets moved an object back or lost its packed model");
+    // Another model is another packing.
+    auto other = document;
+    for (auto &entity : other.entities)
+        if (entity.id == prop)
+            entity.set_property("model", "mdl/author/barrel.rmdl");
+    require(!baked_cache::load_assets(ticket_of(other), other, taken, nullptr, why) &&
+                why.find("models and materials of the map") != std::string::npos,
+            "Assets of another model were taken back, or the build did not say what changed: " + why);
+    // A change of the map that names cannot say is not kept.
+    auto more = made;
+    more.runtime_document.entities.pop_back();
+    require(!baked_cache::store_assets(ticket, document, more, why) && !why.empty(),
+            "A packing that changed the shape of the map was kept");
+    // A damaged file is not taken back.
+    {
+        std::fstream file(ticket.file, std::ios::binary | std::ios::in | std::ios::out);
+        file.seekp(-1, std::ios::end);
+        file.put(char(8));
+    }
+    require(!baked_cache::load_assets(ticket, document, taken, nullptr, why) && !why.empty(),
+            "Damaged kept assets were taken back");
+}
 void test_map_asset_isolation()
 {
     auto p = texture();
@@ -427,5 +592,7 @@ void test_map_asset_isolation()
     test_dropped_assets();
     test_event_assets();
     test_event_settings();
+    test_kept_assets();
+    test_kept_events();
 }
 }

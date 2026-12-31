@@ -1101,7 +1101,7 @@ void authored_particle_contract(const V &contract, const V &particle, const Sour
         else if (type == "txtr")
             name = "texture/0x" + hex64(id) + ".rpak";
         else if (type == "txan")
-            name = "txan/" + hex64(id);
+            name = "txan/0x" + hex64(id);
         return std::pair{type, name};
     };
     std::map<std::uint64_t, std::pair<std::string, std::string>> shared_identities;
@@ -1236,7 +1236,7 @@ void authored_particle_contract(const V &contract, const V &particle, const Sour
             else if (row.type == "txtr")
                 native_name = "texture/0x" + hex64(row.private_guid) + ".rpak";
             else if (row.type == "txan")
-                native_name = "txan/" + hex64(row.private_guid);
+                native_name = "txan/0x" + hex64(row.private_guid);
             need(private_material_assets.insert(row.private_guid).second, "Duplicate particle material identity");
             if (actual.contains(row.private_guid))
             {

@@ -188,6 +188,17 @@ void test_material()
                    preview.uber == result.files[1].bytes,
                "shared profile-neutral renderer values");
     }
+    for (const bool whole : {true, false})
+    {
+        auto q = native_profile(16, 240, false);
+        auto &bytes = rsr::fixture_bytes(q.storage);
+        const std::string stored = "profile_rgbs", full = stored + (whole ? "" : "_rgbs");
+        std::copy_n((stored + std::string(20, '\0')).begin(), stored.size() + 20, bytes.begin() + 1000);
+        q.assets[0].guid = string_to_guid("material/" + full + ".rpak");
+        write_value(bytes, 32, q.assets[0].guid, 8);
+        demand(export_material(q, q.assets[0]).files[0].path == "material/" + full + ".json",
+               "a stored name that has its suffix already gets no second one");
+    }
     for (unsigned size : {192u, 200u})
     {
         auto q = native_profile(23, size, true);

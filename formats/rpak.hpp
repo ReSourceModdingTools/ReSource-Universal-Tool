@@ -21,4 +21,11 @@ Package parse_normalized_rpak_metadata(fs::path path, Bytes image);
 Package parse_normalized_rpak_metadata(fs::path path, StoragePtr image);
 // Returns false only when the package table excludes the type. Unrecognized storage is left to open_rpak.
 bool rpak_may_contain_type(const fs::path &path, std::string_view type);
+struct RpakAssetId
+{
+    std::uint64_t guid = 0;
+    std::string type;
+};
+// GUID and type of every asset, read from the package table alone where the storage allows it.
+std::vector<RpakAssetId> rpak_asset_ids(const fs::path &path);
 }

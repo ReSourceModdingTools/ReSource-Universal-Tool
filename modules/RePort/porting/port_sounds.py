@@ -122,8 +122,8 @@ def _native(args):
     return result.stdout
 
 
-def _inventory(files, *filters):
-    text = _native(['list', *files, *filters, '--format', 'csv']).decode('utf-8-sig')
+def _inventory(files, *filters, form='csv'):
+    text = _native(['list', *files, *filters, '--format', form]).decode('utf-8-sig')
     return list(csv.DictReader(text.splitlines()))
 
 
@@ -249,7 +249,7 @@ def stock_packages(install):
 
 
 def stock_guids(install):
-    """GUIDs of the animations and settings of the game. Read once, also when several threads ask at the same time."""
+    """GUIDs of the animations and settings of the game, from the package tables. Read once, also when several threads ask at the same time."""
     with READING:
         return _stock_guids(install)
 
@@ -257,7 +257,7 @@ def stock_guids(install):
 @lru_cache(maxsize=None)
 def _stock_guids(install):
     packages = stock_packages(install)
-    return {row['guid'] for row in _inventory(packages, '--type', 'aseq,stgs')} if packages else set()
+    return {row['guid'] for row in _inventory(packages, '--type', 'aseq,stgs', form='guids')} if packages else set()
 
 
 @lru_cache(maxsize=None)

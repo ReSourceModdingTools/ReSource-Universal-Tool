@@ -1035,6 +1035,7 @@ struct ModelGpu
 }
 namespace rsr
 {
+class SceneEffectModels;
 // Immutable static world: per chunk the submesh/material tables ModelGpu::draw reads (vertex data released after
 // upload) and its GPU buffers.
 struct SceneWorld
@@ -1181,6 +1182,19 @@ struct State
     ComPtr<ID3D11ShaderResourceView> efctGlow, efctStrip;
     void ensureEffectTextures();
     EffectModel &effectModel(const std::string &name);
+    // set_scene_background_loading: effect models load on a worker and are drawn once they are there.
+    bool backgroundLoading = false;
+    std::shared_ptr<SceneEffectModels> effectLoader;
+    std::shared_ptr<std::atomic<bool>> effectLoading; // of the effectLoader in use
+    // The items that can be drawn now; the others are loaded.
+    std::vector<EfctNativeDraw::Model> loadedEffectModels(const std::vector<EfctNativeDraw::Model> &items);
+    void forgetEffectModels()
+    {
+        effectModels.clear();
+        effectPoses.clear();
+        effectLoader.reset();
+        effectLoading.reset();
+    }
     // Instances at particle transforms (basis forward/left/up, uniform scale) with their skin,
     // native-animated pose and bodypart (attr9 -> submodel 1); Source XYZ is swapped to preview
     // XZY like the particle geometry. Instances sharing a pose share one palette upload.

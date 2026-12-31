@@ -270,8 +270,6 @@ struct ShaderWorkspace
     std::shared_ptr<std::atomic<std::uint32_t>> avg;
     ImVec4 ballTint{.72f, .70f, .67f, 1};
     float ballGloss = .45f;
-    int packCheck = 0;
-    bool packFound = false;
     ShaderWorkspace()
     {
         batch.Parse(R"({"target":"apex-s3","jobs":[]})");
@@ -476,15 +474,6 @@ void shader_log_view(ShaderWorkspace &w, float height, bool recent = false)
     ImGui::EndChild();
     ui::pop_font();
     ImGui::PopStyleColor();
-}
-bool shader_pack_found(State &s, ShaderWorkspace &w)
-{
-    if (w.packCheck-- <= 0)
-    {
-        w.packCheck = 120;
-        w.packFound = !effective_pack_tool(s).empty();
-    }
-    return w.packFound;
 }
 ui::ThumbKey shader_thumb_key(ShaderWorkspace &w, const std::string &path)
 {

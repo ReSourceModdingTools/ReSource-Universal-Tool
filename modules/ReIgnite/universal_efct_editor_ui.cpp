@@ -1,5 +1,6 @@
 // ReIgnite (EFCT editor) page, compiled as its own translation unit.
 #include "app/universal_internal.hpp"
+#include "foundation/background.hpp"
 #include "foundation/dialogs.hpp"
 #include "foundation/job_log.hpp"
 #include "app/universal_efct_editor.hpp"

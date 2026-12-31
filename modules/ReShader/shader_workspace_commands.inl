@@ -514,7 +514,7 @@ void shader_status_bar(State &s, ShaderWorkspace &w, float height, bool design)
             ui::status_hint("F3", "Commands");
         }
     }
-    const bool found = shader_pack_found(s, w);
+    const bool found = !pack_tool_seen(s).empty();
     const char *pack = found ? "RePackage ready" : "RePackage not found";
     const float pw = ImGui::CalcTextSize(pack).x + m.space_l * 2;
     ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowContentRegionMax().x - pw - m.space_m));

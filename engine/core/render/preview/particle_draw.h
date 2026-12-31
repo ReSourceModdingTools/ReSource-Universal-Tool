@@ -7,6 +7,7 @@
 #include <engine/core/render/preview/efct_pixel_visibility_context.h>
 #include <formats/core/render/preview/efct_sprite_modern.h>
 #include <engine/core/render/preview/particle_refraction.h>
+#include <engine/shader_compile_cache.hpp>
 #include <optional>
 #include <formats/core/render/preview/efct_sorted_alpha.h>
 #include <foundation/core/render/preview/particle_billboard.h>
@@ -390,8 +391,9 @@ class Renderer
     static ComPtr<ID3DBlob> Compile(const char *entry, const char *profile)
     {
         ComPtr<ID3DBlob> code, errors;
-        auto result = D3DCompile(Shader, strlen(Shader), "RSX explicit sprite preview", nullptr, nullptr, entry,
-                                 profile, D3DCOMPILE_ENABLE_STRICTNESS, 0, &code, &errors);
+        auto result = rsr::compile_shader_cached(Shader, strlen(Shader), "RSX explicit sprite preview", nullptr,
+                                                 nullptr, entry, profile, D3DCOMPILE_ENABLE_STRICTNESS, 0, &code,
+                                                 &errors);
         if (FAILED(result))
             throw std::runtime_error(
                 errors ? std::string(static_cast<const char *>(errors->GetBufferPointer()), errors->GetBufferSize())
@@ -480,6 +482,13 @@ class Renderer
     }
 
   public:
+    // Compiles what the first Draw() needs into the shader cache, for a worker.
+    static void PrepareShaders()
+    {
+        Compile("vs_main", "vs_5_0");
+        Compile("ps_main", "ps_5_0");
+        Compile("vs_clip", "vs_5_0");
+    }
     void Reset()
     {
         visibility.reset();

@@ -13,6 +13,8 @@ Starts the normal RUT on a desktop of its own, so there is no window, no taskbar
 | Pictures | `<out>/pictures/NNN-name.png` |
 | Exit code | 0 passed, 1 failed, 2 not run (no script, bad JSON) |
 
+When the window stands still for 0.25 s or more, the next step's result says so under `stalls`: how long, the functions of RUT's window thread that held it with their share of the time, and the last stack.
+
 A failed step stops the run and adds a picture and every text on the screen to the report; when RUT crashed, its call stack too. RUT and everything it started end with the run.
 
 The run and everything it starts have below normal priority and use at most 8 logical processors, the last ones. `--processors` sets another number.
@@ -107,6 +109,8 @@ A text is tried as: tutorial target or full id, label, text or 1 line of the tex
 {"list": {"kind": "button"}}
 {"jobs": {"tool": "port", "log": 40}}
 {"dialogs": true}
+{"threads": true}
+{"file_calls": true}
 {"clipboard": "text that Ctrl+V pastes"}
 {"size": [1280, 720]}
 {"picture": "result"}
@@ -131,6 +135,8 @@ A text is tried as: tutorial target or full id, label, text or 1 line of the tex
 | `copy` | a file or folder into `${out}`, for a script that saves over what it opened |
 | `run` | RUT's own command line with the workspace of the run, to judge a result. `exit`: the expected code |
 | `close` | the close button. When RUT asks something first, the next step answers it and `{"wait": {"closed": true}}` waits for the end |
+| `threads` | how many threads RUT has now and which code each of them runs |
+| `file_calls` | the first one starts the count. Each later one lists the functions of RUT's window thread that waited for a file or folder since the one before, in about milliseconds. A page that stands still must list nothing |
 | `dialogs` | the open dialogs, and the files, folders and links RUT gave to Windows to open. They are noted, never opened |
 
 ## Dialogs in RUT's code

@@ -624,13 +624,6 @@ void element_sheet(Column &c, const PackageSet &set, int d, int e)
                 ImGui::PopID();
             }
         }
-        if (sc_)
-        {
-            c.heading("Notes on the settings");
-            for (const auto &f : sc_->header_fields())
-                if (const auto *note = find_field_doc(docs().header, f.offset); note && !note->meaning.empty())
-                    c.lines(f.name + ": " + note->meaning);
-        }
         if (has_unknown_bytes(el.header, sc_ ? &sc_->header_fields() : nullptr))
         {
             c.heading("Unknown data", "Read only");
@@ -647,7 +640,6 @@ void operator_sheet(Column &c, const PackageSet &set, int d, int e, int g, int o
     const auto *sc_ = schema();
     const EfctOperator *fallback = os ? default_operator(*os) : nullptr;
     const std::string *help = op_help(op.name);
-    const OpDoc *notes = op_doc(op.name);
     const auto &looks = element_looks();
     const ImU32 tint = std::size_t(e) < looks.size() ? looks[std::size_t(e)].tint : kBone;
     if (!engine_loads(op.name, g))
@@ -709,23 +701,6 @@ void operator_sheet(Column &c, const PackageSet &set, int d, int e, int g, int o
         c.lines(help ? *help : std::string("No help is written for this operator."), kText);
     if (fold(c, "raw", "Advanced", "", false, kDim))
     {
-        if (notes)
-        {
-            c.heading("Notes");
-            if (!notes->semantics.empty())
-                c.lines(notes->semantics, kText);
-            if (!notes->reads.empty())
-                c.lines("Reads: " + notes->reads);
-            if (!notes->writes.empty())
-                c.lines("Writes: " + notes->writes);
-            if (!notes->control_points.empty() && notes->control_points != "none")
-                c.lines("Control points: " + notes->control_points);
-            for (const auto &line : notes->unresolved)
-                c.lines("Not certain: " + line, kWarn);
-            for (const auto &[offset, field] : notes->fields)
-                if (!field.meaning.empty())
-                    c.lines(field.name + ": " + field.meaning);
-        }
         std::vector<Cell> fixed;
         if (os)
             fixed = cells_of(os->fields, &op.payload, false);
@@ -1614,20 +1589,20 @@ void points_sheet(const State &st)
     auto &s = ui();
     {
         Sheet c;
-        const auto *d = current();
+        auto *d = current();
         std::size_t total = 0;
         const auto set = active_packages(st);
         const auto &looks = element_looks();
         for (int e = 0; d && e < int(d->def.elements.size()); ++e)
         {
-            const auto &el = d->def.elements[std::size_t(e)];
+            auto &el = d->def.elements[std::size_t(e)];
             bool headed = false;
             for (int g : displayGroups)
                 for (int o = 0; o < int(el.groups[std::size_t(g)].size()); ++o)
                 {
-                    const auto &op = el.groups[std::size_t(g)][std::size_t(o)];
-                    const auto *doc = op_doc(op.name);
-                    if (!doc || doc->control_points.empty() || doc->control_points == "none")
+                    auto &op = el.groups[std::size_t(g)][std::size_t(o)];
+                    const auto points = plain_help().points.find(op.name);
+                    if (points == plain_help().points.end())
                         continue;
                     ++total;
                     const float u = sc();
@@ -1651,14 +1626,28 @@ void points_sheet(const State &st)
                         s.showProperties = true;
                         s.maximized = false;
                     }
+                    if (const auto *help = op_help(op.name))
+                        c->lines(*help, kDim, 16);
+                    if (!points->second.use.empty())
+                        c->lines(points->second.use, kDim, 16);
+                    std::vector<Cell> cells;
+                    if (const auto *os = op_schema(op, g))
+                        for (const auto &f : os->fields)
+                            if (std::ranges::count(points->second.settings, f.offset) &&
+                                std::size_t(f.offset) + f.size <= op.payload.size())
+                                cells.push_back(field_cell(
+                                    f, [&f, &op] { return ee::read_field(f, op); },
+                                    [&f, &op](const ee::Value &v) { ee::write_field(f, op, v); }, std::nullopt,
+                                    &op.payload, op.name + ": ", nullptr, c->w));
+                    plate_cells(*c, cells);
+                    c->space(10);
                     ImGui::PopID();
                     ImGui::PopID();
                     ImGui::PopID();
-                    c->lines(doc->control_points, kDim, 16);
                 }
         }
         if (!total)
-            c->lines("No control point references.");
+            c->lines("No operator of this effect uses a control point.");
     }
     if (action_bar({{"Done", true, true}}) == 0)
         close_dock();

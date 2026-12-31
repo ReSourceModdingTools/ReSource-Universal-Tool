@@ -255,6 +255,12 @@ def _namespace(args):
     return 'ports/' + (re.sub('[^a-z0-9_]', '_', Path(args.manifest).stem.casefold()).strip('_') or 'effects')
 
 
+def explain(rows):
+    """What failed and why, for the log of the job: the report file alone is not on the screen."""
+    for name, reason in rows:
+        print(f'{name}: {reason}', file=sys.stderr)
+
+
 def main(argv=None):
     args = parser().parse_args(argv)
     out = Path(args.out).expanduser().resolve()
@@ -498,7 +504,9 @@ def main(argv=None):
                 | {'report': str(out)}
             )
         )
-        return 0 if report['passed'] else 2
+        explain((row['feature'], f"stops {row['systems']} particle systems") for row in report['rankedGaps'])
+        # The count is the result: a system that cannot be converted is a finding, not a failed job.
+        return 0 if report['censusComplete'] else 2
     if args.action == 'compare':
         from pcf_compare import compare, load_manifest
 
@@ -557,6 +565,7 @@ def main(argv=None):
                 | {'blockedEffects': len(report['blockedEffects']), 'manifest': str(out)}
             )
         )
+        explain((e['name'], 'not converted, ' + ', '.join(e['features'])) for e in report['blockedEffects'])
         return 0 if report['passed'] else 2
     if args.action == 'compile-operators':
         from pcf_operator_codecs import compile_operator_batch
@@ -642,6 +651,7 @@ def main(argv=None):
             | {'manifest': str(out)}
         )
     )
+    explain((Path(row['source']).name, row['reason']) for row in report['failures'])
     return 0 if report['passed'] else 2
 
 

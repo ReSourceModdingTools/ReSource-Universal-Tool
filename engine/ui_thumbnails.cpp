@@ -333,10 +333,35 @@ float4 draw(float4 pos:SV_POSITION):SV_Target{
  int y0=clamp(int((1-h)*.5*float(last)),0,last),y1=clamp(int((1-l)*.5*float(last)),0,last);
  return (y>=y0&&y<=y1)?color:float4(0,0,0,0);}
 )HLSL";
-class GpuResolve
+// The graphics device of every GpuResolve. The graphics driver starts about 100 threads for each device, so a device
+// per worker is 1 device too many for each of them. It lives as long as a GpuResolve uses it.
+struct ResolveDevice
 {
     ComPtr<ID3D11Device> dev;
-    ComPtr<ID3D11DeviceContext> ctx;
+    ComPtr<ID3D11DeviceContext> immediate;
+    std::mutex mu; // the immediate context: 1 thread at a time
+    static std::shared_ptr<ResolveDevice> get()
+    {
+        static std::mutex making;
+        static std::weak_ptr<ResolveDevice> shared;
+        std::lock_guard lock(making);
+        auto d = shared.lock();
+        if (d && d->dev->GetDeviceRemovedReason() == S_OK)
+            return d;
+        d = std::make_shared<ResolveDevice>();
+        const D3D_FEATURE_LEVEL want[] = {D3D_FEATURE_LEVEL_11_0};
+        hr_check(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, want, 1, D3D11_SDK_VERSION, &d->dev,
+                                   nullptr, &d->immediate),
+                 "Thumbnail GPU device");
+        shared = d;
+        return d;
+    }
+};
+class GpuResolve
+{
+    std::shared_ptr<ResolveDevice> device = ResolveDevice::get();
+    ComPtr<ID3D11Device> dev = device->dev;
+    ComPtr<ID3D11DeviceContext> ctx; // records this object's work; map_result hands it to the graphics card
     ComPtr<ID3D11VertexShader> vs;
     ComPtr<ID3D11PixelShader> ps;
     ComPtr<ID3D11Buffer> cb, big_cb;
@@ -350,10 +375,7 @@ class GpuResolve
   public:
     GpuResolve()
     {
-        const D3D_FEATURE_LEVEL want[] = {D3D_FEATURE_LEVEL_11_0};
-        hr_check(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, want, 1, D3D11_SDK_VERSION, &dev,
-                                   nullptr, &ctx),
-                 "Thumbnail GPU device");
+        hr_check(dev->CreateDeferredContext(0, &ctx), "Thumbnail GPU context");
         vs = make_shader<ID3D11VertexShader>(kShader, sizeof(kShader) - 1, "vs", "vs_4_0");
         ps = make_shader<ID3D11PixelShader>(kShader, sizeof(kShader) - 1, "ps", "ps_4_0");
         D3D11_BUFFER_DESC bd{};
@@ -481,6 +503,32 @@ class GpuResolve
         ctx->PSSetShaderResources(0, nsrv, none);
         ctx->OMSetRenderTargets(0, nullptr, nullptr);
     }
+    void submit()
+    {
+        ComPtr<ID3D11CommandList> work;
+        hr_check(ctx->FinishCommandList(FALSE, &work), "Thumbnail GPU commands");
+        std::lock_guard lock(device->mu);
+        device->immediate->ExecuteCommandList(work.Get(), FALSE);
+        device->immediate->Flush();
+    }
+    // Waits for submitted work without keeping the other threads from handing in theirs.
+    void map_result(ID3D11Texture2D *staging, D3D11_MAPPED_SUBRESOURCE &m, const char *what)
+    {
+        for (;; Sleep(0))
+        {
+            std::lock_guard lock(device->mu);
+            const HRESULT hr = device->immediate->Map(staging, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m);
+            if (hr == DXGI_ERROR_WAS_STILL_DRAWING)
+                continue;
+            hr_check(hr, what);
+            return;
+        }
+    }
+    void unmap_result(ID3D11Texture2D *staging)
+    {
+        std::lock_guard lock(device->mu);
+        device->immediate->Unmap(staging, 0);
+    }
     // Reads a w x h RGBA8 render target into out at (x,y).
     void readback(ID3D11Texture2D *t, unsigned w, unsigned h, RgbaImage &out, unsigned x, unsigned y)
     {
@@ -492,12 +540,13 @@ class GpuResolve
         ComPtr<ID3D11Texture2D> staging;
         hr_check(dev->CreateTexture2D(&td, nullptr, &staging), "GPU image staging");
         ctx->CopyResource(staging.Get(), t);
+        submit();
         D3D11_MAPPED_SUBRESOURCE m{};
-        hr_check(ctx->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &m), "GPU image readback");
+        map_result(staging.Get(), m, "GPU image readback");
         for (unsigned r = 0; r < h; ++r)
             std::memcpy(&out.rgba[(std::size_t(y + r) * out.width + x) * 4],
                         static_cast<const std::uint8_t *>(m.pData) + std::size_t(r) * m.RowPitch, std::size_t(w) * 4);
-        ctx->Unmap(staging.Get(), 0);
+        unmap_result(staging.Get());
     }
     // GPU area-average of src into a fw x fh rect at (ox,oy) of a transparent cw x ch canvas.
     // Any size: output and source are walked in tiles.
@@ -698,8 +747,9 @@ class GpuResolve
         td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
         hr_check(dev->CreateTexture2D(&td, nullptr, &staging), "thumb staging");
         ctx->CopyResource(staging.Get(), target.Get());
+        submit();
         D3D11_MAPPED_SUBRESOURCE m{};
-        hr_check(ctx->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &m), "thumb readback");
+        map_result(staging.Get(), m, "thumb readback");
         RgbaImage out;
         out.width = out_w;
         out.height = out_h;
@@ -708,7 +758,7 @@ class GpuResolve
             std::memcpy(&out.rgba[std::size_t(y) * out_w * 4],
                         static_cast<const std::uint8_t *>(m.pData) + std::size_t(y) * m.RowPitch,
                         std::size_t(out_w) * 4);
-        ctx->Unmap(staging.Get(), 0);
+        unmap_result(staging.Get());
         return out;
     }
     // One plane of run_all: decoded w x h like run(dds, w, h, false); its first keep_w x keep_h texels are returned.
@@ -875,12 +925,13 @@ class GpuResolve
                     hr_check(dev->CreateTexture2D(&td, nullptr, &staging[k]), "GPU image staging");
                     ctx->CopyResource(staging[k].Get(), targets[k].Get());
                 }
+            submit();
             for (unsigned k = 0; k < 2; ++k)
             {
                 if (!staging[k])
                     continue;
                 D3D11_MAPPED_SUBRESOURCE m{};
-                hr_check(ctx->Map(staging[k].Get(), 0, D3D11_MAP_READ, 0, &m), "GPU image readback");
+                map_result(staging[k].Get(), m, "GPU image readback");
                 for (const auto &item : drawn)
                 {
                     const auto &p = planes[item.plane];
@@ -899,7 +950,7 @@ class GpuResolve
                                         std::size_t(item.y + row) * m.RowPitch + std::size_t(item.x) * 4,
                                     std::size_t(kw) * 4);
                 }
-                ctx->Unmap(staging[k].Get(), 0);
+                unmap_result(staging[k].Get());
             }
             first = next;
         }

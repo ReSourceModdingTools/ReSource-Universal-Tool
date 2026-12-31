@@ -24,7 +24,6 @@ std::string load_key(const EfctNativeDraw::Model &item)
 struct SceneEffectModels::Impl
 {
     using Entry = scene_detail::State::EffectModel;
-    std::shared_ptr<const std::vector<Package>> packages;
     // loader keeps the decoded models (without GPU data) so a further animation of a model decodes only that.
     scene_detail::State loader{windowless()}, view{windowless()};
     std::set<std::string> requested, drawable; // load keys: worker side, UI side
@@ -51,15 +50,19 @@ struct SceneEffectModels::Impl
     }
 };
 SceneEffectModels::SceneEffectModels(ID3D11Device *device, std::shared_ptr<const std::vector<Package>> packages)
+    : SceneEffectModels(device, packages, packages ? std::span<const Package>(*packages) : std::span<const Package>())
+{
+}
+SceneEffectModels::SceneEffectModels(ID3D11Device *device, std::shared_ptr<const void> owner,
+                                     std::span<const Package> packages)
     : impl_(std::make_unique<Impl>())
 {
     auto &s = *impl_;
-    s.packages = std::move(packages);
     for (auto *side : {&s.loader, &s.view})
     {
         side->device = device;
-        side->owner = s.packages;
-        side->packages = s.packages ? std::span<const Package>(*s.packages) : std::span<const Package>();
+        side->owner = owner;
+        side->packages = packages;
     }
 }
 SceneEffectModels::~SceneEffectModels() = default;
@@ -129,11 +132,15 @@ void SceneEffectModels::prepare(const std::vector<EfctNativeDraw::Model> &items)
 }
 void SceneEffectModels::adopt()
 {
+    adopt(impl_->view);
+}
+void SceneEffectModels::adopt(scene_detail::State &view)
+{
     auto &s = *impl_;
     std::lock_guard lock(s.mutex);
     for (auto &[name, entry] : s.ready.models)
     {
-        auto &to = s.view.effectModels[name];
+        auto &to = view.effectModels[name];
         if (!entry.gpu)
             entry.gpu = std::move(to.gpu);
         to = std::move(entry);
@@ -141,13 +148,22 @@ void SceneEffectModels::adopt()
     s.ready.models.clear();
     s.drawable.merge(s.ready.keys);
     s.ready.keys.clear();
-    if (s.ready.stages)
+    // A view that drew a model before has its stages already.
+    if (s.ready.stages && !view.nativeStages)
     {
-        s.view.nativeStages = std::move(s.ready.stages);
-        s.view.nativeEngine = std::move(s.ready.engine);
-        s.view.nativeLayout = std::move(s.ready.layout);
-        s.view.nativeSelected = std::move(s.ready.selected);
+        view.nativeStages = std::move(s.ready.stages);
+        view.nativeEngine = std::move(s.ready.engine);
+        view.nativeLayout = std::move(s.ready.layout);
+        view.nativeSelected = std::move(s.ready.selected);
     }
+}
+std::vector<EfctNativeDraw::Model> SceneEffectModels::missing(const std::vector<EfctNativeDraw::Model> &items) const
+{
+    std::vector<EfctNativeDraw::Model> out;
+    for (const auto &item : items)
+        if (!impl_->drawable.contains(load_key(item)))
+            out.push_back(item);
+    return out;
 }
 float SceneEffectModels::radius(const std::string &model) const
 {

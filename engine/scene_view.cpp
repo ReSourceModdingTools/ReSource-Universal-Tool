@@ -100,7 +100,6 @@ SceneStatus set_scene_effect(HWND window, std::shared_ptr<const EfctProgram> pro
                              const std::shared_ptr<const SceneEffectPreparation> &prepared)
 {
     auto &s = scene_detail::get(window);
-    s.effectModels.clear();
     s.effectPoses.clear();
     s.diagnostics = {};
     s.program.reset();
@@ -125,6 +124,9 @@ SceneStatus set_scene_effect(HWND window, std::shared_ptr<const EfctProgram> pro
         if (!s.library || s.owner.get() != owner.get() || s.packages.data() != packages.data() ||
             s.packages.size() != packages.size())
         {
+            // Models of the same packages stay: a changed setting does not load them again.
+            s.forgetEffectModels();
+            s.modelLibrary.reset();
             s.library.reset();
             s.owner = std::move(owner);
             s.packages = packages;
@@ -246,8 +248,7 @@ SceneStatus set_scene_model(HWND window, std::shared_ptr<const ModelPreview> mod
                             std::span<const Package> packages, std::uint64_t guid)
 {
     auto &s = scene_detail::get(window);
-    s.effectModels.clear();
-    s.effectPoses.clear();
+    s.forgetEffectModels();
     s.adsClip.reset();
     s.adsGrid.clear();
     s.adsBase.reset();

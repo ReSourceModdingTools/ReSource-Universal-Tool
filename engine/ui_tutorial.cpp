@@ -3,6 +3,7 @@
 // frame() is 2 compares); the settings file is touched only on a module switch (one stat) and on a state change.
 #include "foundation/ui_tutorial.hpp"
 #include "engine/ui_kit.hpp"
+#include "foundation/background.hpp"
 #include "engine/ui_command_palette.hpp"
 #include "foundation/universal.hpp"
 #include "foundation/runtime_settings.hpp"
@@ -510,6 +511,7 @@ void take(const rapidjson::Document &d)
                 s.progress[std::string(m.name.GetString(), m.name.GetStringLength())] = p;
             }
 }
+const char *const kStampFact = "tutorial settings";
 fs::file_time_type file_stamp()
 {
     std::error_code ec;
@@ -520,7 +522,7 @@ fs::file_time_type file_stamp()
 void refresh()
 {
     auto &s = store();
-    const auto stamp = file_stamp();
+    const auto stamp = background::fact(kStampFact, fs::file_time_type{}, file_stamp);
     if (s.loaded && stamp == s.stamp)
         return;
     s.loaded = true;
@@ -581,6 +583,7 @@ template <typename Change> void mutate(Change change)
         return;
     }
     s.stamp = file_stamp();
+    background::set(kStampFact, s.stamp);
 }
 bool seen(int module)
 {
@@ -1318,13 +1321,11 @@ std::filesystem::path example(const char *relative)
 {
     return workspace() / fs::path(relative ? relative : "");
 }
-bool in_workspace(const std::filesystem::path &path)
+namespace
 {
-    if (path.empty())
-        return false;
-    std::error_code ec;
-    auto base = fs::weakly_canonical(workspace(), ec).generic_wstring();
-    auto full = fs::weakly_canonical(path, ec).generic_wstring();
+bool lies_in(const fs::path &folder, const fs::path &path)
+{
+    auto base = folder.generic_wstring(), full = path.generic_wstring();
     if (base.empty() || full.size() < base.size())
         return false;
     const auto lower = [](std::wstring &s) {
@@ -1334,6 +1335,21 @@ bool in_workspace(const std::filesystem::path &path)
     lower(base);
     lower(full);
     return full.compare(0, base.size(), base) == 0 && (full.size() == base.size() || full[base.size()] == L'/');
+}
+}
+// Pages ask this in every frame, and it follows links on the disk.
+bool in_workspace(const std::filesystem::path &path)
+{
+    if (path.empty())
+        return false;
+    const auto folder = workspace();
+    const auto key = (folder / "|").u8string() + path.u8string();
+    // Until the disk has answered, the text of the paths tells it.
+    return background::fact("inside " + std::string(key.begin(), key.end()),
+                            lies_in(folder.lexically_normal(), path.lexically_normal()), [folder, path] {
+                                std::error_code ec;
+                                return lies_in(fs::weakly_canonical(folder, ec), fs::weakly_canonical(path, ec));
+                            });
 }
 
 namespace

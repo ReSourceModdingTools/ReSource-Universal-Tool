@@ -3,6 +3,7 @@
 #include <windows.h>
 #include "formats/parallel_open.hpp"
 #include "formats/scratch.hpp"
+#include "foundation/background.hpp"
 #include "foundation/dialogs.hpp"
 #include "foundation/job_log.hpp"
 #include "foundation/runtime_settings.hpp"
@@ -677,7 +678,9 @@ void load(State &s)
     }
     s.loaded = true;
 }
-std::string effective_pack_tool(const State &s)
+namespace
+{
+std::string chosen_pack_tool(const State &s)
 {
     const auto configured = s.deps.find("repackage");
     if (configured != s.deps.end() && !configured->second.empty())
@@ -685,9 +688,27 @@ std::string effective_pack_tool(const State &s)
     const auto legacy = s.deps.find("repak");
     if (legacy != s.deps.end() && lower(path_text(path_utf8(legacy->second).filename())).starts_with("repackage"))
         return legacy->second;
-    const auto bundled = root() / "modules/RePackage/repackage/bin/RePackage.exe";
+    return {};
+}
+fs::path bundled_pack_tool()
+{
+    return root() / "modules/RePackage/repackage/bin/RePackage.exe";
+}
+}
+std::string effective_pack_tool(const State &s)
+{
+    if (auto chosen = chosen_pack_tool(s); !chosen.empty())
+        return chosen;
+    const auto bundled = bundled_pack_tool();
     std::error_code error;
     return fs::is_regular_file(bundled, error) ? path_text(bundled, false) : std::string{};
+}
+std::string pack_tool_seen(const State &s)
+{
+    auto tool = chosen_pack_tool(s);
+    if (tool.empty())
+        tool = path_text(bundled_pack_tool(), false);
+    return background::file_seen(path_utf8(tool)) ? tool : std::string{};
 }
 /* Puts the shell's own keys into the settings file. Keys owned by other readers (runtime settings, "environment"
    switches, Python tools) survive every save, and a file that already says the same is not written again. */
@@ -4313,13 +4334,16 @@ void game_folder_prompt(State &s)
     }
 }
 /* The log of the jobs below the page of any module: the whole view when opened, else 1 line while a job runs or after
-   it failed. */
+   it failed. The line stands in the status bar, so the page keeps its place; a page without that bar makes room. */
 constexpr float kLogGrip = 8;
+int job_line_frame = -1; // the frame in which the status bar had it
 float job_log_space(State &s)
 {
     const float z = ui::met().scale;
     if (s.jobLogOpen)
         return std::floor(ImGui::GetContentRegionAvail().y * std::clamp(s.jobLogHeight, .15f, .85f));
+    if (job_line_frame == ImGui::GetFrameCount())
+        return 0;
     static SteadySpace strip;
     const auto &io = ImGui::GetIO();
     bool button = false;
@@ -4355,6 +4379,18 @@ void job_log_dock(State &s, float height)
     if (ui::icon_button("##close-job-log", ui::Icon::Close, "Close the job log"))
         s.jobLogOpen = false;
 }
+}
+bool universal_job_status(float height)
+{
+    auto &s = state();
+    if (s.jobLogOpen)
+        return false;
+    job_line_frame = ImGui::GetFrameCount();
+    if (!ui::job_log::news())
+        return false;
+    ImGui::SetCursorPos({0, 0});
+    s.jobLogOpen = ui::job_log::strip("job-log-strip", height);
+    return true;
 }
 void universal_game_folder_prompt()
 {

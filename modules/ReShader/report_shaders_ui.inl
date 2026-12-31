@@ -278,7 +278,7 @@ void reshader_packing_tab(State &s, ShaderWorkspace &w)
     ImGui::EndDisabled();
     tip("Uses bundled package validation and native payload readback. Runs when Pack into RPAKs is enabled; no "
         "separate executable is needed.");
-    const bool found = shader_pack_found(s, w);
+    const bool found = !pack_tool_seen(s).empty();
     ui::prop_label("RePackage");
     ui::chip(found ? "Found" : "Missing", found ? ui::Tone::Ok : ui::Tone::Warn, true,
              "RePackage path, shared with Preferences, Paths");
@@ -286,7 +286,6 @@ void reshader_packing_tab(State &s, ShaderWorkspace &w)
     {
         ImGui::SetNextItemWidth(-ImGui::GetFrameHeight() - m.space_s);
         if (ImGui::InputText("##repackage", &s.deps["repackage"]))
-            w.packCheck = 0;
         ImGui::SameLine(0, m.space_s);
         if (rsr::browse_icon(false))
         {
@@ -294,7 +293,6 @@ void reshader_packing_tab(State &s, ShaderWorkspace &w)
             if (!p.empty())
             {
                 s.deps["repackage"] = p;
-                w.packCheck = 0;
             }
         }
     }
@@ -693,7 +691,7 @@ std::vector<stage::PlanRow> reshader_plan(State &s, ShaderWorkspace &w, const Sh
             plan.push_back({kind, "Not set", "TF|2", "Season 3", "Choose the file on the Job page"});
     plan.push_back({"Pixel shader", "Slot " + w.fields["pixel"], "TF|2", "Season 3", v.stages.empty() ? v.status : v.stages});
     plan.push_back({"Vertex shader", "Slot " + w.fields["vertex"], "TF|2", "Season 3", v.stages.empty() ? v.status : v.stages});
-    const bool found = shader_pack_found(s, w);
+    const bool found = !pack_tool_seen(s).empty();
     plan.push_back({"Package", v.package.empty() ? v.id : shader_file_name(v.package), "", w.pack ? "RPAK" : "Not packed",
                     !w.pack               ? "Turn on Pack into RPAKs to build a package"
                     : !v.package.empty()  ? "Packed"

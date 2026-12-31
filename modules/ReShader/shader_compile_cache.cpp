@@ -1,3 +1,4 @@
+#include "foundation/background.hpp"
 #include "engine/shader_compile_cache.hpp"
 #include "foundation/publish_rename.hpp"
 #include "foundation/runtime_settings.hpp"
@@ -559,7 +560,8 @@ HRESULT compile_shader_cached(const void *source, std::size_t size, const char *
         return hr;
     const auto *p = static_cast<const char *>((*code)->GetBufferPointer());
     auto bytes = std::make_shared<const std::vector<char>>(p, p + (*code)->GetBufferSize());
-    write_disk(file, key, *bytes);
+    // Shaders are compiled where they are first drawn, which is often the window's thread.
+    background::post([file, key, bytes] { write_disk(file, key, *bytes); });
     result = std::move(bytes);
     return hr;
 }

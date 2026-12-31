@@ -1,4 +1,6 @@
 #include "scene_view_internal.hpp"
+#include "engine/scene_effect_models.hpp"
+#include "modules/ReBuild/map_parallel.hpp"
 // Split from scene_view.cpp (build speed); see scene_view_internal.hpp.
 namespace rsr::scene_detail
 {
@@ -398,6 +400,37 @@ State::EffectModel &State::effectModel(const std::string &name)
         }
         return entry;
     }
+std::vector<EfctNativeDraw::Model> State::loadedEffectModels(const std::vector<EfctNativeDraw::Model> &items)
+    {
+        if (!backgroundLoading)
+            return items;
+        if (!effectLoader)
+        {
+            effectLoader = std::make_shared<SceneEffectModels>(device.Get(), owner, packages);
+            effectLoading = std::make_shared<std::atomic<bool>>(false);
+        }
+        auto missing = effectLoader->missing(items);
+        if (missing.empty())
+            return items;
+        std::vector<EfctNativeDraw::Model> ready;
+        for (const auto &item : items)
+            if (effectLoader->missing({item}).empty())
+                ready.push_back(item);
+        if (!effectLoading->exchange(true))
+            map::parallel::RangePool::get().post([loader = effectLoader, loading = effectLoading, missing = std::move(missing)] {
+                try
+                {
+                    preview_studio::StudioCube::prepare();
+                    loader->prepare(missing);
+                }
+                catch (const std::exception &)
+                {
+                    // The model stays missing and is asked for again.
+                }
+                loading->store(false);
+            });
+        return ready;
+    }
 size_t State::drawEffectModels(const std::vector<EfctNativeDraw::Model> &items, const XMMATRIX &viewProjection)
     {
         const XMMATRIX toPreview = SourceToPreview();
@@ -756,8 +789,7 @@ void State::resize()
     }
 void State::release()
     {
-        effectModels.clear();
-        effectPoses.clear();
+        forgetEffectModels();
         diagnostics = {};
         program.reset();
         bindings.clear();
@@ -784,8 +816,7 @@ void State::release()
     }
 void State::fail(std::string reason)
     {
-        effectModels.clear();
-        effectPoses.clear();
+        forgetEffectModels();
         diagnostics = {};
         program.reset();
         bindings.clear();
@@ -1169,6 +1200,7 @@ std::shared_ptr<const SceneEffectPreparation> prepare_scene_effect(
 {
     if (!device || !program || !owner)
         throw Error("Preparing an effect needs a device, a program and the owner of its packages");
+    EfctPreviewDraw::Renderer::PrepareShaders();
     auto out = std::make_shared<SceneEffectPreparation>();
     out->owner = std::move(owner);
     out->packages = packages;

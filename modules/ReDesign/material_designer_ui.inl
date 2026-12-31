@@ -1137,7 +1137,7 @@ void redesign_advanced_tab(State &s, ShaderWorkspace &w)
     const auto &t = ui::tok();
     const int tab = w.materialTab;
     ui::section_title("Advanced");
-    const bool found = shader_pack_found(s, w);
+    const bool found = !pack_tool_seen(s).empty();
     const MdTutMark packMark;
     ui::prop_label("RePackage");
     ui::chip(found ? "Found" : "Missing", found ? ui::Tone::Ok : ui::Tone::Warn, true,

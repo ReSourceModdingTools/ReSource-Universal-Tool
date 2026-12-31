@@ -10,7 +10,7 @@ struct PortItem
     std::vector<int> related;
     ui::Icon icon = ui::Icon::File;
     ui::ThumbKey thumb = 0, textureThumb = 0;
-    bool ready = false, converted = false, unsupported = false, selected = false, research = false;
+    bool ready = false, converted = false, unsupported = false, selected = false, shown = true, research = false;
     bool attention() const { return !ready || !missing.empty(); }
 };
 enum PortCommand : int
@@ -166,12 +166,15 @@ void port_rebuild_lists(PortView &view)
     view.readyList.clear();
     for (size_t i = 0; i < view.items.size(); ++i)
     {
-        const auto &item = view.items[i];
+        auto &item = view.items[i];
         const bool attention = item.attention();
-        if (view.filterMode == 1 && !attention)
+        item.shown = (view.filterMode != 1 || attention) &&
+                     (queue_icontains(item.title, view.filter) || queue_icontains(item.subtitle, view.filter));
+        if (!item.shown)
+        {
+            item.selected = view.selected[item.key] = false; // Remove acts only on rows that can be seen
             continue;
-        if (!queue_icontains(item.title, view.filter) && !queue_icontains(item.subtitle, view.filter))
-            continue;
+        }
         (attention ? view.attentionList : view.readyList).push_back(int(i));
     }
     view.focus = -1;
@@ -718,12 +721,18 @@ void porting_ui(State &s)
                str(row, "status") == "Missing dependencies" || str(row, "status") == "Needs dependency";
     };
     auto removeRows = [&](bool dependencyOnly) {
+        const auto rows = view.rows.GetArray();
+        const auto leaves = [&](const auto &row) {
+            return dependencyOnly ? missing(row) : view.selected[rowKey(row)];
+        };
+        if (std::none_of(rows.begin(), rows.end(), leaves))
+            return;
         auto d = parseSelection();
         auto &allocator = d.GetAllocator();
         V files(rapidjson::kArrayType), assets(rapidjson::kArrayType);
-        for (auto &row : view.rows.GetArray())
+        for (auto &row : rows)
         {
-            if (dependencyOnly ? missing(row) : view.selected[rowKey(row)])
+            if (leaves(row))
                 continue;
             if (row.HasMember("_asset") && row["_asset"].IsObject())
             {
@@ -854,7 +863,7 @@ void porting_ui(State &s)
             break;
         case PortSelectAll:
             for (auto &item : view.items)
-                setSelected(item, true);
+                setSelected(item, item.shown);
             break;
         case PortSelectNone:
             for (auto &item : view.items)
@@ -862,11 +871,11 @@ void porting_ui(State &s)
             break;
         case PortSelectInvert:
             for (auto &item : view.items)
-                setSelected(item, !item.selected);
+                setSelected(item, item.shown && !item.selected);
             break;
         case PortSelectAttention:
             for (auto &item : view.items)
-                setSelected(item, item.attention());
+                setSelected(item, item.shown && item.attention());
             break;
         case PortStart:
             startPort();

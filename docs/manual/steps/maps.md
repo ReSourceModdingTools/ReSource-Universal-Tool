@@ -161,7 +161,7 @@ Reuse groups of objects and generate new ones.
 2. **Find a preset.** All, Brushes, Models and Mixed choose what is listed. Search presets finds a preset by name. The Shapes category holds rooms, stairs and other shapes that ReBuild generates for you.
 3. **Open a shape.** Click a shape in the Shapes category. Click a shape to show its settings below the list.
 4. **Set it up.** Dimensions sets the size in units. Repeat makes copies in a row, or a stack along Z, and Spacing is the gap between them. Preview shows the result in the view before anything is added.
-5. **Add it to the map.** Click Place brushes, then click in the view. Place brushes attaches the shape to your cursor so you can click a spot. Create at base centre adds it at the position typed under Base centre.
+5. **Add it to the map.** Click Place brushes, then click in the view. Place brushes attaches the shape to your cursor so you can click a spot. Create at this position adds it at the position typed under Position.
 6. **Buildings.** A building preset stacks floors, called tiers, from bottom to top. Add tier adds another. Floors and Floor height set how tall a tier is. Setback makes it narrower than the tier below. Model tiers and facades need assets from a game package.
 7. **Keep your own.** To make your own preset, select objects and click Save selection. Type a name and a category, then click Save to write it to your preset files. Only do this for things you want to keep.
 

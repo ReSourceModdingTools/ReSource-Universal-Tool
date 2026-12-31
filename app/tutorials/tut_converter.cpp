@@ -155,7 +155,7 @@ RSR_TUTORIAL_LESSON("converter.crate_source", "Pick the practice model")
         .open("report.show", "models/essentials")
         .target("converter.panel.prepared")
         .action("Click Do it for me, or drag the file below onto the list and click it.")
-        .missing("The PREPARED list is the left side of the Models lane.")
+        .missing("The Models list is the left side of the Models lane.")
         .path("converter/tutorial_crate.mdl")
         .on_state("converter.crate_source")
         .wait_state("converter.idle")
@@ -169,7 +169,7 @@ RSR_TUTORIAL_LESSON("converter.models_listed", "Add the practice models")
         .open("report.show", "models/essentials")
         .target("converter.panel.prepared")
         .action("Click Do it for me, or drag the folder below onto the list.")
-        .missing("The PREPARED list is the left side of the Models lane.")
+        .missing("The Models list is the left side of the Models lane.")
         .path("converter/models")
         .on_state("converter.models_listed")
         .wait_state("converter.idle")
@@ -182,7 +182,7 @@ RSR_TUTORIAL_LESSON("converter.readme_listed", "Add the practice folder")
         .open("report.show", "models/essentials")
         .target("converter.panel.prepared")
         .action("Click Do it for me, or drag the folder below onto the list.")
-        .missing("The PREPARED list is the left side of the Models lane.")
+        .missing("The Models list is the left side of the Models lane.")
         .path("converter/models")
         .on_state("converter.readme_listed")
         .wait_state("converter.idle")
@@ -210,8 +210,8 @@ RSR_TUTORIAL_LESSON("converter.list_ready", "Point the list at the practice fold
         .open("report.show", "models/essentials")
         .open("converter.prepared.menu")
         .target("converter.prepared.folder")
-        .action("Click Do it for me, or paste the path below into Folder.")
-        .missing("Click the button with the dots, at the right end of the PREPARED title.")
+        .action("Click Do it for me, or paste the path below into Save all to.")
+        .missing("Click the button with the dots, at the right end of the Models title.")
         .path("converter/output")
         .on_state("converter.list_ready")
         .request("converter.set", "list_folder");
@@ -238,7 +238,7 @@ RSR_TUTORIAL_LESSON("converter.broken_listed", "Add the broken file")
         .open("report.show", "models/essentials")
         .target("converter.panel.prepared")
         .action("Click Do it for me, or drag the file below onto the list.")
-        .missing("The PREPARED list is the left side of the Models lane.")
+        .missing("The Models list is the left side of the Models lane.")
         .path("converter/broken/broken_model.mdl")
         .on_state("converter.broken_listed")
         .wait_state("converter.idle")
@@ -253,7 +253,7 @@ RSR_TUTORIAL_LESSON("converter.broken_failed", "Let the broken file fail")
         .open("report.show", "models/essentials")
         .target("converter.prepared.convert")
         .focus("converter.prepared.list")
-        .action("Press the Convert button under the list and wait until the row says Failed.")
+        .action("Press the Convert button under the list and wait until the row says failed.")
         .missing("The button is under the list on the left.")
         .on_state("converter.broken_failed");
 }
@@ -264,8 +264,8 @@ RSR_TUTORIAL_LESSON("converter.broken_ready", "Point the list at the practice fo
         .open("report.show", "models/essentials")
         .open("converter.prepared.menu")
         .target("converter.prepared.folder")
-        .action("Click Do it for me, or paste the path below into Folder.")
-        .missing("Click the button with the dots, at the right end of the PREPARED title.")
+        .action("Click Do it for me, or paste the path below into Save all to.")
+        .missing("Click the button with the dots, at the right end of the Models title.")
         .path("converter/output")
         .on_state("converter.broken_ready")
         .request("converter.set", "list_folder");
@@ -284,14 +284,14 @@ RSR_TUTORIAL("converter.start", "converter", "Start here", "What the Converter d
         .target("report.lanes")
         .missing("The lanes are at the top of the RePort page.")
         .sharp();
-    t.step("The prepared list",
-           "\"PREPARED\" holds the models you want to convert. Adding a file here does not start a conversion or "
+    t.step("The model list",
+           "\"Models\" holds the models you want to convert. Adding a file here does not start a conversion or "
            "change the file.")
         .open("report.show", "models/essentials")
         .target("converter.panel.prepared")
-        .missing("The PREPARED list is the left side of the Models lane.");
+        .missing("The Models list is the left side of the Models lane.");
     t.step("The preview area",
-           "The middle shows the model you selected. Before you add one, it says \"Drop models to convert\". You can "
+           "The middle shows the model you selected. Before you add one, it says \"Drop models here to convert them\". You can "
            "drop files or folders right here.")
         .open("report.show", "models/essentials")
         .target("converter.panel.stage")
@@ -377,10 +377,10 @@ RSR_TUTORIAL("converter.list", "converter", "Prepare a list of models", "Add a f
         .need("converter.idle", "RUT is still working on a job. Wait until it is finished.")
         .open("report.show", "models/essentials")
         .open("converter.list", "empty")
-        .target("kit.icon_button.manifest-folder")
+        .target("converter.prepared.add_folder")
         .focus("converter.panel.prepared")
         .action("Click the folder button and pick the folder below, or click Do it for me.")
-        .missing("The folder button is to the right of the PREPARED title.")
+        .missing("The folder button is to the right of the Models title.")
         .path("converter/models")
         .on_state("converter.readme_listed")
         .wait_state("converter.idle")
@@ -429,10 +429,10 @@ RSR_TUTORIAL("converter.list", "converter", "Prepare a list of models", "Add a f
         .request("converter.list", "models");
     list_step(t, "Batch actions", "This button opens more commands for the whole list.")
         .open("report.show", "models/essentials")
-        .target("kit.icon_button.manifest-menu")
+        .target("converter.prepared.more")
         .focus("converter.panel.prepared")
         .action("Click the button with the dots.")
-        .missing("The button is at the right end of the PREPARED title.")
+        .missing("The button is at the right end of the Models title.")
         .on_state("converter.prepared.menu_shown")
         .request("converter.prepared.menu");
     list_step(t, "Where the results go",
@@ -443,7 +443,7 @@ RSR_TUTORIAL("converter.list", "converter", "Prepare a list of models", "Add a f
         .open("converter.prepared.menu")
         .target("converter.prepared.folder")
         .focus("converter.prepared.workers")
-        .missing("Click the button with the dots, at the right end of the PREPARED title.");
+        .missing("Click the button with the dots, at the right end of the Models title.");
     list_step(t, "The other commands",
               "\"Clear list\" empties the whole list. \"Convert prepared\" does the same as the button under the list, "
               "and \"Cancel batch\" stops a running list. None of them deletes your source files.")
@@ -451,14 +451,14 @@ RSR_TUTORIAL("converter.list", "converter", "Prepare a list of models", "Add a f
         .open("converter.prepared.menu")
         .target("converter.prepared.folder")
         .focus("converter.panel.prepared")
-        .missing("Click the button with the dots, at the right end of the PREPARED title.");
+        .missing("Click the button with the dots, at the right end of the Models title.");
     list_step(t, "Save the list",
               "\"Save manifest...\" saves the list, so you can continue later. Drop the saved file here to get the "
               "list back. It remembers where the models are but does not contain the models themselves.")
         .open("report.show", "models/essentials")
         .open("converter.prepared.menu")
         .target("converter.prepared.save")
-        .missing("Click the button with the dots, at the right end of the PREPARED title.");
+        .missing("Click the button with the dots, at the right end of the Models title.");
 }
 
 // ------------------------------------------------------------------------------------------------ 1 model
@@ -569,7 +569,7 @@ RSR_TUTORIAL_LESSON("converter.crate_listed", "Add the practice model")
         .open("report.show", "models/essentials")
         .target("converter.panel.prepared")
         .action("Click Do it for me, or drag the file below onto the list.")
-        .missing("The PREPARED list is the left side of the Models lane.")
+        .missing("The Models list is the left side of the Models lane.")
         .path("converter/tutorial_crate.mdl")
         .on_state("converter.crate_listed")
         .wait_state("converter.idle")
@@ -691,35 +691,35 @@ RSR_TUTORIAL("converter.batch", "converter", "Convert a whole list", "Run a list
         .open("converter.prepared.menu")
         .target("converter.prepared.folder")
         .action("Paste the path below into Save all to, or click Do it for me.")
-        .missing("Click the button with the dots, at the right end of the PREPARED title.")
+        .missing("Click the button with the dots, at the right end of the Models title.")
         .path("converter/output")
         .on_state("converter.list_ready")
         .request("converter.set", "list_folder");
     t.step("Convert the list",
-           "\"Convert all 2 models\" starts every model that is not converted yet. Each row changes from \"Prepared\" to "
-           "\"Queued\", then \"Converting\" and finally \"Converted\". The tutorial does not press this button for you.")
+           "\"Convert all 2 models\" starts every model that is not converted yet. Each row shows \"queued\", "
+           "then \"converting\" and finally \"converted\". The tutorial does not press this button for you.")
         .need("converter.list_ready", "This step needs the practice models and the practice output folder.")
         .open("report.show", "models/essentials")
         .target("converter.prepared.convert")
         .focus("converter.prepared.list")
-        .action("Press Convert all 2 models and wait until both rows say Converted.")
+        .action("Press Convert all 2 models and wait until both rows say converted.")
         .missing("The button is under the list on the left.")
         .on_state("converter.list_finished");
     list_step(t, "Stop a run",
               "During a run, the button changes to \"Stop\", which stops it. Models that are already finished "
-              "stay finished. The others are marked \"Failed\", and you can run them again.")
+              "stay finished. The others are marked \"cancelled\", and you can run them again.")
         .open("report.show", "models/essentials")
         .target("converter.prepared.convert")
         .focus("converter.prepared.list")
         .missing("The button is under the list on the left.");
     t.step("Convert a finished model again",
-           "If you change a setting, \"Prepare again\" puts a finished model back to \"Prepared\", so it is converted "
-           "again in the next run.")
+           "If you change a setting, \"Convert again next time\" moves a finished model back to \"Ready\", so "
+           "it is converted again in the next run.")
         .need("converter.finished_model", "This step needs a practice model that is converted.")
         .open("report.show", "models/essentials")
         .target("converter.prepared.row.crate.mdl")
         .focus("converter.prepared.list")
-        .action("Right-click crate.mdl and choose Prepare again.")
+        .action("Right-click crate.mdl and choose Convert again next time.")
         .missing("crate.mdl is in the list on the left. Empty the filter if you cannot see it.")
         .on_state("converter.crate_prepared")
         .wait_state("converter.idle")
@@ -730,22 +730,22 @@ RSR_TUTORIAL("converter.batch", "converter", "Convert a whole list", "Run a list
         .open("report.show", "models/essentials")
         .target("converter.panel.prepared")
         .action("Drag the file below onto the list, or click Do it for me.")
-        .missing("The PREPARED list is the left side of the Models lane.")
+        .missing("The Models list is the left side of the Models lane.")
         .path("converter/broken/broken_model.mdl")
         .on_state("converter.broken_listed")
         .wait_state("converter.idle")
         .request("converter.list", "broken");
     t.step("Convert it",
-           "The run starts as usual, but this row ends as \"Failed\". Other models in the same list still finish.")
+           "The run starts as usual, but this row ends as \"failed\". Other models in the same list still finish.")
         .need("converter.broken_ready", "This step needs the broken file and the practice output folder.")
         .open("report.show", "models/essentials")
         .target("converter.prepared.convert")
         .focus("converter.prepared.list")
-        .action("Press the Convert button and wait until the row says Failed.")
+        .action("Press the Convert button and wait until the row says failed.")
         .missing("The button is under the list on the left.")
         .on_state("converter.broken_failed");
     t.step("Fix what failed",
-           "Failed models move to \"NEEDS ATTENTION\". Read the log, fix the cause and start again. Only the models "
+           "Failed models move to \"Needs attention\". Read the log, fix the cause and start again. Only the models "
            "that are not finished run again. Here, the fix is to remove the file.")
         .need("converter.broken_failed", "This step needs the broken file after a failed run.")
         .open("report.show", "models/log")
@@ -753,7 +753,7 @@ RSR_TUTORIAL("converter.batch", "converter", "Convert a whole list", "Run a list
         .focus("converter.panel.log")
         .missing("The list is on the left, below the filter.");
     t.step("Load a saved list",
-           "Drop a saved list file onto \"Drop files or folders\" to add the models it names again. This step loads a "
+           "Drop a saved list file onto \"Drop RMDL, MDL or folders\" to add the models it names again. This step loads a "
            "practice list.")
         .need("converter.idle", "RUT is still working on a job. Wait until it is finished.")
         .open("report.show", "models/essentials")

@@ -281,8 +281,8 @@
         ImGui::EndDisabled();
         if (!packReady)
         {
-            ui::hint_box("RePackage was not found, so no RPAK can be built. Set its path in Preferences, or turn off Pack RPAK.", ui::Tone::Warn);
-            if (ui::link_button("Open Preferences", ui::Icon::Gear))
+            ui::hint_box("RePackage was not found, so no RPAK can be built. Set its path in Settings, or turn off Pack RPAK.", ui::Tone::Warn);
+            if (ui::link_button("Open Settings", ui::Icon::Gear))
                 universal_settings();
         }
         [[maybe_unused]] const ImVec2 deliveryAt = ImGui::GetCursorScreenPos();

@@ -128,12 +128,12 @@ void shader_commit_job(ShaderWorkspace &w)
     w.jobError.clear();
     if (!shader_valid_id(w.fields["id"]))
     {
-        w.jobError = "Job ID: a lowercase letter first, then up to 11 letters, digits or underscores.";
+        w.jobError = "Job name: a lowercase letter first, then up to 11 letters, digits or underscores.";
         return;
     }
     if (shader_id_taken(w, w.fields["id"], w.job))
     {
-        w.jobError = "Job ID is already used by another job in this batch.";
+        w.jobError = "Job name is already used by another job in this batch.";
         return;
     }
     J settings;
@@ -141,7 +141,7 @@ void shader_commit_job(ShaderWorkspace &w)
     if (settings.HasParseError() || !settings.IsObject())
     {
         char text[96];
-        std::snprintf(text, sizeof(text), "Settings JSON must be an object (problem near character %zu).",
+        std::snprintf(text, sizeof(text), "Extra settings must be a JSON object (problem near character %zu).",
                       settings.HasParseError() ? settings.GetErrorOffset() : size_t(0));
         w.jobError = text;
         return;
@@ -194,7 +194,7 @@ void shader_run_batch(State &s, ShaderWorkspace &w, const V &batch, bool single)
     auto run = w.run;
     if (!single && !shader_valid_id(run))
         throw Error(
-            "Run ID must start with a lowercase letter and use at most 12 lowercase letters, digits or underscores.");
+            "Run name must start with a lowercase letter and use at most 12 lowercase letters, digits or underscores.");
     auto output = single || w.output.empty() ? path_text(rsr::workspace_root() / "projects/shader-runs" / run, false) : w.output;
     std::error_code ec;
     if (single || (w.output.empty() && fs::exists(path_utf8(output), ec)))

@@ -119,18 +119,18 @@ void reshader_job_tab(State &, ShaderWorkspace &w)
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         ImGui::SetTooltip(
-            "Verify with ReSource ReSearch: bundled package validation and native payload readback after packing.");
+            "Opens the packed RPAK again after packing and compares it with what was converted.");
     [[maybe_unused]] const ImVec2 advancedAt = ImGui::GetCursorScreenPos();
     if (std::exchange(g_shaderTutorialAdvanced, false))
         ImGui::GetStateStorage()->SetBool(ImGui::GetID("job-advanced"), true);
     RSR_TUT_STATE("report.shaders.advanced_open", ImGui::GetStateStorage()->GetBool(ImGui::GetID("job-advanced")));
     if (ui::more_options("job-advanced", -1,
                          ImGui::GetContentRegionAvail().x >
-                                 ImGui::CalcTextSize("Advanced   slots, settings JSON, output folder").x + m.space_xl
-                             ? "Advanced   slots, settings JSON, output folder"
+                                 ImGui::CalcTextSize("Advanced   slots, extra settings, output folder").x + m.space_xl
+                             ? "Advanced   slots, extra settings, output folder"
                              : "Advanced"))
     {
-        ui::prop_label("Job ID");
+        ui::prop_label("Job name");
         changed |= ImGui::InputText("##id", &w.fields["id"]);
         RSR_TUT_TARGET("report.shaders.job_id");
         [[maybe_unused]] const ImVec2 slotsAt = ImGui::GetCursorScreenPos();
@@ -162,7 +162,7 @@ void reshader_job_tab(State &, ShaderWorkspace &w)
         }
         RSR_TUT_TARGET_RECT("report.shaders.paths", pathsAt, ImVec2(pathsAt.x + ImGui::GetContentRegionAvail().x, ImGui::GetCursorScreenPos().y));
         ImGui::PushStyleColor(ImGuiCol_Text, t.dim);
-        ImGui::TextUnformatted("Settings JSON");
+        ImGui::TextUnformatted("Extra settings");
         ImGui::PopStyleColor();
         ui::push_font_mono();
         changed |= ImGui::InputTextMultiline("##settings", &w.settings, {-FLT_MIN, ImGui::GetTextLineHeight() * 4.5f});
@@ -276,12 +276,11 @@ void reshader_packing_tab(State &s, ShaderWorkspace &w)
     ImGui::Checkbox("Verify with ReSource ReSearch", &w.verify);
     RSR_TUT_TARGET("report.shaders.verify_packed");
     ImGui::EndDisabled();
-    tip("Uses bundled package validation and native payload readback. Runs when Pack into RPAKs is enabled; no "
-        "separate executable is needed.");
+    tip("Opens the packed RPAK again after packing and compares it with what was converted. Needs Pack into RPAKs.");
     const bool found = !pack_tool_seen(s).empty();
     ui::prop_label("RePackage");
     ui::chip(found ? "Found" : "Missing", found ? ui::Tone::Ok : ui::Tone::Warn, true,
-             "RePackage path, shared with Preferences, Paths");
+             "RePackage path, shared with Settings, Paths");
     if (ui::more_options("repackage-path", 1, "RePackage path"))
     {
         ImGui::SetNextItemWidth(-ImGui::GetFrameHeight() - m.space_s);
@@ -298,7 +297,7 @@ void reshader_packing_tab(State &s, ShaderWorkspace &w)
     }
     ImGui::Dummy({0, m.space_m});
     stage::heading("Batch run");
-    ui::prop_label("Run ID");
+    ui::prop_label("Run name");
     ImGui::InputText("##run-id", &w.run);
     RSR_TUT_TARGET("report.shaders.run_id");
     if (!shader_valid_id(w.run))
@@ -307,12 +306,12 @@ void reshader_packing_tab(State &s, ShaderWorkspace &w)
         ImGui::TextWrapped("Use a lowercase letter first and at most 12 letters, digits or underscores.");
         ImGui::PopStyleColor();
     }
-    shader_input("Batch output directory (new)", w.output, true, true);
+    shader_input("Folder for the run (new)", w.output, true, true);
     RSR_TUT_TARGET("report.shaders.run_output");
     ImGui::PushStyleColor(ImGuiCol_Text, t.faint);
     ImGui::TextUnformatted(w.output.empty() ? "Empty: auto run folder" : "Must be a new folder");
     ImGui::PopStyleColor();
-    ui::prop_label("Manifest");
+    ui::prop_label("Job list");
     ImGui::PushStyleColor(ImGuiCol_Text, t.dim);
     ImGui::TextUnformatted(w.manifest.empty() ? "Unsaved batch" : shader_file_name(w.manifest));
     ImGui::PopStyleColor();

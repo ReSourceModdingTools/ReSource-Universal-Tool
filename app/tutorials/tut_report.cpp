@@ -1164,7 +1164,7 @@ RSR_TUTORIAL("report.shader_jobs", "report", "Shaders lane: make a job list", "L
         .focus("report.shaders.source")
         .missing("Both are on the Job tab on the right.");
     shader_step(t, "Advanced",
-                "\"Job ID\" is a short name. Start with a small letter, then add up to 11 small letters, digits or "
+                "\"Job name\" is a short name. Start with a small letter, then add up to 11 small letters, digits or "
                 "underscores. The 2 slot numbers pick 1 shader when a set has several. Leave them at 0 if you are not "
                 "sure.")
         .open("report.show", "shaders/job")
@@ -1178,8 +1178,8 @@ RSR_TUTORIAL("report.shader_jobs", "report", "Shaders lane: make a job list", "L
         .open("report.show", "shaders/advanced")
         .target("report.shaders.job_id")
         .focus("report.shaders.cards")
-        .action("Type tile_a in Job ID.")
-        .missing("Job ID is on the Job tab on the right, inside Advanced.")
+        .action("Type tile_a in Job name.")
+        .missing("Job name is on the Job tab on the right, inside Advanced.")
         .on_state("report.shaders.renamed")
         .wait_state("report.shaders.idle")
         .request("report.shaders", "rename");
@@ -1192,7 +1192,7 @@ RSR_TUTORIAL("report.shader_jobs", "report", "Shaders lane: make a job list", "L
         .missing("Both are on the Job tab on the right, inside Advanced.");
     shader_step(t, "The 2 files of a job",
            "\"Shader set path\" is the shader set (.msw), and \"Material path\" is a material that uses it. A "
-           "conversion needs both files, because the material says how the shader is used. \"Settings JSON\" is only "
+           "conversion needs both files, because the material says how the shader is used. \"Extra settings\" are only "
            "for exact extra settings that someone gave you.")
         .open("report.show", "shaders/advanced")
         .target("report.shaders.paths")
@@ -1308,14 +1308,14 @@ RSR_TUTORIAL("report.shader_convert", "report", "Shaders lane: preview, convert 
         .focus("report.shaders.props")
         .missing("The switch is at the top of the Batch page on the right.");
     shader_step(t, "Name the run",
-           "Under \"Batch run\", \"Run ID\" is a short name for this run. Start with a small letter and "
+           "Under \"Batch run\", \"Run name\" is a short name for this run. Start with a small letter and "
            "use at most 12 small letters, digits or underscores.")
         .open("report.show", "shaders/packing")
         .target("report.shaders.run_id")
         .focus("report.shaders.props")
-        .missing("Run ID is on the Batch page on the right.");
+        .missing("Run name is on the Batch page on the right.");
     shader_step(t, "Where the run goes",
-           "\"Batch output directory (new)\" must be a folder that does not exist yet, so an old run is never "
+           "\"Folder for the run (new)\" must be a folder that does not exist yet, so an old run is never "
            "overwritten. If you leave it empty, RUT makes a folder for you. The practice batch uses the practice "
            "folder.")
         .open("report.show", "shaders/packing")
@@ -1323,12 +1323,12 @@ RSR_TUTORIAL("report.shader_convert", "report", "Shaders lane: preview, convert 
         .focus("report.shaders.props")
         .missing("The field is on the Batch page on the right.");
     shader_step(t, "Which list is this?",
-           "\"Manifest\" shows the file name of the job list, or \"Unsaved batch\". \"Save batch as\" "
+           "\"Job list\" shows the file name of the job list, or \"Unsaved batch\". \"Save batch as\" "
            "writes the list to a new file, and \"Open batch\" loads another list.")
         .open("report.show", "shaders/packing")
         .target("report.shaders.manifest")
         .focus("kit.button.Save batch as")
-        .missing("Manifest is on the Batch page on the right.");
+        .missing("Job list is on the Batch page on the right.");
     shader_step(t, "When a job fails",
                 "The row turns red and shows what went wrong. The \"Job\" tab then has a button that fixes the most "
                 "common causes, such as a missing source file. Click the red chip at the top to jump to the first job "

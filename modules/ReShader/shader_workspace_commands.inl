@@ -526,8 +526,8 @@ void shader_status_bar(State &s, ShaderWorkspace &w, float height, bool design)
     ui::text_fit(d, at, at.x + room, t.dim, pack);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(found
-                              ? "RePackage packs the converted files into RPAKs. Change its path in Preferences, Paths."
-                              : "Set the RePackage path in Preferences, Paths to pack RPAKs.");
+                              ? "RePackage packs the converted files into RPAKs. Change its path in Settings, Paths."
+                              : "Set the RePackage path in Settings, Paths to pack RPAKs.");
     ui::pop_font();
     ImGui::EndGroup();
     ImGui::SetCursorScreenPos({p.x, p.y + height});

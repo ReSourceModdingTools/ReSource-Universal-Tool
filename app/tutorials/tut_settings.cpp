@@ -433,8 +433,8 @@ RSR_TUTORIAL("settings.export", "settings", "Export options", "Choose what is wr
         .missing(kOnExport)
         .on_edit();
 
-    t.step("Raw diagnostic data",
-           "This writes extra data for investigating format problems. Normal work does not need it.")
+    t.step("Export files unconverted",
+           "This saves each file exactly as it is in the package. Normal work does not need it.")
         .open("settings.guard")
         .open("settings.page", "Export")
         .target("settings.export.raw")

@@ -2064,7 +2064,7 @@ void pref_category_body(App &a, int category)
             publish_scene_background(a.preferences.scene_background);
         }
         RSR_TUT_TARGET("settings.preview.background");
-        ImGui::TextDisabled("Set in the ReSearch preview header");
+        ImGui::TextDisabled("The color behind models in every 3D preview.");
         break;
     }
     case 6:
@@ -2093,7 +2093,8 @@ void settings_tutorial(App &a)
     if (RSR_TUT_REQUEST("settings.guard"))
         ui::tutorial::on_exit([&a, preferences = a.preferences, display = PreviewFrameRate::Settings(),
                                blender = a.blender.layout()] {
-            const bool list = a.preferences.rui_package_copies != preferences.rui_package_copies;
+            const bool list = a.preferences.rui_package_copies != preferences.rui_package_copies ||
+                              a.preferences.hide_silent_events != preferences.hide_silent_events;
             a.preferences = preferences;
             PreviewFrameRate::Settings() = display;
             ImGui::MarkIniSettingsDirty();
@@ -2152,11 +2153,13 @@ void application_settings(App &a)
     ui::search_field("##prefs-search", sh.pref_search, int(sizeof(sh.pref_search)), "Search settings", nullptr, -1);
     ImGui::Dummy({0, m.space_xs});
     const bool searching = sh.pref_search[0] != 0;
+    bool found = false;
     for (int i = 0; i < int(std::size(kPrefCategories)); ++i)
     {
         const auto &c = kPrefCategories[i];
         if (!contains_text(c.name, sh.pref_search) && !contains_text(c.keywords, sh.pref_search))
             continue;
+        found = true;
         ImGui::PushID(i);
         const bool active = !searching && sh.pref_category == i;
         const auto p = ImGui::GetCursorScreenPos();
@@ -2180,6 +2183,13 @@ void application_settings(App &a)
     ImGui::SameLine(0, m.space_xl);
     ImGui::BeginChild("prefs-body", {0, 0});
     RSR_TUT_TARGET_WINDOW("settings.body");
+    if (!found)
+    {
+        ImGui::TextWrapped("No setting matches \"%s\". Try another word.", sh.pref_search);
+        if (ui::secondary_button("Show all settings"))
+            sh.pref_search[0] = 0;
+        ImGui::Dummy({0, m.space_m});
+    }
     for (int i = 0; i < int(std::size(kPrefCategories)); ++i)
     {
         const auto &c = kPrefCategories[i];
@@ -2198,8 +2208,9 @@ void application_settings(App &a)
         ImGui::Dummy({0, m.space_l});
         ImGui::PopID();
     }
-    /* save on change: an edit in the page schedules one write shortly after */
-    if (ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows) &&
+    /* save on change: an edit in the page schedules one write shortly after. A list opened from the page is a window of
+       its own, so the pointer may be over any window of RUT. */
+    if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow) &&
         (ImGui::IsMouseReleased(0) || ImGui::IsKeyReleased(ImGuiKey_Enter)))
         sh.save_at = ImGui::GetTime() + .4;
     if (sh.save_at > 0 && ImGui::GetTime() >= sh.save_at)

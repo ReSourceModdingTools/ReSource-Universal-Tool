@@ -79,7 +79,7 @@ void validate(const Preferences &p)
 {
     if (p.split_permille < 150 || p.split_permille > 850 || p.text_height < 80 || p.text_height > 4000 ||
         p.window_width < 640 || p.window_height < 400 ||
-        p.asset_thumbnail < 44)
+        p.asset_thumbnail < 44 || p.animation_volume > 100)
         throw Error("Preference layout dimensions exceed supported bounds");
     if (p.free_roam_button > 1)
         throw Error("Invalid free-roam mouse button preference");
@@ -122,9 +122,16 @@ std::span<const Setting> settings_table()
         {"rui_package_copies", "Show RUI package copies", &Preferences::rui_package_copies},
         {"status_bar", "Status bar", &Preferences::status_bar},
         {"details_table", "Asset list as a details table", &Preferences::details_table},
+        {"hide_silent_events", "Hide silent events", &Preferences::hide_silent_events},
+        {"asset_info", "Asset info", &Preferences::asset_info},
+        {"animation_audio", "Animation audio", &Preferences::animation_audio},
+        {"animation_simulation", "Simulate autolayers and IK", &Preferences::animation_simulation},
+        {"texture_alpha", "Alpha", &Preferences::texture_alpha},
+        {"texture_invert", "Invert alpha", &Preferences::texture_invert},
+        {"texture_checker", "Checkerboard", &Preferences::texture_checker},
         {"export_scope", "Export scope", &Preferences::export_scope,
          "Automatic\0Selected assets only\0Rig + animations\0All referenced assets\0"},
-        {"export_raw", "Export raw diagnostic data", &Preferences::export_raw},
+        {"export_raw", "Export files unconverted", &Preferences::export_raw},
         {"texture_format", "Format", &Preferences::texture_format,
          "Native files\0DDS + metadata\0PNG + metadata\0Metadata JSON\0"},
         {"export_all_mips", "Export all texture mips", &Preferences::export_all_mips},
@@ -279,6 +286,8 @@ Preferences parse_preferences(std::string_view text)
                 p.window_height = number(value, 400, std::numeric_limits<unsigned>::max());
             else if (key == "asset_thumbnail")
                 p.asset_thumbnail = number(value, 44, std::numeric_limits<unsigned>::max());
+            else if (key == "animation_volume")
+                p.animation_volume = number(value, 0, 100);
             else
                 throw Error("Unknown layout preference: " + key);
         }
@@ -341,7 +350,7 @@ std::string serialize_preferences(const Preferences &p)
       << std::setw(6) << std::setfill('0') << p.texture_background << std::dec
       << "\n\n[layout]\nsplit_permille=" << p.split_permille << "\ntext_height=" << p.text_height
       << "\nwindow_width=" << p.window_width << "\nwindow_height=" << p.window_height
-      << "\nasset_thumbnail=" << p.asset_thumbnail << "\n\n[columns]\nwidths=";
+      << "\nasset_thumbnail=" << p.asset_thumbnail << "\nanimation_volume=" << p.animation_volume << "\n\n[columns]\nwidths=";
     for (unsigned i = 0; i < 5; ++i)
     {
         if (i)
@@ -398,7 +407,7 @@ Preferences load_preferences(const fs::path &path)
     if (!fs::exists(path))
         return {};
     if (!fs::is_regular_file(path))
-        throw Error("Preference file is not a regular file");
+        throw Error("This is a folder, not a file");
     const auto bytes = read_file(path);
     return parse_preferences(std::string_view(reinterpret_cast<const char *>(bytes.data()), bytes.size()));
 }
@@ -406,26 +415,28 @@ void save_preferences(const fs::path &path, const Preferences &p)
 {
     const auto text = serialize_preferences(p);
     if (path.empty() || path.filename().empty())
-        throw Error("Preference output requires a filename");
+        throw Error("The settings have no file to be saved in.");
     if (!path.parent_path().empty())
         fs::create_directories(path.parent_path());
     auto temporary = path;
     temporary += L".partial-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
                  std::to_wstring(std::chrono::steady_clock::now().time_since_epoch().count());
     if (fs::exists(temporary))
-        throw Error("Preference staging file already exists");
+        throw Error("The settings file is being written already. Try again.");
     try
     {
         {
             std::ofstream out(temporary, std::ios::binary);
             if (!out || !out.write(text.data(), static_cast<std::streamsize>(text.size())))
-                throw Error("Cannot write preference staging file");
+                throw Error("The settings file could not be written. Check that the disk is not full and that you may write to " +
+                            path_text(path.parent_path(), false));
             out.flush();
             if (!out)
-                throw Error("Cannot flush preference staging file");
+                throw Error("The settings file could not be written. Check that the disk is not full.");
         }
         if (!MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-            throw Error("Cannot replace preference file (Windows error " + std::to_string(GetLastError()) + ")");
+            throw Error("The settings file could not be replaced. Another program may be using it (Windows error " +
+                        std::to_string(GetLastError()) + ")");
     }
     catch (...)
     {
@@ -517,7 +528,7 @@ bool parse_json_file(const fs::path &path, rapidjson::Document &out)
         text.erase(0, 3);
     out.Parse(text.c_str(), text.size());
     if (out.HasParseError() || !out.IsObject())
-        throw Error("Invalid settings JSON: " + path_text(path, false));
+        throw Error("The settings file is damaged: " + path_text(path, false));
     return true;
 }
 std::optional<std::string> switch_text(const rapidjson::Value &value)

@@ -191,7 +191,7 @@ Choose formats, export an asset with everything it needs, export many at once, a
 1. **Export options.** Click the small arrow. The small arrow beside Export opens the export options.
 2. **Export scope.** Open the list and pick "Selected assets only". The scope sets how much is saved. Automatic takes the asset and what it needs. For a rig, it takes only the animations. "Selected assets only" adds nothing else. "All referenced assets" takes everything that is linked.
 3. **Output format.** Open the list and pick a format. "Native files" keeps the game's own formats. SMD, CAST and RMAX are for 3D programs. "QC + SMD" also writes a QC, the script used to compile the model again. "Collision OBJ" and "Collision STL" save only the collision shape.
-4. **Raw data.** "Export raw diagnostic data" saves the bytes exactly as they are in the package. Leave it off unless you want to study the format.
+4. **Raw data.** "Export files unconverted" saves the bytes exactly as they are in the package. Leave it off unless you want to study the format.
 5. **Other formats.** The image and sound formats are in Settings, under Export.
 6. **Export the asset.** Click Export, then confirm the folder. Pick that folder.
 7. **Select many assets.** Hold Ctrl and click a few more rows. You can export several assets at once. Click a row, then hold Ctrl and click some more.

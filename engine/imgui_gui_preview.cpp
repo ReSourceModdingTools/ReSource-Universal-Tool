@@ -154,7 +154,8 @@ void animation_audio_controls(App &a)
     hint("Plays the sounds of the animation from the chosen sound bank.");
     ImGui::TextDisabled("Audio volume");
     ImGui::SetNextItemWidth(-FLT_MIN);
-    ImGui::SliderFloat("##audio-volume", &a.animation_volume, 0, 1);
+    if (ImGui::SliderFloat("##audio-volume", &a.animation_volume, 0, 1))
+        a.preferences.animation_volume = unsigned(std::lround(std::clamp(a.animation_volume, 0.f, 1.f) * 100));
     if (ImGui::CollapsingHeader("Audio details"))
     {
         ImGui::TextWrapped("%s", a.animation_audio.status().c_str());

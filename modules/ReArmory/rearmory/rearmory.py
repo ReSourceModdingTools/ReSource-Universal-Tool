@@ -20,6 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 import rut_scratch  # noqa: E402
+from rut_file_lock import file_lock  # noqa: E402
 
 
 import bisect
@@ -1780,9 +1781,15 @@ def workspace(folder, localization=None, sources=None, cache=None, installed=Tru
             continue
         rows.append(dict(project=str(project), weapon=manifest.get("weapon"), source_profile=manifest.get("source_profile"), origin="project", **row))
     _write_json(snapshot, result("partial"))
-    loose, packaged, package_errors = discover([r for r in roots if r.exists()], cache, skip=projects, progress=report)
+    # Several pages and command lines ask at the same time: 1 reads the files, the next takes what it kept in the cache.
+    cache.mkdir(parents=True, exist_ok=True)
+    lock = cache / ".scan.lock"
+    if lock.exists():
+        report("Waiting for another search", force=True)
+    with file_lock(lock):
+        loose, packaged, package_errors = discover([r for r in roots if r.exists()], cache, skip=projects, progress=report)
+        summaries = _summaries([w["file"] for w in loose] + [w["file"] for w in packaged], cache, report)
     errors += package_errors
-    summaries = _summaries([w["file"] for w in loose] + [w["file"] for w in packaged], cache, report)
     for w in loose:
         summary = summaries.get(w["file"])
         if summary is None:

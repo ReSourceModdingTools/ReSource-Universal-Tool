@@ -1890,7 +1890,10 @@ SurfaceLight::Traced SurfaceLight::trace_shares(std::size_t items, const Tracer 
         most, batch * (workers.workers ? std::min(workers.workers, map_available_cpus()) : map_available_cpus()));
     std::size_t back = items; // the things from here on are done alone
     std::size_t size = least; // of a share; grows while the tracer gets faster by it
-    double fastest = 0, tracer_rate = 0;       // things a second: the best share, the last share
+    bool growing = true;
+    int timed = 0;                             // shares of this size
+    double smaller = 0, fastest = 0;           // things a second: the best share of half this size, of this size
+    double tracer_rate = 0;                    // of the last share
     double alone_seconds = 0, alone_items = 0; // what the workers did beside the tracer
     // The things the tracer gets next, or 0 when the workers are done with the rest sooner than it would be.
     const auto next_count = [&](std::size_t first) {
@@ -1973,10 +1976,21 @@ SurfaceLight::Traced SurfaceLight::trace_shares(std::size_t items, const Tracer 
         if (call.seconds() > 0)
         {
             tracer_rate = double(current.count) / call.seconds();
-            if (tracer_rate > fastest)
+            // 1 share says little: the first waits for the adapter, and any can meet a busy one. A size that is not a
+            // tenth faster than half of it is the last, as twice the rays would only take twice the memory.
+            if (growing && current.count == size)
             {
-                fastest = tracer_rate;
-                size = std::min(most, size * 2);
+                fastest = std::max(fastest, tracer_rate);
+                if (++timed == 2)
+                {
+                    growing = size < most && fastest > smaller * 1.1;
+                    if (growing)
+                    {
+                        size = std::min(most, size * 2);
+                        smaller = std::exchange(fastest, 0);
+                        timed = 0;
+                    }
+                }
             }
         }
         if (more)

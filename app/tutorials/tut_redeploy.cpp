@@ -373,7 +373,8 @@ RSR_TUTORIAL("redeploy.history", "redeploy", "Undo with history", "How backups a
            "running. Close it and try again.");
     t.step("Install a mod",
            "Add lists the mods and plugins that come with RUT. Mod folder at the end of the list accepts an unpacked mod folder, "
-           "or an export folder that contains a mods folder. You can also drop the folder on this page. ReDeploy first "
+           "or an export folder that contains a mods folder. For a downloaded .zip press Plugin or .zip file. You can also drop "
+           "a folder or a .zip on this page. ReDeploy shows the mods in a .zip one after another. It first "
            "shows which files would change. Nothing is written until you press Install.")
         .open("redeploy.show", "add=1")
         .target("redeploy.install")

@@ -251,7 +251,8 @@ void offer_from_plan(Ui &u, State &s)
             n.id = text_of(member(x, "id"));
             n.title = mod_title(x);
             std::error_code ec;
-            if (!fs::is_regular_file(fs::u8path(n.source) / fs::u8path(name), ec))
+            if (!contains(member(x, "root_files"), name) && // a mod in an archive
+                !fs::is_regular_file(fs::u8path(n.source) / fs::u8path(name), ec))
                 continue;
             key += "\n" + n.source;
             needs.push_back(std::move(n));

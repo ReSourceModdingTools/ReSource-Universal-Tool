@@ -223,11 +223,11 @@ RSR_TUTORIAL("replug.install", "redeploy", "Install and undo plugins", "How plug
 {
     begin(t);
     game_step(t, "Install a plugin",
-              "Plugin file asks for 1 or more DLL files and adds them to the end of the load order. You can also drop "
+              "Plugin or .zip file asks for 1 or more DLL files, or a .zip with them, and adds them to the end of the load order. You can also drop "
               "them on this page. If a plugin needs another one, install the needed one first.")
         .open("redeploy.show", "add=1")
         .target("replug.install")
-        .missing("Press Add at the top right. Plugin file is at the end of the list.")
+        .missing("Press Add at the top right. Plugin or .zip file is at the end of the list.")
         .action("Do not click it now. Press Next.");
     game_step(t, "The checks",
               "Before anything is written, ReDeploy checks that the file is a 64-bit Windows DLL and has the parts this game "
@@ -240,7 +240,7 @@ RSR_TUTORIAL("replug.install", "redeploy", "Install and undo plugins", "How plug
               "file and puts it back if you remove the plugin later.")
         .open("redeploy.show", "add=1")
         .target("replug.install")
-        .missing("Press Add at the top right. Plugin file is at the end of the list.");
+        .missing("Press Add at the top right. Plugin or .zip file is at the end of the list.");
     game_step(t, "Make a change", "Remove " COMPASS " from the practice folder so that there is something to undo.")
         .open("replug.select", COMPASS)
         .target("replug.remove")

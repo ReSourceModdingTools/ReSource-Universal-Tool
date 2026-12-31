@@ -50,6 +50,7 @@ sys.path.insert(0, str(HOME))
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'modules/RePort/porting/resource_model'))
 sys.path.append(str(Path(__file__).resolve().parents[3] / 'modules/ReInterface/rui'))  # rui_engine_slots
 
+import universal_mod_archives as archives  # noqa: E402
 import universal_mod_files as modfiles  # noqa: E402
 import universal_mod_merge as modmerge  # noqa: E402
 import universal_patch_lists as patchlists  # noqa: E402
@@ -1710,6 +1711,62 @@ def install(game, source, *, folder=None, replace=False, enable=None, dry_run=Fa
     return plan
 
 
+def _mod_sources(folder):
+    """The folders below an unpacked archive that `install` takes: mod folders, and exports with a mods folder."""
+    below = sorted((p for p in folder.iterdir() if p.is_dir() and not (HIDDEN_PREFIX and p.name.startswith(HIDDEN_PREFIX))), key=lambda p: p.name.casefold())
+    if any(p.name.casefold() == SETTINGS_FILE.casefold() for p in folder.iterdir() if p.is_file()) or any(
+            p.name.casefold() == MODS_DIR.casefold() and _walk(p, [])[0] for p in below):
+        return [folder]
+    return [source for p in below for source in _mod_sources(p)]
+
+
+def _installed_folder(game, source):
+    """The folder of the installed mod with the id of this one, or None. For a mod that is named by its archive only."""
+    try:
+        mod_id = _settings(source)[0].get(ID_KEY.casefold(), '')
+    except (OSError, ValueError, IndexError):
+        return None
+    return next((m['folder'] for m in scan(game)['mods'] if mod_id and m['id'] and normalized_id(m['id']) == normalized_id(mod_id)), None)
+
+
+def install_from(game, source, **options):
+    """install, from a folder or from a .zip (universal_mod_archives.py).
+
+    The answer for an archive has its first mod in source, or no source without a mod. more: the other mods, plugins: the plugins that are in no mod, each as a
+    path through the archive that can be installed next.
+    """
+    where = archives.split(source)
+    if not where:
+        return install(game, source, **options)
+    archive, inside = where
+    with archives.opened(source) as folder:
+        top = folder.parents[len(inside.parts) - 1] if inside.parts else folder
+        named = lambda path: str(archive / Path(path).relative_to(top))  # noqa: E731
+        found = _mod_sources(folder) if folder.is_dir() else []
+        plugins = [named(p) for p in archives.plugin_files(folder, found)]
+        if not found and not plugins:
+            raise ValueError(f'{Path(source).name} has no mod and no plugin in it. A mod has a {SETTINGS_FILE}, a plugin is a .dll file')
+        more = [named(p) for p in found[1:]]
+        if not found:
+            answer = {'ok': False, 'errors': [{'message': f'{Path(source).name} has plugins and no mod'}]}
+        elif more and not options.get('dry_run'):
+            raise ValueError(f'{Path(source).name} has {len(found)} mods. Install them 1 at a time: ' + ', '.join(map(named, found)))
+        else:
+            if found[0] == top and any(p.name.casefold() == SETTINGS_FILE.casefold() for p in top.iterdir()):
+                options['folder'] = options.get('folder') or _installed_folder(game, top)
+            try:
+                answer = install(game, found[0], **options)
+            except (ValueError, OSError, RuntimeError) as exc:
+                if not more and not plugins:
+                    raise
+                answer = failed(exc)  # the rest of the archive can still be installed
+            answer['source'] = named(found[0])
+            for mod in answer.get('mods', ()):
+                mod['root_files'] = [p.name for p in Path(mod['source']).iterdir() if p.is_file()]
+                mod['source'] = named(mod['source'])
+        return {**answer, 'archive': str(archive), 'more': more, 'plugins': plugins}
+
+
 # ---------------------------------------------------------------- CLI
 
 READ_ONLY = ('scan', 'inspect', 'conflicts', 'history', 'locate', 'images')
@@ -1754,7 +1811,7 @@ def parser():
     q = add('rollback', 'Restore the files changed by a transaction', mod=False)
     q.add_argument('--transaction', required=True)
     q = add('install', 'Copy a mod folder or an export (game overlay) folder into the game, journaled, then enable it')
-    q.add_argument('--source', required=True, help='Folder holding the mod settings file, or an export folder with a mods folder')
+    q.add_argument('--source', required=True, help='Folder holding the mod settings file, or an export folder with a mods folder; or a .zip with them')
     q.add_argument('--folder', help='Target folder name under mods (single mod folder only; default: the source folder name)')
     q.add_argument('--replace', action='store_true', help='Update an installed mod folder and overwrite differing files (all backed up)')
     add_other_mods(q)
@@ -1795,8 +1852,8 @@ def run(opts):
     if opts.action == 'rollback':
         return rollback(game, opts.transaction)
     if opts.action == 'install':
-        return install(game, opts.source, folder=opts.folder, replace=opts.replace, enable=opts.enable, dry_run=opts.dry_run,
-                       other_mods=opts.other_mods, take_over=opts.take_over, assets_only=opts.assets_only)
+        return install_from(game, opts.source, folder=opts.folder, replace=opts.replace, enable=opts.enable, dry_run=opts.dry_run,
+                            other_mods=opts.other_mods, take_over=opts.take_over, assets_only=opts.assets_only)
     if opts.action == 'merge':
         return merge(game, dry_run=opts.dry_run)
     raise ValueError('Unknown action ' + opts.action)

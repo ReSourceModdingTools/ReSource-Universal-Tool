@@ -1,7 +1,7 @@
 """RePlug: native SDK plugins of an installed game. List, install, remove, and undo either.
 
 plugins list     --game DIR
-plugins install  --game DIR PLUGIN.dll [PLUGIN.dll ...]   (prerequisites first)
+plugins install  --game DIR PLUGIN.dll [PLUGIN.dll ...]   (prerequisites first; a .zip with plugins works too)
 plugins remove   --game DIR NAME.dll [NAME.dll ...]
 plugins history  --game DIR
 plugins rollback --game DIR --transaction ID
@@ -934,8 +934,14 @@ def parser():
 def main(args):
     opts = parser().parse_args(args)
     try:
-        if opts.action in ('install', 'remove'):
-            value = (install if opts.action == 'install' else remove)(opts.game, opts.plugins)
+        if opts.action == 'install':
+            from universal_mod_archives import opened_plugins
+            from universal_redeploy import SETTINGS_FILE
+
+            with opened_plugins(opts.plugins, SETTINGS_FILE) as files:
+                value = install(opts.game, files)
+        elif opts.action == 'remove':
+            value = remove(opts.game, opts.plugins)
         elif opts.action == 'voices':
             value = voices(opts.game, opts.plugins, opts.source)
         elif opts.action == 'rollback':

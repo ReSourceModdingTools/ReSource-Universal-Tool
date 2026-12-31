@@ -791,8 +791,14 @@ void porting_ui(State &s)
             s.portConvertedPaths.clear();
         }
         view.awaiting = s.completed.load() + s.queue.size() + 1;
+        std::size_t place = 0;
+        {
+            std::scoped_lock lock(s.mutex);
+            place = s.history.size();
+        }
         enqueue(s, command(false));
         port_run_begin(view.run);
+        view.run.place = place;
         view.tab = 4; // the run's steps
         ++view.rowsRevision;
     };

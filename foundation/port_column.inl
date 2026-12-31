@@ -10,6 +10,14 @@ struct LaneSize
 {
     float queue = 0, centre = 0, props = 0, height = 0, bench = 0;
 };
+/* Height of the bench. The picture above it always keeps the room for its tools on 2 lines, the signs, the gaps between
+   them and the strip of figures, so nothing in it covers anything else. */
+inline float bench_height(float room, float share = .4f)
+{
+    const float tools = 2 * 40 + 8, signs = 8 + 58, edges = 2 * 16, figures = 52;
+    const float wanted = std::max(230 * sc(), share > .5f ? room * share : std::min(316 * sc(), room * share));
+    return std::max(room * .25f, std::min(wanted, room - (tools + signs + edges + figures) * sc()));
+}
 inline LaneSize lane_size(const char *queue, const char *props)
 {
     const ImVec2 room = ImGui::GetContentRegionAvail();
@@ -18,7 +26,7 @@ inline LaneSize lane_size(const char *queue, const char *props)
         {queue, std::clamp(room.x * .179f, 300 * sc(), 420 * sc()), ui::pane_list_least()},
         {props, std::clamp(room.x * .229f, 350 * sc(), 520 * sc()), ui::pane_form_least()}, ui::pane_form_least());
     return {panes.first, panes.rest, panes.second, room.y,
-            std::min(room.y * .5f, std::max(230 * sc(), std::min(316 * sc(), room.y * .4f)))};
+            bench_height(room.y)};
 }
 
 struct ColumnRow

@@ -1140,6 +1140,7 @@ void collect_save()
     {
         s.patchResult.reset();
         s.patchError = e.what();
+        s.status = "Not saved";
     }
     s.openPatchResult = true;
 }
@@ -1335,6 +1336,7 @@ void save_json(bool ask)
             return;
         path = picked[0];
     }
+    forget_error();
     try
     {
         settle_edit();
@@ -1365,6 +1367,7 @@ void save_rpak(bool ask)
             return;
         path = picked[0];
     }
+    forget_error();
     try
     {
         settle_edit();
@@ -1442,6 +1445,7 @@ void start_patch(fs::path source, fs::path out, bool overwrite)
     options.keep_backup = s.patchBackup;
     options.add_missing = s.patchAddMissing;
     s.saverStarted = ImGui::GetTime();
+    forget_error();
     s.status = "Saving into " + path_text(source.filename()) + "...";
     s.saver = std::async(std::launch::async,
                          [source = std::move(source), out = std::move(out), options, defs = std::move(defs)] {

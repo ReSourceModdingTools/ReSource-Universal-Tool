@@ -1513,7 +1513,8 @@ std::shared_ptr<const AnimationClip> load_animation(std::span<const std::uint8_t
     for (std::size_t i = 0; i < skeleton.bones.size(); ++i)
         clip->remap.push_back(static_cast<int>(i));
     if (clip->desc.info.bones != clip->skeleton.size())
-        bad("sequence and selected rig have different bone counts");
+        bad("sequence and selected rig have different bone counts: " + std::to_string(clip->desc.info.bones) + " and " +
+            std::to_string(clip->skeleton.size()) + ". Use the rig or model this sequence was made for.");
     const auto view = View{clip->bytes};
     const auto weight_start = view.u32(156);
     for (std::size_t i = 0; i < clip->skeleton.size(); ++i)

@@ -8,6 +8,8 @@ static partial class StudioCompiler
     private const int ApexSectionFrames = 61;
 
     private const int ApexAdditiveFlag = 0x4;
+    /// <summary>An animation without any track. Its flags do not say "additive": the sequence decides.</summary>
+    private const int AnimAllZerosFlag = 0x20;
     private const int ApexPostFlag = 0x10;
     private const int ApexFrameMovementFlag = 0x40000;
     private const float ApexScaleStep = 0.0030518509f;
@@ -422,7 +424,21 @@ static partial class StudioCompiler
             if (clip is not null)
                 clips.Add(clip);
         }
-        return clips.ToArray();
+        // A layer names its sequence by asset hash. One of this model's own is written by name, which any target
+        // and any new model path can resolve; a sequence of another file keeps its hash.
+        string modelPath = model.CString(model.I32(12));
+        var own = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < count; i++)
+        {
+            int row = table + i * ApexSeqSize;
+            own[$"0x{ApexMaterialGuid(AnimationSequenceRoute(modelPath, i)):X16}"] =
+                model.CString(checked(row + model.I32(row + 4)));
+        }
+        return clips.Select(clip => clip.Layers is not { Length: > 0 } ? clip : clip with
+        {
+            Layers = clip.Layers.Select(layer => own.TryGetValue(layer.Sequence, out string? name)
+                ? layer with { Sequence = name } : layer).ToArray()
+        }).ToArray();
     }
 
     private static StudioClip? DecodeApexSequence(ModelInput model, int seq, StudioBone[] bones,
@@ -475,7 +491,8 @@ static partial class StudioCompiler
             if ((animFlags & 0x200000) != 0)
                 throw new FormatException($"Apex sequence {label} uses datapoint animation.");
 
-            bool variantAdditive = (animFlags & ApexAdditiveFlag) != 0;
+            bool variantAdditive = (animFlags & ApexAdditiveFlag) != 0
+                || ((animFlags & AnimAllZerosFlag) != 0 && (flags & ApexAdditiveFlag) != 0);
             Vector4[]? variantMotion = (animFlags & ApexFrameMovementFlag) == 0 ? null
                 : ReadApexFrameMovement(model, checked(anim + model.I32(anim + 0x1c)), frames);
             if (i == 0)

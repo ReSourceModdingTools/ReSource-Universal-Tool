@@ -118,6 +118,38 @@ class QcSources(unittest.TestCase):
                       for file in source.rglob('*.motion'))
         self.assertEqual(ends, [50, 200])
 
+    def test_key_values_in_the_sequence_line(self):
+        for target, kind in (('tf2', '.mdl'), ('apex-s3', '.rmdl')):
+            out, _ = self.compile(BODY + '$sequence "idle" "walk.smd" loop keyvalues { "aa" { "bb" "cc" } }\n', target)
+            source = self.decompile(only(out, kind), 'keys-' + target)
+            self.assertEqual(only(source, '.qc').read_text().count('$sequence'), 1)
+            self.assertIn('bb', ''.join(file.read_text() for file in source.rglob('*.json')))
+
+    def test_an_unknown_word_in_a_sequence_is_named(self):
+        qc = self.dir / 'typo.qc'
+        qc.write_text(BODY + '$sequence "idle" "walk.smd" lopp\n')
+        done = remdl('compile', '--target', 'tf2', '--out', self.dir / 'typo', qc)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn('lopp is neither an option nor a file', done.stderr)
+
+    def test_an_animation_no_sequence_uses_is_named(self):
+        text = BODY + '$animation "a" "walk.smd"\n$animation "b" "run.smd"\n$sequence "s" "a"\n'
+        for target in ('tf2', 'apex-s3'):
+            said = self.compile(text, target)[1]
+            self.assertIn('No $sequence uses b.', said)
+            self.assertNotIn('uses a', said)
+
+    def test_a_layer_of_the_same_model_keeps_its_name(self):
+        text = BODY + '$sequence "top" "walk.smd"\n$sequence "idle" "walk.smd" addlayer "top"\n'
+        out, _ = self.compile(text, 'apex-s3')
+        source = self.decompile(only(out, '.rmdl'), 'layers')
+        recipe = only(source, '.qc').read_text()
+        self.assertRegex(recipe, r'autolayer "top"')
+        # The recipe serves both games, under any model path.
+        for target in ('tf2', 'apex-s3'):
+            result = remdl('compile', only(source, '.qc'), '--target', target, '--out', self.dir / ('again-' + target))
+            self.assertEqual(result.returncode, 0, result.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -33,7 +33,10 @@ sealed class ModelInput
     public void Check(int at, int size)
     {
         if (at < 0 || size < 0 || at > Length || size > Length - at)
-            throw new FormatException($"Invalid binary range in {System.IO.Path.GetFileName(Path)}.");
+            throw new FormatException(at < 0 || size < 0
+                ? $"{System.IO.Path.GetFileName(Path)} is damaged: it names data at byte {at} with {size} bytes."
+                : $"{System.IO.Path.GetFileName(Path)} is cut off or damaged: it names data at bytes {at} to "
+                    + $"{(long)at + size}, but the file has {Length} bytes.");
     }
 
     private ReadOnlySpan<byte> Span(int at, int size)

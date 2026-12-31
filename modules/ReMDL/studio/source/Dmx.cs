@@ -28,7 +28,7 @@ static partial class StudioCompiler
         var match = Regex.Match(header,
             @"^\s*<!--\s+dmx encoding (keyvalues2|binary) ([0-9]+) format model (18|22)\s+-->\s*$");
         if (!match.Success)
-            throw new NotSupportedException("Expected a supported DMX model header.");
+            throw UnsupportedDmx(header);
         bool modern = match.Groups[3].Value == "22";
         string encoding = match.Groups[1].Value;
         int encodingVersion = DmxInt(match.Groups[2].Value);
@@ -52,7 +52,7 @@ static partial class StudioCompiler
         }
         else
         {
-            throw new NotSupportedException("DMX import supports KeyValues2 1 models 18/22 and binary 3/5 model 18.");
+            throw UnsupportedDmx(header);
         }
         var root = top.FirstOrDefault(x => x.Type == "DmElement"
                 && (x.Fields.ContainsKey("skeleton") || x.Fields.ContainsKey("model")))
@@ -154,6 +154,13 @@ static partial class StudioCompiler
         if (corners.Count == 0)
             throw new FormatException("DMX model contains no supported mesh faces.");
         return new ParsedSmd(resultBones, corners.ToArray(), [bind], hasMesh);
+    }
+
+    private static NotSupportedException UnsupportedDmx(string header)
+    {
+        var form = Regex.Match(header, @"dmx encoding (\S+ \S+) format (\S+ \S+)");
+        return new((form.Success ? $"This DMX is {form.Groups[1].Value}, {form.Groups[2].Value}. " : "This is not a DMX model. ")
+            + "ReMDL reads keyvalues2 1 with model 18 or 22, and binary 3 or 5 with model 18.");
     }
 
     private static void ValidateDmxAxis(DmxParser parser, DmxElement model)

@@ -286,12 +286,6 @@ static partial class StudioCompiler
                 }
                 var kept = bones.Zip(shares, (bone, weight) => new BoneWeight(bone, weight))
                     .Where(link => link.Weight > 0).ToArray();
-                if (kept.Length > MaxVertexInfluences)
-                {
-                    // The vertex format holds this many bones. The strongest ones keep the shape.
-                    kept = kept.OrderByDescending(link => link.Weight).Take(MaxVertexInfluences).ToArray();
-                    sum = kept.Sum(link => link.Weight);
-                }
                 if (sum != 1)
                     kept = kept.Select(link => link with { Weight = link.Weight / sum }).ToArray();
                 weights = kept is [BoneWeight { Bone: 0, Weight: 1 }] ? null : kept;

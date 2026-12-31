@@ -39,6 +39,7 @@ static partial class StudioCompiler
         ValidateCollisionMass(mass);
 
         var output = new List<StudioCollisionHull>();
+        bool badEdges = false;
         for (int i = 0; i < solidCount; i++)
         {
             int solid = solids + i * PhySolidSize;
@@ -47,19 +48,29 @@ static partial class StudioCompiler
             int bone = ragdoll?.Solids[i].Bone ?? 0;
             Matrix4x4 toModel = ragdoll is null ? Matrix4x4.Identity : CollisionBoneToModel(bones, bone);
             for (int j = 0; j < count; j++)
-                output.Add(DecodeApexHull(body, hulls + j * PhyHullSize, bone, toModel));
+                output.Add(DecodeApexHull(body, hulls + j * PhyHullSize, bone, toModel, ref badEdges));
         }
+        // The hull is complete without its edges: they follow from the faces, and Compile writes them again.
+        if (badEdges)
+            Console.Error.WriteLine($"{Path.GetFileName(phy.Path)} has a damaged edge list. "
+                + "The hulls are read from their faces, and Compile writes new edges.");
         return new StudioCollision(output.ToArray(), mass, ragdoll, blocks);
     }
 
-    private static StudioCollisionHull DecodeApexHull(ModelInput body, int hull, int bone, Matrix4x4 toModel)
+    private static StudioCollisionHull DecodeApexHull(ModelInput body, int hull, int bone, Matrix4x4 toModel,
+        ref bool badEdges)
     {
         int vertexCount = PhyCount(body, hull + 0x18, 4, byte.MaxValue);
         int faceCount = PhyCount(body, hull + 0x28, 4, byte.MaxValue);
         int edgeCount = PhyCount(body, hull + 0x38, 6, byte.MaxValue * PhyFaceSize / 2);
         int vertexTable = PhyOffset(body, hull + 0x10, vertexCount * 12);
         int faceTable = PhyOffset(body, hull + 0x20, faceCount * PhyFaceSize);
-        int edgeTable = PhyOffset(body, hull + 0x30, edgeCount * PhyEdgeSize);
+        ulong edgeTable = body.U64(hull + 0x30);
+        if (edgeTable + (ulong)(edgeCount * PhyEdgeSize) > (ulong)body.Length || edgeTable > (ulong)body.Length)
+        {
+            badEdges = true;
+            edgeCount = 0;
+        }
         var vertices = new Vector3[vertexCount];
         for (int j = 0; j < vertexCount; j++)
         {
@@ -93,10 +104,9 @@ static partial class StudioCompiler
         }
         for (int j = 0; j < edgeCount; j++)
         {
-            int at = edgeTable + j * PhyEdgeSize;
-            if (body.U8(at) >= vertexCount || body.U8(at + 1) >= vertexCount
-                || body.U8(at + 2) >= faceCount || body.U8(at + 3) >= faceCount)
-                throw new FormatException("Invalid Apex physics edge reference.");
+            int at = (int)edgeTable + j * PhyEdgeSize;
+            badEdges |= body.U8(at) >= vertexCount || body.U8(at + 1) >= vertexCount
+                || body.U8(at + 2) >= faceCount || body.U8(at + 3) >= faceCount;
         }
         for (int i = 0; i < vertices.Length; i++)
         {

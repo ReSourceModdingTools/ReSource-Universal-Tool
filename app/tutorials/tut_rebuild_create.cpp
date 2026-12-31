@@ -13,7 +13,7 @@ constexpr const char *in_place = "Open Place from the tabs on the left, or from 
 constexpr const char *in_strip = "The tool strip is the column of buttons at the left edge of the 3D view.";
 constexpr const char *in_props = "Open Properties from the tabs on the right, or from the Window menu.";
 constexpr const char *in_content = "Open Content from the tabs on the left, or from the Window menu.";
-constexpr const char *in_build = "Open the Build tab next to Properties, or choose Testing options... in the Build menu.";
+constexpr const char *in_build = "Open the Build tab next to Properties, or choose Test settings... in the Build menu.";
 
 void begin(Tutorial &t)
 {
@@ -94,9 +94,9 @@ RSR_TUTORIAL("rebuild.create.brushes", "rebuild", "Your first brush", "Place, si
     category(t, "Open Geometry",
              "Geometry holds brushes. A brush is a solid block, and floors, walls and ramps are all built from brushes.",
              "Geometry", "rebuild.create.category.Geometry", "rebuild.create.category_geometry", "Click Add shape (Geometry).");
-    map_step(t, "Pick Box brush", "After you click it, an outline of the block follows the cursor in the view.")
-        .open("rebuild.create.show_category", "Geometry").target("rebuild.create.card.Box brush").focus("rebuild.editor.viewport")
-        .action("Click Box brush.").missing(in_place).on_state("rebuild.create.placing").press("rebuild.create.card.Box brush");
+    map_step(t, "Pick Box", "Every shape has a picture. After you click one, an outline of the block follows the cursor in the view.")
+        .open("rebuild.create.show_category", "Geometry").target("rebuild.create.tile.Box").focus("rebuild.editor.viewport")
+        .action("Click Box.").missing(in_place).on_state("rebuild.create.placing").press("rebuild.create.tile.Box");
     map_step(t, "Place it in the map",
              "An orange outline means the block fits, and red means something is in the way. Click to place the block "
              "at the size shown. To set the size yourself, drag to draw its floor area, then move the cursor to set "
@@ -119,9 +119,9 @@ RSR_TUTORIAL("rebuild.create.brushes", "rebuild", "Your first brush", "Place, si
         .target("rebuild.editor.viewport").action("Drag a handle on the block.").missing(in_view)
         .on_state("rebuild.create.map_edited").request("rebuild.create.change", "size");
     map_step(t, "Other shapes",
-             "Cylinder, Wedge, Arch, Stairs, Spike, Curved wall and Cone are placed the same way. Use a wedge as a "
-             "ramp and an arch as a round doorway.")
-        .open("rebuild.create.show_category", "Geometry").target("rebuild.create.card.Cylinder").focus("rebuild.editor.viewport")
+             "Every other shape is placed the same way. Use a wedge as a ramp and an arch as a round doorway. While a "
+             "shape follows the cursor, Properties shows its settings.")
+        .open("rebuild.create.show_category", "Geometry").target("rebuild.create.tile.Cylinder").focus("rebuild.editor.viewport")
         .action("Click Cylinder, then click in the view.").missing(in_place)
         .on_state("rebuild.create.brush_added").request("rebuild.create.add", "cylinder");
     map_step(t, "Cut a brush",
@@ -202,8 +202,8 @@ RSR_TUTORIAL("rebuild.create.presets", "rebuild", "Shapes, buildings and presets
              "gap between them. Preview shows the result in the view before anything is added.")
         .open("rebuild.create.show_presets", "shape").target("rebuild.editor.panel.place").focus("rebuild.editor.viewport").missing(in_place);
     map_step(t, "Add it to the map",
-             "Place brushes attaches the shape to your cursor so you can click a spot. Create at base centre adds it "
-             "at the position typed under Base centre.")
+             "Place brushes attaches the shape to your cursor so you can click a spot. Create at this position adds "
+             "it at the position typed under Position.")
         .open("rebuild.create.show_presets", "shape").target("rebuild.create.presets.place").focus("rebuild.editor.viewport")
         .action("Click Place brushes, then click in the view.").missing("Place brushes is below the settings of the shape, in Properties. Scroll down there.")
         .on_state("rebuild.create.brush_added").request("rebuild.create.add", "box");

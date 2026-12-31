@@ -558,7 +558,7 @@ bool stitch_selected_terrain(Editor &editor, const TerrainStitchOptions &options
     try
     {
         if (editor.selection().size() != 2)
-            throw std::runtime_error("Select exactly two individual terrain tiles to stitch");
+            throw std::runtime_error("select exactly 2 terrain tiles");
         if (!std::isfinite(options.tolerance) || options.tolerance < 1e-6 || options.tolerance > 16 ||
             (options.memory_budget && options.memory_budget < 1024 * 1024) || !options.work_budget)
             throw std::runtime_error("Invalid stitch tolerance or resource budget");
@@ -695,7 +695,7 @@ bool stitch_selected_terrain(Editor &editor, const TerrainStitchOptions &options
             }
         }
         if (stats.matched_vertices < 2)
-            throw std::runtime_error("No complete compatible boundary edge found within stitch tolerance");
+            throw std::runtime_error("their edges are farther apart than Tolerance");
         std::vector<Edge> seams;
         seams.reserve(ba.edges.size());
         std::vector<unsigned char> used(a.vertices.size());
@@ -768,7 +768,7 @@ bool stitch_selected_terrain(Editor &editor, const TerrainStitchOptions &options
     }
     catch (const std::bad_alloc &)
     {
-        error = "Insufficient memory for bounded terrain stitching";
+        error = "there is not enough free memory";
         return false;
     }
     catch (const std::exception &e)

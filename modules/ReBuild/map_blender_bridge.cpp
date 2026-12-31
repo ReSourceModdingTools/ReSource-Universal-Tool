@@ -92,7 +92,7 @@ void depth_guard(std::string_view text)
 }
 J json(std::string_view text)
 {
-    require(text.size() <= limit(), "Bridge message exceeds the available memory");
+    require(text.size() <= limit(), "This terrain is too large for the free memory");
     depth_guard(text);
     J j;
     j.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(text.data(), text.size());
@@ -104,7 +104,7 @@ std::string encode(const V &v)
     rapidjson::StringBuffer b;
     rapidjson::Writer<rapidjson::StringBuffer> w(b);
     require(v.Accept(w), "Cannot encode bridge JSON");
-    require(b.GetSize() <= limit(), "Bridge message exceeds the available memory");
+    require(b.GetSize() <= limit(), "This terrain is too large for the free memory");
     return {b.GetString(), b.GetSize()};
 }
 double now()
@@ -115,7 +115,7 @@ std::string token()
 {
     unsigned char bytes[16];
     require(BCryptGenRandom(nullptr, bytes, 16, BCRYPT_USE_SYSTEM_PREFERRED_RNG) >= 0,
-            "Cannot generate bridge session identity");
+            "The connection to Blender cannot be started");
     constexpr char hex[] = "0123456789abcdef";
     std::string s;
     for (auto b : bytes)
@@ -134,24 +134,24 @@ std::string read(const std::filesystem::path &path)
 {
     std::error_code ec;
     auto size = std::filesystem::file_size(path, ec);
-    require(!ec && size <= limit(), "Bridge file unavailable or exceeds the available memory");
+    require(!ec && size <= limit(), "Blender has not sent anything yet, or the file is too large for the free memory");
     std::ifstream f(path, std::ios::binary);
     std::string text(size, '\0');
-    require(bool(f.read(text.data(), std::streamsize(size))), "Cannot read bridge file");
+    require(bool(f.read(text.data(), std::streamsize(size))), "The file from Blender cannot be read");
     return text;
 }
 void write(const std::filesystem::path &path, std::string_view text)
 {
-    require(text.size() <= limit(), "Bridge message exceeds the available memory");
+    require(text.size() <= limit(), "This terrain is too large for the free memory");
     auto temp = path;
     temp += L"." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(GetTickCount64()) + L".tmp";
     {
         std::ofstream f(temp, std::ios::binary | std::ios::trunc);
         require(bool(f) && bool(f.write(text.data(), std::streamsize(text.size()))) && bool(f.flush()),
-                "Cannot publish bridge data");
+                "Windows cannot write to the shared folder");
     }
     require(MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0,
-            "Cannot atomically publish bridge data");
+            "Windows cannot write to the shared folder");
 }
 std::string utf8(const std::filesystem::path &p)
 {
@@ -166,7 +166,7 @@ struct Bridge
 {
     bool active = false;
     std::string directory, session, request,
-        status = "Disconnected. Install the bundled add-on in Blender, then connect explicitly.";
+        status = "Not connected. Install the RUT add-on in Blender, then click Connect.";
     std::filesystem::path root, inbox;
     std::uint64_t revision = 0;
     double heartbeat = 0;
@@ -210,7 +210,7 @@ void stop()
     }
     b.active = false;
     b.request.clear();
-    b.status = "Disconnected. No external program was started.";
+    b.status = "Not connected.";
 }
 void start()
 {
@@ -223,14 +223,14 @@ void start()
     std::filesystem::create_directory(b.inbox);
     b.active = true;
     descriptor();
-    b.status = "Bridge ready. In Blender, choose this directory and press Connect.";
+    b.status = "Waiting for Blender. Choose the same folder in the add-on there and press Connect, then click Send terrain.";
 }
 void send()
 {
     auto &b = bridge;
     const auto &editor = map_editor_session();
     require(!editor.document().terrains.empty(),
-            "Add terrain before sending; brush/entity editing in Blender is outside bridge v1");
+            "The map has no terrain to send. Only terrain can be edited in Blender, not brushes or entities");
     std::string project, error;
     require(map::serialize_project(editor.document(), project, error), error);
     auto payload = json(project);
@@ -247,12 +247,12 @@ void send()
     write(b.inbox / L"editor-to-blender.json", encode(doc));
     b.request = request;
     b.revision = editor.revision();
-    b.status = "Terrain snapshot sent. Import it in Blender, edit existing terrain, then Send updates.";
+    b.status = "Terrain sent. Import it in Blender, change it, press Send updates there, then click Get changes.";
 }
 void receive()
 {
     auto &b = bridge;
-    require(!b.request.empty(), "Send a terrain snapshot first");
+    require(!b.request.empty(), "Click Send terrain first");
     map::Document updated;
     std::string error;
     auto text = read(b.inbox / L"blender-to-editor.json");
@@ -262,7 +262,7 @@ void receive()
             error);
     require(map_editor_apply_document(std::move(updated), error), error);
     b.request.clear();
-    b.status = "Terrain changes received as one undoable edit. Current project, brushes and entities retained.";
+    b.status = "Terrain updated from Blender. 1 undo takes it back.";
 }
 }
 namespace map
@@ -273,18 +273,18 @@ bool apply_blender_terrain_reply(const Document &base, std::uint64_t current_rev
 {
     try
     {
-        require(valid_token(session) && valid_token(request), "No active bridge request");
+        require(valid_token(session) && valid_token(request), "Click Send terrain first");
         require(current_revision == expected_revision,
-                "Editor changed since Send. Send a new snapshot before receiving");
+                "The map changed after the terrain was sent. Send it again");
         auto reply = json(message);
         exact(reply, {"schema", "session", "request", "base_revision", "kind", "terrains"});
         require(value(reply["schema"]) == "resource-map-bridge-v1" && value(reply["kind"]) == "terrain-update",
-                "Unsupported bridge version or message kind");
+                "The add-on in Blender is another version. Install the one that comes with this RUT");
         require(value(reply["session"]) == session && value(reply["request"]) == request,
-                "Stale or foreign Blender reply");
+                "These changes belong to an earlier Send. Send the terrain again");
         require(reply["base_revision"].IsUint64() && reply["base_revision"].GetUint64() == expected_revision,
-                "Blender reply revision does not match sent scene");
-        require(reply["terrains"].IsArray() && !reply["terrains"].Empty(), "Blender reply contains no terrain updates");
+                "These changes belong to an earlier Send. Send the terrain again");
+        require(reply["terrains"].IsArray() && !reply["terrains"].Empty(), "Blender sent no changed terrain");
         // Reuse the strict native schema validator. The incoming envelope cannot supply
         // brush/entity text; those fields are always taken from the canonical base.
         std::string native;
@@ -464,18 +464,21 @@ void draw_map_blender_bridge()
     {
         if (b.active && now() - b.heartbeat > 2)
             descriptor();
-        if (ImGui::CollapsingHeader("Blender terrain bridge (data only)"))
+        if (ImGui::CollapsingHeader("Edit terrain in Blender", ImGuiTreeNodeFlags_DefaultOpen))
         {
             ImGui::TextWrapped(
-                "Edit existing native terrain in Blender. Brushes and entities stay in the editor unchanged. Connect "
-                "and transfers are explicit; no programs or scripts are launched.");
+                "Send the terrain of this map to Blender, change it there and get it back. Brushes and entities stay "
+                "as they are.");
+            ImGui::TextUnformatted("Shared folder");
             ImGui::BeginDisabled(b.active);
             ImGui::SetNextItemWidth(-1);
-            ImGui::InputText("Mailbox directory", &b.directory);
+            ImGui::InputText("##bridge-folder", &b.directory);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("Choose the same folder in the Blender add-on");
             ImGui::EndDisabled();
             if (!b.active)
             {
-                if (ImGui::Button("Start bridge"))
+                if (ImGui::Button("Connect"))
                     start();
             }
             else
@@ -483,12 +486,14 @@ void draw_map_blender_bridge()
                 if (ImGui::Button("Disconnect"))
                     stop();
                 ImGui::SameLine();
-                if (ImGui::Button("Send terrain scene"))
+                if (ImGui::Button("Send terrain"))
                     send();
                 ImGui::SameLine();
                 ImGui::BeginDisabled(b.request.empty());
-                bool clicked = ImGui::Button("Receive terrain updates");
+                bool clicked = ImGui::Button("Get changes");
                 ImGui::EndDisabled();
+                if (b.request.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                    ImGui::SetTooltip("Click Send terrain first");
                 if (clicked)
                     receive();
             }
@@ -498,7 +503,6 @@ void draw_map_blender_bridge()
     catch (const std::exception &e)
     {
         b.status = e.what();
-        ImGui::TextWrapped("Blender bridge: %s", e.what());
     }
 }
 void shutdown_map_blender_bridge()

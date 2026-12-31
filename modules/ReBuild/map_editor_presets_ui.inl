@@ -59,7 +59,7 @@ Assets editor_assets()
         auto status = map_assets_status(name, MapAssetKind::Model);
         if (!status.requested && !map_assets_request_model(name))
         {
-            r.why = "not in the loaded model catalog.";
+            r.why = "no loaded package has this model.";
             return r;
         }
         if (status.pending || !status.requested || status.blocker.empty())
@@ -107,7 +107,7 @@ bool write_file(const std::filesystem::path &target, const std::string &bytes, s
     if (!out || !MoveFileExW(temp.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
     {
         DeleteFileW(temp.c_str());
-        status = "Could not save preset.";
+        status = "Could not save the template. Check that the folder can be written to and has free space.";
         return false;
     }
     status = "Saved " + filename(target);
@@ -121,9 +121,9 @@ void file(Panel &p, bool save, std::string &status)
     OPENFILENAMEW dialog{sizeof(dialog)};
     dialog.lpstrFile = path;
     dialog.nMaxFile = 32768;
-    dialog.lpstrFilter = !save      ? L"ReBuild presets (*.rbrush;*.rbuilding)\0*.rbrush;*.rbuilding\0\0"
-                         : building ? L"ReBuild building preset (*.rbuilding)\0*.rbuilding\0\0"
-                                    : L"ReBuild brush preset (*.rbrush)\0*.rbrush\0\0";
+    dialog.lpstrFilter = !save      ? L"ReBuild templates (*.rbrush;*.rbuilding)\0*.rbrush;*.rbuilding\0\0"
+                         : building ? L"ReBuild building template (*.rbuilding)\0*.rbuilding\0\0"
+                                    : L"ReBuild brush template (*.rbrush)\0*.rbrush\0\0";
     dialog.lpstrDefExt = building ? L"rbuilding" : L"rbrush";
     dialog.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
     if (!(save ? rsr::dialogs::save_file(&dialog) : rsr::dialogs::open_file(&dialog)))
@@ -159,14 +159,14 @@ void file(Panel &p, bool save, std::string &status)
         auto size = in.tellg();
         if (size <= 0 || std::uint64_t(size) > bytes.max_size())
         {
-            status = "Invalid preset length.";
+            status = filename(target) + " is empty or cannot be read. Choose another file.";
             return;
         }
         bytes.resize(size_t(size));
         in.seekg(0);
         if (!in.read(bytes.data(), std::streamsize(bytes.size())))
         {
-            status = "Cannot read preset.";
+            status = "Could not read " + filename(target) + ". Check that no other program has it open.";
             return;
         }
         if (is_building)
@@ -187,7 +187,7 @@ void file(Panel &p, bool save, std::string &status)
             return;
         if (doc.entities.size() != 1 || !doc.terrains.empty())
         {
-            status = "Expected a brush-only preset.";
+            status = filename(target) + " also holds entities or terrain. A template file holds brushes only; open it as a map instead.";
             return;
         }
         if (capture(p, std::move(doc.entities.front().brushes), false, status))
@@ -285,16 +285,11 @@ void building_panel(State &s, ID3D11Device *device, const std::function<void(con
         auto &t = b.tiers[i];
         ImGui::PushID(int(i));
         ImGui::TextDisabled("%s %zu", tier_role(i, b.tiers.size()), i + 1);
-        ImGui::SameLine();
-        if (ImGui::RadioButton("Model", t.model))
+        const char *made_of[] = {"Model", "Brush floors"};
+        int kind = t.model ? 0 : 1;
+        if (rsr::ui::segmented("##made-of", &kind, made_of, 2))
         {
-            t.model = true;
-            p.dirty = true;
-        }
-        ImGui::SameLine();
-        if (ImGui::RadioButton("Brush floors", !t.model))
-        {
-            t.model = false;
+            t.model = kind == 0;
             p.dirty = true;
         }
         if (t.model)
@@ -307,9 +302,9 @@ void building_panel(State &s, ID3D11Device *device, const std::function<void(con
             }
             number("Copies", t.repeat, 1, std::numeric_limits<int>::max());
             ImGui::SameLine();
-            number("Yaw", t.yaw, 0, 359);
+            number("Rotation", t.yaw, 0, 359);
             if (Resolved r; !t.asset.empty() && (r = editor_assets().model(t.asset)).state == Resolved::Ready)
-                ImGui::TextDisabled("Spacing %.1f (model bounds height)", r.high.z - r.low.z);
+                ImGui::TextDisabled("Each copy is %.1f high", r.high.z - r.low.z);
         }
         else
         {
@@ -317,20 +312,34 @@ void building_panel(State &s, ID3D11Device *device, const std::function<void(con
             ImGui::SameLine();
             number("Floor height", t.height, 1, 65536);
             number("Setback", t.inset, 0, 65536);
+            ImGui::SetItemTooltip("How far the walls of this tier stand back from the edge of the building");
         }
-        if (ImGui::SmallButton("Up") && i > 0)
+        ImGui::BeginDisabled(i == 0);
+        const bool lower = ImGui::SmallButton("Move down");
+        ImGui::SetItemTooltip("Swaps this tier with the one below it");
+        ImGui::EndDisabled();
+        if (lower && i > 0)
         {
             std::swap(b.tiers[i], b.tiers[i - 1]);
             p.dirty = true;
         }
         ImGui::SameLine();
-        if (ImGui::SmallButton("Down") && i + 1 < b.tiers.size())
+        ImGui::BeginDisabled(i + 1 >= b.tiers.size());
+        const bool higher = ImGui::SmallButton("Move up");
+        ImGui::SetItemTooltip("Swaps this tier with the one above it");
+        ImGui::EndDisabled();
+        if (higher && i + 1 < b.tiers.size())
         {
             std::swap(b.tiers[i], b.tiers[i + 1]);
             p.dirty = true;
         }
         ImGui::SameLine();
-        if (ImGui::SmallButton("Remove") && b.tiers.size() > 1)
+        ImGui::BeginDisabled(b.tiers.size() < 2);
+        const bool gone = ImGui::SmallButton("Remove");
+        ImGui::EndDisabled();
+        if (b.tiers.size() < 2 && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("A building needs at least 1 tier");
+        if (gone && b.tiers.size() > 1)
         {
             b.tiers.erase(b.tiers.begin() + std::ptrdiff_t(i));
             p.dirty = true;
@@ -350,11 +359,11 @@ void building_panel(State &s, ID3D11Device *device, const std::function<void(con
     bool floors = false;
     for (auto &t : b.tiers)
         floors |= !t.model;
-    ImGui::SeparatorText("Footprint, bands and roof");
+    ImGui::SeparatorText("Size, walls and roof");
     number("Width", o.width, 1, 65536);
     ImGui::SameLine();
     number("Depth", o.depth, 1, 65536);
-    if (s.geometry().selected && ImGui::Button("Use selection footprint", {-1, 0}))
+    if (s.geometry().selected && ImGui::Button("Take the size of the selection", {-1, 0}))
     {
         auto lo = s.geometry().low, hi = s.geometry().high;
         o.width = std::max(1, int(std::lround(hi.x - lo.x)));
@@ -377,7 +386,7 @@ void building_panel(State &s, ID3D11Device *device, const std::function<void(con
     // Elevation preview: the stack as it will be placed, top first.
     if (p.error.empty() && !p.dirty)
     {
-        ImGui::SeparatorText("Stack preview");
+        ImGui::SeparatorText("What it is made of, top to bottom");
         const float side = ImGui::GetFrameHeight() * 1.5f;
         if (b.roof > 0)
         {
@@ -429,14 +438,20 @@ void panel(State &s, ID3D11Device *device, bool can_edit)
     p.frame = ImGui::GetFrameCount();
     // One shared browser of every preset of brushes, models or both; picking a shape opens its settings below.
     quick_presets_ui::browser(s, device);
-    if (ImGui::Button("Browse game assets...", {-1, 0}))
+    if (ImGui::Button("Models and materials of game maps", {-1, 0}))
     {
         s.authoring_page = preset_pool::page;
         return;
     }
-    if (ImGui::Button("Use selection"))
+    auto &ids = s.editor.selection();
+    ImGui::BeginDisabled(ids.empty());
+    const bool from_selection = ImGui::Button("Copy selected brushes");
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("%s", ids.empty() ? "Select brushes in the map first"
+                                            : "Makes a template of the selected brushes, to place or save");
+    if (from_selection)
     {
-        auto &ids = s.editor.selection();
         std::unordered_set<ObjectId> wanted(ids.begin(), ids.end());
         std::vector<Brush> source;
         if (!ids.empty())
@@ -444,15 +459,15 @@ void panel(State &s, ID3D11Device *device, bool can_edit)
                 if (wanted.contains(b.id))
                     source.push_back(b);
         if (source.empty() || source.size() != ids.size())
-            s.status = "Select world brushes only.";
+            s.status = "Only brushes of the world can become a template. Take entities and their brushes out of the selection.";
         else if (capture(p, std::move(source), true, s.status))
         {
             p.editing = true;
-            s.status = "Copy aligned above the selection. Change the base position to place elsewhere.";
+            s.status = "Copied. Press Place brushes, then click in the map.";
         }
     }
     ImGui::SameLine();
-    if (ImGui::Button("Load..."))
+    if (ImGui::Button("Open file..."))
     {
         file(p, false, s.status);
         p.editing |= p.dirty;
@@ -460,18 +475,10 @@ void panel(State &s, ID3D11Device *device, bool can_edit)
     if (p.editing && !place_ui::details_shown(s))
         settings(s, device, can_edit);
 }
-void settings(State &s, ID3D11Device *device, bool can_edit)
+using NumberField = std::function<void(const char *, int &, int, int)>;
+NumberField number_field(Panel &p)
 {
-    auto &p = s.presets;
-    auto &o = p.options;
-    rsr::ui::section_title(names[o.kind]);
-    ImGui::SameLine(ImGui::GetContentRegionMax().x - ui::met().icon_button);
-    if (ui::icon_button("##close-shape", ui::Icon::Close, "Close"))
-    {
-        p.editing = p.arm = false;
-        return;
-    }
-    std::function<void(const char *, int &, int, int)> number = [&](const char *label, int &v, int lo, int hi) {
+    return [&p](const char *label, int &v, int lo, int hi) {
         ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * .47f);
         if (ImGui::DragInt(label, &v, 1, lo, hi, "%d", ImGuiSliderFlags_AlwaysClamp))
         {
@@ -479,36 +486,37 @@ void settings(State &s, ID3D11Device *device, bool can_edit)
             p.dirty = p.visible = true;
         }
     };
-    const bool building = o.kind == Building;
-    if (building)
-        building_panel(s, device, number);
-    else if (o.kind != Custom)
+}
+void dimension_fields(State &s, const NumberField &number)
+{
+    auto &p = s.presets;
+    auto &o = p.options;
+    ImGui::SeparatorText("Dimensions");
+    number("Width", o.width, 1, 16384);
+    number("Depth", o.depth, 1, 16384);
+    number("Height", o.height, 1, 16384);
+    if (o.kind == Door || o.kind == Window || o.kind == Room)
+        number("Thickness", o.thickness, 1, 1024);
+    if (o.kind == Room && ImGui::Checkbox("Roof", &o.roof))
+        p.dirty = true;
+    if (o.kind == Steps)
     {
-        ImGui::SeparatorText("Dimensions");
-        number("Width", o.width, 1, 16384);
-        number("Depth", o.depth, 1, 16384);
-        number("Height", o.height, 1, 16384);
-        if (o.kind == Door || o.kind == Window || o.kind == Room)
-            number("Thickness", o.thickness, 1, 1024);
-        if (o.kind == Room && ImGui::Checkbox("Roof", &o.roof))
+        number("Steps", o.steps, 1, 128);
+        if (ImGui::Checkbox("Smooth ramp", &o.ramp))
             p.dirty = true;
-        if (o.kind == Steps)
-        {
-            number("Steps", o.steps, 1, 128);
-            if (ImGui::Checkbox("Smooth ramp", &o.ramp))
-                p.dirty = true;
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("Adds an invisible ramp so players and NPCs do not bounce on every step. Bullets and "
-                                  "grenades still hit the steps.");
-            if (o.ramp && o.steps > 1 && !p.dirty && p.error.empty() &&
-                p.preview.brushes.size() == std::size_t(o.steps) * std::size_t(o.count))
-                ImGui::TextDisabled("These stairs are too steep for a ramp");
-        }
-        ImGui::SeparatorText("Material");
-        tool_kit::material_picker("shape-material", "Choose a material", s.material, tool_kit::MaterialRole::World);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Adds an invisible ramp so players and NPCs do not bounce on every step. Bullets and "
+                              "grenades still hit the steps.");
+        if (o.ramp && o.steps > 1 && !p.dirty && p.error.empty() &&
+            p.preview.brushes.size() == std::size_t(o.steps) * std::size_t(o.count))
+            ImGui::TextDisabled("These stairs are too steep for a ramp");
     }
-    else
-        ImGui::TextWrapped("%zu source brushes. Original face materials are preserved.", p.custom.size());
+    ImGui::SeparatorText("Material");
+    tool_kit::material_picker("shape-material", "Choose a material", s.material, tool_kit::MaterialRole::World);
+}
+void repeat_fields(Panel &p, const NumberField &number)
+{
+    auto &o = p.options;
     ImGui::SeparatorText("Repeat");
     number("Copies", o.count, 1, 128);
     if (o.count > 1)
@@ -523,7 +531,54 @@ void settings(State &s, ID3D11Device *device, bool can_edit)
         number("Spacing", o.pitch, 0, 65536);
         ImGui::TextDisabled("0 uses the template size");
     }
-    ImGui::SeparatorText("Base centre");
+}
+void place(State &s, Options options)
+{
+    auto &p = s.presets;
+    p.editing = p.arm = false;
+    p.options = std::move(options);
+    const auto assets = editor_assets();
+    if (generate(p, s.material, &assets))
+        hologram(s, true);
+    else
+        s.status = p.error;
+}
+void placed_settings(State &s)
+{
+    auto &p = s.presets;
+    const auto number = number_field(p);
+    dimension_fields(s, number);
+    repeat_fields(p, number);
+    if (p.dirty || p.material != s.material)
+    {
+        const auto assets = editor_assets();
+        if (generate(p, s.material, &assets))
+            hologram(s, false);
+    }
+    if (!p.error.empty())
+        ImGui::TextWrapped("%s", p.error.c_str());
+}
+void settings(State &s, ID3D11Device *device, bool can_edit)
+{
+    auto &p = s.presets;
+    auto &o = p.options;
+    rsr::ui::section_title(names[o.kind]);
+    ImGui::SameLine(ImGui::GetContentRegionMax().x - ui::met().icon_button);
+    if (ui::icon_button("##close-shape", ui::Icon::Close, "Close"))
+    {
+        p.editing = p.arm = false;
+        return;
+    }
+    const NumberField number = number_field(p);
+    const bool building = o.kind == Building;
+    if (building)
+        building_panel(s, device, number);
+    else if (o.kind != Custom)
+        dimension_fields(s, number);
+    else
+        ImGui::TextWrapped("%zu copied brushes. They keep their materials.", p.custom.size());
+    repeat_fields(p, number);
+    ImGui::SeparatorText("Position");
     ImGui::SetNextItemWidth(-1);
     double pos[] = {p.origin.x, p.origin.y, p.origin.z};
     if (ImGui::DragScalarN("##base", ImGuiDataType_Double, pos, 3, std::max(1.f, s.grid), nullptr, nullptr, "%.2f"))
@@ -566,16 +621,16 @@ void settings(State &s, ID3D11Device *device, bool can_edit)
         auto [slot, tier] = missing_asset(p, assets);
         if (slot >= 0)
         {
-            const char *what = slot == ModelSlot    ? "Pick a model for tier "
-                               : slot == FacadeSlot ? "Pick a facade material"
-                               : slot == BandSlot   ? "Pick a band material"
-                                                    : "Pick a roof material";
+            const char *what = slot == ModelSlot    ? "Choose a model for tier "
+                               : slot == FacadeSlot ? "Choose a facade"
+                               : slot == BandSlot   ? "Choose a floor band"
+                                                    : "Choose a roof";
             std::string label = what;
             if (slot == ModelSlot)
                 label += std::to_string(tier + 1);
             if (!p.error.empty())
                 ImGui::TextWrapped("%s", p.error.c_str());
-            ImGui::TextDisabled("%s above", label.c_str()); // every asset is picked from its own thumbnail
+            ImGui::TextDisabled("%s above, then the building can be placed", label.c_str()); // every asset is picked from its own thumbnail
             save_row();
             return;
         }
@@ -600,14 +655,14 @@ void settings(State &s, ID3D11Device *device, bool can_edit)
     else
         ImGui::TextDisabled("%zu brushes, %.1f high", p.preview.brushes.size(), span.z);
     ImGui::BeginDisabled(!can_edit);
-    // A building arms its hologram when a tier model is picked or the preset is picked in the browser.
-    if (!building && ImGui::Button("Place brushes", {-1, 0}))
+    if (ImGui::Button(building ? "Place building" : "Place brushes", {-1, 0}))
         hologram(s, true);
+    ImGui::SetItemTooltip("Then click in the map. R turns, Shift keeps placing, Esc cancels");
     if (!building)
         RSR_TUT_TARGET("rebuild.create.presets.place");
-    if (can_edit && !building)
-        place_drag_source(s, "Brushes", [&] { hologram(s, true); });
-    if (!building && ImGui::Button("Create at base centre", {-1, 0}))
+    if (can_edit)
+        place_drag_source(s, building ? "Building" : "Brushes", [&] { hologram(s, true); });
+    if (!building && ImGui::Button("Create at this position", {-1, 0}))
     {
         if (insert(s.editor, p, s.status, model_place_class(s)))
         {
@@ -617,7 +672,7 @@ void settings(State &s, ID3D11Device *device, bool can_edit)
             s.trigger_preview = false;
             s.selected_face.reset();
             changed(s);
-            s.status = "Created " + std::to_string(n) + " objects. Undo removes the entire preset.";
+            s.status = "Created " + std::to_string(n) + " objects. 1 Undo removes them all.";
         }
     }
     ImGui::EndDisabled();

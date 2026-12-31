@@ -127,14 +127,6 @@ struct Catalog
     };
     std::vector<Override> overrides;
     std::vector<std::pair<std::string_view, std::string_view>> descriptions;
-    struct IconRule
-    {
-        std::vector<std::string_view> words;
-        std::string_view icon;
-        bool slash = false;
-    };
-    std::vector<IconRule> icon_rules;
-    std::vector<std::string_view> icon_negations;
     S3EntitySemantics semantics;
     // profile "class_kinds", "class_keys", "class_notes"
     struct Kind
@@ -265,20 +257,6 @@ struct Catalog
                 for (const auto &row : rows->GetArray())
                     if (row.IsArray() && row.Size() == 2)
                         descriptions.emplace_back(keep(row[0]), keep(row[1]));
-        if (const auto *doc = rb_profile_json("rebuild/entity-icons.json"))
-        {
-            if (const auto *words = rb_profile::member(doc, "negate"))
-                icon_negations = keep_all(words);
-            if (const auto *rows = rb_profile::member(doc, "rules"); rows && rows->IsArray())
-                for (const auto &row : rows->GetArray())
-                {
-                    const auto *slash = rb_profile::member(&row, "slash");
-                    icon_rules.push_back({keep_all(rb_profile::member(&row, "words")),
-                                          keep(rb_profile::text(row, "icon")),
-                                          slash && slash->IsBool() && slash->GetBool()});
-                }
-        }
-
         const auto *doc = rb_profile_json("rebuild/entity-rules.json");
         if (!doc)
         {
@@ -483,31 +461,6 @@ std::string_view rb_entity_description_s3(std::string_view classname)
     for (const auto &[name, text] : catalog().descriptions)
         if (compare_names(name, classname) == 0)
             return text;
-    return {};
-}
-
-S3EntityIcon rb_entity_icon_s3(std::string_view classname)
-{
-    // Classnames split into words at '_'; the first rule (profile order) naming any word wins.
-    std::vector<std::string_view> words;
-    for (std::size_t at = 0; at <= classname.size();)
-    {
-        const auto cut = std::min(classname.find('_', at), classname.size());
-        if (cut > at)
-            words.push_back(classname.substr(at, cut - at));
-        at = cut + 1;
-    }
-    auto has = [&](std::span<const std::string_view> list) {
-        for (auto w : words)
-            for (auto l : list)
-                if (compare_names(w, l) == 0)
-                    return true;
-        return false;
-    };
-    const auto &c = catalog();
-    for (const auto &rule : c.icon_rules)
-        if (has(rule.words))
-            return {rule.icon, rule.slash || has(c.icon_negations)};
     return {};
 }
 

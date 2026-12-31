@@ -116,6 +116,20 @@ HullNpcs hull_npcs(const map::NpcGameData &data, const map::NavHullSpec &spec)
         out.models.push_back(std::move(u.model));
     return out;
 }
+// Runs a file or folder picker. Why it could not open is kept here and shown under the Build tabs.
+std::string picker_problem;
+template <class Pick> void run_picker(Pick pick)
+{
+    picker_problem.clear();
+    try
+    {
+        pick();
+    }
+    catch (const std::exception &e)
+    {
+        picker_problem = std::string("The file window could not be used: ") + e.what();
+    }
+}
 void hull_tiles(MapBuildSettings &set, ID3D11Device *device)
 {
     const auto specs = map::map_navmesh_hull_specs();
@@ -344,9 +358,9 @@ void navmesh_panel(State &s, ID3D11Device *device = nullptr)
             set.nav_slope = float(slope);
         std::uint32_t memory = std::uint32_t(set.nav_memory_mib);
         if (tk::count("Memory", "##memory", memory, 4, std::uint32_t(map::navmesh_min_memory >> 20),
-                      std::uint32_t(map::navmesh_max_memory >> 20), "Working memory in MiB"))
+                      std::uint32_t(map::navmesh_max_memory >> 20), "Most memory generating may use, in MiB"))
             set.nav_memory_mib = int(memory);
-        tk::toggle("Use GPU", set.nav_gpu, "Classify slopes on the graphics card; falls back to the CPU");
+        tk::toggle("Use GPU", set.nav_gpu, "Work out slopes on the graphics card; without one the CPU does it");
         const std::uint32_t smallest = 1u << unsigned(map::NavHull::Small);
         ImGui::BeginDisabled(!(set.nav_hulls & smallest));
         tk::toggle("Find jumps", set.discover_jumps, "Find jumps, climbs and drops for the smallest NPC size");
@@ -452,35 +466,30 @@ void mod_settings(const State &s, bool busy)
     kit::prop_label("Extra packages");
     const auto count = std::to_string(mod.packages.size()) + "##packages";
     if (kit::secondary_button(count.c_str(), kit::Icon::Plus, {-FLT_MIN, 0}))
-    {
-        try
-        {
+        run_picker([&] {
             auto picked = map_choose_paths(false, true, L"Choose extra game packages", L"Game packages",
                                            L"*.rpak;*.starpak");
-            mod.packages = std::move(picked);
-        }
-        catch (const std::exception &)
-        {
-        }
-    }
-    tk::tip("Extra RPAK and STARPAK files for the mod; cancel the picker to clear");
-    kit::prop_label("Particles");
+            if (!picked.empty())
+                mod.packages = std::move(picked);
+        });
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Right))
+        mod.packages.clear();
+    tk::tip("RPAK and STARPAK files to add to the mod. Right click to remove them");
+    kit::prop_label("Particles in game");
     if (kit::secondary_button(mod.contract.empty()
                                   ? "None##contract"
                                   : (path_text(mod.contract.filename(), false) + "##contract").c_str(),
                               kit::Icon::File, {-FLT_MIN, 0}))
-    {
-        try
-        {
+        run_picker([&] {
             auto picked =
-                map_choose_paths(false, false, L"Choose a particle residency contract", L"Contract", L"*.json");
-            mod.contract = picked.empty() ? std::filesystem::path{} : picked.front();
-        }
-        catch (const std::exception &)
-        {
-        }
-    }
-    tk::tip("Optional list of particle effects the game already loads");
+                map_choose_paths(false, false, L"Choose a list of particle effects the game already loads", L"Particle list", L"*.json");
+            if (!picked.empty())
+                mod.contract = picked.front();
+        });
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Right))
+        mod.contract.clear();
+    tk::tip("A list (JSON) of particle effects the game already loads, so that the mod does not pack them again. "
+            "Right click to remove it");
     ImGui::EndDisabled();
 }
 // Document surfaces (brush faces, water volumes, terrain layers) whose material the compiler's world lookup cannot
@@ -529,7 +538,7 @@ void bake_options(MapBuildSettings &set)
     }
     if (set.bake_lighting)
         tk::value("Light detail", "##luxel", set.luxel_size, .5, 4, 128, "%.0f units",
-                  "Lightmap texel size; smaller is sharper and slower");
+                  "Size of 1 lightmap pixel; smaller is sharper and slower");
     tk::toggle("Include NavMesh", set.navmesh, "Build where NPCs can walk; sizes are in the NavMesh tool");
     if (tk::toggle("AI node graph", set.ai_graph, "Bake the graph NPCs use to find cover") && set.ai_graph)
     {
@@ -541,30 +550,30 @@ void bake_extras(MapBuildSettings &set)
 {
     if (set.bake_lighting)
     {
-        tk::value("Ambient", "##ambient", set.ambient, .005, 0, 1, "%.3f", "Light added everywhere");
+        tk::value("Ambient", "##ambient", set.ambient, .005, 0, 1, "%.3f", "Light added everywhere, so that shadows are not black");
         kit::prop_label("Cubemaps");
         if (kit::secondary_button(set.cube_samples.empty()
                                       ? "None##cube"
                                       : (path_text(set.cube_samples.filename(), false) + "##cube").c_str(),
                                   kit::Icon::File, {-FLT_MIN, 0}))
-        {
-            try
-            {
-                auto picked = map_choose_paths(false, false, L"Choose cubemap samples");
-                set.cube_samples = picked.empty() ? std::filesystem::path{} : picked.front();
+            run_picker([&] {
                 // The samples index the frames of their own cubemap texture; the game reads both or neither.
-                if (!set.cube_samples.empty())
-                    picked = map_choose_paths(false, false, L"Choose the matching cubemaps.hdr.vtf");
-                set.cube_vtf = picked.empty() ? std::filesystem::path{} : picked.front();
-                if (set.cube_vtf.empty())
-                    set.cube_samples.clear();
-            }
-            catch (const std::exception &)
-            {
-            }
+                const auto samples = map_choose_paths(false, false, L"Choose cubemap samples");
+                if (samples.empty())
+                    return;
+                const auto texture = map_choose_paths(false, false, L"Choose the matching cubemaps.hdr.vtf");
+                if (texture.empty())
+                    return;
+                set.cube_samples = samples.front();
+                set.cube_vtf = texture.front();
+            });
+        if (ImGui::IsItemClicked(ImGuiMouseButton_Right))
+        {
+            set.cube_samples.clear();
+            set.cube_vtf.clear();
         }
         tk::tip("None captures every env_cubemap marker into the map. A chosen Season 3 samples file and its "
-                "cubemaps.hdr.vtf replace the capture; cancel a picker to clear");
+                "cubemaps.hdr.vtf replace the capture. Right click to go back to None");
     }
     tk::toggle("Pack used assets", set.isolate_assets,
                "Put the models and materials the map uses into its own package");
@@ -582,17 +591,11 @@ void test_tab(State &s)
         kit::prop_label(label);
         const auto shown = used.empty() ? std::string("Choose") : path_text(used, false);
         if (kit::secondary_button((shown + id).c_str(), kit::Icon::Folder, {-FLT_MIN, 0}))
-        {
-            try
-            {
+            run_picker([&] {
                 auto picked = map_choose_paths(true, false, title);
                 if (!picked.empty())
                     chosen = picked.front();
-            }
-            catch (const std::exception &)
-            {
-            }
-        }
+            });
         tk::tip(used.empty() ? help : (path_text(used, false) + "\n" + help).c_str());
     };
     folder_row("Game", "##gameroot", live.game_root, map_live_game_folder(live), L"Choose the game folder",
@@ -655,17 +658,11 @@ void build_tab(State &s)
     const auto shown = folder.empty() ? std::string("Choose folder")
                                       : path_text(folder.filename().empty() ? folder : folder.filename(), false);
     if (kit::secondary_button((shown + "##output").c_str(), kit::Icon::Folder, {-FLT_MIN, 0}))
-    {
-        try
-        {
+        run_picker([&] {
             auto picked = map_choose_paths(true, false, L"Choose where the map is saved");
             if (!picked.empty())
                 set.output = picked.front();
-        }
-        catch (const std::exception &)
-        {
-        }
-    }
+        });
     RSR_TUT_TARGET("rebuild.build.output");
     tk::tip(folder.empty() ? "Choose where the map is saved" : path_text(folder, false).c_str());
     kit::prop_label("Target");
@@ -706,10 +703,10 @@ void build_tab(State &s)
     {
         ImGui::BeginDisabled(status.busy);
         const auto limit = std::min(map::map_worker_hard_limit, map::map_available_cpus());
-        tk::count("Workers", "##workers", set.workers, .1f, 0, limit, "CPU threads; 0 picks automatically");
+        tk::count("CPU threads", "##workers", set.workers, .1f, 0, limit, "0 lets RUT pick for this computer");
         std::uint32_t scratch = std::uint32_t(set.scratch_mib);
         if (tk::count("Memory", "##scratch", scratch, 1, std::uint32_t(map::map_parallel_min_memory >> 20),
-                      std::uint32_t(map::map_parallel_max_memory >> 20), "Working memory per stage in MiB"))
+                      std::uint32_t(map::map_parallel_max_memory >> 20), "Most memory each build step may use, in MiB"))
             set.scratch_mib = int(scratch);
         bake_extras(set);
         if (map_build_preview_available())
@@ -725,6 +722,8 @@ void build_panel(State &s)
     static const char *const tabs[] = {"Build", "Test"};
     kit::segmented("buildpane", &pane_tab, tabs, 2);
     ImGui::Spacing();
+    if (!picker_problem.empty())
+        result_line(false, picker_problem);
     if (pane_tab == 1)
         test_tab(s);
     else

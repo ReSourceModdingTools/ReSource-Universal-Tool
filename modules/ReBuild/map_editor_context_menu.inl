@@ -188,57 +188,6 @@ float context_tile_width(std::initializer_list<const char *> labels)
         width = std::max(width, ImGui::CalcTextSize(label).x);
     return width + ui::met().space_s * 2;
 }
-// ---------------------------------------------------------------- shapes
-// Line drawing of a shape in a 24 unit box: strokes of x, y pairs.
-struct ContextShape
-{
-    const char *label;
-    std::vector<std::vector<ImVec2>> strokes;
-    void (*place)(State &);
-};
-const std::vector<ContextShape> &context_shapes()
-{
-    using K = BrushPrimitiveKind;
-    static const std::vector<ContextShape> shapes = [] {
-        // Part of an ellipse, in degrees; y grows downwards.
-        const auto arc = [](float x, float y, float rx, float ry, float from, float to) {
-            std::vector<ImVec2> points;
-            for (int i = 0; i <= 16; ++i)
-            {
-                const float a = (from + (to - from) * float(i) / 16.f) * 3.14159265f / 180.f;
-                points.push_back({x + std::cos(a) * rx, y + std::sin(a) * ry});
-            }
-            return points;
-        };
-        // Two concentric arcs joined at their ends.
-        const auto band = [&](float x, float y, float rx, float ry, float inner, float from, float to) {
-            auto outline = arc(x, y, rx, ry, from, to);
-            const auto inside = arc(x, y, rx * inner, ry * inner, to, from);
-            outline.insert(outline.end(), inside.begin(), inside.end());
-            outline.push_back(outline.front());
-            return outline;
-        };
-        return std::vector<ContextShape>{
-            {"Box",
-             {{{12, 3}, {20, 7.5f}, {20, 16.5f}, {12, 21}, {4, 16.5f}, {4, 7.5f}, {12, 3}},
-              {{4, 7.5f}, {12, 12}, {20, 7.5f}},
-              {{12, 12}, {12, 21}}},
-             [](State &s) { place_box(s); }},
-            {"Wedge", {{{3, 19}, {21, 19}, {21, 6}, {3, 19}}}, [](State &s) { studio_geometry(s, false); }},
-            {"Cylinder",
-             {arc(12, 6, 7, 3, 0, 360), arc(12, 18, 7, 3, 0, 180), {{5, 6}, {5, 18}}, {{19, 6}, {19, 18}}},
-             [](State &s) { place_shape(s, K::Cylinder); }},
-            {"Stairs",
-             {{{3, 20}, {3, 16}, {9, 16}, {9, 11}, {15, 11}, {15, 6}, {21, 6}, {21, 20}, {3, 20}}},
-             [](State &s) { studio_geometry(s, true); }},
-            {"Arch", {band(12, 18, 9, 12, .6f, 180, 360)}, [](State &s) { place_shape(s, K::Arch); }},
-            {"Cone",
-             {arc(12, 18, 8, 3, 0, 180), {{4, 18}, {12, 3}, {20, 18}}},
-             [](State &s) { place_shape(s, K::Cone); }},
-            {"Curved wall", {band(5, 20, 16, 16, .7f, 270, 360)}, [](State &s) { place_shape(s, K::CurvedWall); }}};
-    }();
-    return shapes;
-}
 // ---------------------------------------------------------------- menus
 bool holds_brushes(State &s, ObjectId id)
 {
@@ -432,27 +381,21 @@ void context_empty(State &s)
     // What gets armed follows the pointer: it returns to where the menu was asked for.
     const auto here = [] { ImGui::TeleportMousePos(context_menu_state().at); };
     context_header("Add here");
-    const auto &shapes = context_shapes();
+    const std::size_t shapes = place_ui::menu_shape_count(s);
     float width = 0;
-    for (const auto &shape : shapes)
-        width = std::max(width, context_tile_width({shape.label}));
+    for (std::size_t i = 0; i < shapes; ++i)
+        width = std::max(width, context_tile_width({place_ui::menu_shape_label(s, i)}));
     constexpr std::size_t columns = 4;
-    for (std::size_t i = 0; i < shapes.size(); ++i)
+    for (std::size_t i = 0; i < shapes; ++i)
     {
         if (i % columns)
             ImGui::SameLine(0, ui::met().space_xs);
-        const auto &shape = shapes[i];
-        if (context_tile(shape.label, width, true, [&](ImDrawList *d, ImVec2 at, float size, ImU32 ink) {
-                const float k = size / 24.f;
-                for (const auto &stroke : shape.strokes)
-                {
-                    for (const auto &p : stroke)
-                        d->PathLineTo({at.x + (p.x - 12) * k, at.y + (p.y - 12) * k});
-                    d->PathStroke(ink, 0, std::max(1.25f, size / 13.5f));
-                }
+        if (context_tile(place_ui::menu_shape_label(s, i), width, true, [&](ImDrawList *, ImVec2 at, float size, ImU32) {
+                const float half = size * .5f;
+                place_ui::menu_shape_picture(s, i, {at.x - half, at.y - half}, {at.x + half, at.y + half});
             }))
         {
-            shape.place(s);
+            place_ui::menu_shape_pick(s, i);
             here();
         }
     }

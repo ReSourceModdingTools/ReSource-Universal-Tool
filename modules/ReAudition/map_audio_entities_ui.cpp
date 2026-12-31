@@ -415,7 +415,8 @@ std::vector<std::pair<ObjectId, std::string>> silent_audio_event_warnings(const 
                                      " plays only silence and may mute other game sound; choose an audible event");
     return out;
 }
-MapAudioAction draw_map_audio_panel(Editor &editor, MapAudioPanelState &s, Vec3 camera, bool can_edit)
+MapAudioAction draw_map_audio_panel(Editor &editor, MapAudioPanelState &s, Vec3 camera, bool can_edit,
+                                    const std::function<std::string(std::string_view)> &kinds)
 {
     namespace kit = rsr::ui;
     ImGui::PushID("map-audio-authoring");
@@ -477,44 +478,25 @@ MapAudioAction draw_map_audio_panel(Editor &editor, MapAudioPanelState &s, Vec3 
     // hologram (the host takes the armed draft); volume classes are drawn as a box in the viewport. Picking the
     // type of the entity being edited places another one with its settings.
     ImGui::BeginDisabled(!can_edit);
-    // As many columns as show every type's whole name.
-    float widest = 1;
-    for (const auto &item : audio_entity_catalog())
-        widest = std::max(widest, ImGui::CalcTextSize(item.label.data(), item.label.data() + item.label.size()).x +
-                                      (ImGui::GetStyle().FramePadding.x + ImGui::GetStyle().CellPadding.x) * 2);
-    const int columns = std::max(1, int(ImGui::GetContentRegionAvail().x / widest));
-    if (ImGui::BeginTable("audio-types", columns, ImGuiTableFlags_SizingStretchSame))
+    if (const auto picked = kinds(s.draft.classname); !picked.empty())
     {
-        for (const auto &item : audio_entity_catalog())
+        if (s.draft.classname != picked)
         {
-            ImGui::TableNextColumn();
-            const bool active = s.draft.classname == item.classname;
-            if (active)
-                ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-            if (ImGui::Button(item.label.data(), {-FLT_MIN, 0}))
-            {
-                if (!active)
-                {
-                    s.draft = default_audio_entity(item.classname, camera);
-                    s.profile = nullptr;
-                    s.dirty = false;
-                }
-                value(s.draft, "targetname") = "audio_" + std::to_string(editor.document().next_id);
-                arm();
-            }
-            if (active)
-                ImGui::PopStyleColor();
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-                ImGui::SetTooltip("%s", item.description.data());
+            s.draft = default_audio_entity(picked, camera);
+            s.profile = nullptr;
+            s.dirty = false;
         }
-        ImGui::EndTable();
+        value(s.draft, "targetname") = "audio_" + std::to_string(editor.document().next_id);
+        arm();
     }
     ImGui::EndDisabled();
     spec = find_audio_entity(s.draft.classname);
+    ImGui::PushTextWrapPos(0);
     ImGui::TextDisabled("%s", s.inspected            ? "Editing the selected entity. Drag its handles in the viewport."
                               : s.placing            ? "Drag a box in the viewport. Esc cancels."
                               : spec && spec->volume ? "Pick a type or a sound, then drag a box in the viewport."
                                                      : "Pick a type or a sound, then click in the viewport.");
+    ImGui::PopTextWrapPos();
     if (spec && !spec->note.empty())
     {
         kit::hint_box(std::string(spec->note).c_str(), kit::Tone::Warn, kit::Icon::Info);

@@ -286,7 +286,7 @@ bool collect_water_volumes(const Document &source, WaterDocumentInput &output, s
                 auto bounds = box_bounds(entity.brushes.front());
                 for (auto &prior : staged.volumes)
                     require(!overlaps(prior.bounds, bounds),
-                            "Water volumes overlap with positive volume; split or merge their authoring boxes");
+                            "2 water volumes overlap. Move or shrink 1 of them");
                 staged.volumes.push_back({entity.id, bounds, std::move(material)});
                 continue;
             }
@@ -374,7 +374,7 @@ bool make_water_volume(Document &document, CompileBounds bounds, std::string mat
         bounds = native_bounds(bounds);
         bounds_valid(bounds);
         material = world_material_name(material);
-        require(clean_material(material), "Water requires an explicit clean relative material surface path");
+        require(clean_material(material), "Choose a water material first");
         // Existing water: every well-formed water box. A malformed one elsewhere in the map does not block new water;
         // the build reports it with its fix. The editor validates the whole result when it applies the document.
         std::vector<WaterVolumeInput> existing;
@@ -395,7 +395,7 @@ bool make_water_volume(Document &document, CompileBounds bounds, std::string mat
         for (const auto &piece : pieces)
         {
             require(staged.next_id && staged.next_id <= max_object_id - 1,
-                    "Not enough object IDs remain for water entity and brush");
+                    "The map has no free object numbers left");
             Entity water;
             water.id = staged.next_id++;
             water.set_property("classname", "resource_water_volume");
@@ -422,7 +422,7 @@ bool inspect_water_volume(const Document &document, ObjectId id, WaterVolumeInsp
     try
     {
         error.clear();
-        require(id > 0 && id <= max_object_id, "Select an existing water entity or its brush");
+        require(id > 0 && id <= max_object_id, "Select a water volume first");
         edit_budget(document);
         WaterDocumentInput water;
         if (!collect_water_volumes(document, water, error))
@@ -436,7 +436,7 @@ bool inspect_water_volume(const Document &document, ObjectId id, WaterVolumeInsp
                 found = &e;
             }
         require(found && found->property("classname") == "resource_water_volume",
-                "Selected object is not a water volume");
+                "The selected object is not a water volume");
         const auto v = std::find_if(water.volumes.begin(), water.volumes.end(),
                                     [&](const auto &x) { return x.object == found->id; });
         require(v != water.volumes.end() && found->brushes.size() == 1, "Selected water volume has no admitted box");
@@ -461,11 +461,11 @@ bool edit_water_volume(Editor &editor, ObjectId id, CompileBounds bounds, std::s
     try
     {
         error.clear();
-        require(revision == editor.revision(), "Water edit is stale; load the selected volume again");
+        require(revision == editor.revision(), "The map changed since this water volume was loaded. Select it again");
         bounds = native_bounds(bounds);
         bounds_valid(bounds);
         material = world_material_name(material);
-        require(clean_material(material), "Water requires an explicit clean relative material surface path");
+        require(clean_material(material), "Choose a water material first");
         WaterVolumeInspection inspected;
         if (!inspect_water_volume(editor.document(), id, inspected, error))
             return false;

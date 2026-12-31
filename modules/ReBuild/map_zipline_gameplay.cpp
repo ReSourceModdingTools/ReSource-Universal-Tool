@@ -200,12 +200,12 @@ bool place_assembled(Editor &editor, const GameplayPreset &p, Vec3 at, double ya
     }
     if (!seed)
     {
-        error = "The assembly has no seed part.";
+        error = "This preset is empty.";
         return false;
     }
     if (next.next_id > max_object_id - p.parts.size())
     {
-        error = "Object IDs exhausted.";
+        error = "The map has no free object numbers left.";
         return false;
     }
     for (const auto &[key, value] : p.properties)
@@ -328,7 +328,7 @@ bool place_zipline_gameplay(Editor &editor, const ZiplineGameplayState &d, std::
     const auto profiles = zipline_gameplay_presets();
     auto it = std::find_if(profiles.begin(), profiles.end(), [&](const auto &p) { return p.kind == d.kind; });
     if (it == profiles.end())
-        return fail("No static placement profile.");
+        return fail("This preset cannot be placed.");
     const auto &p = *it;
     const bool vault = d.kind == Kind::VaultSet;
     const bool doubleDoor = d.kind == Kind::DoubleDoor || vault;
@@ -338,13 +338,13 @@ bool place_zipline_gameplay(Editor &editor, const ZiplineGameplayState &d, std::
     if (!bsp::validate_trigger_staging(doc, error))
         return false;
     if (!doc.next_id || doc.next_id > max_object_id - (count - 1))
-        return fail("Object IDs exhausted.");
+        return fail("The map has no free object numbers left.");
     if (!bounded(d.origin) || !bounded(d.angles))
-        return fail("Use finite coordinates and angles.");
+        return fail("This place is outside the map.");
     if (d.kind == Kind::HoverTank)
     {
         if (d.angles.x != 0 || d.angles.z != 0)
-            return fail("A hover tank supports yaw only.");
+            return fail("A hover tank can only be turned left and right.");
         return place_assembled(editor, p, d.origin, d.angles.y, error);
     }
     Entity a, b, panel;
@@ -357,7 +357,7 @@ bool place_zipline_gameplay(Editor &editor, const ZiplineGameplayState &d, std::
         // The points are on the ground; the rope hangs between points raised by the preset, above its own sag.
         const Vec3 raise{0, 0, p.lift};
         if (!bounded(d.end) || !bounded(d.origin + raise) || !bounded(d.end + raise))
-            return fail("Use finite coordinates and angles.");
+            return fail("This place is outside the map.");
         if (length(d.end - d.origin) < 1)
             return fail("Separate the rope points by at least 1 unit.");
         std::unordered_set<std::string> names;
@@ -398,11 +398,11 @@ bool place_zipline_gameplay(Editor &editor, const ZiplineGameplayState &d, std::
             model = p.model;
         std::replace(model.begin(), model.end(), '\\', '/');
         if ((leaf || d.kind == Kind::VaultPanel) && model != p.model && !d.custom_vault_model)
-            return fail("Unverified vault model. Use the SDK preset or explicitly allow a custom model.");
+            return fail("This model is not a tested vault model. Use the type's own model or turn on Allow any model.");
         if (!model.starts_with("mdl/") || !model.ends_with(".rmdl") || model.find("..") != model.npos ||
             model.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./- ") !=
                 model.npos)
-            return fail("Enter a relative mdl/ path ending in .rmdl.");
+            return fail("The model must start with mdl/ and end in .rmdl.");
         a.set_property("model", model);
         a.set_property("angles", point(d.angles));
         if (*p.script)
@@ -414,7 +414,7 @@ bool place_zipline_gameplay(Editor &editor, const ZiplineGameplayState &d, std::
         if (doubleDoor)
         {
             if (d.angles.x != 0 || d.angles.z != 0)
-                return fail("Linked doors support yaw only.");
+                return fail("Linked doors can only be turned left and right.");
             const double yaw = d.angles.y * std::acos(-1.0) / 180.0;
             const Vec3 offset{p.pivot_offset * std::cos(yaw), p.pivot_offset * std::sin(yaw), 0};
             if (!bounded(d.origin - offset) || !bounded(d.origin + offset))
@@ -457,7 +457,7 @@ bool place_zipline_gameplay(Editor &editor, const ZiplineGameplayState &d, std::
                 const auto *right_door = preset_of(Kind::VaultRight);
                 const auto *vault_panel = preset_of(Kind::VaultPanel);
                 if (!right_door || !vault_panel)
-                    return fail("The gameplay preset profile has no vault door or panel.");
+                    return fail("The vault door or panel preset is missing. Repair the RUT installation.");
                 const auto &o = p.panel_offset;
                 const Vec3 at = d.origin + Vec3{o.x * std::cos(yaw) - o.y * std::sin(yaw),
                                                 o.x * std::sin(yaw) + o.y * std::cos(yaw), o.z};

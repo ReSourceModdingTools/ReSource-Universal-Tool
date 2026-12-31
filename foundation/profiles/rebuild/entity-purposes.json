@@ -1,0 +1,431 @@
+{
+  "schema": "resource-entity-purposes-v1",
+  "meaning": "How every list of entity classes in ReBuild is grouped: by what the things do, in this order. Each class is in 1 group and has the ui::Icon that pictures it when it has no model of its own; no 2 classes of a group share one, and no in front of it crosses it out. picture volume draws the icon inside a box, for classes that fill an area. What a tile says about its class is the first line of entity-descriptions.json. A class the installed game has and this file does not is listed last, under rest.",
+  "rest": "Everything else",
+  "groups": [
+    {
+      "title": "Doors, panels and stations players use",
+      "classes": {
+        "prop_door": "Door",
+        "prop_control_panel": "Sliders",
+        "prop_exfil_panel": "Exit",
+        "prop_refuel_pump": "Water",
+        "prop_weapon_rack": "Gun",
+        "prop_shield": "Shield"
+      }
+    },
+    {
+      "title": "Loot and things to pick up",
+      "classes": {
+        "prop_survival": "Gun",
+        "prop_death_box": "ReDeploy",
+        "item_healthcore": "Plus",
+        "item_powerup": "Bolt",
+        "item_titan_battery": "Jobs",
+        "item_flag": "Flag",
+        "item_bomb": "Target",
+        "item_blackbox": "Log",
+        "weaponx": "ReArmory"
+      }
+    },
+    {
+      "title": "Models that scripts move or animate",
+      "classes": {
+        "prop_dynamic": "Play",
+        "prop_script": "Code",
+        "prop_dynamic_override": "Unlock",
+        "prop_dynamic_lightweight": "Wind",
+        "prop_static": "Lock",
+        "prop_droppod": "Download",
+        "dynamic_prop": "Refresh",
+        "base_animating": "Person",
+        "script_marvin_job": "Wrench"
+      }
+    },
+    {
+      "title": "Lifts, trains and moving platforms",
+      "classes": {
+        "script_mover": "Push",
+        "func_movelinear": "Exit",
+        "script_mover_train_node": "Link",
+        "func_brush": "Cube",
+        "func_brush_lightweight": "Layers",
+        "light_probe_volume": "Sun"
+      }
+    },
+    {
+      "title": "Things that fall, roll or get pushed",
+      "classes": {
+        "prop_physics": "Cube",
+        "prop_physics_override": "Unlock",
+        "simple_physics_prop": "Sphere",
+        "func_physbox": "Gravity",
+        "func_pushable": "Push",
+        "simple_physics_brush": "Brush",
+        "point_enable_motion_fixup": "Wrench"
+      }
+    },
+    {
+      "title": "Things that break",
+      "classes": {
+        "func_breakable": "Trash",
+        "func_breakable_surf": "Grid",
+        "window_pane": "Image",
+        "game_gib_manager": "More"
+      }
+    },
+    {
+      "title": "Cables and ropes",
+      "classes": {
+        "zipline": "Hook",
+        "zipline_end": "Pin",
+        "move_rope": "Rope",
+        "keyframe_rope": "Link"
+      }
+    },
+    {
+      "title": "Routes to follow",
+      "classes": {
+        "path_track": "Rope",
+        "path_corner": "Link",
+        "path_patrol_point": "Sequence",
+        "path_search_point": "Search",
+        "path_corner_crash": "Bolt",
+        "patrol_path": "Refresh",
+        "search_path": "Eye"
+      }
+    },
+    {
+      "title": "Areas that react to players and objects",
+      "picture": "volume",
+      "classes": {
+        "trigger_multiple": "Refresh",
+        "trigger_once": "Check",
+        "trigger_look": "Eye",
+        "trigger_proximity": "Target",
+        "trigger_brush": "Brush",
+        "trigger_cylinder": "Cylinder",
+        "trigger_cylinder_heavy": "Sphere",
+        "trigger": "Play",
+        "trigger_flag_set": "Flag",
+        "trigger_flag_clear": "Close",
+        "trigger_door": "Door",
+        "trigger_startpoint": "Home",
+        "trigger_spawn": "Pin",
+        "trace_volume": "Search",
+        "logic_proximity": "Locate"
+      }
+    },
+    {
+      "title": "Areas that hurt, move or limit players",
+      "picture": "volume",
+      "classes": {
+        "trigger_hurt": "Bolt",
+        "trigger_out_of_bounds": "Exit",
+        "trigger_push": "Push",
+        "trigger_teleport": "Teleport",
+        "trigger_gravity": "Gravity",
+        "trigger_point_gravity": "Magnet",
+        "trigger_slip": "Snow",
+        "trigger_wind": "Wind",
+        "trigger_impact": "Target",
+        "trigger_auto_crouch": "Crouch",
+        "trigger_playermovement": "Person",
+        "trigger_no_grapple": "no Hook",
+        "trigger_no_zipline": "no Rope",
+        "trigger_weaponless": "no Gun",
+        "trigger_remove": "Trash",
+        "entity_blocker": "Lock"
+      }
+    },
+    {
+      "title": "Areas with a name or a game rule",
+      "picture": "volume",
+      "classes": {
+        "trigger_location": "Info",
+        "trigger_location_sp": "Pin",
+        "trigger_indoor_area": "Home",
+        "trigger_capture_point": "Flag",
+        "trigger_hardpoint": "Shield",
+        "trigger_mp_spawn_zone": "Person",
+        "trigger_player_flashlight_zone": "Torch",
+        "trigger_player_flashlight_on": "Sun",
+        "trigger_player_flashlight_off": "EyeOff"
+      }
+    },
+    {
+      "title": "Forces and explosions",
+      "classes": {
+        "env_explosion": "Bolt",
+        "env_physexplosion": "Magnet",
+        "env_physimpact": "Target",
+        "point_push": "Push",
+        "env_wind": "Wind",
+        "env_shake": "Wave"
+      }
+    },
+    {
+      "title": "Player spawn points",
+      "classes": {
+        "info_spawnpoint_human": "Person",
+        "info_spawnpoint_human_start": "Play",
+        "info_player_start": "Home",
+        "info_spawnpoint_droppod": "Download",
+        "info_spawnpoint_droppod_start": "Clock",
+        "info_spawnpoint_dropship": "Upload",
+        "info_spawnpoint_dropship_start": "Exit",
+        "info_spawnpoint_titan": "Shield",
+        "info_spawnpoint_titan_start": "ReArmory",
+        "info_replacement_titan_spawn": "Bell",
+        "info_spawnpoint_flag": "Flag",
+        "info_player_deathmatch": "Gun",
+        "info_player_teamspawn": "Layers",
+        "info_intermission": "Camera",
+        "player_loadsaved": "Folder"
+      }
+    },
+    {
+      "title": "NPC spawn points",
+      "classes": {
+        "spawner": "Refresh",
+        "info_spawnpoint_marvin": "Wrench",
+        "info_spawnpoint_marvin_barrel": "Cylinder",
+        "info_spawnpoint_prowler": "Eye",
+        "info_spawnpoint_spectre": "Person",
+        "info_spawnpoint_turret": "Gun",
+        "info_spawnpoint_mega_turret": "Target",
+        "info_spawnpoint_control_panel": "Sliders",
+        "info_vehicle_groundspawn": "Maximize",
+        "point_template": "Copy",
+        "point_template_droppod": "Download"
+      }
+    },
+    {
+      "title": "Soldiers and people",
+      "classes": {
+        "npc_soldier": "Gun",
+        "npc_dummie": "Target",
+        "npc_pilot": "Person",
+        "npc_pilot_elite": "Shield",
+        "npc_sarah": "Bell",
+        "npc_bish": "Wrench",
+        "npc_saito": "Flag",
+        "npc_operator": "Sliders",
+        "npc_support": "Plus"
+      }
+    },
+    {
+      "title": "Creatures",
+      "classes": {
+        "npc_prowler": "Eye",
+        "npc_spider": "Graph",
+        "npc_flyer": "Wind",
+        "npc_goliath": "Maximize"
+      }
+    },
+    {
+      "title": "Robots and Titans",
+      "classes": {
+        "npc_marvin": "Wrench",
+        "npc_spectre": "Person",
+        "npc_stalker": "Eye",
+        "npc_super_spectre": "Shield",
+        "npc_frag_drone": "Bolt",
+        "npc_titan": "ReArmory"
+      }
+    },
+    {
+      "title": "Drones, ships and turrets",
+      "classes": {
+        "npc_drone": "Eye",
+        "npc_drone_cloak": "EyeOff",
+        "npc_drone_worker": "Wrench",
+        "npc_dropship": "Download",
+        "npc_gunship": "Gun",
+        "npc_gunship_scripted": "Code",
+        "npc_turret_sentry": "Target",
+        "npc_turret_mega": "Shield",
+        "turret": "Locate"
+      }
+    },
+    {
+      "title": "Where NPCs stand, hide and shoot from",
+      "classes": {
+        "info_guard_post": "Flag",
+        "assault_assaultpoint": "Gun",
+        "info_node_cover_stand": "Person",
+        "info_node_cover_crouch": "Crouch",
+        "info_node_cover_left": "ChevronLeft",
+        "info_node_cover_right": "ChevronRight",
+        "info_node_cover_vantage": "Eye",
+        "info_node_sniper": "Target",
+        "info_node_safe_hint": "Lock",
+        "npc_bullseye": "Magnet",
+        "npc_anchor": "Pin"
+      }
+    },
+    {
+      "title": "How NPCs move and behave",
+      "classes": {
+        "info_node": "Graph",
+        "info_node_air": "Wind",
+        "info_node_climb": "ChevronUp",
+        "info_node_hint": "Info",
+        "info_node_air_hint": "Upload",
+        "ai_hint": "Bell",
+        "info_hint": "Edit",
+        "ai_skit_node": "Play",
+        "traverse": "Exit",
+        "info_node_link": "Link",
+        "info_node_link_controller": "Sliders",
+        "info_radial_link_controller": "Target",
+        "func_window_hint": "Image",
+        "ai_changetarget": "Refresh"
+      }
+    },
+    {
+      "title": "Lights and sun",
+      "classes": {
+        "light": "Sun",
+        "light_spot": "Torch",
+        "light_dynamic": "Bolt",
+        "light_environment": "Sphere",
+        "point_spotlight": "Camera",
+        "spotlight_end": "Target",
+        "env_sun": "Info",
+        "env_cascade_light": "Layers"
+      }
+    },
+    {
+      "title": "Reflections, fog, sky and colors",
+      "classes": {
+        "env_cubemap": "Sphere",
+        "envmap_volume": "Cube",
+        "info_lightprobe": "Locate",
+        "env_fog_controller": "Wind",
+        "color_correction": "Eyedropper",
+        "postprocess_controller": "Sliders",
+        "sky_camera": "Camera",
+        "skybox_swapper": "Refresh",
+        "water_lod_control": "Water"
+      }
+    },
+    {
+      "title": "Effects, beams and sprites",
+      "classes": {
+        "info_particle_system": "ReIgnite",
+        "info_particle_system_clientside": "Person",
+        "env_sprite": "Sun",
+        "env_sprite_oriented": "Image",
+        "env_beam": "Link",
+        "beam": "Sequence",
+        "env_laser": "Target",
+        "env_entity_dissolver": "Trash",
+        "infodecal": "Texture"
+      }
+    },
+    {
+      "title": "Sound",
+      "classes": {
+        "ambient_generic": "Bell",
+        "trigger_soundscape": "Cube",
+        "env_soundscape": "Wave",
+        "env_soundscape_proxy": "Link",
+        "env_soundscape_triggerable": "Play"
+      }
+    },
+    {
+      "title": "Screens, messages and markers players see",
+      "classes": {
+        "vgui_screen": "Image",
+        "vgui_screen_team": "Flag",
+        "vgui_movie_display": "Play",
+        "game_text": "Edit",
+        "point_message": "Info",
+        "player_waypoint": "Pin",
+        "player_tasklist": "List",
+        "script_ref_minimap": "Locate"
+      }
+    },
+    {
+      "title": "Cameras and player control",
+      "classes": {
+        "point_viewcontrol": "Eye",
+        "point_camera": "Camera",
+        "info_camera_link": "Link",
+        "point_viewproxy": "Person",
+        "game_ui": "Sliders",
+        "player_speedmod": "Wind",
+        "point_playermoveconstraint": "Lock",
+        "game_player_equip": "Gun",
+        "game_player_team": "Flag"
+      }
+    },
+    {
+      "title": "Points and commands for scripts",
+      "classes": {
+        "script_ref": "Pin",
+        "info_target": "Target",
+        "script_startpoint": "Play",
+        "info_teleport_destination": "Teleport",
+        "info_placement_helper": "Magnet",
+        "info_landmark": "Flag",
+        "info_null": "Close",
+        "stream_hint_point": "Texture",
+        "entity_link_page": "Link",
+        "game_operator": "Gear",
+        "point_servercommand": "Code",
+        "point_clientcommand": "Person",
+        "point_broadcastclientcommand": "Bell",
+        "func_wallrun_curve": "Rope"
+      }
+    },
+    {
+      "title": "Objectives and drop areas",
+      "classes": {
+        "info_hardpoint": "Shield",
+        "info_hardpoint_frontier": "Flag",
+        "info_frontline": "Layers",
+        "env_dropzone": "Download",
+        "point_droppoint": "Pin"
+      }
+    },
+    {
+      "title": "Made by the game itself, rarely placed by hand",
+      "classes": {
+        "worldspawn": "ReBuild",
+        "ai_network": "Graph",
+        "aitesthull": "Cube",
+        "base_entity": "Sphere",
+        "base_npc": "Person",
+        "soundent": "Bell",
+        "important_on_ent_sound": "Wave",
+        "gamerules": "List",
+        "team_manager": "Flag",
+        "player_manager": "Sliders",
+        "script_net_data_global": "Upload",
+        "world_items": "Grid",
+        "global_non_rewinding": "Clock",
+        "player": "Home",
+        "player_decoy": "Copy",
+        "player_vehicle": "Exit",
+        "titan_soul": "Shield",
+        "status_effect_plugin": "Plus",
+        "first_person_proxy": "Eye",
+        "predicted_first_person_proxy": "EyeOff",
+        "viewmodel": "Gun",
+        "crossbow_bolt": "Push",
+        "grenade": "Target",
+        "rpg_missile": "Bolt",
+        "grapple_hook": "Hook",
+        "vortex_sphere": "Refresh",
+        "gib": "Trash",
+        "physics_prop": "Gravity",
+        "physics_entity_solver": "Magnet",
+        "physics_npc_solver": "Lock",
+        "phys_bone_follower": "Link",
+        "te_tester": "Search"
+      }
+    }
+  ]
+}

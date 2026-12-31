@@ -34,6 +34,11 @@ struct Companion
     bool box{};
     Vec3 low{}, high{};
 };
+// A key that keeps the point in 1 game mode, and the name of that mode.
+struct ModeFlag
+{
+    std::string key, label;
+};
 struct NoteLine
 {
     std::string text, classname, classname_not, flag;
@@ -67,7 +72,7 @@ struct Profile
     std::vector<std::string> classes, class_prefixes, graph_prefixes, excluded, candidate_editorclasses,
         candidate_key_prefixes, candidate_value_keys, candidate_tokens, team_classes, team_keys;
     std::size_t team_digits{};
-    std::vector<std::pair<std::string, std::string>> gamemode_flags;
+    std::vector<ModeFlag> gamemode_flags;
     std::vector<std::pair<std::string, Rows>> scripted;
     std::map<std::string, std::vector<Companion>, std::less<>> companions; // by scripted marker label
     std::string playlist_source, mode_note, notes_fallback;
@@ -144,7 +149,8 @@ inline Profile load_spawn_marker_profile()
         if (team)
             p.team_digits = std::size_t(rb_profile::real(*team, "max_digits", 0));
         if (const auto *g = member(root, "gamemode_flags"))
-            p.gamemode_flags = rows(g);
+            for (const auto &[key, label] : rows(g))
+                p.gamemode_flags.push_back({key, label});
         if (const auto *m = member(root, "scripted_markers"); m && m->IsArray())
             for (const auto &r : m->GetArray())
             {
@@ -319,10 +325,10 @@ inline std::string team_warning(const Entity &e)
         if (!listed(key, p.team_keys))
             continue;
         if (value.empty() || value.size() > p.team_digits || value.find_first_not_of("0123456789") != std::string::npos)
-            return "Source restoration expects up to " + std::to_string(p.team_digits) +
-                   " team digits. The editor retains the original text.";
+            return "The team is not a number of up to " + std::to_string(p.team_digits) +
+                   " digits. The text stays as it is.";
         if (!first.empty() && first != value)
-            return "Team fields differ. Check the intended team before copying.";
+            return "The team fields name different teams. Give them the same number.";
         first = value;
     }
     return {};
@@ -333,7 +339,7 @@ inline std::string team_warning(const Entity &e)
 inline std::string validate(const Entity &e)
 {
     if (!candidate(e))
-        return "Choose a point marker with no brush or submodel.";
+        return "Choose a point. This one is made of brushes.";
     std::unordered_set<std::string_view> seen;
     auto encodable = [](std::string_view text) {
         return std::none_of(text.begin(), text.end(), [](unsigned char c) { return c < 32 || c == '"' || c == '\\'; });
@@ -341,16 +347,16 @@ inline std::string validate(const Entity &e)
     for (const auto &[key, value] : e.properties)
     {
         if (key.empty())
-            return "Enter a key or remove the empty row.";
+            return "A field has no name. Remove it or name it.";
         if (!encodable(key) || !encodable(value))
-            return "BSP text contains a control character, quote or backslash.";
+            return key + " has a quote, a backslash or a line break. Remove it.";
         if (!seen.insert(key).second && !entity_output::event_key(key))
-            return "Duplicate key " + key;
+            return key + " is there twice. Remove 1 of them.";
         if ((key == "origin" || key == "angles") && !vector_ok(value, key == "origin"))
-            return "Invalid " + key + ". Use 3 finite numbers.";
+            return key + " needs 3 numbers, such as 0 90 0.";
     }
     if (!seen.contains("origin"))
-        return "Point placement requires origin.";
+        return "The point has no position.";
     return {};
 }
 
@@ -376,12 +382,12 @@ inline std::string check_links(const Document &doc, const Entity &point, bool re
             if (key != "link_guid" || value.empty())
                 continue;
             if (value == guid)
-                return "Another entity uses link_guid " + guid;
+                return "Another entity has the same link_guid " + guid + ".";
             targets.erase(value);
         }
     }
     if (!targets.empty())
-        return "No local link_guid for " + std::string(*targets.begin());
+        return "It links to " + std::string(*targets.begin()) + ", which is not in this map.";
     return {};
 }
 
@@ -393,7 +399,7 @@ inline bool commit(Editor &editor, Draft &draft, bool replace)
     const auto &doc = editor.document();
     if (draft.revision != editor.revision())
     {
-        draft.message = "Map changed. Reload the point or create a fresh draft.";
+        draft.message = "The map changed meanwhile. Select the point again.";
         return false;
     }
     const auto warning = check_links(doc, draft.point, replace);
@@ -402,7 +408,7 @@ inline bool commit(Editor &editor, Draft &draft, bool replace)
     {
         if (doc.next_id > max_object_id)
         {
-            draft.message = "Object ID range exhausted.";
+            draft.message = "The map has no free object number left.";
             return false;
         }
         point.id = doc.next_id;
@@ -415,12 +421,12 @@ inline bool commit(Editor &editor, Draft &draft, bool replace)
         if (!point.id || it == next.entities.end() || !candidate(*it) ||
             it->property("classname") != point.property("classname"))
         {
-            draft.message = "Source marker no longer matches.";
+            draft.message = "The point is no longer in the map. Select it again.";
             return false;
         }
         if (*it == point)
         {
-            draft.message = "No changes.";
+            draft.message = "Nothing to change.";
             return false;
         }
         *it = point;
@@ -435,7 +441,7 @@ inline bool commit(Editor &editor, Draft &draft, bool replace)
     editor.select(point.id);
     draft.point = std::move(point);
     draft.revision = editor.revision();
-    draft.message = "Saved marker " + std::to_string(draft.point.id);
+    draft.message = "Changed. Undo takes it back";
     if (!warning.empty())
         draft.message += ". " + warning;
     return true;

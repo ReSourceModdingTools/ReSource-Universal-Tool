@@ -9,6 +9,8 @@ enum class BrushPrimitiveKind
     Cylinder,
     Cone
 };
+// In the order of BrushPrimitiveKind.
+constexpr const char *brush_primitive_names[] = {"Curved wall", "Arch", "Cylinder", "Cone"};
 enum class BrushPrimitiveAxis
 {
     X,

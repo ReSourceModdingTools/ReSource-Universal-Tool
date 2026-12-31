@@ -154,7 +154,7 @@ void draw_map_editor(ID3D11Device *device)
 {
     if (!device)
     {
-        ImGui::TextUnformatted("Map editor requires the shared D3D11 device.");
+        ImGui::TextUnformatted("The 3D view needs a graphics card with Direct3D 11.");
         return;
     }
     struct ScopedStyle
@@ -335,7 +335,7 @@ bool map_editor_apply_document(map::Document document, std::string &error)
     state->drag = {};
     state->drag_axis = -1;
     state->rebuild = true;
-    state->status = "Terrain scene updated. Undo restores the previous document.";
+    state->status = "Terrain scene updated. Undo brings the previous map back.";
     return true;
 }
 bool map_editor_replace_document(map::Document document, std::string &error)
@@ -355,7 +355,7 @@ bool map_editor_replace_document(map::Document document, std::string &error)
     state->apex_s3_import = false;
     state->unsaved_import = true;
     state->rebuild = true;
-    state->status = "Imported scene. Save as .rmap to retain all data.";
+    state->status = "Scene imported. Save it as .rmap to keep everything.";
     return true;
 }
 bool map_editor_load_path(const std::filesystem::path &path, std::string &error)
@@ -375,7 +375,7 @@ bool map_editor_load_path(const std::filesystem::path &path, std::string &error)
         if (state && ImGui::GetCurrentContext())
         {
             state->pending_vpk = vpk.dir_vpk;
-            state->status = "Extracting " + vpk.map + " from VPK...";
+            state->status = "Unpacking " + vpk.map + "...";
             arm_loading_screen(*state, vpk.map, vpk.dir_vpk);
             return true;
         }
@@ -396,7 +396,7 @@ bool map_editor_load_path(const std::filesystem::path &path, std::string &error)
         auto bytes = std::filesystem::file_size(path, ec);
         if (ec || bytes > map_project_max_bytes || bytes > std::uintmax_t(std::numeric_limits<std::streamsize>::max()))
         {
-            error = ec ? "Map input is unavailable" : "Map input exceeds the project size budget";
+            error = ec ? "The map file cannot be read: " + ec.message() : std::string("The map file is larger than ReBuild can open");
             return false;
         }
         // One sized bulk read (not a per-character stream iterator copy): project files reach hundreds of MB.
@@ -404,7 +404,7 @@ bool map_editor_load_path(const std::filesystem::path &path, std::string &error)
         std::string text(std::size_t(bytes), '\0');
         if (!f || !f.read(text.data(), std::streamsize(text.size())))
         {
-            error = "Cannot read map";
+            error = "The map file cannot be read. Another program may be using it";
             return false;
         }
         if (!(_wcsicmp(path.extension().c_str(), L".rmap") == 0 ? map::parse_project(text, document, error)
@@ -461,7 +461,7 @@ bool map_editor_load_path(const std::filesystem::path &path, std::string &error)
     }
     catch (const std::exception &e)
     {
-        s.status = std::string("Map opened; asset loading failed: ") + e.what();
+        s.status = std::string("The map is open, but its models and materials could not be loaded: ") + e.what();
     }
     if (!bsp)
     {
@@ -472,14 +472,14 @@ bool map_editor_load_path(const std::filesystem::path &path, std::string &error)
     else
     {
         s.status =
-            "Recovered " + std::to_string(imported.triangles) + " world triangles into editable meshes" +
+            "Recovered " + std::to_string(imported.triangles) + " world triangles as shapes you can edit" +
             (apex_import
                  ? ", " + std::to_string(imported.entities) +
-                       " entities and static props from the Apex Season 3 map. Native collision and lighting are not "
-                       "recovered; save as .rmap."
+                       " entities and static props of the Apex Season 3 map. A build makes collision and lighting new. "
+                       "Save it as .rmap."
                  : std::string(
-                       ". Static props, collision, lighting and sidecars omitted; save as .rmap. Not a playable "
-                       "conversion."));
+                       " of the map. Static props, collision and lighting are not read from this kind of map. "
+                       "Save it as .rmap."));
     }
     restore_saved_view(s, path);
     return true;
@@ -1445,7 +1445,7 @@ bool map_editor_capture_sample()
     auto &s = *state;
     if (paths.size() != 1)
     {
-        s.status = "Open one map at a time.";
+        s.status = "Drop 1 map at a time.";
         return false;
     }
     std::string error;
@@ -2091,6 +2091,7 @@ void test_map_live_terrain_paint()
 void test_map_editor_docked_layout()
 {
     brush_presets::test_templates();
+    place_ui::test_panes();
     map_layout::self_test();
     auto graphics = create_map_hardware_device();
     auto device = graphics.device;

@@ -47,9 +47,9 @@ void refresh_gameplay(const Editor &editor, ZiplineGameplayState &d)
                 if (!panels)
                     label += " (no panel)";
                 if (panels > 1)
-                    label += " (shared by panels)";
+                    label += " (used by more than 1 panel)";
                 if (e.property("classname") != p->classname)
-                    label += " (needs ScriptCalled listener)";
+                    label += " (needs a script to open it)";
             }
             if (p->kind == GameplayKind::VaultDoor || p->kind == GameplayKind::VaultRight ||
                 p->kind == GameplayKind::VaultPanel)
@@ -57,7 +57,7 @@ void refresh_gameplay(const Editor &editor, ZiplineGameplayState &d)
                 auto model = e.property("model");
                 std::replace(model.begin(), model.end(), '\\', '/');
                 if (model != p->model)
-                    label += " (unverified model)";
+                    label += " (own model, not tested)";
             }
             d.rows.emplace_back(e.id, std::move(label));
         }
@@ -154,39 +154,39 @@ ZiplinePanelAction gameplay_panel(Editor &editor, MapZiplinePanelState &state, V
     if (d.kind == Kind::Lift || leaf || d.kind == Kind::VaultPanel || d.kind == Kind::VaultSet)
     {
         ImGui::TextWrapped(
-            "Load this fragment with sh_space_elevator.gnut and call RUT_Gameplay_Init() once before entities load. It "
-            "also reports missing vault skins.");
-        if (ImGui::Button("Copy SDK server script", {-1, 0}))
+            "This needs a server script. Copy it, load it together with sh_space_elevator.gnut and call "
+            "RUT_Gameplay_Init() once before entities load.");
+        if (ImGui::Button("Copy the server script", {-1, 0}))
             ImGui::SetClipboardText(gameplayServer);
     }
     // Placed with the cursor hologram: no typed or camera position. A rope's end is an offset from its start.
     (void)camera;
     bool option = false;
     if (d.kind == Kind::Rope)
-        option |= coordinates("End offset (X / Y / Z)", d.end);
+        option |= coordinates("End, from the start (X, Y, Z)", d.end);
     else if (d.kind == Kind::Lift)
     {
-        ImGui::Checkbox("Show lift volume", &d.guide);
-        option |= coordinates("Angles (pitch / yaw / roll)", d.angles);
+        ImGui::Checkbox("Show the lift area", &d.guide);
+        option |= coordinates("Rotation (pitch, yaw, roll)", d.angles);
     }
     else if (d.kind == Kind::VaultSet || d.kind == Kind::HoverTank)
     {
-        option |= scalar("Yaw", d.angles.y);
+        option |= scalar("Turn (degrees)", d.angles.y);
     }
     else
     {
         if (d.kind == Kind::DoubleDoor)
-            option |= scalar("Yaw", d.angles.y);
+            option |= scalar("Turn (degrees)", d.angles.y);
         else
-            option |= coordinates("Angles (pitch / yaw / roll)", d.angles);
-        if (leaf && ImGui::Checkbox("Use prop_dynamic", &d.dynamic_vault))
+            option |= coordinates("Rotation (pitch, yaw, roll)", d.angles);
+        if (leaf && ImGui::Checkbox("Open by script (prop_dynamic)", &d.dynamic_vault))
         {
             d.status.clear();
             option = true;
         }
         if (leaf && d.dynamic_vault)
-            ImGui::TextWrapped("Requires a ScriptCalled listener to open.");
-        if ((leaf || d.kind == Kind::VaultPanel) && ImGui::Checkbox("Allow unverified model", &d.custom_vault_model))
+            ImGui::TextWrapped("It opens only when a script of the map opens it.");
+        if ((leaf || d.kind == Kind::VaultPanel) && ImGui::Checkbox("Allow any model", &d.custom_vault_model))
             option = true;
         // The type's own model is the default; another model is an optional override.
         if (d.kind != Kind::VaultKey && d.kind != Kind::Music)
@@ -236,7 +236,7 @@ ZiplinePanelAction gameplay_panel(Editor &editor, MapZiplinePanelState &state, V
     if (!d.status.empty())
         ImGui::TextWrapped("%s", d.status.c_str());
     refresh_gameplay(editor, d);
-    if (!d.rows.empty() && ImGui::TreeNode("Gameplay entities"))
+    if (!d.rows.empty() && ImGui::TreeNode("On this map"))
     {
         ZiplinePanelAction result = ZiplinePanelAction::None;
         ImGuiListClipper clip;

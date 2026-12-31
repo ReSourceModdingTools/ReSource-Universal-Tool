@@ -85,11 +85,11 @@ struct MapBakedPreviewPanelState::Impl
                 }
             dirty = true;
             image.Reset();
-            status = "Loaded validated baked atlas data. This does not establish in-game lighting acceptance.";
+            status = "";
         }
         else
-            status = job->cancel.load(std::memory_order_relaxed) ? "Preview load cancelled; previous atlas retained."
-                                                                 : "Preview load refused: " + job->error;
+            status = job->cancel.load(std::memory_order_relaxed) ? "Cancelled. The lightmaps loaded before stay."
+                                                                 : "The lightmaps cannot be shown: " + job->error;
         job.reset();
     }
     void load()
@@ -111,12 +111,12 @@ struct MapBakedPreviewPanelState::Impl
             }
             catch (...)
             {
-                next->error = "Unexpected preview worker failure";
+                next->error = "the file could not be read";
             }
             next->done.store(true, std::memory_order_release);
         });
         job = std::move(next);
-        status = "Reading and validating baked BSP in the background...";
+        status = "Reading the lightmaps...";
     }
     void upload(ID3D11Device *requested)
     {
@@ -148,9 +148,9 @@ struct MapBakedPreviewPanelState::Impl
         D3D11_SUBRESOURCE_DATA data{rgba.data(), UINT(selected.width) * 4, 0};
         ComPtr<ID3D11Texture2D> texture;
         ComPtr<ID3D11ShaderResourceView> staged;
-        check(device->CreateTexture2D(&desc, &data, &texture), "Cannot upload baked atlas preview texture");
+        check(device->CreateTexture2D(&desc, &data, &texture), "The graphics card could not take the lightmap");
         check(device->CreateShaderResourceView(texture.Get(), nullptr, &staged),
-              "Cannot create baked atlas preview view");
+              "The graphics card could not show the lightmap");
         image = std::move(staged);
         dirty = false;
     }
@@ -173,18 +173,26 @@ void draw_map_baked_preview_panel(ID3D11Device *device, MapBakedPreviewPanelStat
     Id id;
     panel_ui::Accent accent(panel_ui::build);
     s.poll();
-    ImGui::SeparatorText("Lightmap atlas");
+    ImGui::SeparatorText("Lightmaps");
+    bool start = false;
     ImGui::BeginDisabled(bool(s.job));
-    ImGui::TextUnformatted("Compiled BSP");
+    ImGui::TextUnformatted("BSP file");
     ImGui::SetNextItemWidth(-1);
     ImGui::InputText("##baked-source", &s.path);
-    if (ImGui::Button("Browse baked BSP...", {-1, 0}))
+    if (ImGui::Button("Choose a BSP...", {-1, 0}))
     {
         const auto path = browse();
         if (!path.empty())
+        {
             s.path = path_text(path);
+            start = true;
+        }
     }
-    const bool start = ImGui::Button("Load baked lighting", {-1, 0});
+    ImGui::BeginDisabled(s.path.empty());
+    start |= ImGui::Button("Load", {-1, 0});
+    ImGui::EndDisabled();
+    if (s.path.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("Choose a BSP first");
     ImGui::EndDisabled();
     if (start)
     {
@@ -199,10 +207,10 @@ void draw_map_baked_preview_panel(ID3D11Device *device, MapBakedPreviewPanelStat
     }
     if (s.job)
     {
-        if (ImGui::Button("Cancel preview load", {-1, 0}))
+        if (ImGui::Button("Cancel", {-1, 0}))
         {
             s.job->cancel.store(true, std::memory_order_relaxed);
-            s.status = "Cancelling preview load...";
+            s.status = "Cancelling...";
         }
     }
     if (!s.status.empty())
@@ -216,9 +224,9 @@ void draw_map_baked_preview_panel(ID3D11Device *device, MapBakedPreviewPanelStat
         for (std::size_t p = 0; p < s.preview.pages.size(); ++p)
         {
             const auto &page = s.preview.pages[p];
-            const auto label = "Page " + std::to_string(p + 1) + " / " + std::to_string(page.width) + "x" +
+            const auto label = "Page " + std::to_string(p + 1) + ", " + std::to_string(page.width) + "x" +
                                std::to_string(page.height) +
-                               (page.baked_surface ? " / baked solid" : " / existing overlay");
+                               (page.baked_surface ? ", brushes and terrain" : ", decals and overlays");
             if (ImGui::Selectable(label.c_str(), s.page == int(p)))
             {
                 s.page = int(p);
@@ -227,7 +235,7 @@ void draw_map_baked_preview_panel(ID3D11Device *device, MapBakedPreviewPanelStat
         }
         ImGui::EndCombo();
     }
-    ImGui::TextUnformatted("Exposure (stops)");
+    ImGui::TextUnformatted("Brightness (stops)");
     ImGui::SetNextItemWidth(-1);
     if (ImGui::SliderFloat("##baked-exposure", &s.exposure, -8, 8, "%+.2f"))
         s.dirty = true;
@@ -266,10 +274,10 @@ void draw_map_baked_preview_panel(ID3D11Device *device, MapBakedPreviewPanelStat
                 }
             draw->PopClipRect();
             if (count > 8192)
-                ImGui::TextWrapped("UV overlay limited to the first 8192 triangles on this page.");
+                ImGui::TextWrapped("The first 8192 triangles of this page are outlined.");
         }
     }
     else if (!device)
-        ImGui::TextWrapped("A hardware graphics device is required to display this atlas.");
+        ImGui::TextWrapped("This needs a graphics card with Direct3D 11.");
 }
 }

@@ -254,6 +254,7 @@ std::map<std::string, Content> &contents()
     static std::map<std::string, Content> c;
     return c;
 }
+void outline(Content &c);
 // Shapes and buildings that cannot generate yet (assets loading or unpicked) still say what they hold.
 void generator_content(const qp::Preset &p, Content &c)
 {
@@ -266,6 +267,24 @@ void generator_content(const qp::Preset &p, Content &c)
         (t.model ? models : brushes) = true;
     c.brushes = brushes;
     c.models = models;
+    if (o.kind != bp::Building)
+        return;
+    // Its picture stands in for the models and materials that are not picked yet: the same tiers as plain floors.
+    bp::Panel t;
+    t.options = std::move(o);
+    auto &b = t.options.building;
+    for (auto &tier : b.tiers)
+        tier.model = false;
+    b.facade = b.band_material = b.roof_material = "picture";
+    const auto any = [](const std::string &) {
+        return bp::Resolved{bp::Resolved::Ready, {}, {}, {double(bp::Tier{}.height), double(bp::Tier{}.height), 0}};
+    };
+    const bp::Assets assets{any, any};
+    if (bp::generate(t, b.facade, &assets))
+    {
+        c.payload_brushes = std::move(t.preview.brushes);
+        outline(c);
+    }
 }
 // Thumbnail camera: the shared three-quarter view and framing fit (rsr/thumbnail_view.hpp) over the outline.
 void frame_outline(Content &c)
@@ -369,12 +388,19 @@ void outline(Content &c)
     placement::transform(c.payload_brushes, c.payload_entities, identity, shown, shown_entities, &c.edges);
     c.boxes_missing = false;
     const auto whole_brushes = [&] {
+        // The invisible ramp over a flight of stairs would hide its steps.
+        const auto &unseen = stair_rules().ramp_material;
         std::vector<const Brush *> all;
+        const auto add = [&](const Brush &b) {
+            if (unseen.empty() || !std::all_of(b.faces.begin(), b.faces.end(),
+                                               [&](const Face &f) { return f.material == unseen; }))
+                all.push_back(&b);
+        };
         for (const auto &b : shown)
-            all.push_back(&b);
+            add(b);
         for (const auto &e : shown_entities)
             for (const auto &b : e.brushes)
-                all.push_back(&b);
+                add(b);
         return all;
     }();
     for (const auto &e : shown_entities)

@@ -249,7 +249,6 @@ void tile_grid(State &s, const std::vector<const qp::Preset *> &list, ID3D11Devi
 {
     if (list.empty())
         return;
-    const auto &m = ui::met();
     const auto names = display_names(list);
     // Presets with a model to show are drawn as thumbnail tiles (the model rendered with its game materials).
     if (device && std::any_of(list.begin(), list.end(), [](const qp::Preset *p) { return !p->thumbnail.empty(); }))
@@ -293,26 +292,34 @@ void tile_grid(State &s, const std::vector<const qp::Preset *> &list, ID3D11Devi
         }
         return;
     }
-    float tile = 1;
-    for (std::size_t i = 0; i < list.size(); ++i)
-        tile = std::max(tile, studio_width(names[i].c_str(), icon_of(list[i]->icon)));
-    const float avail = ImGui::GetContentRegionAvail().x;
-    const int columns = std::max(1, int((avail + m.space_xs) / (tile + m.space_xs)));
-    const float width = (avail - (columns - 1) * m.space_xs) / columns;
-    for (std::size_t i = 0; i < list.size(); ++i)
+    // The others show their class, and say what it does.
+    std::vector<std::string> lines;
+    for (const auto *p : list)
     {
-        auto &p = *list[i];
-        if (i % columns)
-            ImGui::SameLine(0, m.space_xs);
-        ImGui::PushID(&p);
-        const auto tip = tooltip(p, names[i]);
-        if (studio_button("qp-tile", names[i].c_str(), icon_of(p.icon), SS::Card, false, width, tip.c_str(),
-                          studio_px(35)))
-            apply(s, p);
-        place_drag_source(s, names[i].c_str(), [&] { apply(s, p); });
-        tile_menu(s, p);
-        ImGui::PopID();
+        auto line = p->source == "harvest" ? std::string() : p->description.substr(0, p->description.find('\n'));
+        lines.push_back(line.empty() ? place_ui::class_line(classname_of(*p)) : std::move(line));
     }
+    const qp::Preset *chosen = nullptr;
+    place_ui::grid(
+        "presets", 2, list.size(),
+        [&](std::size_t i) { return place_ui::GridCell{names[i].c_str(), lines[i].c_str()}; },
+        [](std::size_t) { return false; },
+        [&](std::size_t i, ImVec2 lo, ImVec2 hi) {
+            if (const auto cls = classname_of(*list[i]); !cls.empty())
+                place_ui::class_picture(device, cls, lo, hi);
+            else
+                studio_icon(icon_of(list[i]->icon), {(lo.x + hi.x) * .5f, (lo.y + hi.y) * .5f},
+                            std::min(hi.x - lo.x, hi.y - lo.y) * .5f, ui::tok().text);
+        },
+        [&](std::size_t i, bool clicked) {
+            const auto &p = *list[i];
+            if (clicked)
+                chosen = &p;
+            place_drag_source(s, names[i].c_str(), [&] { apply(s, p); });
+            tile_menu(s, p);
+        });
+    if (chosen)
+        apply(s, *chosen);
 }
 // map_editor_presets_browser.inl: a preset of any selection (point entities keep the entity format; anything with
 // brushes becomes a group preset).
@@ -446,7 +453,8 @@ bool draw(State &s, std::string_view rail, const char *filter, ID3D11Device *dev
     std::vector<const qp::Preset *> shown;
     for (auto &p : r.lib.presets)
         // Presets are entities, so one with no rail of its own is listed under Entities.
-        if (!p.name.empty() && iequal(p.rail.empty() ? "Entities" : p.rail, rail) && matches(p, filter))
+        if (!p.name.empty() && iequal(p.rail.empty() ? "Entities" : p.rail, rail) && matches(p, filter) &&
+            (searching || !place_ui::tile_places(s, rail, p)))
             shown.push_back(&p);
     const auto &m = ui::met();
     save_popup(s, rail);
@@ -494,7 +502,8 @@ bool draw(State &s, std::string_view rail, const char *filter, ID3D11Device *dev
     for (auto &n : notes)
         ImGui::TextDisabled("%s", n.c_str());
     // Saving, harvesting and files stay out of the way until asked for.
-    if (!searching && ui::section_header("Manage presets", -1, false))
+    if (!searching && (!shown.empty() || !s.editor.selection().empty()) &&
+        ui::section_header("Manage presets", -1, false))
     {
         const float half = (ImGui::GetContentRegionAvail().x - m.space_xs) * .5f;
         ImGui::BeginDisabled(s.editor.selection().empty());

@@ -128,7 +128,7 @@ bool generate_prop_scatter(const PropScatterOptions &o, const PropGroundSampler 
         {
             if (o.cancel && o.cancel->load(std::memory_order_relaxed))
             {
-                error = "Prop scatter cancelled";
+                error = "Cancelled";
                 return false;
             }
             Vec3 probe = o.center;
@@ -223,8 +223,7 @@ bool generate_prop_scatter(const PropScatterOptions &o, const PropGroundSampler 
         }
         if (staged.placements.size() < staged.requested)
             staged.warning =
-                "Placement limits reached; preview contains the placements that fit. Reduce density/spacing or enlarge "
-                "the area.";
+                "Not all props fit. The preview shows the ones that do. Lower the spacing or make the area larger.";
         output = std::move(staged);
         return true;
     }
@@ -240,8 +239,8 @@ bool commit_prop_scatter(Editor &editor, const PropScatterResult &result, std::s
     try
     {
         need(result.source_state_id == editor.document_state_id(),
-             "Scatter preview is stale; preview again after map changes");
-        need(!result.placements.empty(), "Preview at least one valid prop before creating");
+             "The map changed. Click Preview fill again");
+        need(!result.placements.empty(), "The preview has no props. Change the settings and click Preview fill again");
         auto next = editor.document();
         need(result.placements.size() <= max_next_id - next.next_id, "Scatter object ID range exhausted");
         const auto group = "scatter_" + std::to_string(next.next_id);

@@ -149,17 +149,17 @@ void draw_editor_authoring_windows(State &s, bool embedded)
     };
     if (s.show_primitives)
     {
-        if (begin("Curved brushes & primitives", s.show_primitives, {410, 660}))
+        if (begin("Curved brushes", s.show_primitives, {410, 660}))
         {
-            if (ImGui::Button("Place at view target"))
+            if (ImGui::Button("Place ahead of the view"))
             {
                 s.primitives.options.pivot = s.camera.eye + s.camera.forward() * 256;
                 s.primitives.dirty = true;
             }
             ImGui::SameLine();
-            if (ImGui::Button("Pick position in viewport"))
+            if (ImGui::Button("Pick a place in the 3D view"))
                 primitive_placement(s, true);
-            if (ImGui::Button("Use selected material"))
+            if (ImGui::Button("Use the chosen material"))
             {
                 s.primitives.options.material = s.material;
                 s.primitives.dirty = true;
@@ -178,7 +178,7 @@ void draw_editor_authoring_windows(State &s, bool embedded)
                 {
                     changed(s);
                     s.status = "Created " + std::to_string(created.size()) +
-                               " brush objects. Undo removes the complete operation.";
+                               " brushes.";
                 }
                 else
                     s.status = error;

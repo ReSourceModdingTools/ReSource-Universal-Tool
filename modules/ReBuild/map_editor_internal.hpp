@@ -2547,10 +2547,11 @@ enum Kind
     Steps,
     Room,
     Building,
+    Wedge,
     Custom
 };
 constexpr const char *names[] = {"Block",        "Wall",   "Platform", "Column",   "Doorway",
-                                 "Window frame", "Stairs", "Room",     "Building", "Custom brushes"};
+                                 "Window frame", "Stairs", "Room",     "Building", "Wedge",  "Custom brushes"};
 // One stacked section of a non-enterable building shell, listed bottom to top.
 // Model tiers stack an existing game model, spaced by its own bounds height.
 // Brush tiers stack solid floor blocks with a separator band (no interiors).
@@ -3573,11 +3574,14 @@ void inspector_tip(const char *detail);
 namespace s3_editor
 {
 
-bool palette(State &s, int category, const char *filter);
+bool matches(std::string_view text, const char *filter);
+bool busy(const State &s);
+// Puts a class on the cursor, or turns the selected brushes into it (bind).
+void place(State &s, std::string name, bool bind);
 bool details(State &s, const Entity &e);
 } // namespace s3_editor
 
-void place_script_entity(State &s);
+void place_class_by_name(State &s); // a class by its typed name
 void place_map_scripts(State &s); // the map's own scripts in the Scripts category
 void open_cheat_sheet(State &s, std::string page = {}); // at a page id of cheat-sheet.json
 void draw_cheat_sheet(State &s);
@@ -3631,7 +3635,7 @@ void left_column(State &s);
 void orthographic_panel(State &s);
 bool environment_details(State &s, const Entity &e);
 void bind_prop_brushes(State &s);
-void draw_spawn_markers(State &s);
+void draw_spawn_markers(State &s, ID3D11Device *device);
 namespace preset_pool
 {
 
@@ -4353,9 +4357,6 @@ void displacement_from_face(State &s);
 // Lays terrain with the face's own material over a brush face, so the terrain brushes work on it.
 bool lay_terrain_on_face(State &s, FaceRef face, double cell_size, std::string &error);
 // map_editor_place.inl
-void place_box(State &s);
-void place_shape(State &s, BrushPrimitiveKind kind);
-void studio_geometry(State &s, bool stairs);
 void place_page(State &s, int page);
 void place_traversal(State &s); // jump pads and doors
 void end_placement(State &s);   // map_editor_placement.inl
@@ -4371,6 +4372,7 @@ void arm_entity_placement(State &s, Entity e);
 // The keys of an entity that is still on the cursor, on top of the Place pane. Draws nothing for other holograms.
 void placement_entity_keys(State &s, ID3D11Device *device);
 // Name, rotation (when turns) and class keys of an entity that is not in the map yet. True when one changed.
+std::string place_number(double v);
 bool next_entity_rows(State &s, Entity &entity, ID3D11Device *device, bool turns);
 bool begin_staged_placement(State &s, const std::function<bool(Editor &, std::string &)> &place, std::string &message,
                             std::vector<std::string> point_keys);
@@ -5591,6 +5593,10 @@ void open(State &s, int kind = -1);
 void panel(State &s, ID3D11Device *device, bool can_edit);
 // The open shape or building: its sizes, materials and repeats. The Place pane draws it unless Properties does.
 void settings(State &s, ID3D11Device *device, bool can_edit);
+// Puts the shape these options make on the cursor, without the Presets page.
+void place(State &s, Options options);
+// Its sizes, material and repeats, while it is on the cursor.
+void placed_settings(State &s);
 bool active(const State &s);
 } // namespace brush_presets
 namespace place_ui // map_editor_place_tiles.inl
@@ -5610,15 +5616,36 @@ bool model_picture(ID3D11Device *device, const std::string &name, ImVec2 lo, ImV
 const char *search_hint(State &s, std::string_view category);
 // The first content of a Place category. True when the category's full lists follow below it; drew says whether any
 // tile was shown.
-bool pane(State &s, std::string_view category, const char *filter, bool tool_open, ID3D11Device *device, bool &drew);
+bool pane(State &s, std::string_view category, const char *filter, ID3D11Device *device, bool &drew);
+// Every entity class of a Place category as picture tiles, grouped by what the things do. False when nothing fits.
+bool class_tiles(State &s, int category, const char *filter, ID3D11Device *device);
+// Picture of an entity class: its model, else its icon, inside a box when it fills an area.
+void class_picture(ID3D11Device *device, std::string_view classname, ImVec2 lo, ImVec2 hi);
+// What a tile says about a class: the first line of its description.
+std::string class_line(std::string_view classname);
+// Whether a tile of the open pane already places this preset.
+bool tile_places(State &s, std::string_view category, const rsr::map::quick_presets::Preset &p);
 // The object on the cursor, in Properties: picture, settings, what the map already holds. False when there is none.
 bool next_object(State &s, ID3D11Device *device);
 // Whether Properties shows the next object, so the Place pane does not repeat its settings.
 bool details_shown(const State &s);
+// What the entity sends to others when something happens to it. True when it changed.
+bool output_rows(Entity &e);
 // The reach of the light on the cursor, and of the selected light with a handle that changes it. True while the
 // handle has the mouse.
 bool light_viewport(State &s, bool hovered, Vec3 ray, ImDrawList *draw, ImVec2 origin, ImVec2 size);
 bool owns_click();
+// The kinds of sound as picture tiles. Returns the class that was clicked, empty when none was.
+std::string sound_kinds(std::string_view active);
+// Settings of the shape on the cursor. False when it is no shape.
+bool shape_settings(State &s);
+// The shapes the viewport menu offers, with the pictures of their tiles.
+std::size_t menu_shape_count(State &s);
+const char *menu_shape_label(State &s, std::size_t i);
+void menu_shape_picture(State &s, std::size_t i, ImVec2 lo, ImVec2 hi);
+void menu_shape_pick(State &s, std::size_t i);
+// Throws when a kind that can be placed has no tile, no picture of its own or no line that explains it.
+void test_panes();
 } // namespace place_ui
 void model_placement_control(State &s);
 bool place_model_batch(State &, std::string_view, std::span<const Vec3>);
@@ -5804,18 +5831,11 @@ inline constexpr std::string_view point_bases[] = {"CAI_Hint", "CNodeEnt", "CAss
 inline constexpr std::string_view trigger_bases[] = {"CBaseTrigger"};
 struct GroupSpec
 {
-    const char *label;
-    const char *about;
     std::span<const std::string_view> bases;
-    kit::Icon icon;
-    bool ai_graph;
+    bool ai_graph; // placing one turns the AI graph of the build on
 };
-inline const GroupSpec npc_groups[] = {
-    {"NPCs", "Characters with AI", npc_bases, kit::Icon::Person, true},
-    {"Spawn points", "Where players and NPCs appear", spawn_bases, kit::Icon::Pin, false},
-    {"AI points", "Goals, paths, hints and nodes for NPCs", point_bases, kit::Icon::Locate, true}};
-inline const GroupSpec trigger_groups[] = {
-    {"Type", "What happens inside the volume", trigger_bases, kit::Icon::Cube, false}};
+inline const GroupSpec npc_groups[] = {{npc_bases, true}, {spawn_bases, false}, {point_bases, true}};
+inline const GroupSpec trigger_groups[] = {{trigger_bases, false}};
 
 // ------------------------------------------------------------------ schema
 inline bool built_on(const S3EntityClass &c, std::span<const std::string_view> bases)
@@ -5862,66 +5882,34 @@ struct Entry
 {
     std::string_view classname;
     std::string caption, about;
-    kit::Icon icon{kit::Icon::None};
-    bool slash{};
-    bool described{};
+    bool described{}, ai_graph{};
 };
 struct Group
 {
-    const GroupSpec *spec{};
+    std::string title;
     std::vector<Entry> entries;
 };
+// The classes built on the bases of the specs, grouped by what they do (entity-purposes.json).
 inline std::vector<Group> make_groups(std::span<const GroupSpec> specs)
 {
-    std::vector<Group> out;
-    std::unordered_set<std::string_view> taken;
+    std::vector<std::string_view> names;
+    std::unordered_map<std::string_view, bool> graph;
     for (const auto &spec : specs)
-    {
-        std::vector<std::string_view> names;
         for (const auto &c : rb_entity_schema_s3())
-            if (!taken.contains(c.classname) && built_on(c, spec.bases))
+            if (!graph.contains(c.classname) && built_on(c, spec.bases))
             {
                 names.push_back(c.classname);
-                taken.insert(c.classname);
+                graph.emplace(c.classname, spec.ai_graph);
             }
-        // Captions drop the name prefix the whole group shares ("npc_", "info_spawnpoint_").
-        std::size_t common = names.empty() ? 0 : names.front().size();
-        for (auto n : names)
+    std::vector<Group> out;
+    for (const auto &group : group_entity_classes(names))
+    {
+        Group g{group.title, {}};
+        for (const auto &row : group.rows)
         {
-            std::size_t i = 0;
-            while (i < common && i < n.size() &&
-                   std::tolower(static_cast<unsigned char>(n[i])) ==
-                       std::tolower(static_cast<unsigned char>(names.front()[i])))
-                ++i;
-            common = i;
-        }
-        if (!names.empty())
-        {
-            const auto cut = names.front().substr(0, common).rfind('_');
-            common = cut == std::string_view::npos ? 0 : cut + 1;
-        }
-        // When a few members break the shared prefix, still drop the first name token most members share ("trigger_").
-        std::string_view majority;
-        if (!common)
-        {
-            std::unordered_map<std::string_view, std::size_t> heads;
-            for (auto n : names)
-                if (const auto u = n.find('_'); u != std::string_view::npos)
-                    ++heads[n.substr(0, u + 1)];
-            for (const auto &[head, count] : heads)
-                if (count * 2 > names.size() && count > (majority.empty() ? 0 : heads[majority]))
-                    majority = head;
-        }
-        Group g{&spec, {}};
-        for (auto n : names)
-        {
-            const auto cut = common ? common : (!majority.empty() && n.starts_with(majority) ? majority.size() : 0);
-            const auto rest = n.size() > cut ? n.substr(cut) : n;
-            const auto about = rb_entity_description_s3(n);
-            const auto icon = rb_entity_icon_s3(n);
-            const auto named = kit::icon_named(icon.icon);
-            g.entries.push_back({n, words(rest), about.empty() ? words(n) : std::string(about),
-                                 named == kit::Icon::None ? spec.icon : named, icon.slash, !about.empty()});
+            const auto about = rb_entity_description_s3(row.classname);
+            g.entries.push_back({row.classname, row.label, about.empty() ? row.label : std::string(about),
+                                 !about.empty(), graph.at(row.classname)});
         }
         out.push_back(std::move(g));
     }

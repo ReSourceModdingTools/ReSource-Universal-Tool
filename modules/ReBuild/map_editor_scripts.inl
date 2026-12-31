@@ -211,35 +211,73 @@ inline void map_section(State &s)
 {
     namespace ms = rsr::map::map_scripts;
     auto &u = ui_of(s);
-    panel_ui::group("Map scripts");
+    rsr::ui::section_title("Level scripts");
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextDisabled("Code that runs only in this map. Click one to add it or to edit it");
+    ImGui::PopTextWrapPos();
     ImGui::PushID("map-scripts");
     const auto scripts = s.editor.document().scripts;
-    for (std::size_t i = 0; i < scripts.size(); ++i)
+    // 1 block per place a level script runs in, then the map's other scripts.
+    struct Block
     {
-        ImGui::PushID(int(i));
-        if (ImGui::Selectable(ms::display_name(scripts[i]).c_str(), u.open == int(i)))
-            open_script(s, u, int(i));
-        ImGui::PopID();
+        std::string label, about;
+        rsr::ui::Icon icon = rsr::ui::Icon::Code;
+        int script = -1;            // index into Document::scripts
+        std::string_view add_realm; // it is not in the map yet
+    };
+    std::vector<Block> blocks;
+    for (const auto realm : ms::realms)
+    {
+        Block b;
+        b.label = ms::display_name(ms::level_template(realm));
+        if (const auto *rows = rb_profile::member(rsr::map::rb_profile_json("rebuild/level-scripts.json"), "scripts");
+            rows && rows->IsArray())
+            for (const auto &row : rows->GetArray())
+                if (rb_profile::text(row, "realm") == realm)
+                {
+                    b.about = rb_profile::text(row, "about");
+                    b.icon = rsr::ui::icon_named(rb_profile::text(row, "icon"));
+                }
+        const auto found = std::find_if(scripts.begin(), scripts.end(),
+                                        [&](const auto &m) { return m.level && m.realm == realm; });
+        if (found == scripts.end())
+            b.add_realm = realm;
+        else
+            b.script = int(found - scripts.begin());
+        b.about += b.script < 0 ? "\nNot in this map yet" : "\nIn this map";
+        blocks.push_back(std::move(b));
     }
-    for (auto realm : ms::realms)
+    for (std::size_t i = 0; i < scripts.size(); ++i)
+        if (std::none_of(blocks.begin(), blocks.end(), [&](const Block &b) { return b.script == int(i); }))
+            blocks.push_back({ms::display_name(scripts[i]), "Script of this map", rsr::ui::Icon::Code, int(i), {}});
+    int clicked_block = -1;
+    place_ui::grid(
+        "blocks", 3, blocks.size(),
+        [&](std::size_t i) { return place_ui::GridCell{blocks[i].label.c_str(), blocks[i].about.c_str()}; },
+        [&](std::size_t i) { return blocks[i].script >= 0 && blocks[i].script == u.open; },
+        [&](std::size_t i, ImVec2 lo, ImVec2 hi) {
+            rsr::ui::draw_icon(ImGui::GetWindowDrawList(), blocks[i].icon, {(lo.x + hi.x) * .5f, (lo.y + hi.y) * .5f},
+                               std::min(hi.x - lo.x, hi.y - lo.y) * .5f, rsr::ui::tok().text);
+        },
+        [&](std::size_t i, bool clicked) {
+            if (clicked)
+                clicked_block = int(i);
+        });
+    if (clicked_block >= 0)
     {
-        const bool present = std::any_of(scripts.begin(), scripts.end(),
-                                          [&](const auto &m) { return m.level && m.realm == realm; });
-        if (present)
-            continue;
-        const auto label = "Add " + ms::display_name(ms::level_template(realm));
-        if (ImGui::Button(label.c_str()))
+        const auto &b = blocks[std::size_t(clicked_block)];
+        if (b.script >= 0)
+            open_script(s, u, b.script);
+        else
         {
             save_open(s, u);
             auto next = s.editor.document().scripts;
-            next.push_back(ms::level_template(realm));
+            next.push_back(ms::level_template(b.add_realm));
             std::string error;
             report(s, s.editor.set_scripts(next, error), error, "Level script added");
             open_script(s, u, int(next.size()) - 1);
         }
-        ImGui::SameLine();
     }
-    ImGui::NewLine();
     if (u.open >= 0 && ImGui::Button("Remove script"))
     {
         auto next = s.editor.document().scripts;

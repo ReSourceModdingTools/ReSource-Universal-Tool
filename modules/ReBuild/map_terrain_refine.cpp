@@ -58,7 +58,7 @@ void charge(std::size_t &bytes, std::size_t refine_budget, std::size_t count, st
 {
     if (count > refine_budget / stride || bytes > refine_budget - count * stride)
         throw std::runtime_error(
-            "Terrain refinement exceeds the map memory budget; refine a smaller terrain layer");
+            "it is too large for the free memory. Refine a smaller one");
     bytes += count * stride;
 }
 }
@@ -68,7 +68,7 @@ bool refine_terrain(const TerrainMesh &input, TerrainMesh &output, std::string &
     try
     {
         if (input.kind != TerrainMeshKind::Surface)
-            throw std::runtime_error("Only terrain surfaces can be refined; decal geometry is unchanged");
+            throw std::runtime_error("decals cannot be refined, only terrain");
         if (input.vertices.empty() || input.triangles.empty() || input.materials.empty())
             throw std::runtime_error("Terrain refinement requires vertices, triangles and materials");
         if (input.vertices.size() > vertex_limit || input.triangles.size() > triangle_limit / 4 ||
@@ -80,7 +80,7 @@ bool refine_terrain(const TerrainMesh &input, TerrainMesh &output, std::string &
         const auto edge_upper = input.triangles.size() * 3, triangle_count = input.triangles.size() * 4;
         if (edge_upper > vertex_limit - input.vertices.size())
             throw std::runtime_error(
-                "Terrain refinement would exceed the u32 vertex index; split the terrain first");
+                "it would have too many points. Split it first");
         std::size_t bytes = 4096; // Container/allocation bookkeeping reserve.
         const auto budget = map_memory_budget(0);
         charge(bytes, budget, input.vertices.capacity(), sizeof(TerrainVertex));
@@ -196,7 +196,7 @@ bool refine_terrain(const TerrainMesh &input, TerrainMesh &output, std::string &
     }
     catch (const std::bad_alloc &)
     {
-        error = "Insufficient memory for bounded terrain refinement";
+        error = "there is not enough free memory";
         return false;
     }
     catch (const std::exception &exception)

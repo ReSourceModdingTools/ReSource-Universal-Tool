@@ -106,8 +106,8 @@ Save maps and recover work after a crash.
 3. **Save.** Click Save map, or press Ctrl+S. Save writes the open map to its file and replaces the previous contents.
 4. **Saving happens in the background.** You can keep working while a map is being written. When it is done, the status text shows Saved and the file name.
 5. **Save under a new name.** Save as... in the File menu asks for a name and a place. From then on, you are working on that new file. Use it before a big change to keep the older version. ReBuild asks before it replaces an existing file.
-6. **Recovery snapshots.** Click File, then Recovery snapshots... A snapshot is a spare copy of your map that ReBuild makes automatically. If the program or the PC crashes, you can restore your work from it.
-7. **The recovery window.** Automatically save recovery copies turns snapshots on, and Recovery interval sets the seconds between them. Restore as unsaved map opens a snapshot as a new map, so your files are never replaced. Click Close when you are done.
+6. **Older versions.** Click File, then Older versions... An older version is a spare copy of your map that ReBuild makes automatically. If the program or the PC crashes, you can restore your work from it.
+7. **The Older versions window.** Keep older versions while I work turns this on, and Save one every sets the seconds between them. Open as a new map opens the selected version as a new map, so your files are never replaced. Click Close when you are done.
 8. **You know the editor.** You can now open, move around, select, change and save a map. Start with Tools and the tool strip, then Your first brush.
 
 ## Tools and the tool strip
@@ -130,12 +130,12 @@ Place, size and cut solid blocks.
 
 1. **The Place panel.** Place holds everything you can add to a map. The column of buttons lists the categories. Click a category to see what it offers.
 2. **Open Geometry.** Click Add shape (Geometry). Geometry holds brushes. A brush is a solid block, and floors, walls and ramps are all built from brushes.
-3. **Pick Box brush.** Click Box brush. After you click it, an outline of the block follows the cursor in the view.
+3. **Pick Box.** Click Box. Every shape has a picture. After you click one, an outline of the block follows the cursor in the view.
 4. **Place it in the map.** Click a free spot on the floor. An orange outline means the block fits, and red means something is in the way. Click to place the block at the size shown. To set the size yourself, drag to draw its floor area, then move the cursor to set the height and click.
 5. **While you place.** Press R to turn the outline. Hold Shift while you click to keep placing blocks, and press Esc to stop. The block you placed stays selected, so you can change it right away.
 6. **Type an exact size.** Change Width, Depth or Height of the selected block. The Object tab in Properties shows the selected block. Width, Depth and Height are its size in units. Exact sizes help blocks line up without gaps.
 7. **Drag a side.** Drag a handle on the block. A selected block also has handles on its sides. Drag a handle to pull that side out or push it in. The opposite side stays where it is. Each drag is 1 undo step.
-8. **Other shapes.** Click Cylinder, then click in the view. Cylinder, Wedge, Arch, Stairs, Spike, Curved wall and Cone are placed the same way. Use a wedge as a ramp and an arch as a round doorway.
+8. **Other shapes.** Click Cylinder, then click in the view. Every other shape is placed the same way. Use a wedge as a ramp and an arch as a round doorway. While a shape follows the cursor, Properties shows its settings.
 9. **Cut a brush.** Click Clip. Clip cuts the selected brush along a line. With the tool active, click 2 points across the brush. A 3rd point tilts the cut. You can keep the front, the back or both halves.
 
 ## Faces and materials
@@ -161,7 +161,7 @@ Reuse groups of objects and generate new ones.
 2. **Find a preset.** All, Brushes, Models and Mixed choose what is listed. Search presets finds a preset by name. The Shapes category holds rooms, stairs and other shapes that ReBuild generates for you.
 3. **Open a shape.** Click a shape in the Shapes category. Click a shape to show its settings below the list.
 4. **Set it up.** Dimensions sets the size in units. Repeat makes copies in a row, or a stack along Z, and Spacing is the gap between them. Preview shows the result in the view before anything is added.
-5. **Add it to the map.** Click Place brushes, then click in the view. Place brushes attaches the shape to your cursor so you can click a spot. Create at base centre adds it at the position typed under Base centre.
+5. **Add it to the map.** Click Place brushes, then click in the view. Place brushes attaches the shape to your cursor so you can click a spot. Create at this position adds it at the position typed under Position.
 6. **Buildings.** A building preset stacks floors, called tiers, from bottom to top. Add tier adds another. Floors and Floor height set how tall a tier is. Setback makes it narrower than the tier below. Model tiers and facades need assets from a game package.
 7. **Keep your own.** To make your own preset, select objects and click Save selection. Type a name and a category, then click Save to write it to your preset files. Only do this for things you want to keep.
 

@@ -124,7 +124,7 @@ void command_palette_frame(State &s)
         [](const State &st) { return !st.effects.hide_props; });
     {
         auto e = entry(
-            "rebuild.view.shadow_quality", "Shadow quality", "Lit native", pal::Kind::Setting, Icon::Grid,
+            "rebuild.view.shadow_quality", "Shadow quality", "Lit view", pal::Kind::Setting, Icon::Grid,
             [] {
                 auto &resolution = cur->effects.shadow_resolution;
                 resolution = resolution >= 4096 ? 256 : resolution * 2;
@@ -465,12 +465,12 @@ void layout_preset_items(State &s)
     }
     if (ImGui::MenuItem("Reset", nullptr, false, !map_layout::is_builtin_name(name) || map_layout::has_override(name)))
         map_layout::reset_preset(name);
-    if (ImGui::MenuItem("Import presets..."))
+    if (ImGui::MenuItem("Import layouts..."))
     {
         if (auto path = map_layout::pick_file(false, ""); !path.empty())
             s.status = map_layout::import_file(path, error) ? "Layout imported" : error;
     }
-    if (ImGui::MenuItem("Export presets..."))
+    if (ImGui::MenuItem("Export layouts..."))
     {
         if (auto path = map_layout::pick_file(true, name); !path.empty())
             s.status = map_layout::export_file(path, name, error) ? "Layout exported" : error;
@@ -730,7 +730,7 @@ void draw_layout_bar(State &s)
             save_current_layout(s);
             ImGui::CloseCurrentPopup();
         }
-        if (ImGui::BeginMenu("Import or export presets"))
+        if (ImGui::BeginMenu("Import or export layouts"))
         {
             layout_preset_items(s);
             ImGui::EndMenu();

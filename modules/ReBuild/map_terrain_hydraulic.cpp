@@ -64,13 +64,13 @@ bool erode_terrain_hydraulic(const TerrainMesh &input, const HydraulicErosionOpt
         !finite(o.erosion_rate, .001, 1) || !finite(o.deposition_rate, .001, 1) ||
         !finite(o.max_height_change, HydraulicErosionLimits::min_height_change, HUGE_VAL) || !o.work_budget ||
         !o.memory_budget)
-        return fail("Hydraulic settings exceed admitted iteration, physical parameter or work/memory limits.");
+        return fail("These erosion settings are out of range.");
     if (o.footprint && (!finite(o.center.x, -HUGE_VAL, HUGE_VAL) || !finite(o.center.y, -HUGE_VAL, HUGE_VAL) ||
                         !finite(o.radius, .001, HUGE_VAL)))
         return fail("Hydraulic footprint requires a finite XY center and positive bounded radius.");
     const auto n = input.vertices.size(), t = input.triangles.size();
     if (input.kind != TerrainMeshKind::Surface || n < 9 || t < 8)
-        return fail("Hydraulic erosion requires a bounded Surface heightfield with at least 3 by 3 vertices.");
+        return fail("Erosion needs a terrain surface of at least 3 by 3 points.");
     // Deliberately conservative simultaneous input/output/scratch accounting. No
     // source-sized allocations occur before this preflight.
     std::size_t memory = n * (2 * sizeof(TerrainVertex) + sizeof(Node) + 160) +
@@ -82,7 +82,7 @@ bool erode_terrain_hydraulic(const TerrainMesh &input, const HydraulicErosionOpt
         memory += name.size();
     }
     if (memory > o.memory_budget)
-        return fail("Hydraulic heightfield exceeds the configured scratch/output memory budget.");
+        return fail("This terrain is too large for the free memory.");
     const std::size_t estimate = n * (std::size_t(o.iterations) * 16 + 96) + t * 96;
     if (estimate > o.work_budget)
         return fail(
@@ -92,7 +92,7 @@ bool erode_terrain_hydraulic(const TerrainMesh &input, const HydraulicErosionOpt
         return o.cancel && o.cancel->load(std::memory_order_relaxed);
     };
     if (canceled())
-        return fail("Hydraulic erosion canceled before changing terrain.");
+        return fail("Erosion cancelled. The terrain is unchanged.");
     if (!validate_terrain(input, error))
         return false;
     std::vector<double> xs, ys;
@@ -113,7 +113,7 @@ bool erode_terrain_hydraulic(const TerrainMesh &input, const HydraulicErosionOpt
     ordered(xs);
     ordered(ys);
     if (!uniform(xs) || !uniform(ys))
-        return fail("Hydraulic erosion requires uniformly spaced, axis-aligned XY heightfield coordinates.");
+        return fail("Erosion needs an even grid of points. Tiles from Add tile have one.");
     const auto nx = xs.size(), ny = ys.size();
     std::vector<std::uint32_t> grid(nx * ny, absent), gx(n), gy(n);
     for (std::size_t i = 0; i < n; ++i)
@@ -124,7 +124,7 @@ bool erode_terrain_hydraulic(const TerrainMesh &input, const HydraulicErosionOpt
         auto &slot = grid[y * nx + x];
         if (slot != absent)
             return fail(
-                "Hydraulic heightfield has duplicate XY vertices or an ambiguous overhang; seams are not welded.");
+                "Erosion cannot work on overhangs or points above each other.");
         slot = std::uint32_t(i);
         gx[i] = std::uint32_t(x);
         gy[i] = std::uint32_t(y);
@@ -136,14 +136,14 @@ bool erode_terrain_hydraulic(const TerrainMesh &input, const HydraulicErosionOpt
     for (std::size_t j = 0; j < t; ++j)
     {
         if (!(j & 255) && canceled())
-            return fail("Hydraulic erosion canceled during heightfield validation.");
+            return fail("Erosion cancelled. The terrain is unchanged.");
         const auto &tri = input.triangles[j];
         auto a = tri.indices[0], b = tri.indices[1], c = tri.indices[2];
         auto lx = std::min({gx[a], gx[b], gx[c]}), hx = std::max({gx[a], gx[b], gx[c]}),
              ly = std::min({gy[a], gy[b], gy[c]}), hy = std::max({gy[a], gy[b], gy[c]});
         if (hx != lx + 1 || hy != ly + 1)
             return fail(
-                "Hydraulic heightfield contains non-cell triangles; refine or rebuild a regular terrain grid first.");
+                "Erosion needs an even grid of squares. Tiles from Add tile have one.");
         unsigned mask = 0;
         for (auto id : tri.indices)
         {
@@ -159,10 +159,10 @@ bool erode_terrain_hydraulic(const TerrainMesh &input, const HydraulicErosionOpt
         const auto &q = input.vertices[b].position;
         const auto &r = input.vertices[c].position;
         if ((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x) <= 0)
-            return fail("Hydraulic heightfield requires consistently upward-facing cell triangles.");
+            return fail("Erosion needs terrain that faces up everywhere.");
         auto &cell = cells[ly * (nx - 1) + lx];
         if (cell.count >= 2)
-            return fail("Hydraulic heightfield has duplicate or overlapping cell triangles.");
+            return fail("This terrain has triangles on top of each other.");
         if (cell.count && ((cell.missing ^ missing) != 3))
             return fail("Hydraulic cell halves do not form one complete square.");
         cell.missing = std::uint8_t(missing);
@@ -177,7 +177,7 @@ bool erode_terrain_hydraulic(const TerrainMesh &input, const HydraulicErosionOpt
     }
     for (const auto &cell : cells)
         if (cell.count == 1)
-            return fail("Hydraulic heightfield has a partial cell; only complete-cell holes are supported.");
+            return fail("Erosion needs whole squares: a hole cuts a square in half.");
     for (auto u : used)
         if (!u)
             return fail("Hydraulic heightfield contains unused vertices with ambiguous water connectivity.");
@@ -235,7 +235,7 @@ bool erode_terrain_hydraulic(const TerrainMesh &input, const HydraulicErosionOpt
     for (unsigned iteration = 0; iteration < o.iterations; ++iteration)
     {
         if (canceled())
-            return fail("Hydraulic erosion canceled; original terrain retained.");
+            return fail("Erosion cancelled. The terrain is unchanged.");
         for (auto &node : nodes)
         {
             if (node.editable)
@@ -251,7 +251,7 @@ bool erode_terrain_hydraulic(const TerrainMesh &input, const HydraulicErosionOpt
         for (std::size_t i = 0; i < n; ++i)
         {
             if (!(i & 255) && canceled())
-                return fail("Hydraulic erosion canceled during water transport.");
+                return fail("Erosion cancelled. The terrain is unchanged.");
             auto &node = nodes[i];
             if (!node.editable || node.water <= 0)
                 continue;
@@ -305,7 +305,7 @@ bool erode_terrain_hydraulic(const TerrainMesh &input, const HydraulicErosionOpt
             }
             if (!finite(node.height, -HUGE_VAL, HUGE_VAL) || !finite(node.water, 0, HUGE_VAL) ||
                 !finite(node.sediment, 0, HUGE_VAL))
-                return fail("Hydraulic simulation exceeded numeric limits; reduce rainfall, capacity or iterations.");
+                return fail("These settings are too strong. Lower Rain, Sediment or Passes.");
         }
         result.iterations = iteration + 1;
     }
@@ -322,7 +322,7 @@ bool erode_terrain_hydraulic(const TerrainMesh &input, const HydraulicErosionOpt
         double old = input.vertices[i].position.z;
         if (!finite(node.height, -HUGE_VAL, HUGE_VAL) || std::abs(node.height - old) > o.max_height_change + 1e-8)
             return fail(
-                "Hydraulic result exceeds maximum height change; reduce iterations, rainfall or sediment capacity.");
+                "This would change the terrain more than Max change. Raise it, or lower Rain, Sediment or Passes.");
         before += old;
         after += node.height;
         if (node.height != old)
@@ -332,7 +332,7 @@ bool erode_terrain_hydraulic(const TerrainMesh &input, const HydraulicErosionOpt
     if (std::abs(result.height_sum_error) > 1e-7 * std::max(1., result.eroded))
         return fail("Hydraulic sediment conservation check failed; terrain was not changed.");
     if (canceled())
-        return fail("Hydraulic erosion canceled before publishing terrain.");
+        return fail("Erosion cancelled. The terrain is unchanged.");
     TerrainMesh next = input;
     for (std::size_t i = 0; i < n; ++i)
         next.vertices[i].position.z = nodes[i].height;
@@ -358,7 +358,7 @@ bool erode_terrain_hydraulic(const TerrainMesh &input, const HydraulicErosionOpt
         }
     }
     if (canceled())
-        return fail("Hydraulic erosion canceled before publishing terrain.");
+        return fail("Erosion cancelled. The terrain is unchanged.");
     if (!validate_terrain(next, error))
         return false;
     output = std::move(next);
@@ -371,7 +371,7 @@ bool erode_selected_terrain_hydraulic(Editor &editor, const HydraulicErosionOpti
     error.clear();
     if (editor.selection().size() != 1)
     {
-        error = "Select exactly one Surface terrain layer for hydraulic erosion.";
+        error = "Select 1 terrain surface first.";
         return false;
     }
     auto id = editor.selection().front();
@@ -379,7 +379,7 @@ bool erode_selected_terrain_hydraulic(Editor &editor, const HydraulicErosionOpti
     auto found = std::find_if(layers.begin(), layers.end(), [&](const auto &t) { return t.id == id; });
     if (found == layers.end())
     {
-        error = "Hydraulic erosion selection is not a terrain layer.";
+        error = "Select a terrain surface first.";
         return false;
     }
     // Paint that ends at a face edge gives a point 1 vertex per side. Water runs over the point, so the copies are
@@ -425,7 +425,7 @@ bool erode_selected_terrain_hydraulic(Editor &editor, const HydraulicErosionOpti
     {
         if (options.cancel && options.cancel->load(std::memory_order_relaxed))
         {
-            error = "Hydraulic erosion canceled before document commit.";
+            error = "Erosion cancelled. The terrain is unchanged.";
             return false;
         }
         if (!editor.replace_terrain(std::move(result), error))

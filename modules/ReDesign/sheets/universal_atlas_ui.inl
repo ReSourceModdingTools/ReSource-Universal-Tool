@@ -1372,7 +1372,7 @@ void frames_panel(Ui &s, ImVec2 size)
     ImGui::PopStyleColor();
     ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled("FRAMES");
-    ImGui::SameLine(std::max(ImGui::GetCursorPosX(), size.x - m.space_m - 2 * m.icon_button - m.space_xs));
+    kit::same_line_right(2 * m.icon_button + m.space_xs);
     if (kit::icon_button("filter", kit::Icon::Filter, "Filter by tag", s.filters || s.tagMask))
         s.filters = !s.filters;
     ImGui::SameLine(0, m.space_xs);

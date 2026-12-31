@@ -352,9 +352,9 @@ def record_reflection(source, identity, converted, output):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("shader", type=Path, help="Exported Titanfall 2 .msw")
-    parser.add_argument("-o", "--output", type=Path, help="New export directory (defaults to a sibling of the input)")
-    parser.add_argument('--material-owner', type=Path, help='Exported JSON material referencing this shader set')
+    parser.add_argument("shader", metavar='FILE.msw', type=Path, help="Exported Titanfall 2 .msw")
+    parser.add_argument("-o", "--output", metavar='FOLDER', type=Path, help="New export directory (defaults to a sibling of the input)")
+    parser.add_argument('--material-owner', metavar='FILE.json', type=Path, help='Exported JSON material referencing this shader set')
     parser.add_argument('--target', help='Geometry target for the owning material')
     parser.add_argument("--inspect", action="store_true", help="Show the source contract and rule availability")
     parser.add_argument(
@@ -362,7 +362,7 @@ def main():
         action="store_true",
         help="Use the older reflection workflow with local Season 3 exports",
     )
-    parser.add_argument("--repak", type=Path, help="Optional RePak executable for immediate RPAK output")
+    parser.add_argument("--repak", metavar='FILE.exe', type=Path, help="Optional RePak executable for immediate RPAK output")
     parser.add_argument(
         "--verify-retriever",
         action="store_true",

@@ -32,13 +32,13 @@ def register(sub):
         allow_abbrev=False,
         help='Extract and convert an installed TF|2 multiplayer map to an offline S3 package',
     )
-    a.add_argument('--source-game', required=True, help='TF|2 installation directory')
-    a.add_argument('--target-install', required=True, help='S3 installation containing r5apex.exe')
+    a.add_argument('--source-game', metavar='FOLDER', required=True, help='TF|2 installation directory')
+    a.add_argument('--target-install', metavar='FOLDER', required=True, help='S3 installation containing r5apex.exe')
     a.add_argument('--map', required=True, help='Multiplayer map name')
-    a.add_argument('--out', required=True, help='New conversion workspace outside both games')
+    a.add_argument('--out', metavar='FOLDER', required=True, help='New conversion workspace outside both games')
     a.add_argument('--resource-cpu', default='auto', help='Automatic or maximum logical threads, e.g. 16 or 32')
     a.add_argument('--verbose', action='store_true', help='Show stage inputs, output and log paths on stderr')
-    a.add_argument('--match-script', help='Optional server match script defining ReSourceMatchInit')
+    a.add_argument('--match-script', metavar='FILE.nut|FILE.gnut', help='Optional server match script defining ReSourceMatchInit')
     a.add_argument('--prepare-only', action='store_true', help='Extract map inputs and prepare the conversion recipe')
     a.add_argument('--resume', action='store_true', help='Continue from an existing prepared workspace')
 

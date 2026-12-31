@@ -136,111 +136,111 @@ def parser():
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest='action', required=True)
     action = sub.add_parser('inspect', help='Parse PCFs to typed, hash-bound particle JSON')
-    action.add_argument('--input', action='append', required=True, help='PCF file or directory; repeat for batches')
-    action.add_argument('--out', required=True, help='New JSON interchange manifest')
+    action.add_argument('--input', metavar='PATH', action='append', required=True, help='PCF file or directory; repeat for batches')
+    action.add_argument('--out', metavar='NEW_FILE.json', required=True, help='New JSON interchange manifest')
     action.add_argument('--workers', type=int, default=0, help='0 uses the available CPU and memory budget')
     action.add_argument('--executor', choices=['auto', 'thread', 'process'], default='auto')
     action = sub.add_parser(
         'native-fields', help='Recover pinned native particle field descriptors without executing target code'
     )
-    action.add_argument('--binary', required=True)
+    action.add_argument('--binary', metavar='FILE', required=True)
     action.add_argument('--sha256', required=True)
     action.add_argument('--field', action='append', required=True)
-    action.add_argument('--work-dir', required=True, help='Fresh bounded native-analysis evidence directory')
-    action.add_argument('--capstone-wheel', required=True)
+    action.add_argument('--work-dir', metavar='FOLDER', required=True, help='Fresh bounded native-analysis evidence directory')
+    action.add_argument('--capstone-wheel', metavar='FILE.whl', required=True)
     action.add_argument('--workers', type=int, default=0, help='0 uses the available CPU and memory budget')
-    action.add_argument('--out', required=True)
+    action.add_argument('--out', metavar='NEW_FILE.json', required=True)
     action = sub.add_parser('census', help='Measure conversion coverage across every PCF definition and name variant')
-    action.add_argument('--manifest', required=True)
-    action.add_argument('--out', required=True)
+    action.add_argument('--manifest', metavar='FILE.json', required=True)
+    action.add_argument('--out', metavar='NEW_FILE.json', required=True)
     action.add_argument('--workers', type=int, default=0)
     action.add_argument('--executor', choices=['auto', 'thread', 'process'], default='auto')
     action = sub.add_parser(
         'dependencies', help='Inventory material, model and fallback dependencies of compiled effects'
     )
-    action.add_argument('--manifest', required=True)
-    action.add_argument('--out', required=True)
+    action.add_argument('--manifest', metavar='FILE.json', required=True)
+    action.add_argument('--out', metavar='NEW_FILE.json', required=True)
     action = sub.add_parser(
         'model-events', help='Discover particle references in original Source model animation events'
     )
-    action.add_argument('--manifest', required=True, help='Typed PCF inventory used for exact particle-name matching')
+    action.add_argument('--manifest', metavar='FILE.json', required=True, help='Typed PCF inventory used for exact particle-name matching')
     action.add_argument(
-        '--model', action='append', required=True, help='Original source model file; repeat for batches'
+        '--model', metavar='FILE', action='append', required=True, help='Original source model file; repeat for batches'
     )
     action.add_argument('--workers', type=int, default=0, help='0 uses the available CPU and memory budget')
-    action.add_argument('--out', required=True)
+    action.add_argument('--out', metavar='NEW_FILE.json', required=True)
     action = sub.add_parser(
         'link-events', help='Relink validated S3 animation particle events to compiled effect names'
     )
-    action.add_argument('--manifest', required=True, help='Compiled EFCT manifest containing sourceName/name aliases')
+    action.add_argument('--manifest', metavar='FILE.json', required=True, help='Compiled EFCT manifest containing sourceName/name aliases')
     action.add_argument(
-        '--native-reference', help='Native S3 efct-export JSON: reuse original names and undo custom namespaces'
+        '--native-reference', metavar='FILE.json', help='Native S3 efct-export JSON: reuse original names and undo custom namespaces'
     )
     action.add_argument(
-        '--project', action='append', required=True, help='Validated S3 model build.json; repeat for batches'
+        '--project', metavar='FILE.json', action='append', required=True, help='Validated S3 model build.json; repeat for batches'
     )
-    action.add_argument('--out', required=True)
+    action.add_argument('--out', metavar='NEW_FILE.json', required=True)
     action = sub.add_parser('pack', help='Pack an explicit compiled EFCT JSON manifest into an S3 RPAK')
-    action.add_argument('--manifest', required=True)
-    action.add_argument('--out', required=True)
-    action.add_argument('--cache')
+    action.add_argument('--manifest', metavar='FILE.json', required=True)
+    action.add_argument('--out', metavar='NEW_FILE.json', required=True)
+    action.add_argument('--cache', metavar='FOLDER')
     action.add_argument('--renew-cache', action='store_true')
     action = sub.add_parser('validate', help='Batch validate EFCT packages and refresh verified baselines')
-    action.add_argument('--rpak', action='append', required=True)
-    action.add_argument('--expected-manifest')
-    action.add_argument('--out', required=True)
-    action.add_argument('--cache')
+    action.add_argument('--rpak', metavar='FILE.rpak', action='append', required=True)
+    action.add_argument('--expected-manifest', metavar='FILE.json')
+    action.add_argument('--out', metavar='NEW_FILE.json', required=True)
+    action.add_argument('--cache', metavar='FOLDER')
     action.add_argument('--renew-cache', action='store_true')
     action.add_argument('--workers', type=int, default=0, help='0 uses every CPU')
     action = sub.add_parser(
         'compile-operators', help='Compile verified operator families and rank all remaining mappings'
     )
-    action.add_argument('--manifest', required=True)
-    action.add_argument('--out', required=True)
+    action.add_argument('--manifest', metavar='FILE.json', required=True)
+    action.add_argument('--out', metavar='NEW_FILE.json', required=True)
     action = sub.add_parser('convert', help='Compile complete supported PCF systems to EFCT packing JSON')
-    action.add_argument('--manifest', required=True)
-    action.add_argument('--out', required=True)
+    action.add_argument('--manifest', metavar='FILE.json', required=True)
+    action.add_argument('--out', metavar='NEW_FILE.json', required=True)
     action.add_argument('--system', action='append')
     action.add_argument('--namespace', help='Private output namespace (default: ports/<manifest stem>)')
     action.add_argument(
-        '--render-routes', help='World refraction companion rules JSON, including material shader evidence'
+        '--render-routes', metavar='FILE.json', help='World refraction companion rules JSON, including material shader evidence'
     )
     action.add_argument(
-        '--material-profiles', help='Optional material-name to shader-profile JSON for world render routes'
+        '--material-profiles', metavar='FILE.json', help='Optional material-name to shader-profile JSON for world render routes'
     )
     action = sub.add_parser(
         'source-map', help='Prepare source-linked selective private effects and safe entity translation candidates'
     )
-    action.add_argument('--bootstrap', required=True)
-    action.add_argument('--compiled-effects', required=True)
-    action.add_argument('--material-isolation', required=True)
-    action.add_argument('--model-bindings')
-    action.add_argument('--shared-provider-receipt', action='append', default=[])
-    action.add_argument('--additional-material-isolation', action='append', default=[])
-    action.add_argument('--out', required=True)
+    action.add_argument('--bootstrap', metavar='FILE.json', required=True)
+    action.add_argument('--compiled-effects', metavar='FILE.json', required=True)
+    action.add_argument('--material-isolation', metavar='FILE.json', required=True)
+    action.add_argument('--model-bindings', metavar='FILE.json')
+    action.add_argument('--shared-provider-receipt', metavar='FILE.json', action='append', default=[])
+    action.add_argument('--additional-material-isolation', metavar='FILE.json', action='append', default=[])
+    action.add_argument('--out', metavar='NEW_FILE.json', required=True)
     action = sub.add_parser(
         'source-map-providers',
         help='Use native EFCT/dependency and level-init precache planning for an authored private particle bundle',
     )
-    action.add_argument('--bundle', required=True)
+    action.add_argument('--bundle', metavar='FILE.json', required=True)
     action.add_argument('--map-name', required=True)
     action.add_argument(
         '--mod-id',
         help='Explicit SDK mod identity; default uses the native map publisher identity, never the folder name',
     )
-    action.add_argument('--out', required=True)
+    action.add_argument('--out', metavar='NEW_FILE.json', required=True)
     action = sub.add_parser(
         'source-map-bootstrap',
         help='Compose admitted source-linked particles with an existing environment/bootstrap entity sidecar',
     )
-    action.add_argument('--bootstrap', required=True)
-    action.add_argument('--bundle', required=True)
-    action.add_argument('--readiness', required=True)
-    action.add_argument('--out', required=True)
+    action.add_argument('--bootstrap', metavar='FILE.json', required=True)
+    action.add_argument('--bundle', metavar='FILE.json', required=True)
+    action.add_argument('--readiness', metavar='FILE.json', required=True)
+    action.add_argument('--out', metavar='NEW_FILE.json', required=True)
     action = sub.add_parser('compare', help='Compare PCF serialization with native EFCT records in parallel')
-    action.add_argument('--manifest', required=True, help='Typed PCF interchange JSON')
-    action.add_argument('--reference', required=True, help='Native efct-export JSON')
-    action.add_argument('--out', required=True)
+    action.add_argument('--manifest', metavar='FILE.json', required=True, help='Typed PCF interchange JSON')
+    action.add_argument('--reference', metavar='FILE.json', required=True, help='Native efct-export JSON')
+    action.add_argument('--out', metavar='NEW_FILE.json', required=True)
     action.add_argument('--workers', type=int, default=0)
     action.add_argument('--executor', choices=['auto', 'thread', 'process'], default='auto')
     return p

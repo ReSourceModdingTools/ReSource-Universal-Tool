@@ -20,6 +20,7 @@ def build_parser():
     parser.add_argument(
         '--source-map',
         '--source-maps',
+        metavar='PATH',
         dest='source_map',
         required=True,
         help='Original TF2 frontend BSP or extracted map directory',
@@ -27,14 +28,15 @@ def build_parser():
     parser.add_argument(
         '--target-map',
         '--target-maps',
+        metavar='PATH',
         dest='target_map',
         required=True,
         help='Original S3 rBSP47 BSP or extracted map directory',
     )
-    parser.add_argument('--target-script', help='Original target script entity sidecar; inferred beside BSP')
-    parser.add_argument('--target-cubemap', help='Original target cubemaps.hdr.vtf; defaults to embedded BSP pakfile')
-    parser.add_argument('--out', required=True, help='New empty output directory')
-    parser.add_argument('--tool-root', help='Universal Tool root; normally inferred from installed module')
+    parser.add_argument('--target-script', metavar='FILE', help='Original target script entity sidecar; inferred beside BSP')
+    parser.add_argument('--target-cubemap', metavar='FILE.vtf', help='Original target cubemaps.hdr.vtf; defaults to embedded BSP pakfile')
+    parser.add_argument('--out', metavar='FOLDER', required=True, help='New empty output directory')
+    parser.add_argument('--tool-root', metavar='FOLDER', help='Universal Tool root; normally inferred from installed module')
     parser.add_argument('--keep-intermediates', action='store_true')
     return parser
 

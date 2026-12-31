@@ -59,9 +59,10 @@ def _publish(outputs, output, source, receipt):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description='Original ReSource model bundle converter (development)')
-    parser.add_argument('source', help='Studio model or loose .rseq')
+    parser.add_argument('source', metavar='FILE', help='Studio model or loose .rseq')
     parser.add_argument(
         '--output',
+        metavar='FOLDER',
         help='Output directory for the converted bundle; an existing folder receives a new subfolder named after the source, an omitted one becomes a new folder under the selected project\'s converted folder (or beside the source)',
     )
     parser.add_argument('--asset-name', help='Target relative mdl/...rmdl identity')
@@ -74,8 +75,8 @@ def main(argv=None):
     parser.add_argument('--omit-physics', action='store_true', help='Explicitly allow omission of embedded physics')
     parser.add_argument('--input-season', type=int, help='Explicit loose RSEQ input season; never guessed')
     parser.add_argument('--bones', type=int, help='Required skeleton bone count for loose RSEQ')
-    parser.add_argument('--external', help='External encoded RSEQ section file')
-    parser.add_argument('--material-map', help='JSON object mapping exact source material identities to target paths')
+    parser.add_argument('--external', metavar='FILE', help='External encoded RSEQ section file')
+    parser.add_argument('--material-map', metavar='FILE.json', help='JSON object mapping exact source material identities to target paths')
     parser.add_argument(
         '--rig-only',
         action='store_true',
@@ -97,9 +98,9 @@ def main(argv=None):
         help='Print dependency-first project plan and verify input hashes; do not convert',
     )
     parser.add_argument(
-        '--additional-source', action='append', default=[], help='Additional model source for --plan (repeatable)'
+        '--additional-source', metavar='FILE', action='append', default=[], help='Additional model source for --plan (repeatable)'
     )
-    parser.add_argument('--library-map', help='JSON object of full include identities to source files for --plan')
+    parser.add_argument('--library-map', metavar='FILE.json', help='JSON object of full include identities to source files for --plan')
     parser.add_argument(
         '--adapt-slide',
         action='store_true',
@@ -115,7 +116,7 @@ def main(argv=None):
     )
     parser.add_argument('--project', action='store_true', help='Execute dependency-first model/library project')
     parser.add_argument(
-        '--output-map', help='JSON declared identity to target model/rig route; required with --project'
+        '--output-map', metavar='FILE.json', help='JSON declared identity to target model/rig route; required with --project'
     )
     parser.add_argument(
         '--source-profile',
@@ -127,7 +128,7 @@ def main(argv=None):
         '--modern-model-batch', action='store_true', help='Convert a bounded original-modern-model-batch-v1 plan'
     )
     parser.add_argument(
-        '--model-vg', help='Explicit matching VG path for --source-profile apex12.1; defaults to the adjacent .vg'
+        '--model-vg', metavar='FILE.vg', help='Explicit matching VG path for --source-profile apex12.1; defaults to the adjacent .vg'
     )
     parser.add_argument(
         '--modern-rig-season',
@@ -141,16 +142,17 @@ def main(argv=None):
         help='Assemble an already-native S3 rig with its authoritative external sequence ownership',
     )
     parser.add_argument(
-        '--native-rig-rson', help='Original ReSearch dependency RSON proving ordered native rig sequence references'
+        '--native-rig-rson', metavar='FILE.rson', help='Original ReSearch dependency RSON proving ordered native rig sequence references'
     )
     parser.add_argument(
-        '--native-asset-manifest', help='ReSearch asset ownership report proving native asset identities and versions'
+        '--native-asset-manifest', metavar='FILE.json', help='ReSearch asset ownership report proving native asset identities and versions'
     )
     parser.add_argument(
-        '--native-sequence-root', help='Selected raw export root containing the exact referenced native sequence paths'
+        '--native-sequence-root', metavar='FOLDER', help='Selected raw export root containing the exact referenced native sequence paths'
     )
     parser.add_argument(
         '--native-sequence-map',
+        metavar='FILE.json',
         help='JSON object mapping exact native sequence asset paths to files or path/external file pairs',
     )
     parser.add_argument(
@@ -172,21 +174,25 @@ def main(argv=None):
     )
     parser.add_argument(
         '--external-model-contract',
+        metavar='FILE.json',
         help='Source-bound MODEL animation ownership contract JSON for declared modern model conversion',
     )
     parser.add_argument(
         '--rig-sequence-order',
+        metavar='FILE.json',
         help='JSON sequence_order list of original indices in output order; external GUID ownership remains separate',
     )
     parser.add_argument(
-        '--external-rig-contract', help='Source-bound external ARIG sequence contract JSON for modern rig conversion'
+        '--external-rig-contract', metavar='FILE.json', help='Source-bound external ARIG sequence contract JSON for modern rig conversion'
     )
     parser.add_argument(
         '--rig-sequence-root',
+        metavar='FOLDER',
         help='Selected modern raw export root; convert the complete referenced sequence/layer closure with its rig',
     )
     parser.add_argument(
         '--rig-sequence-map',
+        metavar='FILE.json',
         help='JSON exact modern sequence asset paths to file/external pairs for complete rig conversion',
     )
     parser.add_argument(
@@ -203,9 +209,9 @@ def main(argv=None):
         default=0.001,
         help='Maximum added angular error in radians for modern rig output',
     )
-    parser.add_argument('--animation-data', help='JSON hexadecimal animation-data GUID to local ASQD payload path')
-    parser.add_argument('--cache-dir', help='Verified project cache directory; --project only')
-    parser.add_argument('--rest-rig', help='Explicit source/S3 rest skeleton for sampled datapoint decoding')
+    parser.add_argument('--animation-data', metavar='FILE.json', help='JSON hexadecimal animation-data GUID to local ASQD payload path')
+    parser.add_argument('--cache-dir', metavar='FOLDER', help='Verified project cache directory; --project only')
+    parser.add_argument('--rest-rig', metavar='FILE', help='Explicit source/S3 rest skeleton for sampled datapoint decoding')
     parser.add_argument(
         '--datapoint-basis',
         choices=['preserve', 'legacy-root-z-minus90'],
@@ -226,6 +232,7 @@ def main(argv=None):
     )
     parser.add_argument(
         '--window-settings',
+        metavar='FOLDER',
         help='Folder with structured stlt and stgs exports of the S3 target; omitting windows then keeps those whose '
         'settings asset is in it',
     )
@@ -235,25 +242,27 @@ def main(argv=None):
         default='reject',
         help='Explicitly permit frame sampling of modern datapoint tracks',
     )
-    parser.add_argument('--native-physics', help='Bind matching already-native S3 PHY to a converted model')
+    parser.add_argument('--native-physics', metavar='FILE.phy', help='Bind matching already-native S3 PHY to a converted model')
     parser.add_argument(
-        '--collision-map', help='JSON explicit Source53 convex target surface/query mapping and quantization tolerance'
+        '--collision-map', metavar='FILE.json', help='JSON explicit Source53 convex target surface/query mapping and quantization tolerance'
     )
     parser.add_argument(
-        '--collision-maps', help='JSON exact source model identities to convex collision mappings; --project only'
+        '--collision-maps', metavar='FILE.json', help='JSON exact source model identities to convex collision mappings; --project only'
     )
     parser.add_argument(
         '--surface-manifest',
+        metavar='FILE.txt',
         help='Target scripts/surfaceproperties_manifest.txt for automatic Source53 convex surface-ID mapping',
     )
     parser.add_argument(
-        '--surface-cache', help='Portable Apex Season 3 surface cache; conversion reads no original catalog files'
+        '--surface-cache', metavar='FILE.json', help='Portable Apex Season 3 surface cache; conversion reads no original catalog files'
     )
     parser.add_argument(
         '--source-surface-manifest',
+        metavar='FILE.txt',
         help='Original source surface manifest for mapping nonzero per-triangle surface IDs',
     )
-    parser.add_argument('--source-surface-cache', help='Portable Titanfall 2 surface cache for source-material mapping')
+    parser.add_argument('--source-surface-cache', metavar='FILE.json', help='Portable Titanfall 2 surface cache for source-material mapping')
     parser.add_argument(
         '--cache-surfaces',
         choices=['apex-s3', 'titanfall2'],
@@ -295,19 +304,20 @@ def main(argv=None):
     )
     parser.add_argument(
         '--physics-basis',
+        metavar='FILE.json',
         help='Optional JSON object containing an explicit orthonormal 3x3 matrix for --convert-physics',
     )
     parser.add_argument(
         '--convert-geometry', choices=['apex-v12.1-vg2'], help='Convert an explicit modern VG geometry-only profile'
     )
     parser.add_argument(
-        '--bone-remap', help='Actual matching model bone-palette byte file for geometry-only conversion'
+        '--bone-remap', metavar='FILE', help='Actual matching model bone-palette byte file for geometry-only conversion'
     )
     parser.add_argument(
-        '--mesh-metadata', help='Actual matching shared 48-byte mesh metadata records for geometry-only conversion'
+        '--mesh-metadata', metavar='FILE', help='Actual matching shared 48-byte mesh metadata records for geometry-only conversion'
     )
     parser.add_argument(
-        '--metadata-source', help='Matching original RMDL file whose hash records the caller-declared geometry pairing'
+        '--metadata-source', metavar='FILE.rmdl', help='Matching original RMDL file whose hash records the caller-declared geometry pairing'
     )
     parser.add_argument(
         '--metadata-profile',

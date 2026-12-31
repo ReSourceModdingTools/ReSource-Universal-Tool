@@ -7,6 +7,8 @@ files is assumed. Nothing here raises for missing, locked or damaged game data: 
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from functools import lru_cache
 import hashlib
@@ -207,12 +209,44 @@ def _folder_current(path, mtime):
         return False
 
 
+def _folders_current(folders):
+    """Whether every folder still has its time. Windows answers many threads at once, and an install has thousands."""
+    from universal_resources import pool_workers
+
+    count = max(1, pool_workers(None, len(folders), worker_mib=1))
+    with ThreadPoolExecutor(count) as pool:
+        return all(pool.map(lambda at: all(_folder_current(*item) for item in folders[at::count]), range(count)))
+
+
+_looked = ContextVar('looked', default=None)
+
+
+@contextmanager
+def one_look():
+    """The searches inside belong to 1 request: each folder tree is checked for changes once for all of them."""
+    token = _looked.set({})
+    try:
+        yield
+    finally:
+        _looked.reset(token)
+
+
 def _index(root, progress):
+    """_find_index, once for each root of a request (see one_look)."""
+    seen, key = _looked.get(), os.path.normcase(root)
+    if seen is None:
+        return _find_index(root, progress)
+    if key not in seen:
+        seen[key] = _find_index(root, progress)
+    return seen[key]
+
+
+def _find_index(root, progress):
     """What the root holds: loose language files with their language, directory VPKs and RPAKs. Remembered until a
     folder of the tree changes."""
     store = _cache_folder() / f'index-{_version()}-{_digest(os.path.normcase(root))}.json'
     known = _load_json(store)
-    if known and all(_folder_current(*item) for item in known['folders'].items()):
+    if known and _folders_current(list(known['folders'].items())):
         # Files that could not be read are looked at again: they may be free or repaired by now.
         out, files = known, list(known['problems'])
         out['problems'] = {}

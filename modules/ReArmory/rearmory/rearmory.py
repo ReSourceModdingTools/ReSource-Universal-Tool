@@ -1578,6 +1578,7 @@ def discover(roots, cache=None, skip=(), progress=_quiet):
         for path, size, mtime in _walk(root, skip):
             files.append((path, root, size, mtime))
             progress("Listing files", len(files))
+        skip.add(os.path.normcase(root))  # A later folder around this one does not list its files again.
     progress("Listing files", len(files), len(files), force=True)
     verdicts = _scan_cache(cache)
     known = _read_json(verdicts, {})
@@ -1792,16 +1793,19 @@ def workspace(folder, localization=None, sources=None, cache=None, installed=Tru
         loose, packaged, package_errors = discover([r for r in roots if r.exists()], cache, skip=projects, progress=report)
         summaries = _summaries([w["file"] for w in loose] + [w["file"] for w in packaged], cache, report)
     errors += package_errors
+    read_only = {}
     for w in loose:
         summary = summaries.get(w["file"])
         if summary is None:
             continue
-        try:
-            assert_safe_target(w["file"])
-            read_only = False
-        except ValueError:
-            read_only = True
-        rows.append(dict(project=str(w["file"]), weapon=w["file"].stem, origin=w["origin"], origin_name=w["origin_name"], root=str(w["root"]), read_only=read_only, **_row_fields(summary)))
+        holder = w["file"].parent  # the guard looks at folders only, and hundreds of weapons share 1
+        if holder not in read_only:
+            try:
+                assert_safe_target(holder)
+                read_only[holder] = False
+            except ValueError:
+                read_only[holder] = True
+        rows.append(dict(project=str(w["file"]), weapon=w["file"].stem, origin=w["origin"], origin_name=w["origin_name"], root=str(w["root"]), read_only=read_only[holder], **_row_fields(summary)))
     _write_json(snapshot, result("partial"))
     listed = {}
     for w in packaged:
@@ -1820,11 +1824,12 @@ def workspace(folder, localization=None, sources=None, cache=None, installed=Tru
     _write_json(snapshot, result("partial"))
     # Names last and quick sources first: opening every package of an install for the first time can take a while.
     text_roots = [str(p) for p in [*(Path(p).expanduser().resolve() for p in localization or []), *roots]]
-    for search in (False, True):
-        texts = _name_rows(rows, list(dict.fromkeys(text_roots)), language, report, search)
-        _write_json(snapshot, result("partial"))
-        if all(r.get("display_name") for r in rows if r.get("printname")):
-            break
+    with language_sources.one_look():
+        for search in (False, True):
+            texts = _name_rows(rows, list(dict.fromkeys(text_roots)), language, report, search)
+            _write_json(snapshot, result("partial"))
+            if all(r.get("display_name") for r in rows if r.get("printname")):
+                break
     out = result("complete")
     _write_json(snapshot, out)
     report("Done", len(rows), len(rows), force=True)

@@ -219,11 +219,14 @@ bool ActuationCore::start_clip(const ClipPart& part, const Vec3* at, const doubl
             return false;
     }
     ClipEnd end;
-    if (!clip_end(npc, part, end, error) || (hold_death && !survive(npc, end, error)))
+    if (!clip_end(npc, part, end, error) || (!at && !may_play(part, yaw, error)) ||
+        (hold_death && !survive(npc, end, error)))
         return false;
     ModelClip clip;
     clip.name = part.sequence;
     clip.blend_s = part.blend_s;
+    // Who lies there is in nobody's way, and an act with others or over an obstacle was looked at by who asks for it.
+    clip.passes = part.leaves_ground || part.steady || (row && row->downed);
     const bool calm = row && !row->downed && !row->stood_down && hands_.relaxed(npc) && !hands_.threatened(npc);
     const auto fail = [&](const char* why) {
         const SoldierHands* const before = clip_row(npc);
@@ -282,6 +285,50 @@ bool ActuationCore::clip_carries(Handle npc, const std::string& sequence, double
     return hands_.clip_carries(npc, sequence, seconds, out);
 }
 
+bool ActuationCore::may_play(const ClipPart& part, const double* yaw, std::string& error) const
+{
+    const SoldierHands* const row = find(part.npc);
+    BodyFacts facts;
+    if (part.leaves_ground || part.steady || (row && row->downed) || !hands_.body(part.npc, facts))
+        return true;
+    const std::vector<std::string>& upright = settings_.upright;
+    double lowest = 1;
+    if (facts.stance != Stance::crouched &&
+        std::find(upright.begin(), upright.end(), part.action) != upright.end() &&
+        hands_.clip_lowest(part.npc, part.sequence, settings_.height_point, settings_.way_step_s, lowest) &&
+        lowest < settings_.upright_least)
+    {
+        error = part.sequence + " lays him down";
+        return false;
+    }
+    const double whole = hands_.clip_seconds(part.npc, part.sequence);
+    const double until = part.until_s > 0 ? std::min(part.until_s, whole) : whole;
+    Vec3 before, all, offset;
+    if (until <= part.begin_s || !hands_.clip_carries(part.npc, part.sequence, until, all) ||
+        (part.begin_s > 0 && !hands_.clip_carries(part.npc, part.sequence, part.begin_s, before)))
+        return true;
+    ClipWay way{facts.origin, std::atan2(facts.aim.y, facts.aim.x) * kDegrees, until - part.begin_s, settings_.way_step_s,
+                settings_.way_spare};
+    // Played with a yaw he begins turned to it, whichever way the clip itself begins.
+    if (yaw)
+    {
+        double turn = 0;
+        hands_.clip_begins(part.npc, part.sequence, offset, turn);
+        way.yaw = *yaw - turn;
+    }
+    if (clip_has_room(
+            way,
+            [&](double at, Vec3& out) {
+                const bool known = hands_.clip_carries(part.npc, part.sequence, part.begin_s + at, out);
+                out = out - before;
+                return known;
+            },
+            [&](const Vec3& from, const Vec3& to) { return hands_.way_clear(from, to); }))
+        return true;
+    error = "something is in the way of " + part.sequence;
+    return false;
+}
+
 // Without a gap: where a clip only ends and is asked for again, the game stands him up in between.
 bool ActuationCore::repeat_clip(Handle npc, SoldierHands& row, double now)
 {
@@ -292,6 +339,7 @@ bool ActuationCore::repeat_clip(Handle npc, SoldierHands& row, double now)
     std::string error;
     ModelClip clip;
     clip.name = row.clip;
+    clip.passes = row.downed;
     if (!hands_.body(npc, facts) || !facts.alive || !clip_end(npc, {npc, row.clip}, end, error))
         return false;
     const double yaw = std::atan2(facts.aim.y, facts.aim.x) * kDegrees;

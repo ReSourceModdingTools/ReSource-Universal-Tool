@@ -1320,6 +1320,7 @@ double Planner::play(Handle npc, const MoveClip& clip, const double* yaw, double
         ask.use = clip.name;
         ask.npc = npc;
         ask.travel = travel;
+        ask.action = clip.action;
         if (yaw)
         {
             const double turn = *yaw * 3.14159265358979323846 / 180;

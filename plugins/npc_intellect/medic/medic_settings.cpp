@@ -364,6 +364,7 @@ bool read_medic_settings(std::string_view source, MedicSettings& out, Problems& 
             next.deadly = reader.list(safety, "deadly_events");
             next.drops = reader.list(safety, "drop_events");
             safety.positive("margin_s", next.margin);
+            safety.positive("way_step_s", next.way_step);
             safety.positive("least_s", next.least);
         }
         reader.each(top.nested("downable"), "downable", [&](const Json& item, const std::string& where) {

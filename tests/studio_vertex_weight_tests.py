@@ -71,6 +71,17 @@ class VertexWeights(unittest.TestCase):
             self.assertEqual(material(skinned(Path(temporary), [{1: 1}], other)[0]), 'paint_sknp',
                              'the folder of a material with a GUID of its own is not known')
 
+    def test_weights_the_target_cannot_hold_are_named(self):
+        links = {0: 0.4, 1: 0.3, 2: 0.15, 3: 0.1, 4: 0.05}
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            skinned(folder, [links])
+            for target, warns in (('tf2', True), ('apex-s3', False)):
+                done = subprocess.run([REMDL, 'compile', '--target', target, '--out', folder / target, folder / 'm.qc'],
+                                      check=True, capture_output=True, text=True)
+                self.assertEqual('3 triangle corners follow more than 3 bones' in done.stderr, warns, done.stderr)
+                self.assertEqual('up to 15% of a corner' in done.stderr, warns, done.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -35,7 +35,48 @@ static partial class StudioCompiler
 {
     // Vertices, animation tracks and hitboxes store the bone in 1 byte.
     private const int MaxBones = 256;
+    // Bones a vertex can follow in each target format.
     private const int MaxVertexInfluences = 16;
+    private const int TfVertexInfluences = 3;
+
+    /// <summary>Keeps the strongest weights where a vertex follows more bones than the target stores, and says so.</summary>
+    private static StudioAsset LimitVertexWeights(StudioAsset asset, int limit, string target)
+    {
+        int cut = 0;
+        float lost = 0;
+        Corner Limited(Corner corner)
+        {
+            if (corner.Weights is not { } weights || weights.Length <= limit)
+                return corner;
+            BoneWeight[] kept = weights.OrderByDescending(link => link.Weight).Take(limit).ToArray();
+            float total = kept.Sum(link => link.Weight);
+            cut++;
+            lost = MathF.Max(lost, 1 - total / weights.Sum(link => link.Weight));
+            return corner with { Weights = kept.Select(link => link with { Weight = link.Weight / total }).ToArray() };
+        }
+        StudioBodyGroup[] Groups(StudioBodyGroup[] groups) => groups.Select(group => group with
+        {
+            Options = group.Options.Select(option => option with { Corners = option.Corners.Select(Limited).ToArray() })
+                .ToArray()
+        }).ToArray();
+        static bool Over(Corner[] corners, int limit) => corners.Any(corner => corner.Weights?.Length > limit);
+
+        var levels = asset.Lods ?? [];
+        if (!Over(asset.Corners, limit) && !levels.Any(level => level.Bodies.Any(body =>
+                body.Options.Any(option => Over(option.Corners, limit)))))
+            return asset;
+        var bodies = asset.BodyGroups is null ? null : Groups(asset.BodyGroups);
+        asset = asset with
+        {
+            BodyGroups = bodies,
+            Corners = bodies is null ? asset.Corners.Select(Limited).ToArray()
+                : bodies.SelectMany(body => body.Options).SelectMany(option => option.Corners).ToArray(),
+            Lods = asset.Lods?.Select(level => level with { Bodies = Groups(level.Bodies) }).ToArray()
+        };
+        Console.Error.WriteLine($"Warning: {cut} triangle corners follow more than {limit} bones. A {target} vertex holds "
+            + $"{limit}, so the weakest weights are left out, up to {lost * 100:0.#}% of a corner.");
+        return asset;
+    }
     // Decoded element counts are bounded by host memory and the CLR array length, never by preset numbers.
     private static int poseSampleCapacity, decodedCornerCapacity;
     private static int MaxPoseSamples => poseSampleCapacity != 0 ? poseSampleCapacity

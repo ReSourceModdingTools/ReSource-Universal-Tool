@@ -21,6 +21,7 @@ static partial class StudioCompiler
         if (!route.StartsWith("mdl/", StringComparison.OrdinalIgnoreCase))
             route = "mdl/" + route;
 
+        asset = LimitVertexWeights(asset, MaxVertexInfluences, "Season 3");
         Corner[] corners = asset.Corners;
         var bodyGroups = asset.BodyGroups
             ?? [new StudioBodyGroup("body", [new StudioBodyOption(Path.GetFileName(route), corners)])];

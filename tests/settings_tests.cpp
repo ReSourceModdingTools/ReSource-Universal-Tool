@@ -39,6 +39,27 @@ void test_settings()
     check(parse_preferences("[general]\nfree_roam_button=1\n").free_roam_button == 1,
           "explicit right-mouse choice preserved");
     check(parse_preferences(serialize_preferences(defaults)) == defaults, "default serialization round trip");
+    // Every option: a value that is not the default is still there after saving, and moves no other option.
+    for (const auto &option : settings_table())
+    {
+        auto changed = defaults;
+        if (const auto *tick = std::get_if<bool Preferences::*>(&option.field))
+            changed.*(*tick) = !(defaults.*(*tick));
+        else
+        {
+            const auto choice = std::get<int Preferences::*>(option.field);
+            check(option.choice_count() > 1, std::string("choices of ") + option.key);
+            changed.*choice = (defaults.*choice + 1) % option.choice_count();
+            auto wrong = defaults;
+            wrong.*choice = option.choice_count();
+            rejects([&] { serialize_preferences(wrong); }, std::string("choice out of range in ") + option.key);
+        }
+        check(changed != defaults, std::string("option is part of the preferences: ") + option.key);
+        check(parse_preferences(serialize_preferences(changed)) == changed, std::string("option is saved: ") + option.key);
+        for (const auto &other : settings_table())
+            check(&other == &option || (std::string_view(other.key) != option.key && other.field != option.field),
+                  std::string("option has 1 row: ") + option.key);
+    }
     Preferences custom;
     custom.theme = Theme::custom;
     custom.custom.background = 0x123456;
@@ -69,6 +90,7 @@ void test_settings()
          {"[general]\nfree_roam_button=2\n", "[oops]\na=1\n", "[general]\nversion=2\n",
           "[general]\ntheme=dark\ntheme=light\n", "[general]\ntheme=\n", "[general]\ntheme=unknown\n",
           "[layout]\ntext_height=-1\n", "[layout]\nsplit_permille=851\n", "[layout]\ntext_height=4001\n",
+          "[options]\nstatus_bar=2\n", "[options]\nno_such_option=1\n",
           "[columns]\norder=0,1,2,3,3\n", "[columns]\norder=0,1,2,3,5\n", "[columns]\nwidths=1,100,100,100,100\n",
           "[columns]\nwidths=50,50,50,50\n", "[columns]\nwidths=50,50,50,50,50,50\n", "[custom]\ntext=#12345\n",
           "[custom]\ntext=#gg0000\n", "[custom]\nunknown=#000000\n", "[layout\ntext_height=100\n", "theme=dark\n"})

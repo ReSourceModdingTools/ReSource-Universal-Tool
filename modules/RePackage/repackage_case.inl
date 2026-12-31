@@ -277,6 +277,8 @@ void pk_tree()
             const float pitch = 48 * s;
             ImGui::SetCursorScreenPos(p);
             ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
+            if (u.missing.empty())
+                ImGui::Dummy({1, 1});
             ImGuiListClipper clip;
             clip.Begin(int(u.missing.size()), pitch);
             int add = -1;
@@ -662,6 +664,7 @@ void pk_drop_cells(float w, float h)
         pc_ring(a, b, kPcAccent, true);
         pui::draw_icon(plate::dl(), pui::Icon::Download, {(a.x + b.x) * .5f, (a.y + b.y) * .5f}, 40 * s, kPcAccent);
     }
+    ImGui::Dummy({w, top});
 }
 void pk_table(float width, float height)
 {
@@ -836,6 +839,7 @@ void pk_case_view(PkCase &c, ImVec2 a, ImVec2 b, const PkType *only)
         {
             const ImVec2 at = ImGui::GetCursorScreenPos();
             plate::text(pc_type(plate::Face::Saira, 24), at, 40 * s, plate::kInk, "Nothing matches the filter");
+            ImGui::Dummy({w, 40 * s});
         }
         else
         {

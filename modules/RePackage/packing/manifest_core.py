@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts
 import rut_paths  # noqa: E402,F401  (finds every scripts folder)
 import rut_job_log  # noqa: E402
 import rut_streams  # noqa: E402
+from rut_numbers import native_float  # noqa: E402
 import model_break_pieces  # noqa: E402
 
 import asset_inspection
@@ -25,6 +26,7 @@ TYPES = list(TYPE_RULES)
 ORDER = {t: i for i, t in enumerate(TYPES)}
 EXT = {t: row['ext'] for t, row in TYPE_RULES.items()}
 ROOT_DIRS = {row['root_dir'].lower() for row in PROFILE['types'] if row.get('root_dir')}
+TYPE_DIRS = ROOT_DIRS | {row['type'].lower() for row in PROFILE['types'] if not row.get('root_dir')}
 SIDECAR_OF = {
     ext.lower(): [x.lower() for x in owners] for ext, owners in PROFILE.get('scan', {}).get('sidecar_of', {}).items()
 }
@@ -255,11 +257,22 @@ def detect(path):
     return info['type'] if info['verified'] else ''
 
 
-def infer_root(path):
-    for d in path.parents:
-        if d.name.lower() in ROOT_DIRS:
-            return d.parent
-    return path.parent
+def infer_root(*paths):
+    """The asset folder of files that are added together. A type has a folder of its own in the game; ReSearch writes the
+    types without one into a folder named like the type."""
+    for path in map(Path, paths):
+        folders = [d for d in path.parents if d.name.lower() in TYPE_DIRS]
+        if len(folders) > 1 or folders and folders[0].name.lower() not in ROOT_DIRS:
+            # texture/settings/a.dds: only the type of the file tells which one it is.
+            t = detect(path) if path.is_file() else ''
+            own = str(rule(t, 'root_dir') or t).lower() if t else ''
+            folders = [d for d in folders if d.name.lower() == own] or [d for d in folders if d.name.lower() in ROOT_DIRS]
+        if folders:
+            return folders[0].parent
+    try:
+        return Path(os.path.commonpath([Path(path).parent for path in paths]))
+    except ValueError:  # more than 1 drive
+        return Path(paths[0]).parent
 
 
 def logical(path, root, t):
@@ -525,7 +538,7 @@ def add(state, paths, *, declared='', _known_sources=None):
                         ('ratio_x', 'scaleRatioX'),
                         ('ratio_y', 'scaleRatioY'),
                     ]:
-                        image[destination] = float(row[original])
+                        image[destination] = native_float(row[original])
                     image['imageHash'] = int(row['hash'], 16)
                     if not image['path']:
                         del image['path']
@@ -770,6 +783,21 @@ def discover(state, *, map_io=map, view=None):
     state['_discovery_dirs'] = sorted(discovery_dirs)
 
 
+def _packed_links(e):
+    """(path, type) of the files the packer puts into the package with this asset and refuses to go without. A GUID alone
+    may be in another package."""
+    fields = e['fields'] if isinstance(e.get('fields'), dict) else {}
+    sequences = fields.get('$sequences') if e['_type'] in ('mdl_', 'arig') else None
+    links = [(link, 'aseq') for link in (sequences if isinstance(sequences, list) else [])]
+    if e['_type'] in ('uimg', 'font'):
+        links.append((fields.get('atlas'), 'txtr'))
+    for link, t in links:
+        if isinstance(link, dict):
+            link = link.get('_path') or link.get('path') or link.get('$path')
+        if isinstance(link, str) and link and not re.fullmatch(r'0[xX].*|[0-9]+', link):
+            yield link, t
+
+
 def _identity_faults(state):
     """(row, message) of the entries the packer refuses for their type, path or GUID. The packer alone knows how a path and a
     $guid become an identity, so it is asked."""
@@ -830,6 +858,7 @@ def problems(state, *, map_io=map, view=None):
         errors.append('Enter the high resolution STARPAK name under Streams')
 
     paths = view or View()
+    listed = {e['_path'].replace('\\', '/').lower() for e in state['entries']}
 
     def check_row(item):
         i, e = item
@@ -937,6 +966,11 @@ def problems(state, *, map_io=map, view=None):
         for k in ['$animrigs', '$sequences']:
             if not isinstance(e.get('fields', {}).get(k, []), list):
                 errors.append(tag + k + ' must be a list')
+        absent = [lp for lp, t in _packed_links(e) if lp.replace('\\', '/').lower() not in listed
+                  and not paths.is_file(source_for(state, lp, t, paths))]
+        if absent:
+            more = f' and {len(absent) - 1} more' if len(absent) > 1 else ''
+            errors.append(tag + 'It cannot be packed without ' + absent[0] + more + '. Export it with its dependencies')
         return key, errors
 
     issues = [{'row': None, 'message': message} for message in errors]
@@ -1068,6 +1102,8 @@ def run(state, request, *, map_io=map):
         state = initial()
     elif action == 'add':
         known = {_source_key(e['source']): e for e in state['entries']}
+        if not state['assetsDir'] and (files := [f for f in (Path(p).resolve() for p in request['paths']) if f.is_file()]):
+            state['assetsDir'] = str(infer_root(*files))
         for path in request['paths']:
             try:
                 add(state, [path], declared=request.get('type', ''), _known_sources=known)

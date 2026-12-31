@@ -1864,11 +1864,58 @@ def _model_options(options):
     )
 
 
+def _collision_surfaces(rows, options, folder, selected=()):
+    """Give every model row the surface lists its collision needs: the one of Season 3 and the one of its own game.
+
+    The triangles of a model name their surface by a number of the game it comes from. A list next to the unpacked
+    models counts first, else that of the installed Titanfall 2 for its own models. Lists chosen by the caller stay.
+    `selected` are the rows as chosen: a port works on copies, which are no longer next to their list."""
+    chosen = ('model_collision_mapping', 'model_surface_manifest', 'model_surface_cache')
+    if options.get('physics_mode', 'omit') == 'omit' or any(options.get(key) for key in chosen):
+        return
+    models = [row for row in rows if row['action'] == 'Convert model' and Path(row['path']).suffix.lower() == '.mdl']
+    if not any(row.get('physics_bytes') for row in models):
+        return
+    import port_sounds
+    import tfc_route
+
+    ship = port_sounds.target_ship([])
+    if not ship:
+        raise ValueError(
+            'Collision needs the surface list of Season 3, and no Season 3 install was found. '
+            'Choose the game folder in Settings, or port without collision.'
+        )
+    target = tfc_route.model_target_surfaces({'target_install': str(ship.parents[1])}, folder)
+    made = {}
+    origins = {row['id']: row['_root'] for row in selected if row.get('_root')}
+
+    def source(row):
+        roots = [origins[name] for name in (*row.get('_origin_ids', ()), row['id']) if name in origins]
+        root = Path(roots[0] if roots else row['_root'])
+        own = tfc_route.surface_manifest(root, 'source')
+        if own is None and row.get('source_version') != '53':
+            return None
+        key = root if own else None
+        if key not in made:
+            install = None if own else port_sounds.source_install([])[0]
+            recipe = {'source_surface_manifest': str(own)} if own else {'source_install': str(install)}
+            made[key] = (
+                tfc_route.model_source_surfaces(recipe, folder / f'source_{len(made)}', host_executable())
+                if own or install else None
+            )
+        return made[key]
+
+    for row in models:
+        row['_surfaces'] = {'surface_cache': target}
+        if found := source(row):
+            row['_surfaces']['source_surface_cache'] = found
+
+
 def _model_worker(index, row, job, policy, cache):
     import port_models
     from batch_work_cache import worker_scope
     with worker_scope(cache):
-        return port_models.convert_model(Path(row['path']), job, converted_before=row.get('converted_before', ()), **policy)
+        return port_models.convert_model(Path(row['path']), job, converted_before=row.get('converted_before', ()), **{**policy, **row.get('surfaces', {})})
 
 
 def _model_batch(active, run, options, keys, emit, cancel, finished=None):
@@ -1904,7 +1951,7 @@ def _model_batch(active, run, options, keys, emit, cancel, finished=None):
         if libraries:
             animated.append((index, row, key, sorted(set(libraries.values()))))
         else:
-            tasks.append((index, {'path': str(path)}, run / f'job_{index:04d}', key, size(path)))
+            tasks.append((index, {'path': str(path), 'surfaces': row.get('_surfaces', {})}, run / f'job_{index:04d}', key, size(path)))
     policy = _model_options(options)
     single = dict(policy, workers=1, backend='serial', dependencies=options.get('dependencies', {}))
 
@@ -1935,7 +1982,7 @@ def _model_batch(active, run, options, keys, emit, cancel, finished=None):
                 emit=emit,
                 cancel=cancel,
                 converted_before=[run / f'job_{owner:04d}' for owner in before],
-                **policy,
+                **{**policy, **row.get('_surfaces', {})},
             )
 
         results[index] = project(keys.cache, key, job, produce)
@@ -1945,7 +1992,11 @@ def _model_batch(active, run, options, keys, emit, cancel, finished=None):
     results.update(batch([
         (
             index,
-            {'path': str(Path(row['path'])), 'converted_before': [str(run / f'job_{owner:04d}') for owner in before]},
+            {
+                'path': str(Path(row['path'])),
+                'surfaces': row.get('_surfaces', {}),
+                'converted_before': [str(run / f'job_{owner:04d}') for owner in before],
+            },
             run / f'job_{index:04d}',
             key,
             size(Path(row['path'])) + sum(map(size, libraries)),
@@ -2503,6 +2554,7 @@ def run_port(rows, options, emit=None, cancel=None):
                 emit({'kind': 'asset', 'id': original_id, 'status': 'Converted', 'path': row['path']})
             emit({'kind': 'progress', 'value': 5 + 65 * len(completed) / len(active)})
         emit({'kind': 'stage', 'stage': 'convert', 'count': len(active)})
+        _collision_surfaces(active, options, run / 'surfaces', rows)
         # A model needs no converted material: its material links are written after both batches.
         models = _in_background(
             scope, cancel, lambda stop: _model_batch(active, run, options, keys, emit, stop, finished)
@@ -2648,7 +2700,7 @@ def run_port(rows, options, emit=None, cancel=None):
                             emit=emit,
                             cancel=cancel,
                             converted_before=[Path(row['assets_dir']).parent for _, row in converted_models],
-                            **_model_options(options),
+                            **{**_model_options(options), **row.get('_surfaces', {})},
                         )
                     converted, hit = project(scoped_cache, keys.key(row, index), job, convert_model)
                 if converted.get('manifest'):

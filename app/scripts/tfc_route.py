@@ -454,7 +454,7 @@ def execute(stage, tool, argv, root, host, *, prepare_mapping=None):
         raise RuntimeError(f'{stage} failed, see {log}')
 
 
-def _surface_manifest(base, role):
+def surface_manifest(base, role):
     candidates = [
         folder / ('surfaceproperties_manifest' + ext)
         for folder in (base, base / 'scripts', base / 'platform/scripts')
@@ -472,7 +472,7 @@ def _target_manifest(recipe):
     install = recipe.get('target_install') or recipe.get('target_scripts')
     if not install and recipe.get('target_binary'):
         install = Path(recipe['target_binary']).parent
-    manifest = install and _surface_manifest(Path(install), 'target')
+    manifest = install and surface_manifest(Path(install), 'target')
     if not manifest:
         raise ValueError(
             f'Missing target surfaceproperties_manifest under {install}. '
@@ -499,7 +499,7 @@ def _source_manifest(recipe, root, host, scratch):
                     bases.append(folder.parent.parent)
                 break
     for base in dict.fromkeys(bases):
-        manifest = _surface_manifest(base, 'source')
+        manifest = surface_manifest(base, 'source')
         if manifest:
             return manifest
         archives.extend(sorted((base / 'vpk').glob('*client_frontend.bsp.pak000_dir.vpk')))
@@ -545,7 +545,7 @@ def _source_manifest(recipe, root, host, scratch):
         if result.returncode:
             errors.append(f"{archive}: {result.stderr.decode(errors='replace').strip()}")
         else:
-            manifest = _surface_manifest(export, 'source')
+            manifest = surface_manifest(export, 'source')
             if manifest:
                 return manifest
     raise ValueError(
@@ -573,8 +573,8 @@ def _surface_cache(path, engine, find_manifest):
 def model_surface_caches(recipe, root, host=None, *, prepare=True):
     """Supply portable catalogs independently of the world collision mapping."""
     return dict(
-        surface_cache=_model_target_cache(recipe, root, prepare=prepare),
-        source_surface_cache=_source_cache(recipe, root, host, prepare=prepare),
+        surface_cache=model_target_surfaces(recipe, root, prepare=prepare),
+        source_surface_cache=model_source_surfaces(recipe, root, host, prepare=prepare),
     )
 
 
@@ -588,7 +588,7 @@ def _world_engine(recipe):
     return recipe.get('target_profile', MODEL_SURFACE_ENGINE)
 
 
-def _model_target_cache(recipe, root, *, prepare=True):
+def model_target_surfaces(recipe, root, *, prepare=True):
     models = recipe.get('models', {})
     target = models.get('surface_cache') or recipe.get('surface_cache')
     if not target:
@@ -605,7 +605,7 @@ def _model_target_cache(recipe, root, *, prepare=True):
     return target
 
 
-def _source_cache(recipe, root, host, *, prepare=True):
+def model_source_surfaces(recipe, root, host, *, prepare=True):
     models = recipe.get('models', {})
     source = models.get('source_surface_cache') or recipe.get('source_surface_cache')
     if not source:
@@ -632,7 +632,7 @@ def prepare_surfaces(recipe, root, scene, host=None):
 
     engine = _world_engine(recipe)
     if engine == MODEL_SURFACE_ENGINE:
-        catalog = _model_target_cache(recipe, root)
+        catalog = model_target_surfaces(recipe, root)
     else:
         catalog = _surface_cache(root / 'surface-catalog.json', engine, lambda: _target_manifest(recipe))
 
@@ -653,7 +653,7 @@ def prepare_surfaces(recipe, root, scene, host=None):
     )
     mapping.update(BRUSH_POLICY)
     if mapping['unresolved_surfaces']:
-        source = load_surface_cache(_source_cache(recipe, root, host), expected_engine='titanfall2')
+        source = load_surface_cache(model_source_surfaces(recipe, root, host), expected_engine='titanfall2')
         target = load_surface_cache(catalog, expected_engine=engine)
         resolve_surface_mapping(scene, mapping, source, target, recipe.get('target_surface_flags', 0))
     _save(root / 'surface-mapping.json', mapping)

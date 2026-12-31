@@ -7,6 +7,7 @@ files. The last check builds a package when the bundled packer is present.
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -75,6 +76,23 @@ try:
         check(not state['errors'], 'an export folder is ready to pack as it is: ' + ' '.join(state['errors'])[:200])
     check(any('only holds information' in m for m in state['messages']), 'an information file is named, not packed')
 
+    root = WORK / 'emptyimage'
+    flat = [*row[:6], '0', '0', *row[8:12], *['nonfinite:0xff800000'] * 2, *['nonfinite:0x7f800000'] * 2, '0']
+    put(root, 'uimg/0x00000000000000ef.atlas.dds', DDS)
+    state = added(root, [put(root, 'uimg/0x00000000000000ef.json', {**table, 'rows': [flat]})])
+    images = [e['fields']['images'][0] for e in state['entries'] if e['_type'] == 'uimg']
+    check(
+        images and (images[0]['startAnchorX'], images[0]['scaleRatioY']) == ('nonfinite:0xff800000', 'nonfinite:0x7f800000'),
+        'an image without an area keeps its infinite anchors',
+    )
+
+    root = WORK / 'folders'
+    take, picture = put(root, 'anir/0x00000000000000aa.anir', b'x'), put(root, 'texture/settings/a.dds', DDS)
+    other = put(root, 'more/b.dds', DDS)
+    for order in ([picture], [take, picture], [other, picture], [other, take], [other, put(root, 'c.dds', DDS)]):
+        found = packing.run({**fresh(root), 'assetsDir': ''}, {'action': 'add', 'paths': order})['assetsDir']
+        check(Path(found) == root.resolve(), 'the asset folder holds everything that was dropped: ' + found)
+
     root = WORK / 'raw'
     note = put(root, 'scripts/note.txt', b'text')
     state = packing.run(fresh(root), {'action': 'add', 'paths': [note], 'type': 'wrap'})
@@ -119,6 +137,24 @@ try:
     state = packing.run({}, {'action': 'open', 'path': put(WORK, 'lost.json', lost)})
     check(len(state['entries']) == 2, 'a list with 1 wrong path opens')
     check([x['row'] for x in state['issues'] if x['row'] is not None] == [0], 'and says which asset is wrong')
+
+    # What the packer takes along with an asset has to be there before a build starts. A GUID may be in another package.
+    root = WORK / 'taken along'
+    studio = bytearray(548)
+    struct.pack_into('<4si', studio, 0, b'IDST', 54)
+    struct.pack_into('<i', studio, 80, len(studio))
+    rig = put(root, 'animrig/test.rrig', bytes(studio))
+    put(root, 'animrig/test.references.json', {'$sequences': ['animseq/one.rseq', 'animseq/two.rseq', '0x00000000000000cd']})
+    state = added(root, [rig])
+    row = next((e for e in state['entries'] if e['_type'] == 'arig'), None)
+    check(row is not None, 'a rig is recognised')
+    row['fields']['$sequences'] = ['animseq/one.rseq', 'animseq/two.rseq', '0x00000000000000cd']
+    state = packing.run(state, {'action': 'validate'})
+    check(any('animseq/one.rseq and 1 more' in e for e in state['errors']), 'a rig without its sequences is not ready')
+    row = next(e for e in state['entries'] if e['_type'] == 'arig')
+    row['fields']['$sequences'] = ['0x00000000000000cd']
+    state = packing.run(state, {'action': 'validate'})
+    check(not any('without' in e for e in state['errors']), 'a sequence named by GUID may be in another package')
 
     # Problems stop a build, never a save.
     unfinished = added(WORK / 'references', [str(WORK / 'references/texture/good.dds')])

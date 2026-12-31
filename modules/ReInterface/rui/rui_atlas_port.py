@@ -13,6 +13,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_job_log  # noqa: E402
+from rut_numbers import native_float  # noqa: E402
 
 
 def _slice_prefix(pairs):
@@ -104,7 +105,7 @@ def build_atlas_recipe(metadata, output, name, wanted=None, *, image_aliases=Non
             ('scaleRatioX', 'ratio_x'),
             ('scaleRatioY', 'ratio_y'),
         ):
-            image[field] = float(row[column])
+            image[field] = native_float(row[column])
         if not 0 < image['width'] <= 65535 or not 0 < image['height'] <= 65535:
             raise ValueError('Logical sprite dimensions must fit the native 16-bit fields.')
         images.append((image, row['_slice']))

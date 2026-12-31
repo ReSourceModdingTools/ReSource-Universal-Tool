@@ -28,6 +28,10 @@
     {"close": true},
     {"open": true},
     {"module": "Settings"},
+    {"expect": {"on": {"id": "settings.interface.table"}, "off": {"id": "settings.interface.status_bar"}}},
+    {"click": {"id": "settings.category.Export"}},
+    {"wait": {"on": {"id": "settings.export.raw"}, "off": {"id": "settings.export.mips"}}},
+    {"expect": {"widget": {"id": "settings.export.model_format", "contains": "CAST"}}},
     {"click": {"id": "settings.category.Theme"}},
     {"wait": {"value": {"of": {"id": "kit.segmented.theme"}, "is": "1"}}, "timeout": 10},
     {"close": true}

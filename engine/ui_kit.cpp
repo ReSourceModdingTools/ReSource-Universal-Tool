@@ -1352,7 +1352,8 @@ bool header_menu_begin(const char *label)
     const ImVec2 p(window->DC.CursorPos.x, window->DC.CursorPos.y + row_offset(h));
     const ImRect bb(p, {p.x + w, p.y + h});
     ImGui::ItemSize(ImVec2(w, line_height(h)));
-    const ImGuiID id = window->GetID(label);
+    // Menus have IDs of their own: a button of the same window may carry the same word.
+    const ImGuiID id = ImHashStr(label, 0, window->GetID("##header_menu"));
     bool hovered = false, held = false;
     const bool pressed = behave(bb, id, &hovered, &held);
     RSR_TUT_CONTROL_N("kit.header_menu.", label);

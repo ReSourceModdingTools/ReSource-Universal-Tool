@@ -61,7 +61,7 @@ def _effects(job, pack, names, tools, source, particles, profile):
     for game in (g for g in (source, particles) if g):
         files = SourceFiles(tools, game, work / 'files')
         if any(route.startswith('particles/') and route.endswith('.pcf') for route in files.names):
-            return SequenceEffects(names, files, namespace=f'resource/{pack}', name=pack, work=work, tools=tools, source=game, animated=source,
+            return SequenceEffects(names, files, name=pack, work=work, tools=tools, source=game, animated=source,
                                    profile=profile, game=job.game, report=job.report)
     return None
 

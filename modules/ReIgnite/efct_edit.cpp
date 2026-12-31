@@ -17,6 +17,7 @@
 #include <windows.h>
 #undef GetObject
 #include <algorithm>
+#include <charconv>
 #include <atomic>
 #include <cmath>
 #include <cstring>
@@ -94,8 +95,10 @@ std::string hex(std::span<const std::uint8_t> bytes)
 }
 Bytes unhex(std::string_view text, std::size_t maximum)
 {
-    if (text.size() % 2 || text.size() > maximum * 2)
-        throw Error("EFCT hex field exceeds limit");
+    if (text.size() % 2)
+        throw Error("EFCT hex field has an odd number of digits");
+    if (text.size() > maximum * 2)
+        throw Error("EFCT hex field is longer than " + std::to_string(maximum) + " bytes");
     auto nib = [](char c) -> int {
         if (c >= '0' && c <= '9')
             return c - '0';
@@ -1011,6 +1014,23 @@ void normalize_for_pack(EfctDefinition &d)
 }
 
 // ---- diagnostics --------------------------------------------------------------------------
+namespace
+{
+// The game reads an operator by the sizes of its class, so a record of another size reads past its end.
+bool damaged(const EfctOperator &op, int group, const Schema *schema)
+{
+    if (op.prefix.size() != prefix_size(group) || get_n(op.prefix, 2, 2) != op.payload.size() ||
+        get_n(op.prefix, 8, 2) != op.prefix.size() ||
+        get_n(op.prefix, 10, 2) != aligned_total(op.prefix.size(), op.payload.size()))
+        return true;
+    const auto *known = schema ? schema->find(op.name, group) : nullptr;
+    return known && known->default_payload.size() != op.payload.size();
+}
+std::string damaged_text(const EfctOperator &op)
+{
+    return op.name + ": the operator is damaged and cannot be saved";
+}
+}
 std::vector<Issue> validate(const EfctDefinition &d)
 {
     std::vector<Issue> out;
@@ -1073,29 +1093,15 @@ std::vector<Issue> validate(const EfctDefinition &d)
                 if (schema && !schema->loads_in_engine(op.name, g))
                     out.push_back(
                         {1, ei, g, oi, op.name + " is not in the game as one of the " + kGroupNames[g] + ", so the game skips it"});
-                if (op.prefix.size() != prefix_size(g))
-                    out.push_back({2, ei, g, oi,
-                                   op.name + ": the operator is damaged and cannot be saved"});
-                else if (get_n(op.prefix, 2, 2) != op.payload.size() || get_n(op.prefix, 8, 2) != op.prefix.size() ||
-                         get_n(op.prefix, 10, 2) != aligned_total(op.prefix.size(), op.payload.size()))
-                    out.push_back({2, ei, g, oi,
-                                   op.name + ": the operator is damaged and cannot be saved"});
-                if (schema)
-                {
-                    if (const auto *s = schema->find(op.name, g))
-                    {
-                        if (s->default_payload.size() != op.payload.size())
-                            out.push_back({2, ei, g, oi,
-                                           op.name + ": the operator is damaged and cannot be saved"});
-                    }
-                    else
-                        out.push_back({0, ei, g, oi, op.name + ": RUT does not know its settings and keeps it as it is"});
-                }
+                if (damaged(op, g, schema))
+                    out.push_back({2, ei, g, oi, damaged_text(op)});
+                if (schema && !schema->find(op.name, g))
+                    out.push_back({0, ei, g, oi, op.name + ": RUT does not know its settings and keeps it as it is"});
                 if (schema)
                     for (const auto &[offset, text] : op.payload_strings)
                         if (!relocated_string_field(schema->find(op.name, g), offset, op.payload.size()))
                             out.push_back({2, ei, g, oi,
-                                           op.name + ": the operator is damaged and cannot be saved"});
+                                           damaged_text(op)});
                 if (g == 2 && lower(op.name).find("sprite") != std::string::npos && e.material.empty())
                     out.push_back({1, ei, g, oi, op.name + ": the element has no material, so nothing is drawn"});
             }
@@ -1275,18 +1281,14 @@ U json_u64(const Json &v, const char *what)
         return v.GetUint64();
     if (v.IsString())
     {
-        std::string s = v.GetString();
-        int base = 10;
-        if (s.starts_with("0x") || s.starts_with("0X"))
-        {
-            s = s.substr(2);
-            base = 16;
-        }
-        std::size_t used = 0;
-        const auto r = std::stoull(s, &used, base);
-        if (used != s.size())
-            throw Error(std::string("Invalid ") + what);
-        return r;
+        std::string_view s(v.GetString(), v.GetStringLength());
+        const bool sixteen = s.starts_with("0x") || s.starts_with("0X");
+        if (sixteen)
+            s.remove_prefix(2);
+        U r = 0;
+        const auto end = s.data() + s.size();
+        if (const auto got = std::from_chars(s.data(), end, r, sixteen ? 16 : 10); got.ec == std::errc() && got.ptr == end)
+            return r;
     }
     throw Error(std::string("Invalid ") + what);
 }
@@ -1372,71 +1374,78 @@ std::vector<EfctDefinition> from_pack_json(std::string_view json)
         for (const auto &element : elements->GetArray())
         {
             EfctElement e;
-            e.name = str(element, "name");
-            e.material = str(element, "material");
-            e.fallback = str(element, "fallback");
-            e.header = unhex(str(element, "headerHex"), 320);
-            if (e.header.size() != 320)
-                throw Error("EFCT element header must be 320 bytes");
-            if (auto id = member(element, "id"); id && id->IsString())
-                set_element_id(e.header, id->GetString());
-            if (auto m = member(element, "maximumParticles"))
+            try
             {
-                // Older files hold both counts in 1 number, the start count in its high half.
-                const auto counts = json_u64(*m, "maximumParticles");
-                e.maximum_particles = static_cast<std::uint32_t>(counts);
-                e.initial_particles = static_cast<std::uint32_t>(counts >> 32);
-            }
-            if (auto m = member(element, "initialParticles"))
-            {
-                const auto count = json_u64(*m, "initialParticles");
-                if (count > 0x7fffffffu)
-                    throw Error("initialParticles is outside 0..2^31-1");
-                e.initial_particles = static_cast<std::uint32_t>(count);
-            }
-            if (auto children = member(element, "children"); children && children->IsArray())
-                for (const auto &c : children->GetArray())
+                e.name = str(element, "name");
+                e.material = str(element, "material");
+                e.fallback = str(element, "fallback");
+                e.header = unhex(str(element, "headerHex"), 320);
+                if (e.header.size() != 320)
+                    throw Error("EFCT element header must be 320 bytes");
+                if (auto id = member(element, "id"); id && id->IsString())
+                    set_element_id(e.header, id->GetString());
+                if (auto m = member(element, "maximumParticles"))
                 {
-                    EfctChild child;
-                    if (auto t = member(c, "time"))
-                    {
-                        if (!t->IsNumber())
-                            throw Error("EFCT child time must be a number");
-                        child.time = static_cast<float>(t->GetDouble());
-                    }
-                    if (auto f = member(c, "flags"))
-                    {
-                        if (!f->IsUint())
-                            throw Error("EFCT child flags must be an unsigned integer");
-                        child.flags = f->GetUint();
-                    }
-                    child.index = required_uint(c, "index");
-                    e.children.push_back(child);
+                    // Older files hold both counts in 1 number, the start count in its high half.
+                    const auto counts = json_u64(*m, "maximumParticles");
+                    e.maximum_particles = static_cast<std::uint32_t>(counts);
+                    e.initial_particles = static_cast<std::uint32_t>(counts >> 32);
                 }
-            for (int g = 0; g < 6; ++g)
-            {
-                const auto *ops = member(element, kGroupKeys[g]);
-                if (!ops || !ops->IsArray())
-                    continue;
-                for (const auto &o : ops->GetArray())
+                if (auto m = member(element, "initialParticles"))
                 {
-                    EfctOperator op;
-                    op.name = str(o, "name");
-                    op.prefix = unhex(str(o, "prefixHex"), 65535);
-                    op.payload = unhex(str(o, "payloadHex"), 65535);
-                    if (op.prefix.size() < 16)
-                        throw Error("EFCT operator prefix is truncated");
-                    op.dictionary_index = static_cast<std::uint16_t>(get_n(op.prefix, 0, 2));
-                    op.payload_bytes = static_cast<std::uint16_t>(get_n(op.prefix, 2, 2));
-                    op.payload_offset = static_cast<std::uint16_t>(get_n(op.prefix, 8, 2));
-                    op.total_bytes = static_cast<std::uint16_t>(get_n(op.prefix, 10, 2));
-                    if (auto r = member(o, "sourceRelocations"); r && r->IsArray() && !r->Empty())
-                        throw Error("Nested EFCT relocations require a typed relocation mapping (" + op.name + ")");
-                    if (auto s = member(o, "payloadStrings"); s && s->IsArray())
-                        for (const auto &entry : s->GetArray())
-                            op.payload_strings.emplace_back(required_uint(entry, "offset"), str(entry, "value"));
-                    e.groups[g].push_back(std::move(op));
+                    const auto count = json_u64(*m, "initialParticles");
+                    if (count > 0x7fffffffu)
+                        throw Error("initialParticles is outside 0..2^31-1");
+                    e.initial_particles = static_cast<std::uint32_t>(count);
                 }
+                if (auto children = member(element, "children"); children && children->IsArray())
+                    for (const auto &c : children->GetArray())
+                    {
+                        EfctChild child;
+                        if (auto t = member(c, "time"))
+                        {
+                            if (!t->IsNumber())
+                                throw Error("EFCT child time must be a number");
+                            child.time = static_cast<float>(t->GetDouble());
+                        }
+                        if (auto f = member(c, "flags"))
+                        {
+                            if (!f->IsUint())
+                                throw Error("EFCT child flags must be an unsigned integer");
+                            child.flags = f->GetUint();
+                        }
+                        child.index = required_uint(c, "index");
+                        e.children.push_back(child);
+                    }
+                for (int g = 0; g < 6; ++g)
+                {
+                    const auto *ops = member(element, kGroupKeys[g]);
+                    if (!ops || !ops->IsArray())
+                        continue;
+                    for (const auto &o : ops->GetArray())
+                    {
+                        EfctOperator op;
+                        op.name = str(o, "name");
+                        op.prefix = unhex(str(o, "prefixHex"), 65535);
+                        op.payload = unhex(str(o, "payloadHex"), 65535);
+                        if (op.prefix.size() < 16)
+                            throw Error("EFCT operator prefix is truncated");
+                        op.dictionary_index = static_cast<std::uint16_t>(get_n(op.prefix, 0, 2));
+                        op.payload_bytes = static_cast<std::uint16_t>(get_n(op.prefix, 2, 2));
+                        op.payload_offset = static_cast<std::uint16_t>(get_n(op.prefix, 8, 2));
+                        op.total_bytes = static_cast<std::uint16_t>(get_n(op.prefix, 10, 2));
+                        if (auto r = member(o, "sourceRelocations"); r && r->IsArray() && !r->Empty())
+                            throw Error("Nested EFCT relocations require a typed relocation mapping (" + op.name + ")");
+                        if (auto s = member(o, "payloadStrings"); s && s->IsArray())
+                            for (const auto &entry : s->GetArray())
+                                op.payload_strings.emplace_back(required_uint(entry, "offset"), str(entry, "value"));
+                        e.groups[g].push_back(std::move(op));
+                    }
+                }
+            }
+            catch (const std::exception &x)
+            {
+                throw Error(d.name + ", element " + std::to_string(d.elements.size() + 1) + " " + e.name + ": " + x.what());
             }
             d.elements.push_back(std::move(e));
         }
@@ -1612,8 +1621,8 @@ EncodedEfct encode_efct_asset(const EfctDefinition &d)
                 const auto &op = ops[j];
                 const auto &prefix = op.prefix;
                 const auto &payload = op.payload;
-                if (prefix.size() < 16)
-                    throw Error("EFCT operator prefix is truncated (" + op.name + ")");
+                if (damaged(op, g, &Schema::get(g_root)))
+                    throw Error(d.elements[i].name + ", " + damaged_text(op));
                 const auto total = aligned_total(prefix.size(), payload.size());
                 if (prefix.size() + payload.size() + 15 > 65535)
                     throw Error("EFCT operator record exceeds 65535 bytes (" + op.name + ")");
@@ -1682,10 +1691,23 @@ Bytes efct_head(std::uint32_t page, std::uint32_t offset)
 }
 
 // ---- standalone RPak8 writer ----------------------------------------------------------------------
+void check_asset_ids(std::span<const EfctDefinition> effects)
+{
+    std::map<std::uint64_t, const EfctDefinition *> seen;
+    for (const auto &d : effects)
+    {
+        if (!d.guid)
+            throw Error(d.name + " has no asset ID. Set one on the Effect tab under Advanced");
+        if (const auto [at, added] = seen.emplace(d.guid, &d); !added)
+            throw Error(at->second->name + " and " + d.name + " have the same asset ID 0x" + hex64(d.guid) +
+                        ". Set another one on the Effect tab under Advanced");
+    }
+}
 Bytes write_rpak(std::span<const EfctDefinition> effects)
 {
     if (effects.empty() || effects.size() > 65535)
         throw Error("EFCT effect count outside profile");
+    check_asset_ids(effects);
     struct Page
     {
         std::uint32_t segment, align;
@@ -1694,7 +1716,6 @@ Bytes write_rpak(std::span<const EfctDefinition> effects)
     std::vector<Page> pages;
     std::vector<std::pair<std::uint32_t, std::uint32_t>> pointers;
     std::vector<Bytes> assets;
-    std::set<U> seen;
     std::set<std::string> registered;
     for (std::size_t first = 0; first < effects.size(); first += kEfctHeadsPerPage)
     {
@@ -1705,8 +1726,6 @@ Bytes write_rpak(std::span<const EfctDefinition> effects)
         for (std::size_t k = 0; k < count; ++k)
         {
             const auto &effect = effects[first + k];
-            if (!effect.guid || !seen.insert(effect.guid).second)
-                throw Error("Invalid/duplicate EFCT identity");
             auto ordered = effect;
             order_for_registration(ordered, registered);
             const auto encoded = encode_efct_asset(ordered);

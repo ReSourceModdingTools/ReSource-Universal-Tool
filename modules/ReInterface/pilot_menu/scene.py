@@ -5,6 +5,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import effect_identity
 import source_bloom
 import universal_tf2port as tf2port
 from import_tf2_material import import_material
@@ -14,7 +15,7 @@ from .catalog import ENVIRONMENT
 from .lighting import PACKER
 
 MOTES = 'P_menu_motes'
-NAMESPACE = 'resource_tf2_loadout_menu'
+NAMESPACE = 'resource_tf2_loadout_menu'  # of the effect in the scripts, until it gets its final name
 BLOOM = 'shaders/fxc/downsample_bloom_ps50.vcs'
 
 
@@ -38,18 +39,17 @@ def room(game, target, source_id, work, name, report, others=()):
 
 
 def motes(game, work, name):
-    """(the pak with the material and textures of the motes, the pak with the effect)"""
+    """([the pak with the material and textures of the motes, the pak with the effect], the names of effect_identity)"""
     shutil.rmtree(work, ignore_errors=True)
     document = effects.compiled(game.files, [MOTES], NAMESPACE)
     materials, models = effects.needs(document)
     if models:
         raise ValueError(f'{MOTES} draws models: ' + ', '.join(models))
+    document, final = effect_identity.of_mod(document, game.files, materials, models)
     files, bound, assets = work / 'files', {}, {}
-    for route, path in game.files.materials(materials, work / 'source', NAMESPACE).items():
-        place = Path(route).relative_to('materials').with_suffix('')
-        if route not in materials:
-            continue
-        stem = f'{place.parts[0]}/{NAMESPACE}/{place.name}'
+    for route, path in game.files.materials(materials, work / 'source').items():
+        place = path.relative_to(work / 'source/materials').with_suffix('')
+        stem = place.as_posix()
         made = []
         for form in materials[route] or (None,):
             out = work / 'materials' / f'{place.name}_{form}'
@@ -64,7 +64,7 @@ def motes(game, work, name):
     document = effects.bind(document, bound, {})
     plan = dict(name=name, version=8, keepDevOnly=True, assetsDir=str(files), outputDir=str(work / 'paks'), files=list(assets.values()))
     plan.update(streamFileMandatory=f'paks/Win64/{name}.starpak', streamFileOptional=f'paks/Win64/{name}.opt.starpak')
-    return pack(plan, work, 'the motes'), effects.write(document, work / 'paks' / f'{name}_effects.rpak')
+    return [pack(plan, work, 'the motes'), effects.write(document, work / 'paks' / f'{name}_effects.rpak')], final
 
 
 def shader(tools, archives, folder, name=BLOOM):

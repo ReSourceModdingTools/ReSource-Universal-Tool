@@ -1170,10 +1170,15 @@ void open_sheet(const State &st)
     const float u = sc();
     const auto set = active_packages(st);
     rebuild_assets(set);
-    std::vector<int> shown;
-    for (int i = 0; i < int(s.efctAssets.size()); ++i)
-        if (s.assetFilter.empty() || matches(s.efctAssets[std::size_t(i)].label, s.assetFilter))
-            shown.push_back(i);
+    if (s.assetsShownFor != s.assetFilter)
+    {
+        s.assetsShown.clear();
+        for (int i = 0; i < int(s.efctAssets.size()); ++i)
+            if (s.assetFilter.empty() || matches(s.efctAssets[std::size_t(i)].label, s.assetFilter))
+                s.assetsShown.push_back(i);
+        s.assetsShownFor = s.assetFilter;
+    }
+    const auto &shown = s.assetsShown;
     bool open = false;
     {
         const ImVec2 origin = ImGui::GetWindowPos(), at = ImGui::GetCursorScreenPos();
@@ -1241,6 +1246,7 @@ void open_sheet(const State &st)
     {
         const auto ref = s.efctAssets[std::size_t(s.assetPick)];
         s.dock.clear();
+        forget_error();
         if (s.assetAppend && !s.docs.empty())
             open_asset(set, ref.package, ref.asset, true);
         else

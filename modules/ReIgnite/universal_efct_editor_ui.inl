@@ -72,6 +72,8 @@ struct Ui
     const void *compiledSet = nullptr;
     PackageSet autoCommon, merged, mergedFrom; // common.rpak auto-load for package-less documents
     std::vector<AssetRef> efctAssets;
+    std::vector<int> assetsShown; // the rows the filter leaves
+    std::optional<std::string> assetsShownFor;
     const void *efctAssetsFor = nullptr;
     std::string assetFilter;
     int assetPick = -1;
@@ -615,6 +617,12 @@ void adopt_document(std::vector<EfctDefinition> defs, bool append, const fs::pat
     ++s.revision;
     schedule_compile();
 }
+// A new attempt starts without the error of the last one; the same error again is reported again.
+void forget_error()
+{
+    ui().error.clear();
+    ui().seenError.clear();
+}
 void guard_discard(std::function<void()> action)
 {
     auto &s = ui();
@@ -939,6 +947,7 @@ void rebuild_assets(const PackageSet &set)
         return;
     s.efctAssetsFor = set.get();
     s.efctAssets.clear();
+    s.assetsShownFor.reset();
     s.assetPick = -1;
     if (!set)
         return;
@@ -1466,6 +1475,7 @@ void open_json_file(const fs::path &path)
 {
     guard_discard([path] {
         auto &s = ui();
+        forget_error();
         try
         {
             adopt_document(ee::from_pack_json(read(path)), false, path, 1);
@@ -2430,6 +2440,7 @@ void viewport(ID3D11Device *device)
             ImGui::SetNextItemAllowOverlap();
             ImGui::Image((ImTextureID)(uintptr_t)srv, size);
             const bool hovered = ImGui::IsItemHovered();
+            ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY); // the wheel zooms here, it does not scroll the column
             auto &io = ImGui::GetIO();
             s.canvasHovered = hovered;
             const ImGuiMouseButton lookButton =
@@ -3185,20 +3196,28 @@ void draw(const State &st, ID3D11Device *device)
     }
     else
     {
-        ImGui::BeginChild("efct-centre", {sides.rest, bodyH}, 0, still);
+        // A body too low for the preview tools, the bench and the tabs of the stack scrolls instead of cutting them off.
+        const float stackLeast = showS ? kStackTabs * u : 0, gap = showS ? split : 0;
+        float centreW = sides.rest, centreH = bodyH;
+        if (viewport_least(centreW) + gap + stackLeast > bodyH)
+        {
+            centreW = std::max(1.f, centreW - ImGui::GetStyle().ScrollbarSize);
+            centreH = std::max(bodyH, viewport_least(centreW) + gap + stackLeast);
+        }
+        ImGui::BeginChild("efct-centre", {sides.rest, bodyH}, 0, 0);
         // The stack fits its content until its divider is dragged; the preview keeps at least half of the room that
         // the bench leaves.
-        const float least = viewport_least(sides.rest);
-        const float preferred = std::min(stack_content_height(sides.rest), (bodyH - bench_height(sides.rest)) * .5f);
-        const auto rows = kit::pane_sides(ImGui::GetCursorScreenPos(), {sides.rest, bodyH}, {},
-                                          {showS ? "efct.stack" : nullptr, preferred, 76 * u}, least, split, true);
-        ImGui::BeginChild("efct-viewport", {sides.rest, rows.rest}, 0, still);
+        const float least = viewport_least(centreW);
+        const float preferred = std::min(stack_content_height(centreW), (centreH - bench_height(centreW)) * .5f);
+        const auto rows = kit::pane_sides(ImGui::GetCursorScreenPos(), {centreW, centreH}, {},
+                                          {showS ? "efct.stack" : nullptr, preferred, stackLeast}, least, split, true);
+        ImGui::BeginChild("efct-viewport", {centreW, rows.rest}, 0, still);
         viewport(device);
         ImGui::EndChild();
         if (showS)
         {
-            ImGui::Dummy({sides.rest, split});
-            ImGui::BeginChild("efct-stack", {sides.rest, 0}, 0, still);
+            ImGui::Dummy({centreW, split});
+            ImGui::BeginChild("efct-stack", {centreW, rows.second}, 0, still);
             stack_area(st);
             ImGui::EndChild();
         }

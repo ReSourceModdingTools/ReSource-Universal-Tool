@@ -109,6 +109,7 @@ void refused_json(const EfctDefinition &source)
     refused(max, "\"maximumParticles\":\"many\"", source.elements[0].name + ": Invalid maximumParticles");
     refused("\"headerHex\":\"", "\"headerHex\":\"0", source.elements[0].name + ": EFCT hex field has an odd number of digits");
     refused("\"guid\":\"0x", "\"guid\":\"0xzz", "Invalid EFCT guid");
+    refused("\"unsupportedFeatures\":[]", "\"unsupportedFeatures\":[\"screen shake\"]", "does not support: screen shake");
 }
 void damaged_operator(EfctDefinition source)
 {

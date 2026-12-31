@@ -1,4 +1,5 @@
 #include "formats/efct.hpp"
+#include "formats/efct_program_internal.hpp"
 #include <cmath>
 #include <cstring>
 #include <functional>
@@ -163,6 +164,14 @@ void test_efct()
     check(state.particles[0].radius == 2000 && state.particles[0].center == std::array<float, 3>{0, 0, 0},
           "sample mapping changed authored radius/position");
     check(sample_efct(*admitted.program, .2).particles.empty(), "expired particle remained alive");
+    // A clock that adds up rounded frame times stands a hair after a tick; that rest is not a step of its own.
+    for (const double rest : {2e-7, 9e-7})
+    {
+        const auto frame = EfctNative::Evaluate(*admitted.program->native, 6 * EfctNative::Step + rest, 0);
+        check(frame.layers.size() == 1 && frame.layers[0].particles.size() == 1 &&
+                  frame.layers[0].particles[0].currentDt > EfctNative::Step / 2,
+              "the rounding of the clock became a step");
+    }
     p.storage.reset();
     check(sample_efct(*admitted.program, .05).particles.size() == 1 && d.elements[0].name == "test_effect",
           "definition/program depend on package storage lifetime");

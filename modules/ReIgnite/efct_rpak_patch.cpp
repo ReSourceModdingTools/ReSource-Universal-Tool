@@ -714,13 +714,15 @@ int efct_encode_check(const fs::path &source)
 // ---- self-test ----------------------------------------------------------------------------
 namespace
 {
-EfctOperator test_operator(std::string_view name, int group, std::uint32_t value)
+EfctOperator test_operator(const char *name, int group, std::uint32_t value)
 {
     const auto *schema = Schema::get().find(name, group);
-    if (!schema || schema->default_payload.size() < sizeof(value))
-        throw Error("The effect operator list has no " + std::string(name) + " with a value to test");
+    if (!schema)
+        throw Error(std::string("EFCT patch self-test: no operator ") + name);
     auto op = make_operator(*schema);
-    std::memcpy(op.payload.data(), &value, sizeof(value));
+    if (op.payload.size() < 4)
+        throw Error(std::string("EFCT patch self-test: no room for a value in ") + name);
+    std::memcpy(op.payload.data(), &value, 4);
     return op;
 }
 EfctDefinition test_definition(U guid, std::string name)

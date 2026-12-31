@@ -418,6 +418,7 @@ bool offer_placed(Ui &u, State &s, const J &d, const std::string &error, bool in
     else
     {
         u.selected = folder;
+        u.plugins = false;
         u.install.open = u.install.hasPlan = u.install.again = false; // waiting folders stay in the queue
     }
     return true;

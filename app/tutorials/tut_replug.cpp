@@ -109,16 +109,19 @@ RSR_TUTORIAL("replug.start", "redeploy", "Plugins", "See which plugins a game lo
     game_step(t, "The plugins",
               "Each card is 1 plugin, in the order in which they load. It shows who installed the plugin, its name "
               "and what it does.")
+        .open("redeploy.show", "page=plugins")
         .target("replug.rack")
-        .missing("Plugins is the area below the mods.");
+        .missing("The plugins are the cards on the Plugins tab.");
     game_step(t, "The plugin loader",
               "The game itself loads only 1 plugin DLL. Plugin Loader takes that place and loads all the others. The card "
               "shows its state, and the cord joins it to the plugins it starts.")
+        .open("redeploy.show", "page=plugins")
         .target("replug.loader")
-        .missing("Plugin Loader is the first card under Plugins.");
+        .missing("Plugin Loader is the first card on the Plugins tab.");
     game_step(t, "Pick a plugin", "Click a card to see the details of that plugin. Try " COMPASS ".")
+        .open("redeploy.show", "page=plugins")
         .target("replug.plugin." COMPASS)
-        .missing(COMPASS " is a card under Plugins. Scroll down if you cannot see it.")
+        .missing(COMPASS " is a card on the Plugins tab. Scroll down if you cannot see it.")
         .action("Click " COMPASS ".")
         .on_click()
         .press("replug.plugin." COMPASS);
@@ -174,13 +177,15 @@ RSR_TUTORIAL("replug.page", "redeploy", "Reading the plugins", "Folder, load ord
     game_step(t, "Load order",
               "The order comes from a small text file named plugins.txt, which is read from top to bottom. A plugin "
               "that needs another one must come after it.")
+        .open("redeploy.show", "page=plugins")
         .target("replug.rack")
-        .missing("Plugins is the area below the mods.");
+        .missing("The plugins are the cards on the Plugins tab.");
     game_step(t, "Who installed it",
               "This plugin says Other, which means it was added by hand or by another program. ReDeploy shows it, but "
               "only removes what RUT installed. Its details are on the right side.")
+        .open("redeploy.show", "page=plugins")
         .target("replug.plugin." LANTERN)
-        .missing(LANTERN " is a card under Plugins. Scroll down if you cannot see it.")
+        .missing(LANTERN " is a card on the Plugins tab. Scroll down if you cannot see it.")
         .action("Click " LANTERN ".")
         .on_click()
         .press("replug.plugin." LANTERN);
@@ -191,8 +196,9 @@ RSR_TUTORIAL("replug.page", "redeploy", "Reading the plugins", "Folder, load ord
     game_step(t, "A missing file",
               "File missing means that the load order names a plugin whose DLL is not in the folder, so the game "
               "cannot load it. Install the DLL again, or delete its line in plugins.txt.")
+        .open("redeploy.show", "page=plugins")
         .target("replug.plugin." NOTEBOOK)
-        .missing(NOTEBOOK " is the last plugin under Plugins. Scroll down if you cannot see it.");
+        .missing(NOTEBOOK " is the last plugin on the Plugins tab. Scroll down if you cannot see it.");
     game_step(t, "Read the folder again", "If you change something in the folder yourself, press F5 or open "
                                     "File and click Rescan.")
         .target("redeploy.menu.file")
@@ -226,8 +232,9 @@ RSR_TUTORIAL("replug.install", "redeploy", "Install and undo plugins", "How plug
     game_step(t, "The checks",
               "Before anything is written, ReDeploy checks that the file is a 64-bit Windows DLL and has the parts this game "
               "expects from a plugin. If not, the reason is shown and nothing changes.")
+        .open("redeploy.show", "page=plugins")
         .target("replug.rack")
-        .missing("Plugins is the area below the mods.");
+        .missing("The plugins are the cards on the Plugins tab.");
     game_step(t, "Updating a plugin",
               "Installing a DLL whose name is already installed replaces the old file. ReDeploy keeps the replaced "
               "file and puts it back if you remove the plugin later.")

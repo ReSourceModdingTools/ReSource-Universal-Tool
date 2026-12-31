@@ -2,9 +2,10 @@
    Every value comes from the worker (`redeploy scan --files [--verify]`, `history`, `install`, `enable`, `disable`,
    `rollback`; universal_redeploy.py). Every label, column, filter, scope group, tone, colour, size and default pane
    size comes from modules/ReDeploy/redeploy/redeploy-ui.json (sizes in pixels at UI scale 1, colours as #rrggbb or a theme
-   token name), reloaded on Rescan; a worker value the file does not name is shown as reported. Selection, filter,
-   tabs, pane sizes and the game folder override are view state; the override and pane sizes are kept in the
-   project values (redeploy/...). Mutations run in the worker, which checks that the game is closed and journals a
+   token name), reloaded on Rescan; a worker value the file does not name is shown as reported. The page has 2 tabs,
+   Mods and Plugins, each with its own selection and scroll position. Selection, filter, tabs, pane sizes and the game
+   folder override are view state; the override, the open page tab and pane sizes are kept in the project values
+   (redeploy/...). Mutations run in the worker, which checks that the game is closed and journals a
    backup of each change. This file holds the state and the worker calls; redeploy_yard.inl draws the page.
    redeploy_tf2.inl holds the offer to port the TF|2 content a mod needs (universal_tf2port.py). */
 namespace redeploy
@@ -133,12 +134,12 @@ struct Ui
     int filter = 0, tab = 0;
     ui::ListView list;
     char query[256]{};
-    std::string goTo;        // part of the right column to scroll to: a key of sideTabs, or "plugins" for the plugin list
+    std::string goTo;        // part of the right column to scroll to: a key of sideTabs
     bool cost = false;       // the memory table is open
-    bool sheet = false;      // the file sheet covers the plugins
-    bool plugin = false;     // the selection is a plugin
+    bool sheet = false;      // the file sheet is open below the containers
+    bool plugins = false;    // the page shows its Plugins tab, else Mods; the right column shows the selection of that tab
     bool findOpen = false;   // Ctrl F shows the filter box while it is in use
-    bool longList = false;   // the mods do not fit their part of the page
+    bool longList = false;   // the mods do not fit the page
     int addKind = 0;         // Add list: all, mods, plugins
     char find[128]{};        // Add list filter
     std::vector<Choice> choices;
@@ -500,6 +501,7 @@ void queue_install(Ui &u, State &s, const std::string &source)
         return;
     }
     in.open = true;
+    u.plugins = false; // the plan hangs over the containers
     in.declined = false;
     in.source = source;
     start_plan(u, s);
@@ -580,7 +582,11 @@ void poll_running(Ui &u)
 void poll(Ui &u, State &s)
 {
     s.log += std::exchange(u.lost, {});
-    replug::poll(replug::view(), s);
+    auto &p = replug::view();
+    const bool shown = !p.reveal;
+    replug::poll(p, s);
+    if (shown && p.reveal)
+        u.plugins = true; // a plugin was installed
     replug::scaffold_poll(replug::scaffold());
     poll_plan(u, s);
     poll_running(u);
@@ -651,7 +657,10 @@ void poll(Ui &u, State &s)
             if (installed)
             {
                 if (const V *m = member(d, "mods"); count(m))
+                {
                     u.selected = text_of(member((*m)[0], "folder"));
+                    u.plugins = false;
+                }
                 next_install(u, s);
             }
             else if (u.install.open)
@@ -1029,6 +1038,7 @@ void keys(Ui &u, State &s)
     {
         rsr::keys::claim_chord(ImGuiMod_Ctrl | ImGuiKey_F);
         u.focusFilter = u.findOpen = true;
+        u.plugins = false;
     }
 }
 
@@ -1054,22 +1064,22 @@ void tutorial_keep(Ui &u)
     {
         std::string game, selected, query, plugin;
         int filter, tab;
-        bool cost, sheet, bundled, picked;
+        bool cost, sheet, bundled, plugins;
     };
-    Kept k{u.game, u.selected, u.query, replug::view().selected, u.filter, u.tab, u.cost, u.sheet, u.bundled, u.plugin};
+    Kept k{u.game, u.selected, u.query, replug::view().selected, u.filter, u.tab, u.cost, u.sheet, u.bundled, u.plugins};
     ui::tutorial::on_exit([&u, k = std::move(k)] {
         u.filter = k.filter;
         u.tab = k.tab;
         u.cost = k.cost;
         u.sheet = k.sheet;
         u.bundled = k.bundled;
+        u.plugins = k.plugins;
         u.query[k.query.copy(u.query, sizeof u.query - 1)] = 0;
         u.list.held.clear();
         auto &f = tutorial_folder();
         if (!f.pending && !ui::tutorial::in_workspace(fs::u8path(u.game)))
             return; // the user chose a folder of their own meanwhile
         u.selected = k.selected;
-        u.plugin = k.picked;
         replug::view().selected = k.plugin;
         f = {true, k.game};
     });
@@ -1098,14 +1108,16 @@ void tutorial_hooks(Ui &u, State &s)
     auto &f = tutorial_folder();
     auto &p = replug::view();
     const char *example = RSR_TUT_REQUEST("redeploy.load_example");
-    if (const char *plugins = RSR_TUT_REQUEST("replug.load_example"))
-        example = plugins;
+    const char *plugged = RSR_TUT_REQUEST("replug.load_example");
+    if (plugged)
+        example = plugged;
     if (example)
     {
         tutorial_keep(u);
         f = {true, path_text(ui::tutorial::example(example), false)};
         u.filter = u.tab = 0;
-        u.cost = u.sheet = u.bundled = u.plugin = replug::scaffold().open = false;
+        u.cost = u.sheet = u.bundled = replug::scaffold().open = false;
+        u.plugins = plugged != nullptr;
         u.query[0] = 0;
         u.list.held.clear();
         u.selected.clear();
@@ -1121,7 +1133,7 @@ void tutorial_hooks(Ui &u, State &s)
         u.notice.clear();
         start_scan(u, s);
     }
-    if (const char *wanted = RSR_TUT_REQUEST("redeploy.show")) // "tab=0;side=history;filter=0;query=text;mod=folder;add=1;find=1"
+    if (const char *wanted = RSR_TUT_REQUEST("redeploy.show")) // "page=plugins;tab=0;side=history;filter=0;query=text;mod=folder;add=1;find=1"
     {
         tutorial_keep(u);
         u.bundled = replug::scaffold().open = false;
@@ -1130,7 +1142,11 @@ void tutorial_hooks(Ui &u, State &s)
         {
             const auto at = part.find('=');
             const auto name = part.substr(0, at), value = at == std::string::npos ? std::string() : part.substr(at + 1);
-            if (name == "tab")
+            if (name == "tab" || name == "find" || name == "filter" || name == "query" || name == "mod")
+                u.plugins = false; // all of these are on the Mods tab
+            if (name == "page")
+                u.plugins = value == "plugins";
+            else if (name == "tab")
             {
                 u.tab = std::atoi(value.c_str());
                 u.sheet = true;
@@ -1149,18 +1165,15 @@ void tutorial_hooks(Ui &u, State &s)
             else if (name == "query")
                 u.query[value.copy(u.query, sizeof u.query - 1)] = 0;
             else if (name == "mod")
-            {
                 u.selected = value;
-                u.plugin = false;
-            }
             u.list.held.clear();
         }
     }
     if (const char *name = RSR_TUT_REQUEST("replug.select"))
     {
         p.selected = name;
-        p.reveal = u.plugin = true;
-        u.bundled = u.sheet = false;
+        p.reveal = u.plugins = true;
+        u.bundled = false;
     }
     const bool plugins = tutorial_plugins(u);
     RSR_TUT_STATE("replug.example_open", plugins);
@@ -1180,6 +1193,14 @@ void tutorial_hooks(Ui &u, State &s)
                   tutorial_scan_mod(u, "Practice.BigCrates") && tutorial_can_roll_back(u));
     RSR_TUT_STATE("redeploy.verified", u.verify && u.hasScan && !u.scanJob.valid());
 }
+/* The open page tab is kept once it is not the stored one; what a tutorial opens is not the user's choice. */
+const char *kPageTab = "redeploy/page";
+void keep_page_tab(const Ui &u, State &s)
+{
+    const auto it = s.values.find(kPageTab);
+    if (!ui::tutorial::running() && u.plugins != (it != s.values.end() && it->second == "plugins"))
+        s.values[kPageTab] = u.plugins ? "plugins" : "mods";
+}
 void draw(State &s)
 {
     auto &u = view();
@@ -1192,6 +1213,8 @@ void draw(State &s)
             u.game = old->second;
         if (auto it = s.values.find("redeploy/tf2"); it != s.values.end())
             u.tf2Root = it->second;
+        if (auto it = s.values.find(kPageTab); it != s.values.end() && it->second == "plugins")
+            u.plugins = true;
     }
     if (!u.started)
     {
@@ -1214,14 +1237,14 @@ void draw(State &s)
     yard::status_bar(u, s);
     ImGui::EndChild();
     ImGui::PopStyleVar(2);
+    keep_page_tab(u, s);
 }
-/* RePlug's old page opens this one at its plugins. */
+/* RePlug's old page opens this one on its Plugins tab. */
 void show_plugins()
 {
     auto &u = view();
-    u.goTo = "plugins";
-    u.plugin = true;
-    u.sheet = u.bundled = false;
+    u.plugins = true;
+    u.bundled = false;
 }
 bool loading()
 {

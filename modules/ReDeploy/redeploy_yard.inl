@@ -664,7 +664,7 @@ void lanes(Ui &u, State &s_, ImVec2 size)
         if (area("##crate", a, b))
         {
             u.selected = folder;
-            u.plugin = u.bundled = false;
+            u.bundled = false;
             clicked = true;
         }
         RSR_TUT_CONTROL_N("redeploy.mod.", folder);
@@ -788,7 +788,6 @@ void lanes(Ui &u, State &s_, ImVec2 size)
         if (next != now)
         {
             u.selected = text_of(member((*all)[shown[next]], "folder"));
-            u.plugin = false;
             now = next;
         }
         if (now >= 0 && ImGui::IsKeyPressed(ImGuiKey_Space, false))
@@ -1210,9 +1209,9 @@ void conflicts_table(Ui &u, const char *id, const std::vector<const V *> &list)
                                       {0, rh}))
                 {
                     if (const V *w = member(c, "winner"); w && w->IsString())
-                        u.selected = text_of(w), u.plugin = false;
+                        u.selected = text_of(w);
                     else if (const V *ms = member(c, "mods"); count(ms))
-                        u.selected = text_of(&(*ms)[0]), u.plugin = false;
+                        u.selected = text_of(&(*ms)[0]);
                 }
                 RSR_TUT_TARGET_N("redeploy.conflict.", text_of(member(c, "kind")));
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))

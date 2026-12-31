@@ -53,9 +53,11 @@ LegacyRpakImage normalize_legacy_rpak(Bytes source)
     }
     const View v{source};
     if (!(flags & 0x8300) && v.u64(24) != v.size())
-        throw Error("Legacy RPAK declared size mismatch");
+        throw Error("The RPak version " + std::to_string(version) + " header says " + std::to_string(v.u64(24)) +
+                    " bytes, the file has " + std::to_string(v.size()));
     if (version == 7 && v.u64(40) != v.size())
-        throw Error("Legacy RPAK expanded size mismatch");
+        throw Error("The RPak version 7 header says " + std::to_string(v.u64(40)) + " bytes unpacked, the file has " +
+                    std::to_string(v.size()));
     // Padding fields are not silently discarded: nonzero values indicate an
     // auxiliary storage profile that this adapter has not established.
     if (v.u64(32) || (version == 7 ? v.u64(48) : v.u64(40)))

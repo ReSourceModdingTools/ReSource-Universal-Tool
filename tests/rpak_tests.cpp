@@ -88,6 +88,24 @@ void test_rpak()
     auto good = fixture();
     auto p = load(good);
     need(p.assets.size() == 1, "asset count");
+    // A file that is no RPak is refused with what is wrong with it.
+    auto refused = [&](const Bytes &bytes, const char *reason) {
+        try
+        {
+            load(bytes);
+        }
+        catch (const std::exception &e)
+        {
+            return std::string(e.what()).find(reason) != std::string::npos;
+        }
+        return false;
+    };
+    need(refused({}, "empty"), "empty file");
+    need(refused({'h', 'e', 'l', 'l', 'o'}, "not an RPak"), "text file");
+    need(refused({good.begin(), good.begin() + 64}, "cut off"), "cut header");
+    auto other = good;
+    other[4] = 9;
+    need(refused(other, "version 9"), "other version");
     const auto &a = p.assets[0];
     need(a.guid == 0x123456789abcdef0ULL && a.version == 7 && a.type == "wrap", "exact identity");
     need(a.name == "scripts/example.nut" && a.native_export, "exact name and native route");

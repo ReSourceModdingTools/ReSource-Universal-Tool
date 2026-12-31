@@ -191,7 +191,7 @@ std::pair<std::string, std::uint64_t> reservation(const LocatorIdentity &file, b
         count = header.u32(version == 7 ? 68 : 64);
     }
     else
-        throw Error("Unsupported RPAK version");
+        throw Error("RPak version " + std::to_string(version) + " is not supported, RUT reads 6, 7 and 8");
     if (expanded > UINT64_MAX / 4 || count > (UINT64_MAX - expanded * 4) / 512)
         throw Error("RPAK reservation overflow");
     return {"rpak", expanded * 4 + count * 512 + 16 * 1024 * 1024};

@@ -56,7 +56,7 @@ struct Check
 };
 struct Registry
 {
-    Run inspect, schema;
+    Run inspect, schema, fresh; /* fresh: the empty scene */
 };
 struct Problem
 {
@@ -118,9 +118,9 @@ struct Ui
     std::vector<std::string> undo, redo;
     std::string armed;
     J inspect, schema;
+    J emptyScene; /* what New scene starts from */
     bool registry = false;
     std::string registryError, registryDetail; /* detail: technical cause, for the log only */
-    std::string pendingMap; /* map file for the scene being created */
     bool mapPending = false; /* the open scene's map still has to be (re)loaded */
     std::vector<std::string> logQueue;          /* technical details, moved to the shell log by draw() */
     std::vector<ClipType> types;
@@ -128,8 +128,6 @@ struct Ui
     std::vector<std::string> categories, groups, entityModes;
     std::future<Registry> registryJob;
     std::future<Check> checkJob;
-    std::future<Run> newJob;
-    std::string newFrom; /* the open scene when newJob started */
     J validation, preview;
     bool hasValidation = false, hasPreview = false, checkedFull = false;
     std::string checkError;

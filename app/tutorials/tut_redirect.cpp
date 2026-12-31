@@ -122,10 +122,12 @@ RSR_TUTORIAL("redirect.basics", "redirect", "ReDirect basics", "What a scripted 
         .focus("kit.header_menu.File")
         .missing("The timeline is below the 3D view.");
     practice(t, "Start your own scene",
-             "When you are ready, New scene in the File menu starts an empty scene and Open loads one you saved. Open "
-             "a map shows a map behind the scene, so you can place things where they belong. That needs a map file.")
+             "ReDirect opens with an empty scene. New scene in the File menu starts another one, New scene on a map "
+             "shows a map behind it, so you can place things where they belong, and Open loads one you saved. Open a "
+             "map adds a map to the scene you have open. Both map choices need a map file.")
         .target("kit.header_menu.File")
         .focus("redirect.menu.file.new")
+        .focus("redirect.menu.file.new_map")
         .focus("redirect.menu.file.map")
         .missing("File is at the top left of ReDirect.");
 }

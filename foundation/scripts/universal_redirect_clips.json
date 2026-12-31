@@ -704,59 +704,50 @@
   "groups": {
     "animation": {
       "label": "Animation",
-      "color": "6c58dc",
       "icon": "Person",
       "help": "Play or change animations."
     },
     "movement": {
       "label": "Movement",
-      "color": "33658c",
       "icon": "Push",
       "help": "Move, turn or place an actor."
     },
     "audio": {
       "label": "Sound",
-      "color": "f0bd4a",
       "card": {"order": 3, "label": "Sound", "note": "Game or custom"},
       "icon": "Wave",
       "help": "Play sounds and spoken lines."
     },
     "fx": {
       "label": "Effects",
-      "color": "ff7a1a",
       "card": {"order": 4, "label": "Effect", "note": "Particle system"},
       "icon": "Sun",
       "help": "Show particle effects in the map or on an actor."
     },
     "camera": {
       "label": "Camera",
-      "color": "26282c",
       "card": {"order": 2, "label": "Camera shot", "note": "Cut, move, follow, return"},
       "icon": "Camera",
       "help": "Camera shots for the scene."
     },
     "script": {
       "label": "Mod script",
-      "color": "2e7d58",
       "card": {"order": 7, "label": "Script event", "note": "Calls a function"},
       "icon": "Code",
       "help": "Run code from your mod's own script."
     },
     "flow": {
       "label": "Timing",
-      "color": "74797d",
       "icon": "Clock",
       "help": "Wait for time or for a marker."
     },
     "event": {
       "label": "Commands",
-      "color": "a0407c",
       "icon": "Bolt",
       "help": "Send a command to an object in the map."
     },
     "state": {
       "label": "Changes",
-      "color": "94552f",
       "icon": "Sliders",
       "help": "Change how an actor looks or behaves."
     }

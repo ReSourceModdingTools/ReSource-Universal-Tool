@@ -565,6 +565,8 @@ void restore(Ui &u, std::vector<std::string> &from, std::vector<std::string> &to
     u.doc.Swap(d);
     clamp_selection(u);
     touched(u);
+    if (u.path.empty() && u.doc == u.emptyScene)
+        u.dirty = false; /* every change of a new scene is undone: nothing to save */
 }
 
 // ---------------------------------------------------------------- worker
@@ -634,6 +636,14 @@ void load_registry(Ui &u, Registry r)
     {
         u.registryError = failed;
         u.registryDetail = "sequence schema returned no JSON (exit " + std::to_string(r.schema.code) + ")";
+        return;
+    }
+    if (!parse_object(u.emptyScene, r.fresh.out))
+    {
+        u.registryError = failed;
+        u.registryDetail = r.fresh.error.empty()
+                               ? "sequence new returned no JSON (exit " + std::to_string(r.fresh.code) + ")"
+                               : r.fresh.error;
         return;
     }
     const V *reg = member(u.inspect, "registry");
@@ -736,19 +746,24 @@ std::string locator_cache()
 {
     return path_text(executable().parent_path() / "resource-assets.cache", false);
 }
+/* The game's lists, the clip schema and the empty scene are independent worker runs: all start at once. */
+Registry read_registry(const std::string &python, const std::vector<std::string> &inspect)
+{
+    auto schema = std::async(std::launch::async, [&python] { return run(python, {"sequence", "schema"}); });
+    auto fresh = std::async(std::launch::async, [&python] { return run(python, {"sequence", "new"}); });
+    Registry r;
+    r.inspect = run(python, inspect);
+    r.schema = schema.get();
+    r.fresh = fresh.get();
+    return r;
+}
 void start_registry(Ui &u, const State &s)
 {
     if (u.registryJob.valid())
         return;
     u.registryError.clear();
-    /* inspect and schema are independent worker runs: both start at once. */
-    u.registryJob = std::async(std::launch::async, [python = s.python, args = inspect_args(s)] {
-        auto schema = std::async(std::launch::async, [&python] { return run(python, {"sequence", "schema"}); });
-        Registry r;
-        r.inspect = run(python, args);
-        r.schema = schema.get();
-        return r;
-    });
+    u.registryJob =
+        std::async(std::launch::async, [python = s.python, args = inspect_args(s)] { return read_registry(python, args); });
 }
 /* The worker reads a file: the live document goes to a private temp folder. Relative preview paths resolve
    against the saved project folder through --project-dir. */
@@ -981,12 +996,6 @@ void set_doc(Ui &u, J &&d, const std::string &path, bool dirty)
     u.doc.Swap(d);
     u.path = path;
     u.dirty = dirty;
-    if (!u.pendingMap.empty())
-    {
-        set_member(u.doc, "map_file", V(u.pendingMap.c_str(), u.doc.GetAllocator()), u.doc.GetAllocator());
-        u.pendingMap.clear();
-        u.dirty = true;
-    }
     u.mapPending = true; /* viewport() opens the scene's map, or closes the last one */
     u.open = true;
     u.undo.clear();
@@ -1077,34 +1086,46 @@ void open_file(Ui &u, const std::string &path)
     set_doc(u, std::move(d), path, false);
     tell(u, {});
 }
-void new_project(Ui &u, State &s)
+/* An empty scene, or one on a map. An empty one holds nothing to save until it is edited. */
+void new_project(Ui &u, const std::string &map = {})
 {
-    if (!u.newJob.valid())
-    {
-        const auto python = s.python;
-        u.newFrom = u.open ? pretty(u.doc) : std::string();
-        u.newJob = std::async(std::launch::async, [python] { return run(python, {"sequence", "new"}); });
-    }
+    J d;
+    d.CopyFrom(u.emptyScene, d.GetAllocator());
+    if (!map.empty())
+        set_member(d, "map_file", V(map.c_str(), d.GetAllocator()), d.GetAllocator());
+    set_doc(u, std::move(d), "", !map.empty());
+    tell(u, {});
 }
-/* Starting a new sequence or opening another file replaces the open one; unsaved changes are asked about
-   first (leave_prompt). */
-enum Leave { LeaveNone = 0, LeaveNew = 1, LeaveOpen = 2 };
-void leave_now(Ui &u, State *s, int what)
+/* The open scene is the empty one ReDirect starts with. */
+bool untouched(const Ui &u)
 {
-    if (what == LeaveNew && s)
-        new_project(u, *s);
+    return u.open && u.path.empty() && !u.dirty;
+}
+/* Starting a new scene or opening another file replaces the open one; unsaved changes are asked about
+   first (leave_prompt). */
+enum Leave { LeaveNone = 0, LeaveNew = 1, LeaveOpen = 2, LeaveNewMap = 3 };
+inline std::string seq_map_pick_file(const std::string &current); /* universal_redirect_map.inl */
+void leave_now(Ui &u, int what)
+{
+    if (what == LeaveNew)
+        new_project(u);
+    else if (what == LeaveNewMap)
+    {
+        if (auto p = seq_map_pick_file({}); !p.empty())
+            new_project(u, p);
+    }
     else if (what == LeaveOpen)
         if (auto p = file_dialog(false); !p.empty())
             open_file(u, p);
 }
-void leave(Ui &u, State *s, int what)
+void leave(Ui &u, int what)
 {
     if (u.open && u.dirty)
         u.leaveAsk = what;
     else
-        leave_now(u, s, what);
+        leave_now(u, what);
 }
-void leave_prompt(Ui &u, State &s)
+void leave_prompt(Ui &u)
 {
     const char *id = "Unsaved changes";
     if (u.leaveAsk && !ImGui::IsPopupOpen(id))
@@ -1129,7 +1150,7 @@ void leave_prompt(Ui &u, State &s)
     }
     ImGui::EndPopup();
     if (go > 0)
-        leave_now(u, &s, what);
+        leave_now(u, what);
 }
 void do_export(Ui &u, State &s, bool choose)
 {
@@ -1191,17 +1212,6 @@ void poll(Ui &u, State &s)
         apply_package_preview(u, u.pkgJob.get());
     if (ready(u.indexJob))
         apply_index(u, u.indexRoot, u.indexJob.get());
-    if (ready(u.newJob))
-    {
-        auto r = u.newJob.get();
-        J d;
-        if (u.open && u.dirty && pretty(u.doc) != u.newFrom)
-            u.leaveAsk = LeaveNew; /* the open scene was edited while the new one was made */
-        else if (parse_object(d, r.out))
-            set_doc(u, std::move(d), "", true);
-        else
-            tell(u, "A new scene could not be started. See the job log.", r.error);
-    }
     if (u.exportQueued && !s.running)
     {
         bool queued = false;
@@ -6454,7 +6464,7 @@ void problems_pane(Ui &u, const std::vector<Problem> &list)
         if (ui::secondary_button(busy ? "Checking game files" : "Check game files", ui::Icon::Search, {0, 0},
                                  !u.fullPending && u.registry && u.open))
             u.fullPending = true;
-        tips::show(tips::Id::CheckGameFiles, busy ? tips::Why::CheckBusy : !u.open ? tips::Why::OpenFirst : tips::Why::ListsLoading);
+        tips::show(tips::Id::CheckGameFiles, busy ? tips::Why::CheckBusy : tips::Why::ListsLoading);
         if (!u.indexError.empty())
             row(Tone::Warn, ui::Icon::Warning, "Some game files could not be read", u.indexError, "");
         if (!u.pkgError.empty())
@@ -6556,7 +6566,7 @@ void export_pane(Ui &u, State &s)
     RowList row{u};
     ImGui::TextWrapped("Save the scene as mod files in a folder, or install it to the game so it plays there.");
     const bool canRun = u.open && u.registry && !u.exportQueued;
-    const tips::Why runWhy = !u.open ? tips::Why::OpenFirst : !u.registry ? tips::Why::ListsLoading : tips::Why::ExportBusy;
+    const tips::Why runWhy = !u.registry ? tips::Why::ListsLoading : tips::Why::ExportBusy;
     if (ui::primary_button(u.exportQueued && !u.exportInstall ? "Saving" : "Save as mod", ui::Icon::Upload, {0, 0},
                            canRun))
         do_export(u, s, u.exportDir.empty());
@@ -6672,7 +6682,7 @@ void keys(Ui &u)
         ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
         return;
     if (kb::pressed("redirect.open"))
-        leave(u, nullptr, LeaveOpen);
+        leave(u, LeaveOpen);
     if (!u.open)
         return;
     edit_keys(u);
@@ -6753,14 +6763,22 @@ void header(Ui &u, State &s)
     tips::show(Id::MenuFile);
     if (fileMenu)
     {
-        if (ImGui::MenuItem("New scene", nullptr, false, u.registry && !u.newJob.valid()))
-            leave(u, &s, LeaveNew);
+        if (ImGui::MenuItem("New scene", nullptr, false, u.registry))
+            leave(u, LeaveNew);
         RSR_TUT_TARGET("redirect.menu.file.new");
-        tips::show(Id::FileNew, u.registry ? tips::Why::NewBusy : tips::Why::ListsLoading);
+        tips::show(Id::FileNew);
+        if (ImGui::MenuItem("New scene on a map", nullptr, false, u.registry))
+            leave(u, LeaveNewMap);
+        RSR_TUT_TARGET("redirect.menu.file.new_map");
+        tips::show(Id::FileNewMap);
         if (ImGui::MenuItem("Open", kb::label("redirect.open").c_str()))
-            leave(u, &s, LeaveOpen);
+            leave(u, LeaveOpen);
         RSR_TUT_TARGET("redirect.menu.file.open");
         tips::show(Id::FileOpen);
+        if (ImGui::MenuItem("Close scene", nullptr, false, u.registry && u.open && !untouched(u)))
+            leave(u, LeaveNew);
+        RSR_TUT_TARGET("redirect.menu.file.close");
+        tips::show(Id::FileClose, u.registry ? tips::Why::SceneEmpty : tips::Why::ListsLoading);
         ImGui::Separator();
         if (ImGui::MenuItem("Open a map", nullptr, false, u.open))
             if (auto p = seq_map_pick_file(text_of(member(u.doc, "map_file"))); !p.empty())
@@ -6771,7 +6789,7 @@ void header(Ui &u, State &s)
             }
         RSR_TUT_TARGET("redirect.menu.file.map");
         tips::show("Open a map file so actors stand on its real ground", {},
-                   u.open ? "" : "Open or create a scene first");
+                   tips::why_text(tips::Why::ListsLoading));
         if (ImGui::MenuItem("Close the map", nullptr, false, u.open && member(u.doc, "map_file")))
         {
             set_text(u, u.doc, "map_file", {});
@@ -6791,16 +6809,16 @@ void header(Ui &u, State &s)
         ImGui::Separator();
         if (ImGui::MenuItem("Save as mod", nullptr, false, u.open && !u.exportQueued))
             do_export(u, s, true);
-        tips::show(Id::FileExport, u.open ? tips::Why::ExportBusy : tips::Why::OpenFirst);
+        tips::show(Id::FileExport, u.open ? tips::Why::ExportBusy : tips::Why::ListsLoading);
         if (ImGui::MenuItem("Install to game", nullptr, false, u.open && !u.exportQueued && !game_root(s).empty()))
             do_install(u, s);
-        tips::show(Id::FileInstall, !u.open             ? tips::Why::OpenFirst
+        tips::show(Id::FileInstall, !u.open             ? tips::Why::ListsLoading
                                     : u.exportQueued    ? tips::Why::ExportBusy
                                                         : tips::Why::NoGameFolder);
         ImGui::Separator();
         const bool editMenu = ImGui::BeginMenu("Edit", u.open);
         RSR_TUT_CONTROL("redirect.menu.edit");
-        tips::show(Id::MenuEdit, tips::Why::OpenFirst);
+        tips::show(Id::MenuEdit, tips::Why::ListsLoading);
         if (editMenu)
         {
             if (ImGui::MenuItem("Undo", kb::label("redirect.undo").c_str(), false, !u.undo.empty()))
@@ -6820,7 +6838,7 @@ void header(Ui &u, State &s)
                                 u.open && !edit_state().clipboard.empty()))
                 paste(u);
             RSR_TUT_TARGET("redirect.menu.edit.paste");
-            tips::show(Id::EditPaste, u.open ? tips::Why::CopyFirst : tips::Why::OpenFirst);
+            tips::show(Id::EditPaste, u.open ? tips::Why::CopyFirst : tips::Why::ListsLoading);
             if (ImGui::MenuItem("Duplicate clip", kb::label("redirect.duplicate").c_str(), false, u.sel.kind == Kind::Clip))
                 duplicate_clip(u);
             RSR_TUT_TARGET("redirect.menu.edit.duplicate");
@@ -6833,7 +6851,7 @@ void header(Ui &u, State &s)
         }
         const bool timelineMenu = ImGui::BeginMenu("Timeline", u.open && u.registry);
         RSR_TUT_CONTROL("redirect.menu.timeline");
-        tips::show(Id::PanelMenu, tips::Why::OpenFirst);
+        tips::show(Id::PanelMenu, tips::Why::ListsLoading);
         if (timelineMenu)
         {
             timeline_commands(u);
@@ -6849,11 +6867,11 @@ void header(Ui &u, State &s)
         if (ImGui::MenuItem("Problems", nullptr, u.tab == PaneProblems, u.open))
             u.tab = PaneProblems;
         RSR_TUT_CONTROL("redirect.menu.problems");
-        tips::show(Id::TabProblems, tips::Why::OpenFirst);
+        tips::show(Id::TabProblems, tips::Why::ListsLoading);
         if (ImGui::MenuItem("Mod settings", nullptr, u.tab == PaneExport, u.open))
             u.tab = PaneExport;
         RSR_TUT_CONTROL("redirect.menu.export");
-        tips::show(Id::TabExport, tips::Why::OpenFirst);
+        tips::show(Id::TabExport, tips::Why::ListsLoading);
         ui::header_menu_end();
     }
     if (u.open)
@@ -6931,242 +6949,29 @@ void notices(Ui &u)
         tips::show(tips::Id::NoticeDismiss);
     }
 }
-/* The first characters of the game's own list whose models are in the game files, each model once; empty until they are
-   looked up and when the game has none. */
-std::vector<std::string> first_cast(Ui &u, std::size_t count)
-{
-    std::vector<std::string> out;
-    for (const auto &e : catalog().entries)
-    {
-        if (e.advanced || e.model.empty() || std::find(out.begin(), out.end(), e.model) != out.end())
-            continue;
-        const auto source = u.modelSources.find(e.model);
-        if (source == u.modelSources.end())
-        {
-            bench::portraits().unresolved.push_back(e.model); /* all in 1 lookup */
-            bench::portraits().pending = true;
-        }
-        else if (!source->second.empty() && out.size() < count)
-            out.push_back(e.model);
-    }
-    return out;
-}
-/* Nothing open: the clapperboard holds the 3 ways to start, and a reel shows the steps. */
-void first_page(Ui &u, State &s)
-{
-    using namespace plate;
-    const float k = sc();
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    ImGui::BeginChild("first-page", {0, 0});
-    ImGui::PopStyleVar();
-    const ImVec2 view = ImGui::GetWindowPos(), viewEnd{view.x + ImGui::GetWindowWidth(), view.y + ImGui::GetWindowHeight()};
-    bench::steel(view, viewEnd);
-    const ImVec2 o = ImGui::GetCursorScreenPos();
-    const float full = ImGui::GetContentRegionAvail().x, side = std::min(96 * k, full / 20),
-                boardW = std::min(624 * k, full - 2 * side), x = o.x + side;
-    const bool beside = full - 2 * side - boardW >= 72 * k + 360 * k;
-    ImGui::PushID("sequence-empty");
-    // The clapperboard.
-    const float top = o.y + 28 * k, sticksH = bench::sticks_height(boardW), board = top + sticksH;
-    bench::sticks({x, top}, boardW, false);
-    struct Way
-    {
-        const char *label;
-        ui::Icon icon;
-        const char *help;
-    };
-    const Way ways[]{{"New scene", ui::Icon::Plus, tips::entry(tips::Id::FileNew).text},
-                     {"New scene on a map", ui::Icon::Locate,
-                      "Pick a map file and start a scene whose actors stand on its real ground"},
-                     {"Open scene", ui::Icon::Folder, tips::entry(tips::Id::FileOpen).text}};
-    const ImVec2 paper{x, board + 92 * k}, paperEnd{x + boardW, board + (92 + 2 * 76) * k};
-    bone({paper, {paperEnd.x, paper.y}, {paperEnd.x, paperEnd.y - 20 * k}, {paperEnd.x - 20 * k, paperEnd.y},
-          {paper.x, paperEnd.y}}, paper, paperEnd);
-    int clicked = -1;
-    float y = board;
-    for (int i = 0; i < 3; ++i)
-    {
-        const float h = (i ? 76 : 92) * k;
-        const ImVec2 a{x, y}, b{x + boardW, y + h};
-        if (bench::hit(ways[i].label, a, b))
-            clicked = i;
-        const bool over = ImGui::IsItemHovered();
-        RSR_TUT_TARGET_N("kit.empty_state.", std::string("sequence-empty.") + ways[i].label);
-        tips::show(ways[i].help);
-        const ImU32 ink = i ? kInk : kWhite;
-        if (!i)
-            fill(a, b, over ? rgb(0x7d6be6) : bench::kViolet);
-        else
-        {
-            if (over)
-                fill(i == 2 ? Points{a, {b.x, a.y}, {b.x, b.y - 20 * k}, {b.x - 20 * k, b.y}, {a.x, b.y}}
-                            : Points{a, {b.x, a.y}, b, {a.x, b.y}},
-                     ui::with_alpha(kInk, .1f));
-            fill(a, {b.x, a.y + 2 * k}, kInk);
-        }
-        ui::draw_icon(dl(), ways[i].icon, {a.x + 38 * k, (a.y + b.y) * .5f}, 28 * k, ink);
-        text_within(type(Face::Saira, i ? 23.f : 28.f), {a.x + 70 * k, a.y}, h, b.x - 12 * k, ink, ways[i].label);
-        y += h;
-    }
-    // What it is for.
-    float below = y;
-    const auto cast = first_cast(u, 2);
-    {
-        const float tx = beside ? x + boardW + 72 * k : x;
-        float ty = beside ? top + 64 * k : y + 28 * k;
-        const auto heading = type(Face::Saira, 44), body = type(Face::Body, 22);
-        const float room = o.x + full - side - tx;
-        text_within(heading, {tx, ty}, 52 * k, tx + room, kWhite, "Make in-game scenes");
-        ty += 64 * k;
-        for (auto &line : wrap(body, "For Apex Season 3 maps: soldiers that walk in, talk and play animations, camera "
-                                     "moves, sounds and effects.",
-                               std::min(room, 500 * k)))
-        {
-            text(body, {tx, ty}, 32 * k, rgb(0xf3f4f4), line);
-            ty += 32 * k;
-        }
-        below = std::max(below, ty);
-        /* the module's own mark where the page has room for it */
-        const float mark = 320 * k, right = o.x + full - side;
-        if (cast.size() > 1 && beside && right - tx > 540 * k + mark)
-        {
-            /* the game's own characters, the first in front */
-            bench::figure(u, cast[1], {right - mark * .4f, y + 24 * k}, mark * 1.2f);
-            bench::figure(u, cast[0], {right - mark * 1.05f, y + 44 * k}, mark * .9f);
-        }
-        else if (beside && right - mark > tx + 540 * k)
-            ui::draw_module_icon(dl(), ui::Module::ReDirect, {right - mark * .5f, (top + y) * .5f + 20 * k}, mark, kWhite);
-    }
-    if (u.newJob.valid())
-    {
-        text(type(Face::Semi, 20), {x, below + 12 * k}, 28 * k, kWhite, "Starting a new scene");
-    }
-    // The reel: 4 steps, on as many strips as the width needs.
-    const char *const steps[]{"Start a new scene.", "Add actors and props in the 3D view.",
-                              "Give them animations and other clips on the timeline, then play it back.",
-                              "Install it to the game."};
-    const int columns = full >= 4 * 300 * k ? 4 : full >= 2 * 300 * k ? 2 : 1, strips = 4 / columns;
-    const float reelH = 348 * k, gap = 12 * k, reels = reelH * float(strips);
-    float ry = std::max(below + 52 * k, viewEnd.y - 48 * k - reels);
-    const float frameW = (full - gap * float(columns + 1)) / float(columns);
-    for (int r = 0; r < strips; ++r, ry += reelH)
-    {
-        const ImVec2 a{o.x, ry}, b{o.x + full, ry + reelH};
-        bone({a, {b.x, a.y}, b, {a.x, b.y}}, a, b);
-        bench::holes(a, b.x, 12);
-        bench::holes(a, b.x, 318);
-        for (int c = 0; c < columns; ++c)
-        {
-            const int n = r * columns + c;
-            const ImVec2 f{a.x + gap + (frameW + gap) * float(c), a.y + 42 * k}, e{f.x + frameW, f.y + 264 * k};
-            const ImVec2 cap{f.x, e.y - 88 * k}, pic{(f.x + e.x) * .5f, (f.y + cap.y) * .5f};
-            bench::steel(f, {e.x, cap.y});
-            dl()->PushClipRect(f, {e.x, cap.y}, true);
-            if (n == 0)
-            {
-                const float w = 200 * k;
-                const ImVec2 q{pic.x - w * .5f, f.y + 24 * k};
-                bench::sticks(q, w, false);
-                const float by = q.y + bench::sticks_height(w);
-                bone({{q.x, by}, {q.x + w, by}, {q.x + w, e.y}, {q.x, e.y}}, {q.x, by}, {q.x + w, e.y});
-                ui::draw_icon(dl(), ui::Icon::Plus, {pic.x, (by + cap.y) * .5f}, 36 * k, bench::kViolet);
-            }
-            else if (n == 1 && cast.size() > 1)
-            {
-                const float tall = cap.y - f.y;
-                for (int q = 1; q >= 0; --q)
-                    bench::figure(u, cast[std::size_t(q)], {pic.x + (q ? .4f : -.4f) * tall, cap.y}, tall);
-            }
-            else if (n == 1)
-            {
-                const ui::Icon icons[]{ui::Icon::Person, ui::Icon::Cube, ui::Icon::Image};
-                for (int q = 0; q < 3; ++q)
-                    ui::draw_icon(dl(), icons[q], {pic.x + float(q - 1) * std::min(112 * k, frameW * .28f), pic.y}, 72 * k,
-                                  kWhite);
-            }
-            else if (n == 2)
-            {
-                /* clip kinds the game lists, in their colours */
-                const float begins[]{0, .23f, .09f}, lengths[]{.5f, .59f, .54f};
-                for (int q = 0; q < 3; ++q)
-                {
-                    const ImVec2 l{f.x + 24 * k, f.y + (16 + 56 * float(q)) * k}, le{e.x, l.y + 48 * k};
-                    fill(l, le, rgb(0xe6e1d3));
-                    for (float hx = l.x + 6 * k; hx < le.x; hx += 20 * k)
-                        for (const float hy : {4.f, 38.f})
-                            fill({hx, l.y + hy * k}, {hx + 9 * k, l.y + (hy + 6) * k}, rgb(0x3a4044));
-                    if (std::size_t(q) >= u.groups.size())
-                        continue;
-                    const auto &group = u.groups[std::size_t(q)];
-                    const ImU32 paint = bench::group_color(u, group), ink = bench::text_on(paint);
-                    const float lane = le.x - l.x;
-                    const ImVec2 ca{l.x + lane * begins[q], l.y + 12 * k}, cb{ca.x + lane * lengths[q], l.y + 36 * k};
-                    fill(ca, cb, paint);
-                    float tx = ca.x + 12 * k;
-                    if (const auto icon = bench::group_icon(u, group); icon != ui::Icon::None)
-                    {
-                        ui::draw_icon(dl(), icon, {tx + 8 * k, (ca.y + cb.y) * .5f}, 16 * k, ink);
-                        tx += 24 * k;
-                    }
-                    text_within(type(Face::Semi, 16), {tx, ca.y}, cb.y - ca.y, cb.x - 6 * k, ink,
-                                registry_label(u, "groups", group));
-                }
-            }
-            else
-                ui::draw_icon(dl(), ui::Icon::Download, pic, 88 * k, kWhite);
-            dl()->PopClipRect();
-            // The numbered caption.
-            fill(cap, e, rgb(0x1b1c20));
-            fill({cap, {cap.x + 76 * k, cap.y}, {cap.x + 60 * k, e.y}, {cap.x, e.y}}, bench::kViolet);
-            const auto number = type(Face::Stencil, 52), words = type(Face::Body, 20);
-            const std::string digit = std::to_string(n + 1);
-            text(number, {cap.x + 33 * k - width(number, digit) * .5f, cap.y}, 88 * k, kWhite, digit);
-            const auto lines = wrap(words, steps[n], std::max(1.f, frameW - 104 * k));
-            const float lineH = std::min(28 * k, 84 * k / float(std::max<std::size_t>(1, lines.size())));
-            float ly = cap.y + (88 * k - lineH * float(lines.size())) * .5f;
-            for (auto &line : lines)
-            {
-                text(words, {cap.x + 92 * k, ly}, lineH, rgb(0xf3f4f4), line);
-                ly += lineH;
-            }
-        }
-    }
-    RSR_TUT_TARGET_RECT_N("kit.empty_state.", "sequence-empty", ImVec2(x, top), ImVec2(x + boardW, y));
-    ImGui::SetCursorScreenPos(o);
-    ImGui::Dummy({full, ry - o.y});
-    ImGui::PopID();
-    ImGui::EndChild();
-    if (clicked == 0)
-        new_project(u, s);
-    else if (clicked == 1)
-    {
-        if (auto p = seq_map_pick_file(); !p.empty())
-        {
-            u.pendingMap = p; /* written into the new scene by set_doc */
-            new_project(u, s);
-        }
-    }
-    else if (clicked == 2)
-        if (auto p = file_dialog(false); !p.empty())
-            open_file(u, p);
-}
 void draw_page(Ui &u, State &s)
 {
     const auto &m = ui::met();
     if (!u.registry && !u.registryJob.valid() && u.registryError.empty())
         start_registry(u, s);
     poll(u, s);
+    if (u.registry && !u.open)
+        new_project(u); /* ReDirect always has a scene open: nothing opened yet, or the last one was put away */
     tut::frame(u);
     const auto list = problems(u);
     ImGui::BeginChild("sequence-page", {0, 0}, 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     keys(u);
-    delete_prompt(u);
-    leave_prompt(u, s);
+    {
+        const bench::PageStyle prompts;
+        delete_prompt(u);
+        leave_prompt(u);
+    }
     header(u, s);
-    if (!u.registry || !u.open)
-        notices(u);
+    std::optional<bench::PageStyle> style; /* ends inside the page's window */
+    style.emplace();
     if (!u.registry)
     {
+        notices(u);
         if (!u.registryError.empty())
         {
             ui::hint_box((u.registryError + ". Details are in the log.").c_str(), Tone::Err, ui::Icon::Error);
@@ -7179,20 +6984,12 @@ void draw_page(Ui &u, State &s)
         }
         else
             ImGui::TextDisabled("Loading the game's actor and clip lists");
-        ImGui::EndChild();
-        return;
-    }
-    if (!u.open)
-    {
-        first_page(u, s);
-        bench::portraits_flush(u);
+        style.reset();
         ImGui::EndChild();
         return;
     }
     /* 2 columns: the 3D view with the timeline under it, and the side panel (the selection, Add, Problems, the mod)
        at full height on the right, over the status line. The timeline is as tall as its tracks until dragged. */
-    std::optional<bench::PageStyle> style; /* ends inside the page's window */
-    style.emplace();
     const float px = bench::sc(), statusH = std::round(30 * px);
     ImVec2 avail = ImGui::GetContentRegionAvail();
     avail.y = std::max(1.f, avail.y - statusH);
@@ -7292,10 +7089,7 @@ void capture_add_tab(Ui &u)
 void capture_sample(State &s)
 {
     auto &u = view();
-    Registry r;
-    r.inspect = run(s.python, inspect_args(s));
-    r.schema = run(s.python, {"sequence", "schema"});
-    load_registry(u, std::move(r));
+    load_registry(u, read_registry(s.python, inspect_args(s)));
     if (!u.registry)
         return;
     bench::portraits().capture = true;

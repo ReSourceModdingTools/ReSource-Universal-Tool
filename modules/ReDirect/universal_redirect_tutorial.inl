@@ -201,8 +201,13 @@ void load_practice(Ui &u, const char *file)
         auto &v = view();
         edit_state().clipboard = kept->clipboard;
         /* Only the practice scene is put away; a scene the user opened or saved elsewhere meanwhile stays. */
-        if (!in_practice(v) || !kept->open)
+        if (!in_practice(v))
             return;
+        if (!kept->open)
+        {
+            v.open = v.dirty = false; /* the page starts an empty scene */
+            return;
+        }
         J doc;
         doc.CopyFrom(kept->doc, doc.GetAllocator());
         set_doc(v, std::move(doc), kept->path, false);

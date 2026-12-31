@@ -288,11 +288,6 @@ void add_pane(Ui &u)
     using namespace add_detail;
     auto &a = add_state();
     pane_head(u, "Add", ui::Icon::Plus, "Pick what to add to the scene");
-    if (!(u.open && u.registry))
-    {
-        ImGui::TextDisabled("Open or start a scene to add to it.");
-        return;
-    }
     const float s = bench::sc();
     const auto cards = add_cards(u);
     add_card_grid(a, cards);

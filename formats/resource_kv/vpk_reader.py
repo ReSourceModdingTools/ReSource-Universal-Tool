@@ -24,7 +24,10 @@ def host_executable():
 
 
 def run_host(args):
-    done = subprocess.run([str(host_executable()), *map(str, args)], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    host = host_executable()
+    if not host.is_file():  # Windows only says that a file is missing, which reads as if the package were gone.
+        raise FileNotFoundError(f"The RUT host is not built or not installed: {host}")
+    done = subprocess.run([str(host), *map(str, args)], capture_output=True, text=True, encoding="utf-8", errors="replace")
     if done.returncode:
         lines = (done.stderr or done.stdout).strip().splitlines()
         raise ValueError(lines[-1] if lines else "The RUT host could not read the package")

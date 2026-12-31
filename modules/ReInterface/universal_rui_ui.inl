@@ -7270,14 +7270,11 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                     if (request("save"))
                         saveNative();
                 }
-                ImGui::SameLine();
-                ImGui::BeginDisabled(!v.nativeImages.layers.empty());
                 if (request("recompile"))
                 {
                     s.values["rui/recompile/path"] = v.nativePath;
                     s.values["rui/native/@prepared-operation"] = "recompile";
                 }
-                ImGui::EndDisabled();
                 if (request("placement"))
                 {
                     s.values["rui/export-script/path"] = v.nativePath;
@@ -7285,15 +7282,12 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                 }
                 if (request("callback"))
                     s.values["rui/native/@prepared-operation"] = "export-callback-template";
-                ImGui::SameLine();
-                ImGui::BeginDisabled(v.nativePreviewLoad.valid());
                 if (request("render"))
                 {
                     v.nativeJobSelection = v.nativePreview.selectedJob;
                     reloadNative();
                     v.nativeSelectPreview = true;
                 }
-                ImGui::EndDisabled();
                 if (request("add-layer"))
                 {
                     auto image = pick();

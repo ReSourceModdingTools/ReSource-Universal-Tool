@@ -696,6 +696,7 @@
     "client_script_vm": "0xd4d9700",
     "ui_script_vm": "0xd4151f0",
     "client_entity_list": "0x1f33f58",
+    "client_animating_table": "0x22b56a0",
     "client_physics_stepping": "0xd4dd016",
     "server_physics_stepping": "0xd4ecf95",
     "physics_steps_per_second": "0x15bc000",
@@ -1939,6 +1940,26 @@
       4
      ]
     },
+    "received_table": {
+     "fields": [
+      "0x8",
+      8
+     ],
+     "count": [
+      "0x10",
+      4
+     ]
+    },
+    "received_field": {
+     "flags": [
+      "0x14",
+      4
+     ],
+     "name": [
+      "0x28",
+      8
+     ]
+    },
     "entity_entry": {
      "entity": [
       "0x0",
@@ -2872,6 +2893,10 @@
     },
     "nav_status": {
      "success": "0x40000000"
+    },
+    "received_field": {
+     "used_early": 1,
+     "early_block": "0x10"
     },
     "handle": {
      "index_bits": 16,

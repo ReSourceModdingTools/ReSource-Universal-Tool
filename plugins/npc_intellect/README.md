@@ -37,6 +37,8 @@ Each module is 1 folder. They run in the order of `profile/hooks.json`.
   can also be left lying wounded instead of dying (`actuation.downable`).
 - `part_pushes`: a push on 1 part of a dead body, from an explosion for one, moves that part, as in Titanfall 2.
   This game puts all of them on the hip.
+- `hit_part`: a body is pushed at the part that was hit. The game tells the client the part 1 server frame after the
+  push, too late for the ragdoll. Titanfall 2 has the same delay, so this goes beyond it.
 - `ordnance`: soldiers pick a grenade for a purpose (kill, flush, deny, screen, stun, anti_armor, scan) from what the
   level has loaded. Throws are worked out ahead, friends are kept clear, and smoke hides what is behind it from the
   soldiers' route planning.

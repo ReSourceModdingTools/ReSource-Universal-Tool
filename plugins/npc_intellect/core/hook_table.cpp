@@ -78,6 +78,7 @@ constexpr Factory kFactories[] = {
     {"clip_names", clip_names_module},
     {"jolt", jolt_module},
     {"part_pushes", part_pushes_module},
+    {"hit_part", hit_part_module},
     {"ragdoll_log", ragdoll_log_module},
 };
 

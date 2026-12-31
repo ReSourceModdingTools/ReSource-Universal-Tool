@@ -309,6 +309,11 @@
    ]
   },
   {
+   "name": "hit_part",
+   "enabled": true,
+   "hooks": []
+  },
+  {
    "name": "ragdoll_log",
    "enabled": true,
    "launch_argument": "-dev",

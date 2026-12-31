@@ -120,7 +120,7 @@ A text is tried as: tutorial target or full id, label, text or 1 line of the tex
 
 | Step | Notes |
 |---|---|
-| `type` | with `into` it replaces the text of the field (`"replace": false` adds) and checks what the field holds afterwards. It fails when the field loses the caret on the way. Sliders are opened with Ctrl+click, as by hand |
+| `type` | with `into` it replaces the text of the field (`"replace": false` adds) and checks what the field holds afterwards. It fails when the field loses the caret on the way. Sliders are opened with Ctrl+click, as by hand. A code editor is a `field` too; `{"kind": "field", "label": "##source"}` names one without a caption |
 | `answer` | file, folder and message boxes. Checks like the real dialog: the file must exist, a file that is there needs `"overwrite": true`, the button must exist. While a box is open every other step fails and names it |
 | `wait`, `expect` | the same conditions; `wait` has the longer time. Several keys must all hold; a list means each of them. `text`, `no_text`, `widget`, `gone`, `enabled`, `disabled`, `on`, `off`, `value`, `count`, `module`, `state`, `typing`, `clipboard`; `dialog`, `job`, `file`, `no_file` and `closed` stand alone |
 | `job` | the first job of the run that fits and was not waited for yet. A failed job fails the step at once with its error. `log`: text the job's log must have |

@@ -93,6 +93,7 @@ class OutfitModule final : public Module, public Outfits
         health_.clear();
         immune_.clear();
         told_.clear();
+        unfit_.clear();
         real_.clear();
         looked_.reset();
     }
@@ -274,7 +275,7 @@ class OutfitModule final : public Module, public Outfits
         const std::string has = hands_->model_of(who);
         if (const SkinRow* const row = worn ? nullptr : book_.skins_of(has))
             for (const auto& [from, to] : row->swap)
-                if (has != to && has.find(from) != std::string::npos && hands_->give_model(who, to))
+                if (has != to && has.find(from) != std::string::npos && fits(who, to) && hands_->give_model(who, to))
                 {
                     own_.copied(who, has, to);
                     worn = run(kNamedSkinTask, facts);
@@ -339,6 +340,8 @@ class OutfitModule final : public Module, public Outfits
             wear_own(who, own);
             for (const auto& [from, to] : look.swap)
             {
+                if (hands_->model_of(who).find(from) != std::string::npos && !fits(who, to))
+                    continue;
                 if (hands_->wear_model(who, from, to, reason))
                     break;
                 if (own.model.find(from) != std::string::npos)
@@ -384,12 +387,23 @@ class OutfitModule final : public Module, public Outfits
         return worn != skins_.end() ? std::optional<std::string>(worn->second) : std::nullopt;
     }
 
+    // Somebody without a head to hit or an action to walk with is no soldier any more, so such a model is passed over.
+    // It is named 1 time, whoever it was meant for.
+    bool fits(Handle who, const std::string& model)
+    {
+        if (hands_->fits(who, model))
+            return true;
+        if (unfit_.insert(model).second)
+            plugin::warn("outfit: %s. It is passed over", hands_->why().c_str());
+        return false;
+    }
+
     // What a role before this one gave him goes.
     void wear_own(Handle who, const OwnLooks::Look& own)
     {
         if (hands_->model_of(who) == own.model)
             return;
-        if (!hands_->give_model(who, own.model))
+        if (!hands_->give_model(who, own.model, true))
         {
             once("he does not get his own model " + own.model + " back: " + hands_->why());
             return;
@@ -420,13 +434,16 @@ class OutfitModule final : public Module, public Outfits
             }
             std::string reasons;
             if (std::none_of(models.begin(), models.end(), [&](const std::string& model) {
+                    if (!fits(who, model))
+                        return false;
                     if (hands_->give_model(who, model))
                         return true;
                     reasons += (reasons.empty() ? "" : "; ") + hands_->why();
                     return false;
                 }))
             {
-                once("nobody gets the body " + body.row->id + ": " + reasons);
+                if (!reasons.empty())
+                    once("nobody gets the body " + body.row->id + ": " + reasons);
                 continue;
             }
             // A body that needs a skin shows the wrong side without it.
@@ -641,6 +658,7 @@ class OutfitModule final : public Module, public Outfits
     std::map<Handle, Health> health_;
     std::set<Handle> immune_; // whose role takes nothing from some damage
     std::set<std::string> told_;
+    std::set<std::string> unfit_; // models that were named as passed over
     std::map<std::string, bool> real_; // weapons whose model was looked for in this level
     std::optional<double> looked_;
 };

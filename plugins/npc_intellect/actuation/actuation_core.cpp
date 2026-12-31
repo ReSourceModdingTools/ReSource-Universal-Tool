@@ -557,23 +557,38 @@ bool ActuationCore::wear_model(Handle npc, std::string_view from, const std::str
         error = "his model is " + has;
         return false;
     }
-    if (!hands_.set_model(npc, to, error))
+    if (!hands_.fits(npc, to, error) || !hands_.set_model(npc, to, error))
         return false;
-    // They are clips of the model he had. The next step chooses among those of the new one.
-    if (row->pose)
-        hands_.pose(npc, nullptr, row->pose_moves);
-    row->pose = nullptr;
-    row->turn = CornerTurn();
+    drop_pose(*row, npc);
     return true;
 }
 
-bool ActuationCore::give_model(Handle npc, const std::string& model)
+// They are clips of the model he had. The next step chooses among those of the new one.
+void ActuationCore::drop_pose(SoldierHands& row, Handle npc)
+{
+    if (row.pose)
+        hands_.pose(npc, nullptr, row.pose_moves);
+    row.pose = nullptr;
+    row.turn = CornerTurn();
+}
+
+bool ActuationCore::give_model(Handle npc, const std::string& model, bool own)
 {
     std::string error;
-    // An NPC nobody steers, a drone for one, has no clips here that would have to go with its old model.
-    if (find(npc) ? wear_model(npc, "", model, error) : hands_.set_model(npc, model, error))
+    if (!model.empty() && hands_.model(npc) == model)
         return true;
-    return refuse(std::move(error));
+    if ((!own && !hands_.fits(npc, model, error)) || !hands_.set_model(npc, model, error))
+        return refuse(std::move(error));
+    // An NPC nobody steers, a drone for one, has no clips here that would have to go with its old model.
+    if (SoldierHands* const row = find(npc))
+        drop_pose(*row, npc);
+    return true;
+}
+
+bool ActuationCore::fits(Handle npc, const std::string& model) const
+{
+    std::string error;
+    return hands_.fits(npc, model, error) || refuse(std::move(error));
 }
 
 bool ActuationCore::has_activity(Handle npc, std::string_view activity) const

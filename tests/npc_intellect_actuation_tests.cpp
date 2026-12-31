@@ -362,6 +362,14 @@ struct FakeHands final : EngineHands
     {
         reports.push_back(line);
     }
+    std::string unfit;
+    bool fits(Handle, const std::string& name, std::string& error) const override
+    {
+        if (name != unfit)
+            return true;
+        error = name + " does not fit";
+        return false;
+    }
     bool set_model(Handle, const std::string& name, std::string& error) override
     {
         if (!has_model)
@@ -1933,6 +1941,16 @@ void captain_tests()
           "he gets the other model");
     check(dressed.core.wear_model(kSoldier, "test_", other, error) && dressed.hands.models_given == 1,
           "and not a second time");
+
+    dressed.hands.unfit = "mdl/props/loose_helmet.rmdl";
+    check(!dressed.core.wear_model(kSoldier, "", dressed.hands.unfit, error) &&
+              error == dressed.hands.unfit + " does not fit" && !dressed.core.give_model(kSoldier, dressed.hands.unfit) &&
+              dressed.core.why() == error && !dressed.core.fits(kSoldier, dressed.hands.unfit) &&
+              dressed.hands.model_worn == other && dressed.hands.models_given == 1,
+          "a model that does not fit him is refused, with the reason");
+    check(dressed.core.give_model(kSoldier, dressed.hands.unfit, true) && dressed.core.give_model(kSoldier, other, true),
+          "the one he came with is not checked");
+    dressed.hands.models_given = 1;
 
     // A drone is nobody this module steers, and still gets a model.
     const Handle drone = 987654;

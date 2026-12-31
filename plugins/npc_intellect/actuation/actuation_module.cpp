@@ -12,6 +12,7 @@
 #include "../world/world_api.hpp"
 #include "actuation_core.hpp"
 #include "clip_reader.hpp"
+#include "model_fit.hpp"
 
 #include <algorithm>
 #include <array>
@@ -90,6 +91,8 @@ using FindWeaponFn = void* (*)(const char*);
 using GiveWeaponFn = void (*)(void*, const char*);
 using SetModelFn = void (*)(void*, const char*);
 using ModelIndexFn = int (*)(void*, const char*);
+using ModelByIndexFn = const void* (*)(void*, int);
+using OfModelFn = const void* (*)(void*, const void*);
 using HoldWeaponFn = void (*)(void*, unsigned, const char*);
 using FollowBehaviorFn = bool (*)(void*, void**);
 using FreeSlotFn = unsigned char (*)(void*, const void*);
@@ -199,6 +202,7 @@ class ActuationModule final : public Module, public EngineHands
     bool set_health(Handle npc, int most, std::string& error) override;
     bool set_shield(Handle npc, int most, std::string& error) override;
     bool give_weapon(Handle npc, const std::string& name, std::string& error) override;
+    bool fits(Handle npc, const std::string& name, std::string& error) const override;
     bool set_model(Handle npc, const std::string& name, std::string& error) override;
     bool set_ai_settings(Handle npc, const std::string& name, std::string& error) override;
     bool has_ai_settings(const std::string& name) const override;
@@ -283,6 +287,10 @@ class ActuationModule final : public Module, public EngineHands
         std::map<std::string, int, std::less<>> by_name;
     };
     const ModelNames* names_of(void* entity) const;
+    // The game's record of the model with this number, whether somebody wears it or not. Null: it has none.
+    const void* model_record(void* models, int index) const;
+    std::shared_ptr<const ModelFacts> model_facts(void* models, int index) const;
+    void read_fit(Host& host);
     // -1 when the model has none of that name.
     int number_of(void* entity, std::string_view name) const;
     void read_layout(Host& host);
@@ -501,6 +509,14 @@ class ActuationModule final : public Module, public EngineHands
     std::uint32_t model_bones_ = 0, model_shared_ = 0, shared_groups_ = 0, shared_layers_ = 0, group_first_layer_ = 0,
                   group_size_ = 0;
     mutable std::map<std::string, ModelNames, std::less<>> names_; // by model
+
+    // What a model must have to take the place of another.
+    HitBoxLayout hit_boxes_;
+    bool fit_known_ = false;
+    std::uint32_t own_clip_count_ = 0, shared_clip_count_ = 0;
+    std::int64_t model_by_index_slot_ = 0, model_record_slot_ = 0, shared_model_slot_ = 0, activities_ = 0;
+    mutable std::map<int, std::shared_ptr<const ModelFacts>> model_facts_; // by number of the model
+    mutable bool fit_doubt_told_ = false;
     ModelHeaderFn model_header_ = nullptr;
     ClipRecordFn clip_record_ = nullptr;
     ClipLengthFn clip_length_ = nullptr;
@@ -905,6 +921,36 @@ bool ActuationModule::load(Host& host)
     return true;
 }
 
+void ActuationModule::read_fit(Host& host)
+{
+    const Build& build = host.build();
+    fit_known_ = layout_known_ && model_index_ && model_index_slot_ && model_info_ && activity_id_;
+    for (const auto& [name, out] : std::initializer_list<std::pair<const char*, std::uint32_t*>>{
+             {"model_bones.hit_sets", &hit_boxes_.sets},
+             {"model_bones.first_hit_set", &hit_boxes_.first_set},
+             {"model_bones.clip_count", &own_clip_count_},
+             {"shared_model.clip_count", &shared_clip_count_},
+             {"hit_set.count", &hit_boxes_.boxes},
+             {"hit_set.first", &hit_boxes_.first_box},
+             {"hit_box.bone", &hit_boxes_.bone},
+             {"hit_box.group", &hit_boxes_.group}})
+    {
+        const Field* const field = build.field(name);
+        fit_known_ = fit_known_ && field && field->size == sizeof(int);
+        if (field)
+            *out = field->at;
+    }
+    fit_known_ = build.size("hit_set", hit_boxes_.set_size) && fit_known_;
+    fit_known_ = build.size("hit_box", hit_boxes_.box_size) && fit_known_;
+    fit_known_ = build.value("vtable.model_by_index", model_by_index_slot_) && fit_known_;
+    fit_known_ = build.value("vtable.model_record", model_record_slot_) && fit_known_;
+    fit_known_ = build.value("vtable.shared_model", shared_model_slot_) && fit_known_;
+    fit_known_ = build.value("activity.count", activities_) && fit_known_;
+    if (!fit_known_)
+        plugin::warn("actuation: whether a model fits who gets it cannot be asked in this game build, so every loaded "
+                     "one is given");
+}
+
 void ActuationModule::read_layout(Host& host)
 {
     const Build& build = host.build();
@@ -956,6 +1002,8 @@ void ActuationModule::read_layout(Host& host)
     if (!layout_known_)
         plugin::warn("actuation: the models cannot be asked about their clips in this game build, so no clip is chosen "
                      "by what it does");
+
+    read_fit(host);
 
     take(host, "add_layer", add_layer_);
     take(host, "latch_layer", latch_layer_);
@@ -1133,6 +1181,7 @@ void ActuationModule::level_start(Host&)
     hits_watched_.clear();
     hit_rules_told_ = false;
     names_.clear();
+    model_facts_.clear();
     core_->clear();
     behaviors_.clear();
     throws_.clear();
@@ -2496,6 +2545,72 @@ bool ActuationModule::give_weapon(Handle who, const std::string& name, std::stri
     if (!taken)
         take_old();
     return true;
+}
+
+const void* ActuationModule::model_record(void* models, int index) const
+{
+    const void* const model = virtual_at<ModelByIndexFn>(models, model_by_index_slot_)(models, index);
+    return model ? virtual_at<OfModelFn>(models, model_record_slot_)(models, model) : nullptr;
+}
+
+std::shared_ptr<const ModelFacts> ActuationModule::model_facts(void* models, int index) const
+{
+    if (const auto known = model_facts_.find(index); known != model_facts_.end())
+        return known->second;
+    const void* const record = model_record(models, index);
+    if (!record)
+        return nullptr;
+    // Null for a model that shares no clips with others.
+    const void* const shared = virtual_at<OfModelFn>(models, shared_model_slot_)(models, record);
+    const auto facts = std::make_shared<ModelFacts>(read_skeleton(layout_, hit_boxes_, record));
+    // The game's reader of clips asks its header of an entity for these 2 and nothing else.
+    std::vector<unsigned char> header(std::max(model_bones_, model_shared_) + sizeof(void*));
+    std::memcpy(header.data() + model_bones_, &record, sizeof(record));
+    std::memcpy(header.data() + model_shared_, &shared, sizeof(shared));
+    const int clips = shared ? read<int>(shared, shared_clip_count_) : read<int>(record, own_clip_count_);
+    const std::vector<std::string>& spare = core_->settings().spare_actions;
+    // No clip at all: they are not there yet, which says nothing about the model.
+    if (clips > 0)
+        read_actions(
+            layout_, clips, [&](int number) { return clip_record_(header.data(), number); },
+            [&](const std::string& action) {
+                // A model can bring names of its own, which nothing in the game asks for.
+                const int id = activity_id_(action.c_str());
+                return id >= 0 && id < activities_ &&
+                       std::none_of(spare.begin(), spare.end(),
+                                    [&](const std::string& start) { return action.starts_with(start); });
+            },
+            *facts);
+    if (facts->actions_known)
+        model_facts_.emplace(index, facts);
+    return facts;
+}
+
+bool ActuationModule::fits(Handle who, const std::string& name, std::string& error) const
+{
+    void* const npc = npc_of(who);
+    void* const models =
+        npc && fit_known_ ? read<void*>(reinterpret_cast<const void*>(host_->image().base + model_info_), 0) : nullptr;
+    const int index = models ? virtual_at<ModelIndexFn>(models, model_index_slot_)(models, name.c_str()) : 0;
+    const int has = models ? read<short>(npc, model_index_->at) : 0;
+    // set_model says what is wrong with a model that is not loaded.
+    if (index <= 0 || has <= 0 || index == has)
+        return true;
+    // The model he wears tells whether this way to a model leads to the one the game itself uses.
+    const void* const header = model_header_(npc);
+    if (!header || read<const void*>(header, model_bones_) != model_record(models, has))
+    {
+        if (!std::exchange(fit_doubt_told_, true))
+            plugin::warn("actuation: the game's list of models does not lead to the model of an NPC, so whether another "
+                         "one fits is not checked");
+        return true;
+    }
+    const auto worn = model_facts(models, has), other = model_facts(models, index);
+    const std::string lacks = worn && other ? misfit(*worn, *other) : std::string();
+    if (lacks.empty())
+        return true;
+    error = "the model " + name + " does not fit who wears " + model(who) + ": " + lacks;
+    return false;
 }
 
 // The game's script call for this refuses NPCs outside its PvE mode with an error that ends the match. That mode uses

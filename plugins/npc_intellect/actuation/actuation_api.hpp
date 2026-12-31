@@ -352,9 +352,16 @@ class Actuation
     {
         return {};
     }
-    virtual bool give_model(Handle, const std::string&)
+    // Refused for a model that does not fit him. `own`: it is the one he came with, which nobody has to check.
+    virtual bool give_model(Handle, const std::string&, bool /*own*/ = false)
     {
         return false;
+    }
+    // The model has what his present one is used for: the bones and groups of its hit boxes and the actions of its clips.
+    // False: it has not, and why() says what is missing. True for one the level has not loaded, give_model refuses it.
+    virtual bool fits(Handle, const std::string&) const
+    {
+        return true;
     }
     // His model has a clip for the activity, with his stance and weapon as the game would pick it.
     virtual bool has_activity(Handle, std::string_view) const

@@ -132,6 +132,9 @@
  "body_event": "AE_RAGDOLL",
  "disabled_clips": ["pt_wounded_drag_zinger_A_idle"],
  "body_bones": ["hip", "spine", "thigh"],
+ // How the names of the activities begin that an NPC's body can do without: those of players, and the victory dance, a
+ // schedule of its own that Titanfall 2's soldiers have no clip for either.
+ "spare_actions": ["ACT_MP_", "ACT_VICTORY_DANCE"],
  "captain": {
   "about": "A soldier with this trait row gets these values of captain.json. health_multiplayer is the other health.",
   "row": "captain",

@@ -308,6 +308,8 @@ struct ActuationSettings
     std::string body_event;
     // Parts of bone names. A clip that gives all these bones no weight leaves the body alone.
     std::vector<std::string> body_bones;
+    // How the names of the activities begin that an NPC's body can do without.
+    std::vector<std::string> spare_actions;
     CaptainRule captain;
     double leg_retry_s = 0;  // no movement for this long after the order: the fallback schedule is tried
     double leg_give_up_s = 0;

@@ -18,6 +18,8 @@
     "clip_modifier": "0x8",
     "model_bone": "0xb8",
     "shared_group": "0x18",
+    "hit_set": "0xc",
+    "hit_box": "0x2c",
     "npc": "0x6650",
     "waypoint": "0x38",
     "selector_entry": "0x20",
@@ -912,6 +914,18 @@
      "first": [
       "0xa4",
       4
+     ],
+     "hit_sets": [
+      "0xb0",
+      4
+     ],
+     "first_hit_set": [
+      "0xb4",
+      4
+     ],
+     "clip_count": [
+      "0xc0",
+      4
      ]
     },
     "model_bone": {
@@ -928,6 +942,30 @@
      "layers": [
       "0x28",
       8
+     ],
+     "clip_count": [
+      "0x20",
+      4
+     ]
+    },
+    "hit_set": {
+     "count": [
+      "0x4",
+      4
+     ],
+     "first": [
+      "0x8",
+      4
+     ]
+    },
+    "hit_box": {
+     "bone": [
+      "0x0",
+      4
+     ],
+     "group": [
+      "0x4",
+      4
      ]
     },
     "shared_group": {
@@ -2654,7 +2692,10 @@
      "armor_type": "0x470",
      "is_phase_shifted": "0x6e8",
      "add_look_target": "0xdc8",
-     "model_index": "0x10"
+     "model_index": "0x10",
+     "model_by_index": "0x8",
+     "model_record": "0xf8",
+     "shared_model": "0xd8"
     },
     "squad": {
      "member_capacity": 16
@@ -2689,6 +2730,7 @@
      "ragdoll": "0x40"
     },
     "activity": {
+     "count": 883,
      "idle_casual": 1,
      "idle_combat": 3,
      "walk_casual": 10,

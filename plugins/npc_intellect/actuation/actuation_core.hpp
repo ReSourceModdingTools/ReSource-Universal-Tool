@@ -290,6 +290,8 @@ class EngineHands
     virtual bool set_shield(Handle npc, int most, std::string& error) = 0;
     // Gives him the weapon and puts it into his hands. When it fails he keeps the one he has.
     virtual bool give_weapon(Handle npc, const std::string& name, std::string& error) = 0;
+    // The model can take the place of the one he has. True when the game cannot be asked.
+    virtual bool fits(Handle npc, const std::string& name, std::string& error) const = 0;
     // When it fails he keeps the one he has.
     virtual bool set_model(Handle npc, const std::string& name, std::string& error) = 0;
     // The game's record of what this kind of NPC can do. It is taken before health, shield and weapon.
@@ -623,7 +625,8 @@ class ActuationCore final : public Actuation, public ClipHands
     bool give_weapon(Handle npc, std::string_view weapon, std::string& error) override;
     bool wear_model(Handle npc, std::string_view from, const std::string& to, std::string& error) override;
     // Any NPC, steered or not. Refused when this level has not loaded the model.
-    bool give_model(Handle npc, const std::string& model) override;
+    bool give_model(Handle npc, const std::string& model, bool own = false) override;
+    bool fits(Handle npc, const std::string& model) const override;
     bool has_activity(Handle npc, std::string_view activity) const override;
     bool has_sequence(Handle npc, std::string_view sequence) const override;
     int clip_number(Handle npc, std::string_view sequence) const override;
@@ -752,6 +755,7 @@ class ActuationCore final : public Actuation, public ClipHands
     bool spend(Handle npc, const FireSkill& skill, Handle target, double full_health, double away);
     // Null, with the reason in why_, when he is not managed.
     SoldierHands* find(Handle npc) const;
+    void drop_pose(SoldierHands& row, Handle npc);
     bool refuse(std::string reason) const;
     void tell(std::string_view kind, Handle npc, std::string_view reason, Handle subject = kNoHandle,
               const Vec3* where = nullptr) const;

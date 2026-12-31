@@ -44,6 +44,28 @@ const std::map<std::string, Guide> guides = {
      {"Set up the build tools", "Choose the SDK source. Check the detected compiler and Windows SDK paths.",
       "Save paths", "tool-settings.json", "Build options can override these paths.",
       "Check the saved paths in tool-settings.json."}},
+    {"particles/inspect",
+     {"Read particle files", "Read PCF files, or every PCF file in a folder. This is step 1 of 3.", "Read files",
+      "1 JSON file with the particle systems", "The PCF files are not changed.",
+      "Files that could not be read are listed under failures."}},
+    {"particles/convert",
+     {"Convert to Season 3 effects", "Convert the particle systems that step 1 found. Leave Effects empty for all.",
+      "Convert effects", "1 JSON file with the converted effects",
+      "Effects that Season 3 cannot show are left out and listed with the reason.",
+      "Compare the effects with blockedEffects."}},
+    {"particles/pack",
+     {"Pack the effects", "Write the converted effects into an RPAK. ReIgnite can open and edit it.", "Pack effects",
+      "1 RPAK with its reports", "Materials and models are not included.", "Open the RPAK in ReIgnite."}},
+    {"particles/dependencies",
+     {"List what the effects need", "List the materials, models and other effects that converted effects use.",
+      "List dependencies", "1 JSON file", "It reads the file that Convert wrote.",
+      "Look for names under issues."}},
+    {"particles/census",
+     {"Check what can be converted", "Try every particle system without writing effects.", "Check effects",
+      "1 JSON file with counts and reasons", "It reads the file that Inspect wrote.", "Read the reasons."}},
+    {"particles/validate",
+     {"Check an effect package", "Compare an RPAK with the JSON file that it was packed from.", "Check package",
+      "1 JSON report", "The RPAK is not changed.", "Read the result of each package."}},
     {"source-bloom/build",
      {"Build a conditional bloom shader", "Combine two bloom VCS files with matching permutation IDs.", "Build shader",
       "shaders\\fxc\\downsample_bloom_ps50.vcs, two .vcssubfiles, programs and report.json",
@@ -72,7 +94,30 @@ const std::map<std::string, std::string> labels = {
     {"apply", "Apply in place"},
     {"layers", "Layer count"},
     {"request", "Project JSON"},
+    {"particles/inspect/input", "PCF files or folders"},
+    {"particles/inspect/out", "Save JSON file as"},
+    {"particles/convert/manifest", "JSON file of Inspect"},
+    {"particles/convert/out", "Save JSON file as"},
+    {"particles/convert/system", "Effects"},
+    {"particles/pack/manifest", "JSON file of Convert"},
+    {"particles/pack/out", "Save RPAK as"},
+    {"particles/dependencies/manifest", "JSON file of Convert"},
+    {"particles/dependencies/out", "Save JSON file as"},
+    {"particles/census/manifest", "JSON file of Inspect"},
+    {"particles/census/out", "Save JSON file as"},
+    {"particles/validate/rpak", "RPAK"},
+    {"particles/validate/expected_manifest", "JSON file of Convert"},
+    {"particles/validate/out", "Save JSON file as"},
 };
+// A field of 1 action, else a field of this name in any action, else the name in the catalog.
+std::string field_title(const std::string &id, const V &f)
+{
+    const auto k = str(f, "key");
+    if (auto it = labels.find(id + "/" + k); it != labels.end())
+        return it->second;
+    auto it = labels.find(k);
+    return it != labels.end() ? it->second : str(f, "label");
+}
 
 struct Task
 {
@@ -99,6 +144,12 @@ const Task tasks[] = {
      "runtime-diagnostics",
      "inspect",
      {"inspect", "report"}},
+    {Icon::ReIgnite,
+     "Particle effects",
+     "Convert PCF files and pack them",
+     "particles",
+     "inspect",
+     {"inspect", "convert", "pack"}},
 };
 struct Action
 {
@@ -237,7 +288,7 @@ std::string missing(const V &a, const State::SystemsRun &r)
 {
     for (auto &f : a["fields"].GetArray())
         if (flag(f, "required") && r.fields.at(str(f, "key")).find_first_not_of(" \n\r\t") == std::string::npos)
-            return "Enter " + str(f, "label");
+            return "Enter " + field_title(r.id, f);
     if (r.fields.contains("game") && r.fields.contains("component"))
     {
         auto *game = game_profile(r.fields.at("game"));
@@ -313,7 +364,7 @@ void field(State &s, const V &f, const std::string &id)
     auto k = str(f, "key"), path = key(s, f);
     auto &v = value(s, f);
     bool many = flag(f, "multiple"), required = flag(f, "required");
-    auto title = labels.contains(k) ? labels.at(k) : str(f, "label");
+    auto title = field_title(id, f);
     auto note = !v.empty() && origins.contains(path) && !origins[path].empty() ? origins[path]
                 : many                                                         ? "One per line"
                 : required                                                     ? ""

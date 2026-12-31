@@ -508,6 +508,19 @@ def catalog():
     )
 
     auxiliary = [dict(id='particles', label='Particle Pipeline', actions=parser_actions(pcf_pipeline.parser()))]
+    # In the order of the work. The other actions read files that only the map and native tools write.
+    user_actions = ('inspect', 'convert', 'pack', 'dependencies', 'census', 'validate')
+    groups.append(
+        dict(
+            id='particles',
+            label='Particle Pipeline',
+            game_system=True,
+            actions=sorted(
+                (item for item in auxiliary[-1]['actions'] if item['id'] in user_actions),
+                key=lambda item: user_actions.index(item['id']),
+            ),
+        )
+    )
     import universal_maps
 
     auxiliary.append(dict(id='maps', label='Map Pipeline', actions=parser_actions(universal_maps.parser())))

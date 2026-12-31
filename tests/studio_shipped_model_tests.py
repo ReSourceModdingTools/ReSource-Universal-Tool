@@ -1,5 +1,5 @@
 """Shapes that shipped Season 3 and TF|2 models have and that ReMDL's own output never has: a collision file with another
-checksum or a damaged edge list, 2 slots with 1 material, an attachment without a name, a mesh that only a lower LOD draws,
+checksum or a damaged edge list, solids that hang on nothing, 2 slots with 1 material, an attachment without a name, a mesh that only a lower LOD draws,
 and an empty animation in the middle of an additive blend. Each is made here by patching a compiled model. Needs a built
 remdl.exe."""
 
@@ -94,6 +94,23 @@ class ShippedModels(unittest.TestCase):
                 qc, notes = self.decompile(model)
                 self.assertIn('edge list', notes)
                 self.build(qc=qc, out='second')
+
+    def test_solids_that_hang_on_nothing(self):
+        lines = (self.folder / 'mesh.smd').read_text().replace('0 "root" -1', '0 "root" -1\n1 "arm" 0') \
+            .replace('0 0 0 0 0 0 0.0', '0 0 0 0 0 0 0\n1 20 0 0 0 0 0').split('\n')
+        lines = ['1' + line[1:] if line.startswith('0 2') and line.count(' ') == 8 else line for line in lines]
+        mesh = '\n'.join(lines)
+        for parent, constraints in (('', 1), (' $jointparent "arm" "arm"\n', 0)):
+            for target in ('tf2', 'apex-s3'):
+                with self.subTest(parent=parent, target=target), tempfile.TemporaryDirectory() as folder:
+                    self.folder = Path(folder)
+                    (self.folder / 'mesh.smd').write_text(mesh)
+                    model = self.build('$collisionjoints "mesh.smd" {\n $mass 5\n $rootbone "root"\n' + parent + '}\n', target)
+                    for step in range(2):
+                        data = b''.join(path.read_bytes() for path in model.parent.glob('m.*'))
+                        self.assertEqual((data.count(b'solid {'), data.count(b'ragdollconstraint {')), (2, constraints), step)
+                        if step == 0:
+                            model = self.build(qc=self.decompile(model)[0], target=target, out='second')
 
     def test_one_material_in_two_slots(self):
         model = self.build()

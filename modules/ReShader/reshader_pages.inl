@@ -86,6 +86,24 @@ void reshader_file_menu(ShaderDesigner &d, ShaderWorkspace &w, ReShaderTab tab)
         list("Open the report", ShaderCmd::OpenReport, !w.reportPath.empty());
         ImGui::EndMenu();
     }
+    if (ImGui::BeginMenu("TF|2 light for Season 3"))
+    {
+        const bool game = !skit::game_root(state()).empty();
+        const auto light = [&](const char *label, ShaderCmd cmd, const char *help) {
+            if (ImGui::MenuItem(label, nullptr, false, game && !w.gamesRun))
+                w.cmd = cmd;
+            ui::item_tooltip(!game ? "Set the folder of the Season 3 game in Settings first."
+                                   : w.gamesRun ? "Wait until the shaders in work are done." : help);
+        };
+        light("Bloom...", ShaderCmd::GameBloom,
+              "Choose where to save. RUT makes 1 bloom shader from both installed games. In a mod, it blooms as TF|2 does "
+              "once mat_bloom_streak_cutoff_exposure_adapt is -1.");
+        light("Exposure...", ShaderCmd::GameExposure,
+              "Choose where to save. RUT makes the 2 shaders that set the brightness as TF|2 does. In a mod, they change "
+              "every scene of the game.");
+        ImGui::EndMenu();
+    }
+    RSR_TUT_TARGET("reshader.menu.light");
     ImGui::Separator();
     if (ImGui::MenuItem("Open work folder"))
         d.cmd = ShaderDesignCmd::OpenWork;

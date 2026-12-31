@@ -16,9 +16,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts
 import rut_scratch  # noqa: E402
 
 if __package__:
-    from .source_bloom import chunks, instructions, read_vcs, retail_checksum, write_vcs
+    from .source_bloom import add_games, chunks, game_shaders, instructions, read_vcs, retail_checksum, write_vcs
 else:
-    from source_bloom import chunks, instructions, read_vcs, retail_checksum, write_vcs
+    from source_bloom import add_games, chunks, game_shaders, instructions, read_vcs, retail_checksum, write_vcs
 
 
 # Whole-archive SHA-256 from the installed frontend packages. These pins also
@@ -112,11 +112,19 @@ def build(source_dir, target_dir, output_dir):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    action = parser.add_subparsers(dest='action', required=True).add_parser('build')
+    actions = parser.add_subparsers(dest='action', required=True)
+    action = actions.add_parser('build')
     for flag in ('--source-dir', '--target-dir', '--output-dir'):
         action.add_argument(flag, metavar='FOLDER', type=Path, required=True)
+    add_games(actions.add_parser('from-games', help='Build the pair from the installed games'))
     args = parser.parse_args(argv)
-    print(json.dumps(build(args.source_dir, args.target_dir, args.output_dir), indent=2))
+    if args.action == 'from-games':
+        with rut_scratch.TemporaryDirectory(prefix='exposure-') as scratch:
+            folders = game_shaders(args, Path(scratch), *(f'shaders/fxc/{name}' for name in ARCHIVES))
+            result = build(*folders, args.output_dir)
+    else:
+        result = build(args.source_dir, args.target_dir, args.output_dir)
+    print(json.dumps(result, indent=2))
 
 
 if __name__ == '__main__':

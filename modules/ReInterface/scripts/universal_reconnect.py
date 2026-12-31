@@ -45,8 +45,6 @@ PRIORITIES = ('USABLE_PRIORITY_LOW', 'USABLE_PRIORITY_MEDIUM', 'USABLE_PRIORITY_
 # Prompt placeholders each slot is triggered by (sh_survival_loot.gnut SURVIVAL_BuildStringForAction).
 SLOT_KEYS = {'tap': ('%use%', '%&use%'), 'hold': ('%use_long%', '%&use_long%'), 'alt': ('%use_alt%', '%&use_alt%')}
 EXTENDED_USE_RUI = 'ui/health_use_progress.rpak'
-# Icon the game's vault panel puts on that RUI; a document may name any other.
-DEFAULT_HOLD_ICON = 'rui/hud/gametype_icons/survival/data_knife'
 # Defaults that come from the game: ExtendedUseSettings.duration = 1.0; 0.3 s is the stock
 # tap/hold split for loot swaps, death boxes and the zipline panel.
 DEFAULT_HOLD = 1.0
@@ -222,7 +220,7 @@ def item_defaults():
             'busy': '',
             'duration': DEFAULT_HOLD,
             'tapWindow': DEFAULT_TAP_WINDOW,
-            'icon': DEFAULT_HOLD_ICON,
+            'icon': '',  # no picture: the RUI skips an image with an empty name
             'lockMovement': False,
             'holster': False,
             'exclusive': False,
@@ -419,8 +417,8 @@ def validate(doc):
                 ):
                     rep.error(index, 'hold.tapWindow', 'tapWindow must be shorter than the hold duration')
                 icon = spec.get('icon')
-                if not isinstance(icon, str) or not SIMPLE.fullmatch(icon):
-                    rep.error(index, 'hold.icon', 'icon must be an image asset path without spaces or quotes')
+                if not isinstance(icon, str) or (icon and not SIMPLE.fullmatch(icon)):
+                    rep.error(index, 'hold.icon', 'icon must be empty or an image asset path without spaces or quotes')
                 for field in ('lockMovement', 'holster', 'exclusive'):
                     if not isinstance(spec.get(field), bool):
                         rep.error(index, 'hold.' + field, field + ' must be true or false')

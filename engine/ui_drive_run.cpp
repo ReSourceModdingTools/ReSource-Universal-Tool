@@ -211,7 +211,7 @@ class Run
   private:
     struct Line
     {
-        Handle pipe;
+        Handle pipe, client; // client: the process at the other end
         bool connected = false;
         std::string rest;
     };
@@ -437,10 +437,20 @@ class Run
             }
             catch (const Fail &)
             {
-                // "Save before closing?" Yes: RUT ends before it can tell that the answer arrived.
+                // "Save before closing?" Yes: RUT ends before it can tell that the answer arrived. The editor is a
+                // process of its own and ends first; RUT follows when it has seen that.
                 DWORD code = 1;
-                if (action != "answer" || WaitForSingleObject(process.h, 0) != WAIT_OBJECT_0 ||
-                    !GetExitCodeProcess(process.h, &code) || code)
+                if (action != "answer")
+                    throw;
+                if (alive())
+                {
+                    const HANDLE window = lines[text_at(step, "in") == "editor"].client.h;
+                    if (!window || WaitForSingleObject(window, 10000) != WAIT_OBJECT_0 ||
+                        !GetExitCodeProcess(window, &code) || code)
+                        throw;
+                    return;
+                }
+                if (!GetExitCodeProcess(process.h, &code) || code)
                     throw;
                 gone();
                 return;
@@ -692,6 +702,10 @@ class Run
                         throw Fail(windows_error("cannot reach RUT"));
                 }
                 l.connected = true;
+                ULONG id = 0;
+                l.client = Handle(GetNamedPipeClientProcessId(l.pipe.h, &id)
+                                      ? OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id)
+                                      : nullptr);
             }
             OVERLAPPED o = fresh();
             const bool sent = WriteFile(l.pipe.h, request.data(), DWORD(request.size()), &n, &o) ||

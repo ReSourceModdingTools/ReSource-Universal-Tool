@@ -75,7 +75,7 @@ def converted_effects(job, tools, profile, source, files, names):
 
 
 def table_file(tools, pak, name, work):
-    tools._json(['export', pak, '--type', 'dtbl', '--guid', tf2port.name_guid(f'datatable/{name}.rpak'), '--no-auto-dependencies', '--out', work])
+    tf2port.export_data(tools, pak, ['--type', 'dtbl', '--guid', tf2port.name_guid(f'datatable/{name}.rpak')], work)
     path = next(work.rglob('*.csv'), None)
     if path is None:
         raise ValueError(f'{pak} has no table {name}')

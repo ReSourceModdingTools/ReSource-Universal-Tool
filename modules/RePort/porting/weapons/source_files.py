@@ -18,12 +18,17 @@ def slashes(name):
     return re.sub(r'[\\/]+', '/', name)
 
 
+def _kind(route):
+    folder, _, name = route.rpartition('/')
+    return folder, Path(name).suffix
+
+
 class SourceFiles:
     """Files are unpacked below work, each 1 time. Which copy of a file counts is the order of Source.archives()."""
 
     def __init__(self, tools, source, work):
         self.tools, self.source, self.work = tools, source, Path(work)
-        self._names, self._reading = None, threading.RLock()
+        self._names, self._alike, self._reading = None, None, threading.RLock()
 
     @property
     def names(self):
@@ -40,9 +45,25 @@ class SourceFiles:
 
     def unpack(self, routes):
         """{route: path} of these files. A file that the game does not have is an error."""
-        routes, batches = list(dict.fromkeys(slashes(r).casefold() for r in routes)), defaultdict(list)
+        routes = list(dict.fromkeys(slashes(r).casefold() for r in routes))
+        self._read(routes)
+        if missing := [r for r in routes if not (self.work / r).is_file()]:
+            raise ValueError('Could not unpack ' + ', '.join(missing))
+        return {r: self.work / r for r in routes}
+
+    def _folder_of(self, route):
+        """The files of the game in the same folder with the same ending."""
+        with self._reading:
+            if self._alike is None:
+                self._alike = defaultdict(list)
+                for name in self.names:
+                    self._alike[_kind(name)].append(name)
+            return self._alike[_kind(route)]
+
+    def _read(self, routes):
+        batches = defaultdict(list)
         with self._reading:  # A file that another thread still writes is there already, but it is not complete.
-            wanted = [r for r in routes if not (self.work / r).is_file()]
+            wanted = {r: None for r in routes if not (self.work / r).is_file()}
             if missing := [r for r in wanted if r not in self.names]:
                 raise ValueError(f'{self.source.data["label"]} does not have ' + ', '.join(missing))
             for route in wanted:
@@ -68,13 +89,13 @@ class SourceFiles:
 
             self.work.mkdir(parents=True, exist_ok=True)
             list(side_by_side(export, batches.items(), 'export'))
-        if missing := [r for r in routes if not (self.work / r).is_file()]:
-            raise ValueError('Could not unpack ' + ', '.join(missing))
-        return {r: self.work / r for r in routes}
 
     def text(self, route):
-        (path,) = self.unpack([route]).values()
-        return decode(path.read_bytes())
+        """A text of the game. A program run reads a whole folder as fast as 1 file of it, and who reads 1 mostly reads the others."""
+        route = slashes(route).casefold()
+        if not (self.work / route).is_file() and route in self.names:
+            self._read(self._folder_of(route))
+        return decode(self.unpack([route])[route].read_bytes())
 
     def material_names(self, text):
         """{value in a material: route of the texture or material that it names}."""

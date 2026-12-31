@@ -194,8 +194,8 @@ def effect_materials(routes, files, work, *, name, tools, source, profile, game)
         paks = list(pool.map(lambda job: job(), [job for job, rows in ((convert_placed, placed), (convert_native, native)) if rows]))
     wanted.update({r: n.removeprefix('material/').removesuffix('.rpak').replace('\\', '/') for r, n in native.items()})
     made = {}
-    for pak in paks:
-        for asset in tf2port.made(tools, pak).values():
+    for rows in tf2port.listings(tools, paks, kept=False).values():
+        for asset in tf2port.by_guid(rows).values():
             # A particle names a material without the shader family at the end of its asset name.
             if asset['type'] == 'matl' and (match := re.fullmatch(r'material/(.+)_[a-z]{4}\.rpak', asset['name'])):
                 made.setdefault(match[1].casefold(), (match[1], []))[1].append(asset['name'])

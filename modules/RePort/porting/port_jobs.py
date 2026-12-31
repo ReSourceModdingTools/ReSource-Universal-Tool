@@ -141,6 +141,17 @@ class JobKeys:
 MATERIALS = {'Convert material', 'Convert hologram', 'Use target equivalent', 'Resolve map material'}
 
 
+def data_key(host, package, options):
+    """What an export of data can depend on: ReSearch, what is asked, and the package with those beside it."""
+    def state(path):
+        info = os.stat(path)
+        return [os.path.normcase(str(path)), info.st_size, info.st_mtime_ns, info.st_ino]
+
+    package = Path(package).resolve(strict=True)
+    beside = sorted(p for p in package.parent.iterdir() if p.suffix == package.suffix)
+    return _identity('jobs', dict(host=state(host), package=str(package), options=list(map(str, options)), files=list(map(state, beside))))[1]
+
+
 @contextmanager
 def project_workers(workers):
     """Borrow the run's spawn pool. Standalone callers own and drain theirs."""
@@ -194,6 +205,7 @@ def project(cache, key, job, produce, pool=None):
     """Stream large jobs to disk. Publish a receipt only after a successful conversion. The pool also writes the cache."""
     if not key:
         return produce(), False
+    job = Path(job)
     folder = cache / 'jobs'
     folder.mkdir(parents=True, exist_ok=True)
     blob = folder / (key + '.bin')
@@ -201,8 +213,10 @@ def project(cache, key, job, produce, pool=None):
     with _lock(folder / (key + '.lock')):
         previous = _receipt(receipt)
         hit = False
-        with TemporaryDirectory(dir=folder) as temp:
-            stage = Path(temp) / 'project'
+        # The cache can be on another drive than the job, and only a file on the same drive takes its place in 1 step.
+        job.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=job.parent) as beside:
+            stage = Path(beside) / 'project'
             if previous.get('key') == key and blob.is_file() and _sha(blob) == previous.get('sha256'):
                 try:
                     with ZipFile(blob) as archive:
@@ -229,10 +243,11 @@ def project(cache, key, job, produce, pool=None):
                     hit = True
             if not hit:
                 result = produce()
-                temporary = Path(temp) / 'job.bin'
-                store = (cache, Path(job), result, temporary)
-                digest = pool.submit(_store, *store).result() if pool else _store(*store)
-                replace(temporary, blob)
+                with TemporaryDirectory(dir=folder) as temp:
+                    temporary = Path(temp) / 'job.bin'
+                    store = (cache, Path(job), result, temporary)
+                    digest = pool.submit(_store, *store).result() if pool else _store(*store)
+                    replace(temporary, blob)
             record = dict(
                 identity=dict(schema='resource-work-cache-v1', namespace='jobs'),
                 key=key,

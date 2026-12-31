@@ -423,7 +423,7 @@ class PortRetries(unittest.TestCase):
         port.checked = port.outside = False
         port.source = mock.Mock(cockpits=lambda: set())
         port.tools = mock.Mock(porter=mock.Mock(return_value={'status': 'complete', 'rpak': 'merged.rpak'}))
-        port.work, port.cache = Path('work'), Path('work/cache')
+        port.work = Path('work')
         port.prepare = lambda units: (units, [])
         port.groups = lambda units: [{'collision': 'map', 'units': units}]
         port.asked = []

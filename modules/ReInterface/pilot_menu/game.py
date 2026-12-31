@@ -56,7 +56,7 @@ class Game:
             raise ValueError(f'The table {name} is not in this {self.source.data["label"]} install')
         folder = self.work / 'tables' / name
         if not any(folder.rglob('*.csv')):
-            self.tools._json(['export', self.newest(holders), '--guid', guid, '--no-auto-dependencies', '--out', folder])
+            tf2port.export_data(self.tools, self.newest(holders), ['--guid', guid], folder)
         path = next(folder.rglob('*.csv'))
         with path.open(encoding='utf-8-sig', newline='') as file:
             rows = list(csv.DictReader(file))

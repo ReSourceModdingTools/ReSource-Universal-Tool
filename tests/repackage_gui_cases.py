@@ -124,7 +124,7 @@ def work(desk, data, end='done', *steps):
     if end == 'check':
         steps = [{'wait': 3}, {'wait': {'disabled': 'Build RPAK'}}, {'picture': 'problem'}, *steps]
     else:
-        steps = [READY, {'click': 'Build RPAK'}, {'wait': {'job': {'tool': 'packing', 'state': end}}, 'timeout': 600}, *steps]
+        steps = [READY, {'click': 'Build RPAK'}, {'wait': {'job': {'tool': 'packing', 'state': end}}, 'timeout': 600}, READY, *steps]  # its process has ended too
     desk.drive(opened, *steps, {'close': True}, {'wait': {'closed': True}, 'timeout': 30})
     state = saved(desk.workspace / 'projects/packing-native/session.json')
     logs = ''.join(p.read_text(encoding='utf-8', errors='replace') for p in desk.workspace.rglob('job.log'))
@@ -608,7 +608,7 @@ def stopping_a_build(desk):
     path.write_text(json.dumps(listing(desk, files, compressLevel=22)), encoding='utf-8')
     for stop in ([*menu('Package', 'Cancel build'), {'wait': {'text': 'Build cancelled'}},
                   {'wait': {'job': {'tool': 'packing', 'state': 'cancelled'}}, 'timeout': 30}, READY, {'picture': 'cancelled'}],
-                 [{'close': True}, {'wait': {'closed': True}, 'timeout': 30}]):  # fmt: skip
+                 [{'close': True}, {'answer': {'button': 'Yes', 'title': 'Jobs are not finished'}}, {'wait': {'closed': True}, 'timeout': 30}]):  # fmt: skip
         shutil.rmtree(desk.workspace)
         desk.drive({'keys': 'Ctrl+O'}, {'answer': {'path': slashed(path)}}, {'wait': 1}, READY, {'click': 'Build RPAK'}, {'wait': 1}, stop)
         time.sleep(3)

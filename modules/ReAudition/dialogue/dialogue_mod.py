@@ -9,7 +9,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 
 import dialogue_tables as tables
 from script_index import ScriptIndex
@@ -363,7 +362,7 @@ def pack_tables(loaded, name, target):
     packer = rut_paths.ROOT / "modules/RePackage/repackage/bin/RePackage.exe"
     if not packer.is_file():
         raise ValueError(f"RePackage not found: {packer}")
-    with tempfile.TemporaryDirectory(prefix="rut-dialogue-") as temp:
+    with rut_scratch.TemporaryDirectory(prefix="rut-dialogue-") as temp:
         temp = Path(temp)
         for row in loaded:
             source = temp / "assets" / Path(row["route"]).with_suffix(".csv")

@@ -172,11 +172,20 @@ What each path is for and when you need it.
 
 1. **Why paths matter.** RUT does a lot by itself, but some work needs your game files or another program. This page tells RUT where they are.
 2. **Game folder.** Choose the folder where the game is installed. Its paks folder, or the Win64 folder inside paks, also works. RUT finds it by itself in most cases. It cannot show game assets without a game on this computer.
-3. **How to set a path.** Click the folder icon at the right of a field and choose the file or folder. You can also paste a path into the field. The label changes to "Found" when the path is right.
-4. **Python.** Python is a programming language. Some RUT tools are Python scripts. RUT brings its own Python, so leave this empty unless you want another one.
-5. **Blender.** Blender is a free 3D modelling program. RUT can send models to it. Set its path in the Blender panel.
-6. **Decoders.** A decoder reads compressed data. Some packages of later games need the Oodle library, and the Miles decoder plays game sound. RUT looks for both in the game folder. Files that use Zstd open without these.
-7. **Missing packages.** An open package can depend on other packages. When you have packages open in ReSearch, "Find missing packages" helps you find the ones it needs.
+3. **Source games.** RUT ports assets from your own files of older games. It finds an installed game by itself. Press Add folder to choose another folder: the installed game, its packed files (VPK, RPAK and sound banks) or its unpacked files. You can choose several folders for 1 game. The label says what was found inside.
+4. **How to set a path.** Click the folder icon at the right of a field and choose the file or folder. You can also paste a path into the field. The label changes to "Found" when the path is right.
+5. **Python.** Python is a programming language. Some RUT tools are Python scripts. RUT brings its own Python, so leave this empty unless you want another one.
+6. **Blender.** Blender is a free 3D modelling program. RUT can send models to it. Set its path in the Blender panel.
+7. **Decoders.** A decoder reads compressed data. Some packages of later games need the Oodle library, and the Miles decoder plays game sound. RUT looks for both in the game folder. Files that use Zstd open without these.
+8. **Missing packages.** An open package can depend on other packages. When you have packages open in ReSearch, "Find missing packages" helps you find the ones it needs.
+
+Which copy of a file counts when several folders have it:
+
+- Your folders come before the installed game, in the order of the list. The arrow moves a folder up.
+- Inside 1 folder, an unpacked file comes before a packed one.
+- RUT only looks in the folders you chose and in the installed game. It does not search the PC for unpacked files.
+- Chosen folders are only read. Links that lead out of them are not followed, and no program in them is run.
+- RUT and its command line use the same folders. A folder given on the command line is used alone.
 
 ## Settings: export options
 

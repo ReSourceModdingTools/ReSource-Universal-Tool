@@ -6,7 +6,7 @@ import json
 import re
 import sys
 import threading
-from tempfile import TemporaryDirectory
+from rut_scratch import TemporaryDirectory
 
 from tfc_installed_source import _retrieve, source_vpks
 from universal_cleanup import atomic

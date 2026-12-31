@@ -3,7 +3,9 @@
 from pathlib import Path
 import io
 import json
+import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -14,6 +16,7 @@ sys.path.insert(0, str(ROOT / 'modules/ReDeploy/scripts'))
 import universal_bundled_mods as bundled  # noqa: E402
 import universal_redeploy as redeploy  # noqa: E402
 import universal_replug as replug  # noqa: E402
+from universal_transactions import keeping  # noqa: E402
 
 RECIPE = '''
 def build(job):
@@ -99,10 +102,13 @@ class Catalog(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.top = Path(folder.name).resolve()
-        self.game, self.source, self.mods = self.top / 'game', self.top / 'other', self.top / 'bundled'
+        self.patch()
         self.write(self.mods / 'categories.json', '[{"id": "one", "label": "One"}]')
         self.write(self.game / 'mods/mods.vdf', '"ModList"\n{\n}\n')
         self.write(self.source / 'a.txt', 'made from ')
+
+    def patch(self):
+        self.game, self.source, self.mods = self.top / 'game', self.top / 'other', self.top / 'bundled'
         find = lambda names, chosen=None: {n: self.source if self.source.is_dir() else None for n in names}  # noqa: E731
         for owner, name, value in (
             (bundled, 'FOLDER', self.mods), (bundled, '_sources', find), (bundled, '_sounds', lambda mod, job: None),
@@ -167,6 +173,40 @@ class Catalog(unittest.TestCase):
         self.assertEqual([p.name for p in (self.game / 'mods').iterdir()], ['mods.vdf'])
         self.assertEqual([m['installed'] for m in bundled.listing(self.game)['mods']], [False, False])
 
+    def test_no_install_leaves_temporary_files(self):
+        """One that ends well, one that fails, and one whose process is stopped halfway: the next one cleans up after it."""
+        self.add('Good')
+        for name, text in (('Bad', "raise ValueError('bad')"), ('Stopped', 'import os; os._exit(3)')):
+            self.add(name, payload=None, recipe='recipe.py')
+            self.write(self.mods / name.lower() / 'recipe.py',
+                       f"def build(job):\n    (job.output / 'big').write_bytes(bytes(1000))\n    {text}\n")
+        temp = self.top / 'temp'
+        temp.mkdir()
+        code = (
+            'import sys, unittest\nfrom pathlib import Path\nsys.path.insert(0, sys.argv[1])\n'
+            'import bundled_mods_tests as t\ncase = t.Catalog("setUp")\ncase.top = Path(sys.argv[2])\ncase.patch()\n'
+            't.bundled.install(case.game, [sys.argv[3]])\n'
+        )
+
+        def run(name):
+            done = subprocess.run(
+                [sys.executable, '-c', code, str(ROOT / 'tests'), str(self.top), name], capture_output=True, text=True,
+                env={**os.environ, 'TEMP': str(temp), 'TMP': str(temp), 'RUT_WORKSPACE': str(self.top)})
+            staged = [p for p in self.game.rglob('*') if '.rut-staged-' in p.name]
+            return done, [*self.top.glob('bundled-*'), *temp.iterdir(), *staged]
+
+        done, left = run('stopped')
+        self.assertEqual(done.returncode, 3, done.stderr)
+        self.assertEqual(len(left), 1)
+        done, left = run('bad')
+        self.assertIn('ValueError: bad', done.stderr)
+        self.assertEqual(left, [])
+        run('stopped')
+        done, left = run('good')
+        self.assertEqual((done.returncode, left), (0, []), done.stderr)
+        self.assertTrue((self.game / 'mods/Good/mod.vdf').is_file())
+
+    @keeping(True)
     def test_a_rollback_takes_the_list_of_installed_mods_along(self):
         def files():
             return {ident: set(row['files']) for ident, row in bundled._receipt(self.game).items()}
@@ -244,6 +284,38 @@ class Catalog(unittest.TestCase):
         bundled.install(self.game, ['basemod'], update=True)
         self.assertEqual(status(), 'enabled')
 
+    def test_new_assets_go_where_the_installed_ones_are(self):
+        self.add('BaseMod')
+        self.write(self.mods / 'basemod/payload/mods/BaseMod/scripts/a.txt', 'new')
+        paks = self.mods / 'basemod/payload/mods/BaseMod/paks/Win64'
+        for name in ('own', 'moved'):
+            self.write(paks / f'{name}.rpak', 'new ' + name)
+        self.write(paks / 'moved.starpak', 'new stream')
+        self.write(paks / 'preload.rson', 'Paks:\n[\n    own.rpak\n    moved.rpak\n]\n')
+        self.assertRaisesRegex(ValueError, 'BaseMod', bundled.install, self.game, ['basemod'], assets_only=True)
+        for folder, names in (('BaseMod', ['own', 'older']), ('Holder', ['first', 'moved'])):
+            self.write(self.game / f'mods/{folder}/mod.vdf', f'"Mod"\n{{\n"id" "Id{folder}"\n"name" "{folder}"\n"author" "somebody"\n"version" "1"\n"description" "t"\n}}\n')
+            self.write(self.game / f'mods/{folder}/scripts/a.txt', 'old')
+            self.write(self.game / f'mods/{folder}/paks/Win64/preload.rson', 'Paks:\n[\n' + ''.join(f'    {n}.rpak\n' for n in names) + ']\n')
+            for name in names:
+                self.write(self.game / f'mods/{folder}/paks/Win64/{name}.rpak', 'old')
+        self.write(self.game / 'mods/mods.vdf', '"ModList"\n{\n"IdBaseMod" "1"\n"IdHolder" "1"\n}\n')
+        followed = []
+        rows = lambda *a, **k: []  # noqa: E731
+        with mock.patch.object(bundled.tf2port, 'follow_streams', lambda target, name: followed.append((target.name, name))), \
+                mock.patch.object(redeploy, 'rpak_info', lambda path: {'streams': []}), mock.patch.object(bundled.replaced_names, 'find', rows), \
+                mock.patch.object(redeploy, 'check_images', rows), mock.patch.object(redeploy, 'check_effect_names', rows), \
+                mock.patch.object(bundled, '_check_slots', rows):
+            bundled.install(self.game, ['basemod'], assets_only=True)
+        self.assertEqual(followed, [('Holder', 'BaseMod')])
+        read = lambda route: (self.game / 'mods' / route).read_text()  # noqa: E731
+        self.assertEqual([read(f'BaseMod/paks/Win64/{n}.rpak') for n in ('own', 'older')], ['new own', 'old'])
+        self.assertEqual([read(f'Holder/paks/Win64/{n}') for n in ('first.rpak', 'moved.rpak', 'moved.starpak')], ['old', 'new moved', 'new stream'])
+        self.assertEqual(read('Holder/paks/Win64/preload.rson').split()[2:-1], ['first.rpak', 'moved.rpak'])
+        self.assertFalse((self.game / 'mods/BaseMod/paks/Win64/moved.rpak').exists())
+        self.assertEqual((read('BaseMod/scripts/a.txt'), read('Holder/scripts/a.txt')), ('old', 'old'))
+        self.assertIn('IdBaseMod', read('BaseMod/mod.vdf'))
+
     def test_game_files_are_not_replaced(self):
         self.add('BaseMod')
         self.write(self.mods / 'basemod/payload/cfg/game.cfg', 'mod')
@@ -255,7 +327,7 @@ class Catalog(unittest.TestCase):
 class SharedBank(unittest.TestCase):
     """2 mods can bring 1 sound bank. The later one may replace it only when it has every sound of the earlier one."""
 
-    def claims(self, installed, new):
+    def claims(self, installed, new, receipt=None, again=False, stock=()):
         with tempfile.TemporaryDirectory() as folder:
             game, output = Path(folder, 'game'), Path(folder, 'output')
             for root, events in ((game, installed), (output, new)):
@@ -264,8 +336,9 @@ class SharedBank(unittest.TestCase):
                 for name in ('shared_audio.mbnk', 'shared_audio.mbnk_digest', 'shared_audio_stream.mstr'):
                     (ship / name).write_text(' '.join(events))
             read = lambda bank: set(Path(bank).read_text().split()) if Path(bank).is_file() else set()
-            with mock.patch.object(bundled.mod_banks, 'replaced_events', read):
-                return bundled._claims(game, 'any', output, {})
+            with mock.patch.object(bundled.mod_banks, 'replaced_events', read), \
+                    mock.patch.object(bundled.mod_banks, 'stock_banks', lambda game: list(stock)):
+                return bundled._claims(game, 'any', output, receipt or {}, again)
 
     def test_a_bank_that_keeps_every_event_replaces_the_installed_one(self):
         self.assertEqual(3, len(self.claims(['a', 'b'], ['a', 'b', 'c'])))
@@ -273,6 +346,16 @@ class SharedBank(unittest.TestCase):
     def test_a_bank_that_loses_an_event_is_refused(self):
         with self.assertRaises(ValueError):
             self.claims(['a', 'b'], ['b', 'c'])
+
+    def test_a_bank_from_before_the_records_is_the_installed_mods_own(self):
+        self.assertEqual(3, len(self.claims(['a', 'b'], ['b', 'c'], again=True)))
+
+    def test_a_bank_of_the_game_or_of_another_mod_is_refused(self):
+        with self.assertRaises(ValueError):
+            self.claims(['a', 'b'], ['b', 'c'], again=True, stock=['shared_audio'])
+        other = {'other': {'files': {'audio/ship/shared_audio.mbnk': 'x'}}}
+        with self.assertRaises(ValueError):
+            self.claims(['a', 'b'], ['b', 'c'], again=True, receipt=other)
 
 
 class ProjectHistory(unittest.TestCase):

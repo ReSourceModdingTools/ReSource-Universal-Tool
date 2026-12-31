@@ -12,10 +12,10 @@ import mmap
 import struct
 import subprocess
 import sys
-import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402
+import rut_scratch  # noqa: E402
 
 for _folder in ('modules/ReInterface/rui', 'modules/RePackage/packing'):
     if str(rut_paths.ROOT / _folder) not in sys.path:
@@ -121,7 +121,7 @@ def package(row, packer=None):
     from manifest_core import resolve_repackage
 
     exe = packer or resolve_repackage({})
-    with tempfile.TemporaryDirectory(prefix='patch-list-', dir=rut_paths.WORKSPACE) as folder:
+    with rut_scratch.TemporaryDirectory(prefix='patch-list-', dir=rut_paths.WORKSPACE) as folder:
         name = Path(row['route']).stem
         entries = [{'name': key, 'version': number} for key, number in sorted(row['entries'].items())]
         asset = {'_type': TYPE, '_path': 'patches.rpak', '$guid': f"0x{row['guid']:016X}", 'entries': entries}

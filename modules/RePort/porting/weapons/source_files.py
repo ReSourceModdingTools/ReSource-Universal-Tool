@@ -19,7 +19,7 @@ def slashes(name):
 
 
 class SourceFiles:
-    """Files are unpacked below work, each 1 time. The archives of the whole game come before those of 1 map."""
+    """Files are unpacked below work, each 1 time. Which copy of a file counts is the order of Source.archives()."""
 
     def __init__(self, tools, source, work):
         self.tools, self.source, self.work = tools, source, Path(work)
@@ -47,13 +47,19 @@ class SourceFiles:
                 raise ValueError(f'{self.source.data["label"]} does not have ' + ', '.join(missing))
             for route in wanted:
                 archive, name = self.names[route]
-                batches[archive] += ['--name-exact', name]
+                batches[archive].append(name)
 
             def export(batch):
+                if Path(batch[0]).is_dir():
+                    for name, path in zip(batch[1], self.tools.extract_all(batch[0], batch[1], self.work)):
+                        target = self.work / name
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copyfile(path, target)
+                    return
                 # Every export writes a list of what it made: 2 of them at once in 1 folder keep each other from it.
                 with rut_scratch.TemporaryDirectory(prefix='export-', dir=self.work) as folder:
                     files = Path(folder) / 'files'
-                    self.tools._json(['export', batch[0], *batch[1], '--no-auto-dependencies', '--out', files])
+                    self.tools._json(['export', batch[0], *(a for name in batch[1] for a in ('--name-exact', name)), '--no-auto-dependencies', '--out', files])
                     # Beside the asset folders are the lists of the export, and the files that have no folder in the archive.
                     for path in [p for p in files.rglob('*') if p.is_file() and (p.parent != files or p.name.casefold() in wanted)]:
                         target = self.work / path.relative_to(files)

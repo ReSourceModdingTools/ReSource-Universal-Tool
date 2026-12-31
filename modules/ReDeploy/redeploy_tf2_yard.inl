@@ -284,10 +284,7 @@ void offer_bay(Ui &u, State &s_, ImVec2 a, ImVec2 b, float cw)
     {
     case Act::Port: offer_port(u, s_); break;
     case Act::Decline: offer_decline(u, s_); break;
-    case Act::Choose:
-        if (auto folder = pick(true); !folder.empty())
-            set_tf2_root(u, s_, folder);
-        break;
+    case Act::Choose: source_games::choose(tf2_game(u)); break; // the offer is checked again with the new folder
     case Act::Close: next_install(u, s_); break;
     case Act::Back: offer_back(u); break;
     case Act::Retry: offer_retry(u, s_); break;
@@ -333,20 +330,18 @@ void offer_ticket(Ui &u, State &s_, ImVec2 p, float w)
     }
     y += 8 * s;
     const bool free = o.step == Step::Checking || o.step == Step::Ready;
-    const auto change = offer_fill(u, txt(none ? "offerChoose" : "sourceChange"));
-    bool choose = button("##source-choose", change, {p.x, y}, quiet(), free), automatic = false;
-    const float x = p.x + button_width(change, false) + 12 * s;
-    if (u.tf2Root.empty())
-        fit(label16, {x, y}, 36 * s, p.x + w, col("small"), none || looking ? std::string() : txt("sourceAutomatic"));
-    else
-    {
-        const auto label = txt("sourceUseAutomatic");
-        const bool beside = x + button_width(label, false) <= p.x + w;
-        if (!beside)
-            y += 44 * s;
-        automatic = button("##source-auto", label, {beside ? x : p.x, y}, quiet(), free);
-    }
-    y += 48 * s;
+    const auto game = tf2_game(u);
+    const bool checking = source_games::checking(game);
+    const auto change = checking ? txt("sourceCancel") : offer_fill(u, txt(none ? "offerChoose" : "sourceAdd"));
+    const bool choose = button("##source-choose", change, {p.x, y}, quiet(), checking || free);
+    const auto *known = source_games::find(game);
+    const bool chosen = known && std::ranges::any_of(known->folders, &source_games::Folder::chosen);
+    fit(label16, {p.x + button_width(change, false) + 12 * s, y}, 36 * s, p.x + w, col("small"),
+        checking ? txt("sourceChecking") : none || looking ? std::string() : txt(chosen ? "sourceChosen" : "sourceAutomatic"));
+    y += 44 * s;
+    if (const auto &problem = source_games::problem(game); !problem.empty())
+        y += flow(label16, {p.x, y}, 21 * s, w, col("reason"), problem) + 6 * s;
+    y += 4 * s;
     if (in.open)
     {
         bool changed = check("##offer-replace", txt("planReplace"), in.replace, {p.x, y}, 32 * s, !u.installing);
@@ -358,12 +353,7 @@ void offer_ticket(Ui &u, State &s_, ImVec2 p, float w)
     }
     advance(p, w, y - p.y + 16 * s);
     if (choose)
-    {
-        if (auto picked = pick(true); !picked.empty())
-            set_tf2_root(u, s_, picked);
-    }
-    else if (automatic)
-        set_tf2_root(u, s_, {});
+        checking ? source_games::cancel() : source_games::choose(game);
 }
 
 // ---------------------------------------------------------------- list of source files

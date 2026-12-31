@@ -6,7 +6,7 @@ from pathlib import Path
 from queue import Empty, SimpleQueue
 import re
 import subprocess
-from tempfile import TemporaryDirectory
+from rut_scratch import TemporaryDirectory
 from threading import Thread
 import time
 import tkinter as tk

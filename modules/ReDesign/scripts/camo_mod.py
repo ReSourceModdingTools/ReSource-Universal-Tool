@@ -12,9 +12,9 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 
 import rut_paths
+import rut_scratch
 
 for _folder in ('app/scripts', 'modules/RePort/porting', 'modules/ReBuild/ai_authoring'):
     if str(rut_paths.ROOT / _folder) not in sys.path:
@@ -364,7 +364,7 @@ def build_mod(source, output, game=None, packages=(), tools=None, packer=pack):
     if design.get('worn') and not game:
         raise ValueError('Choose the game folder first: the script of the mod needs its NPC types')
     output.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=output.name + '.', dir=output.parent) as temp:
+    with rut_scratch.TemporaryDirectory(prefix=output.name + '.', dir=output.parent) as temp:
         temp = Path(temp)
         mod = temp / output.name
         mod.mkdir()

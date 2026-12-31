@@ -37,10 +37,10 @@ def labels(job, files):
     return lambda key: config_edits.labelled(key, known, words).replace('"', "'")
 
 
-def add_classes(job, folder, rows, routes, *, root, tools, profile, mods, drawn=(), name=titan_classes.PACK):
+def add_classes(job, folder, rows, routes, *, source, tools, profile, mods, drawn=(), name=titan_classes.PACK):
     """Put the pak of these classes into the mod, on the client after the paks of what it draws.
 
-    root: the folder of Titanfall 2. mods: the mods it is made for, which count even while the user has them switched off."""
+    source: the universal_tf2port.Source of Titanfall 2. mods: the mods it is made for, which count even while the user has them switched off."""
     installed = tf2port.installed_guids(tools, job.game)[0].union(
         *(tf2port.made(tools, pak) for mod in mods for pak in (job.game / 'mods' / mod / 'paks/Win64').glob('*.rpak')))
     for platform in profile['port']['platforms']:
@@ -50,7 +50,7 @@ def add_classes(job, folder, rows, routes, *, root, tools, profile, mods, drawn=
             work.mkdir(parents=True, exist_ok=True)
             always = sorted({pak for kind in lacking.ALWAYS for pak in stock.parent.glob(kind)})
             loaded = installed | {tf2port.guid_key(a['guid']) for a in tools.listed(always) if a.get('guid')}
-            pak = titan_classes.build(rows, routes, tools=tools, stock=stock, server=Path(root) / 'server.dll', work=work,
+            pak = titan_classes.build(rows, routes, tools=tools, stock=stock, server=source.file('server.dll'), work=work,
                                       held=lambda asset: tf2port.name_guid(asset) in loaded, report=job.report, name=name)
             if late := tf2port.loaded_too_late(tools, job.game, folder, pak):
                 raise ValueError(f'{folder.name} needs assets of mods that the game loads after it: ' + ', '.join(sorted(late)))

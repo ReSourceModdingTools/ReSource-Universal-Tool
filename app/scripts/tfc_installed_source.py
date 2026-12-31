@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
-from tempfile import TemporaryDirectory
+from rut_scratch import TemporaryDirectory
 
 from modules.RePort.porting.research_argv import command
 

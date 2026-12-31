@@ -17,6 +17,22 @@ std::string tf2_label(const Ui &u)
     const V *one = all ? member(*all, tf2_text(u, "default_source").c_str()) : nullptr;
     return text_of(one ? member(*one, "label") : nullptr);
 }
+/* The game the offer takes its content from, as rsr::source_games names it. */
+std::string tf2_game(const Ui &u)
+{
+    auto id = tf2_text(u, "default_source");
+    for (const auto &n : u.offer.needs)
+        if (n.check.IsObject())
+            if (auto source = text_of(member(n.check, "source")); !source.empty())
+            {
+                id = std::move(source);
+                break;
+            }
+    const V *all = u.tf2.IsObject() ? member(u.tf2, "sources") : nullptr;
+    const V *one = all ? member(*all, id.c_str()) : nullptr;
+    const auto shared = text_of(one ? member(*one, "id") : nullptr);
+    return shared.empty() ? id : shared;
+}
 /* An installed mod has the file the profile names under `key` (its list, or the mark of content made on this PC). */
 bool mod_holds(const Ui &u, const V &mod, const char *key)
 {
@@ -181,12 +197,9 @@ void start_task(Ui &u, State &s, std::vector<std::string> a)
     auto &o = u.offer;
     std::error_code ec;
     if (o.work.empty())
-        o.work = fs::temp_directory_path(ec) /
-                 ("rut-tf2port-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount64()));
+        o.work = new_scratch_folder("rut-tf2port");
     fs::create_directories(o.work / "tmp", ec); // a failure is reported by the worker
     a.insert(a.end(), {"--work", path_text(o.work / "tmp", false)});
-    if (!u.tf2Root.empty())
-        a.insert(a.end(), {"--source-root", u.tf2Root});
     o.phase.clear();
     o.done = o.total = 0;
     o.task = std::make_unique<Task>();
@@ -233,7 +246,7 @@ void offer_check(Ui &u, State &s)
     }
     start_check(u, s);
 }
-/* A checked plan: its mods that hold a list are checked against this PC, once per source, game and TF|2 folder. */
+/* A checked plan: its mods that hold a list are checked against this PC, once per source and game, and again when a folder of a source game was chosen. */
 void offer_from_plan(Ui &u, State &s)
 {
     auto &o = u.offer;
@@ -279,12 +292,6 @@ void offer_from_mod(Ui &u, State &s, const V &mod)
     u.offer.needs.push_back(std::move(n));
     offer_check(u, s);
 }
-void set_tf2_root(Ui &u, State &s, const std::string &folder)
-{
-    u.tf2Root = folder;
-    s.values["redeploy/tf2"] = folder;
-    offer_check(u, s);
-}
 /* Starts the next mod's port; false when all are through. */
 bool port_next(Ui &u, State &s)
 {
@@ -303,9 +310,7 @@ void offer_port(Ui &u, State &s)
 {
     auto &o = u.offer;
     offer_stop(u); // a fresh working folder: the worker only writes to a folder that does not exist
-    std::error_code ec;
-    o.work = fs::temp_directory_path(ec) /
-             ("rut-tf2port-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount64()));
+    o.work = new_scratch_folder("rut-tf2port");
     if (u.install.open)
         o.enable = u.install.enable;
     for (auto &n : o.needs)

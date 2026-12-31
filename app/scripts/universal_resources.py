@@ -374,7 +374,7 @@ def _locked():
     ROOT.mkdir(parents=True, exist_ok=True)
     if ROOT.is_symlink() or (getattr(ROOT, 'is_junction', lambda: False)()):
         raise ValueError('Resource pool must not be a reparse point')
-    with (rut_paths.WORKSPACE / '.resource-cache/resource-pool/pool.lock').open('a+b') as handle:
+    with (ROOT / 'pool.lock').open('a+b') as handle:
         handle.seek(0, 2)
         if not handle.tell():
             handle.write(b'0')
@@ -407,7 +407,7 @@ def _locked():
 
 
 def _read():
-    path = (rut_paths.WORKSPACE / '.resource-cache/resource-pool/leases.json')
+    path = ROOT / 'leases.json'
     if not path.exists():
         return []
     if path.stat().st_size > 512 * 1024 * 1024:
@@ -445,7 +445,7 @@ def _write(rows):
         if path.stat().st_size > 512 * 1024 * 1024:
             raise ValueError('Resource lease state exceeds limit')
         # A virus scanner or indexer opens the file without the pool lock.
-        rut_scratch.replace(path, rut_paths.WORKSPACE / '.resource-cache/resource-pool/leases.json')
+        rut_scratch.replace(path, ROOT / 'leases.json')
     finally:
         path.unlink(missing_ok=True)
 

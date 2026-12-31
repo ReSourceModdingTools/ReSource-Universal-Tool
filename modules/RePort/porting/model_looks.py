@@ -22,6 +22,7 @@ from pathlib import Path
 import shutil
 
 import model_states
+import rut_paths
 import texture_recolor
 from resource_model.concurrency import worker_pool
 from resource_model.identity import asset_guid
@@ -82,6 +83,7 @@ def _recolored(ports, rules_files, folder, workers, report):
     source = folder / 'source'
     _source(ports, source)
     result, jobs, seen = [], [], set()
+    version, cache = texture_recolor.recolor_version(), rut_paths.WORKSPACE / 'cache/source-content'  # that of tf2port
     with worker_pool(workers) as pool:
         for file in rules_files:
             rules = file if isinstance(file, dict) else _read(file)
@@ -99,7 +101,7 @@ def _recolored(ports, rules_files, folder, workers, report):
                 suffix = options.get('suffix', '_' + variant)
                 for name in (n for n in rules['materials'] if n in triangles):
                     out = folder / 'out' / f'{len(jobs):04}'
-                    job = pool.submit(texture_recolor.recolor_material, source, rules, variant, name, triangles[name], out, suffix)
+                    job = pool.submit(texture_recolor.recolor_kept, version, cache, source, rules, variant, name, triangles[name], out, suffix)
                     jobs.append((row['materials'].setdefault(name, {}), name, suffix, options.get('skin', variant), out, job))
         report(f'Recoloring {len(jobs)} materials')
         made = {}

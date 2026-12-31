@@ -23,7 +23,7 @@ import struct
 import subprocess
 from collections import Counter, defaultdict
 from pathlib import Path
-from tempfile import NamedTemporaryFile, TemporaryDirectory, gettempdir
+from tempfile import NamedTemporaryFile, gettempdir
 
 from rui_image_layer import asset_path_guid
 from rui_script import SCENE_GROUPS
@@ -328,7 +328,7 @@ def game_palette(package, host):
         for path in files:
             if not path.stem.startswith('common'):
                 continue
-            with TemporaryDirectory() as folder:
+            with rut_scratch.TemporaryDirectory() as folder:
                 out = Path(folder) / 'palette'
                 guid = f'{asset_path_guid(_PALETTE):016x}'
                 _run_host(host, 'export', path, '--guid', guid, '--out', out, '--no-auto-dependencies')

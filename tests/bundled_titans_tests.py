@@ -90,9 +90,11 @@ class Cockpits(unittest.TestCase):
                 (root / name).parent.mkdir(parents=True, exist_ok=True)
                 (root / name).write_text(text)
             data = {**tf2port.load_profile()['sources']['tf2'], 'model_archives': 'vpk/*_dir.vpk'}
-            tools = SimpleNamespace(list=lambda archives, *_: [{'package': str(a), 'name': 'scripts/players/a.set'} for a in archives])
+            tools = SimpleNamespace(list=lambda archives, *_: [
+                {'package': str(a), 'name': f'scripts/players/{"loose" if Path(a).is_dir() else "a"}.set'} for a in archives])
             source = tf2port.Source(tools, {'sources': {'s': data}}, 's', root)
-            source.files = lambda rows: [(root / ('common.set' if 'common' in package else 'map.set'), '') for package, _ in rows]
+            source.files = lambda rows: [
+                (root / (name if 'loose' in name else 'common.set' if 'common' in package else 'map.set'), '') for package, name in rows]
             self.assertEqual(source.cockpits(), {'models/arms/one.mdl', 'models/two.mdl'})
             self.assertEqual(tf2port.Source(tools, {'sources': {'s': {**data, 'cockpits': None}}}, 's', root).cockpits(), set())
 
@@ -389,9 +391,9 @@ class OlderGame(unittest.TestCase):
             self.assertIn(line, text)
         self.assertIn('row.title = "#old_one"', text)
 
-    def test_the_data_script_knows_how_many_nose_arts_a_model_has(self):
-        text = titan_npcs.script([], {}, [], [], 'mdl/dome.rmdl', 'dome', {}, [], [], [('mdl/a.rmdl', 30)])
-        self.assertIn('int function ResourceTF2TitanData_NoseArts( asset model )\n{\n\tif ( model == $"mdl/a.rmdl" )\n\t\treturn 30\n\treturn 0\n}', text)
+    def test_the_data_script_knows_names_the_nose_arts_of_a_model(self):
+        text = titan_npcs.script([], {}, [], [], 'mdl/dome.rmdl', 'dome', {}, [], [], [('mdl/a.rmdl', ['v00/a', 'v01/a'])])
+        self.assertIn('array<string> function ResourceTF2TitanData_NoseArts( asset model )\n{\n\tif ( model == $"mdl/a.rmdl" )\n\t\treturn [ "v00/a", "v01/a" ]\n\treturn []\n}', text)
 
     def test_the_impact_tables_of_a_landing_are_loaded(self):
         text = titan_npcs.script([], {}, [], [], 'mdl/dome.rmdl', 'dome', {}, [], [], impacts=['resource/tf2/landing_a'])
@@ -412,6 +414,8 @@ class OlderGame(unittest.TestCase):
                   'const HUD_OGRE_CORE_BUILDING_ICON_MATERIAL = "HUD/a"\nconst HUD_OGRE_CORE_ICON_MATERIAL = "HUD/b"\n')
         self.assertEqual(recipe['icons_of']('ogre', script), {
             'core_building_icon': 'HUD/a', 'core_ready_icon': 'HUD/b', 'hud_follow_icon': 'HUD/follow', 'hud_guard_icon': 'HUD/guard'})
+        import universal_tf2port as tf2port
+
         header = bytearray(80)
         struct.pack_into('<4s3I2HI2H', header, 0, b'VTF\0', 7, 2, 80, 2, 1, 0, 1, 0)
         struct.pack_into('<IBI2BH', header, 52, 0, 1, 0xFFFFFFFF, 0, 0, 1)
@@ -421,7 +425,8 @@ class OlderGame(unittest.TestCase):
             (folder / 'materials/vgui/hud/a.vtf').write_bytes(bytes(header) + bytes([0, 0, 0, 255, 50, 100, 0, 255]))
             for extra, pixels in (('', [0, 0, 0, 255, 50, 100, 0, 255]), ('"$additive" "1"', [0, 0, 0, 0, 127, 255, 0, 100])):
                 (folder / 'materials/vgui/hud/a.vmt').write_text('"Basic" { "$basetexture" "vgui\\HUD\\a" ' + extra + ' }')
-                self.assertEqual(recipe['picture'](folder, 'hud/a'), (2, 1, bytes(pixels)))
+                source = tf2port.Source(tf2port.Tools(), tf2port.load_profile(), 'tf1', folder)
+                self.assertEqual(recipe['picture'](recipe['SourceFiles'](tf2port.Tools(), source, folder / f'work{len(extra)}'), 'hud/a'), (2, 1, bytes(pixels)))
 
     def test_the_effects_the_scripts_name_are_the_ones_that_get_converted(self):
         folder = ROOT / 'modules/ReDeploy/bundled/tf2-titan-gameplay'

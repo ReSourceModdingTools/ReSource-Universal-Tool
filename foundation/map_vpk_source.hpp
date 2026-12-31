@@ -9,6 +9,11 @@ namespace rsr::map
 {
 std::filesystem::path normalize_game_install(std::filesystem::path root);
 std::filesystem::path environment_game_folder();
+// The folders the user chose for the source games (foundation/source_games.hpp), as the settings file has them now.
+std::vector<std::filesystem::path> chosen_source_folders();
+// False for a path in a folder that was chosen for a source game, unless RUT finds that game as installed by itself:
+// chosen folders are only read, so no program or library in them is ever loaded.
+bool may_run_code_from(const std::filesystem::path &path);
 // The same folder for code that asks every frame: the settings are read again only after their file changed.
 std::filesystem::path watched_game_folder();
 std::string game_folder_missing_text(); // what to tell the user when there is none

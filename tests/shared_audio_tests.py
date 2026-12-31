@@ -15,6 +15,7 @@ import universal_replug as replug  # noqa: E402
 import universal_shared_audio as shared_audio  # noqa: E402
 import bank_states  # noqa: E402
 import mod_banks  # noqa: E402
+from universal_transactions import keeping  # noqa: E402
 import port_sounds  # noqa: E402
 import shared_bank  # noqa: E402
 from miles_records import u32  # noqa: E402
@@ -173,6 +174,7 @@ class SharedAudio(unittest.TestCase):
         self.assertEqual((slot, read_project(grown)[2][-1]), (4, ('new_bank', bank_hash)))
         self.assertEqual(shared_bank.with_row(grown, 'New_Bank'), (data, slot, bank_hash))
 
+    @keeping(True)
     def test_round_trip(self):
         before = self.state()
         self.assertEqual(redeploy.merge(self.game, dry_run=True)['shared_audio'], ['one_bank', 'two_bank'])
@@ -199,6 +201,7 @@ class SharedAudio(unittest.TestCase):
         self.assertEqual(self.lists(), {'One', 'Two', 'Own'})
         self.assertTrue(value['ok'])
 
+    @keeping(True)
     def test_the_old_shared_bank_is_not_kept_and_an_undo_makes_it_again(self):
         kept = lambda: [p.name for p in self.game.rglob('RUT-backups/**/resource_shared_audio*')]  # noqa: E731
         undo = lambda: redeploy.rollback(self.game, redeploy.history(self.game)['transactions'][0]['id'])  # noqa: E731

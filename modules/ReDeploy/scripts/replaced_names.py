@@ -26,10 +26,10 @@ class Question(ValueError):
             'option': '--other-mods', 'yes': 'update', 'no': 'keep', 'references': rows, 'lines': lines(rows, certain),
             'head': ('These mods use names that this install takes away:' if certain else
                      'These mods use names of what is installed now, and the new version can have other names for them:'),
-            'ask': 'Change the names in these mods too? They are backed up, and Undo in the history puts them back.\n\n'
+            'ask': 'Change the names in these mods too? The old files are kept, and the history can put them back.\n\n'
                    'Yes: install and change them. No: install and leave these mods as they are. Cancel: install nothing.'}
         super().__init__(f'{self.value["head"]} ' + '; '.join(self.value['lines']) + '. Nothing was installed. Add --other-mods update to change '
-                         'the names in these mods too (backed up), or --other-mods keep to leave these mods as they are.')
+                         'the names in these mods too (the old files are kept), or --other-mods keep to leave these mods as they are.')
 
 
 def lines(rows, certain=True):
@@ -217,5 +217,5 @@ def update(game, txn, rows):
     for row in changed:
         files.setdefault(f'{redeploy.MODS_DIR}/{row["mod"]}/{row["file"]}', {})[row['old'].casefold()] = row['new']
     for route, names in files.items():
-        txn.change(route, updated(game / route, names))
+        txn.change(route, updated(game / route, names), kept=True)
     return changed

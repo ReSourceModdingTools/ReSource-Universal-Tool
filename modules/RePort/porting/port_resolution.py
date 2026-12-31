@@ -358,7 +358,7 @@ def installed_source_packages(rows):
         found.update({route: game.names[route][0] for route in routes - found.keys() if route in game.names})
         if not routes - found.keys():
             break
-    return sorted(set(found.values()))
+    return sorted({archive for archive in found.values() if not Path(archive).is_dir()})
 
 
 def mark_packaged_dependencies(rows, packages, rsx_exe, emit=None, cancel=None):

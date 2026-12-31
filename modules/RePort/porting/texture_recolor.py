@@ -30,7 +30,9 @@ from __future__ import annotations
 
 from array import array
 from collections import Counter, deque
+import contextlib
 import hashlib
+import io
 import json
 import math
 from operator import add, sub
@@ -38,11 +40,13 @@ from pathlib import Path
 import re
 import shutil
 import struct
+import zipfile
 import zlib
 
 import bc7_blocks
+from code_version import code_version
 from port_vtf_atlas import decode_frame
-from porting_core import inspect_still_vtf
+from porting_core import inspect_still_vtf, shader_module
 from resource_model.concurrency import worker_pool
 
 SCHEMA = 'texture-recolor-v1'
@@ -1224,6 +1228,70 @@ def recolor_material(root, rules, variant, name, triangles, output, suffix):
     vmt.parent.mkdir(parents=True, exist_ok=True)
     vmt.write_text(re.sub(r'[^"\s]+', swap, text), encoding='utf-8', newline='\n')
     return {'source': name, 'result': target, 'files': files, 'written': True}
+
+
+def recolor_version():
+    """The code that recolor_material uses."""
+    import port_materials
+    import porting_core
+    import port_vtf_atlas
+    import vtf_mips
+
+    used = __file__, bc7_blocks.__file__, port_vtf_atlas.__file__, port_materials.__file__, porting_core.__file__, vtf_mips.__file__
+    return code_version([(__file__, 'recolor_material')], used)
+
+
+def recolor_kept(version, cache, root, rules, variant, name, triangles, output, suffix):
+    """recolor_material, or what it made before from the same textures, rules, UVs and code (the work cache of the porter)."""
+    rule = {**rules['materials'][name], **rules['variants'][variant].get('materials', {}).get(name, {})}
+    if rule.get('use'):
+        return recolor_material(root, rules, variant, name, triangles, output, suffix)
+    files = {}
+
+    def used(material):
+        text, maps = read_material(root, material)
+        files[material] = hashlib.sha256(text.encode()).hexdigest()
+        for texture in maps.values():
+            read(texture)
+
+    def read(texture):
+        if texture not in files:
+            files[texture] = None
+            with contextlib.suppress(FileNotFoundError, ValueError):  # a texture that no step opens can be absent
+                files[texture] = hashlib.sha256(open_texture(root, texture).path.read_bytes()).hexdigest()
+
+    used(rule.get('base', name))
+    # Which swatches and marks a material uses follows from its rules; those of the look are bound as a whole.
+    look = {key: value for key, value in rules['variants'][variant].items() if key != 'materials'}
+    choices = [c if isinstance(c, dict) else {'swatch': c} for c in look['palette'].values()]
+    swatches = {c['swatch']: rules['swatches'][c['swatch']] for c in choices if 'swatch' in c}
+    for swatch in swatches.values():
+        for place in swatch if isinstance(swatch, list) else [swatch]:
+            used(place['material'])
+    marks = {i['mark']: rules['marks'][i['mark']] for i in [*rule.get('marks', []), *look.get('marks', {}).get(name, [])]}
+    for mark in marks.values():
+        read(mark['texture'])
+    bound = dict(version=version, name=name, suffix=suffix, rule=rule, look=look, swatches=swatches, marks=marks,
+                 kits=rules.get('kits'), files=files, uvs=hashlib.sha256(repr(triangles).encode()).hexdigest())
+
+    def make():
+        made = recolor_material(root, rules, variant, name, triangles, output, suffix)
+        packed = io.BytesIO()
+        with zipfile.ZipFile(packed, 'w', zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
+            archive.writestr('result.json', json.dumps(made))
+            for path in sorted(p for p in Path(output).rglob('*') if p.is_file()):
+                archive.write(path, 'files/' + path.relative_to(output).as_posix())
+        return packed.getvalue()
+
+    store = shader_module('batch_work_cache')
+    with store.worker_scope(cache):
+        kept = store.cached_bytes('recolor', json.dumps(bound, sort_keys=True).encode(), make)
+    with zipfile.ZipFile(io.BytesIO(kept)) as archive:
+        for entry in archive.namelist():
+            if entry.startswith('files/') and not (path := Path(output) / entry.removeprefix('files/')).exists():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(archive.read(entry))
+        return json.loads(archive.read('result.json'))
 
 
 def share(output, skins):

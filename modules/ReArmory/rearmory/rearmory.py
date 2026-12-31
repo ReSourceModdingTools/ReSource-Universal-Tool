@@ -1739,13 +1739,15 @@ def _name_rows(rows, roots, language, progress, search):
 
 
 def installed_sources():
-    """Installs of the Steam apps named in discovery.steam_apps, through RUT's shared Steam library lookup."""
+    """The folders chosen for the source games in the settings of RUT, then the installs of the Steam apps named in
+    discovery.steam_apps, through RUT's shared Steam library lookup."""
     folder = str(Path(__file__).resolve().parents[3] / 'modules/ReAudition/audio_authoring')
     if folder not in sys.path:
         sys.path.insert(0, folder)
     from reaudition_tf2 import steam_install
+    import source_folders
 
-    return [p for p in (steam_install(str(app)) for app in DISCOVERY.get("steam_apps", [])) if p]
+    return [*source_folders.saved_all(), *(p for p in (steam_install(str(app)) for app in DISCOVERY.get("steam_apps", [])) if p)]
 
 
 def workspace(folder, localization=None, sources=None, cache=None, installed=True, exclude=None, progress=None, snapshot=None, language=None):

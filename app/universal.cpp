@@ -44,6 +44,7 @@
 #include <set>
 #include <cfloat>
 #include "foundation/universal.hpp"
+#include "foundation/source_games.hpp"
 #include "foundation/rb_entity_schema_s3.hpp"
 #include "foundation/keybindings.hpp"
 #include "foundation/core.hpp"
@@ -579,6 +580,11 @@ void load(State &s)
                 for (auto it = j["dependencies"].MemberBegin(); it != j["dependencies"].MemberEnd(); ++it)
                     if (it->value.IsString())
                         s.deps[it->name.GetString()] = it->value.GetString();
+            if (j.HasMember("sourceGames") && j["sourceGames"].IsObject())
+                for (auto game = j["sourceGames"].MemberBegin(); game != j["sourceGames"].MemberEnd(); ++game)
+                    s.sourceGames[game->name.GetString()] = strings(j["sourceGames"], game->name.GetString());
+            if (j.HasMember("keepInstallBackups") && j["keepInstallBackups"].IsBool())
+                s.keepBackups = j["keepInstallBackups"].GetBool();
             if (j.HasMember("shell") && j["shell"].IsObject())
             {
                 auto &shell = j["shell"];
@@ -725,7 +731,17 @@ std::shared_future<void> save_settings(State &s)
         for (const auto &[k, v] : s.values)
             if (k.starts_with("studio/") && k != "studio/shared/@recent" && !v.empty())
                 studio.AddMember(V(k.c_str(), a), V(v.c_str(), a), a);
-        owned.insert(owned.end(), {"pageActions", "studioValues"});
+        V games(rapidjson::kObjectType);
+        for (const auto &[id, chosen] : s.sourceGames)
+        {
+            V list(rapidjson::kArrayType);
+            for (const auto &folder : chosen)
+                list.PushBack(V(folder.c_str(), a), a);
+            games.AddMember(V(id.c_str(), a), list, a);
+        }
+        owned.insert(owned.end(), {"pageActions", "studioValues", "sourceGames", "keepInstallBackups"});
+        d.AddMember("keepInstallBackups", s.keepBackups, a);
+        d.AddMember("sourceGames", games, a);
         d.AddMember("pageActions", actions, a);
         d.AddMember("studioValues", studio, a);
     }
@@ -3255,8 +3271,8 @@ int universal_setup(const std::vector<std::string> &args)
     return found && !s.python.empty() ? 0 : 2;
 }
 // Install candidates of every profiled game, from the discovery data in modules/*/game-profiles.json;
-// callers validate each candidate by its content.
-std::vector<std::string> universal_game_candidates()
+// callers validate each candidate by its content. The folders the user chose for the source games come last.
+std::vector<std::string> universal_game_candidates(bool chosen)
 {
     std::vector<std::string> paths;
     auto add = [&](const fs::path &p) {
@@ -3322,6 +3338,9 @@ std::vector<std::string> universal_game_candidates()
                         add(fs::path(text));
                     }
     }
+    if (chosen)
+        for (const auto &folder : map::chosen_source_folders())
+            add(folder);
     return paths;
 }
 bool universal_append_map_providers()
@@ -3710,7 +3729,7 @@ bool universal_capture_loading()
 {
     // Any page: thumbnails or texture-inspector decodes a drawn frame requested are still running or waiting for upload.
     const auto thumbs = ::rsr::ui::thumbnail_stats();
-    return thumbs.queued || thumbs.decoded || thumbs.jobs || universal_reshader_pending() || shader_designer_capture_loading() || report_capture_loading(state()) || studio_capture_loading(state()) ||
+    return source_games::busy() || thumbs.queued || thumbs.decoded || thumbs.jobs || universal_reshader_pending() || shader_designer_capture_loading() || report_capture_loading(state()) || studio_capture_loading(state()) ||
            buffers_capture_loading(state()) ||
            (state().page == PackingPage && PackingOriginal::capture_loading()) ||
            (state().page == NativeAnalysisPage && reengineer_capture_loading(state())) ||
@@ -4435,6 +4454,7 @@ void universal_draw(const std::function<void()> &application_settings, ID3D11Dev
             load(s);
         if (!map_preview_mode && !universal_host_hibernating())
         {
+            source_games::poll();
             if (device)
                 AtlasWorkspace::collect(device);
             EfctEditorWorkspace::collect(s);
@@ -4656,6 +4676,7 @@ void universal_draw(const std::function<void()> &application_settings, ID3D11Dev
             static PreferencePathsHost host;
             host.python = &s.pythonChoice;
             host.python_found = &s.python;
+            host.backups = &s.keepBackups;
             if (!host.dep)
             {
                 host.dep = [](const char *key) {

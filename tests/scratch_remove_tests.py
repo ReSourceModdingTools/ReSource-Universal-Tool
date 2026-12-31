@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import stat
+import subprocess
 import sys
 import tempfile
 import threading
@@ -58,6 +59,15 @@ class Remove(unittest.TestCase):
         rut_scratch.remove(work)
         self.assertFalse(work.exists())
         self.assertEqual((kept / 'file').read_text(), 'kept')
+
+    def test_the_folder_of_a_process_is_deleted_when_it_ends(self):
+        made = subprocess.run([sys.executable, '-c', 'import sys; sys.path.insert(0, sys.argv[1])\n'
+                               'import rut_paths; rut_paths.bootstrap()\nimport rut_scratch\n'
+                               "folder = rut_scratch.folder('rut-', sys.argv[2])\n"
+                               "(folder / 'in').mkdir(); (folder / 'in/file').write_text('x'); print(folder)",
+                               str(Path(rut_scratch.__file__).parent), str(self.top)], capture_output=True, text=True)
+        self.assertEqual((made.returncode, made.stderr), (0, ''))
+        self.assertFalse(Path(made.stdout.strip()).exists())
 
     def test_a_missing_folder_is_an_error(self):
         with self.assertRaises(FileNotFoundError):

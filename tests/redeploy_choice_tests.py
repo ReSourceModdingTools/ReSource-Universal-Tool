@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'modules/ReDeploy/scripts'))
 import universal_bundled_mods as bundled  # noqa: E402
 import universal_redeploy as redeploy  # noqa: E402
+from universal_transactions import keeping  # noqa: E402
 
 VDF = '"Mod"\n{{\n\t"name"\t"{0}"\n\t"id"\t"{1}"\n\t"author"\t"a"\n\t"description"\t"d"\n\t"version"\t"1"\n}}\n'
 
@@ -77,6 +78,7 @@ class Choices(unittest.TestCase):
         redeploy.rollback(self.game, out['transaction'])
         self.assertEqual(self.files(), before)
 
+    @keeping(True)
     def test_remove(self):
         self.mod('A', {'scripts/x.txt': 'a'})
         self.mod('B', {'scripts/x.txt': 'b'})

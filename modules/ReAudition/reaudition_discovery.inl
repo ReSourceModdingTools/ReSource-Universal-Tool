@@ -190,6 +190,14 @@ static std::vector<FoundBank> discoverBanks(std::vector<fs::path> recent)
                         }
         }
     }
+    for (const auto &folder : rsr::map::chosen_source_folders())
+    {
+        const auto label = "Chosen / " + path_text(folder.filename());
+        scan(folder, label);
+        for (const auto &game : profiles.games)
+            for (const auto &banks : game.banks)
+                scan(folder / fs::u8path(banks), label);
+    }
     for (const auto &folder : recent)
         scan(folder, "Recent / " + path_text(folder.filename()));
     std::sort(result.begin(), result.end(), [](const FoundBank &a, const FoundBank &b) {

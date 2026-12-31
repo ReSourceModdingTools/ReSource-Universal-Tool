@@ -45,6 +45,7 @@ public sealed class PakBuilder
     private readonly Dictionary<ulong, int> assetIndices = [];
     internal bool ContainsAsset(ulong guid) => assetIndices.ContainsKey(guid);
     private readonly Dictionary<PakPtr, PakPtr> relocations = [];
+    private readonly Dictionary<(ulong Base, ushort Mod), ulong> skinMods = [];
     private readonly Dictionary<PakPtr, ulong> references = [];
 
     public PakBuilder(int version = 8)
@@ -64,6 +65,13 @@ public sealed class PakBuilder
     public DateTime TimestampUtc { get; set; } = PackageTime.Now;
 
     public bool HasAsset(ulong guid) => assetIndices.ContainsKey(guid);
+
+    // The engine hangs while it loads a second material for the same base material and skin mod.
+    internal void AddSkinMod(ulong material, ulong baseMaterial, ushort mod)
+    {
+        if (!skinMods.TryAdd((baseMaterial, mod), material))
+            throw new InvalidDataException($"Materials 0x{skinMods[(baseMaterial, mod)]:X16} and 0x{material:X16} both replace 0x{baseMaterial:X16} for skin mod 0x{mod:X4}. The game hangs on that; give one of them another skin mod.");
+    }
 
     // Pages added between two AddAsset calls belong to the latter asset.
     public ushort AddPage(byte[] data, uint flags = 0, uint alignment = 8)
@@ -147,6 +155,8 @@ public sealed class PakBuilder
         int firstPage = pages.Count;
         PakPtr Move(PakPtr pointer) => pointer with { Page = (ushort)(pointer.Page + firstPage) };
         pages.AddRange(part.pages);
+        foreach (var ((baseMaterial, mod), material) in part.skinMods)
+            AddSkinMod(material, baseMaterial, mod);
         foreach (var (location, target) in part.relocations)
             Relocate(Move(location), Move(target));
         foreach (var (location, guid) in part.references)

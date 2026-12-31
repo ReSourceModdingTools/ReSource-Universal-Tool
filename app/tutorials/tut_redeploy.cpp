@@ -70,7 +70,7 @@ RSR_TUTORIAL("redeploy.start", "redeploy", "Start here", "See which mods are in 
     begin(t);
     t.step("What ReDeploy is for",
            "A mod is a folder of files that changes a game. A plugin is a DLL that adds features to the game itself. "
-           "ReDeploy installs both, shows which mods conflict, and can undo every change it makes.");
+           "ReDeploy installs both, shows which mods conflict, and can undo a change when it kept a backup.");
     t.step("Open a practice game",
            "This tour uses a small folder laid out like a game with 4 mods. Your real game is not touched, and your "
            "own folder comes back when the tutorial ends.")
@@ -101,7 +101,7 @@ RSR_TUTORIAL("redeploy.start", "redeploy", "Start here", "See which mods are in 
         .missing("The details of the selected mod are on the right side.");
     game_step(t, "Switch it on",
               "Enable switches the mod on. The mod's own files stay as they are. ReDeploy only changes a small list "
-              "named mods.vdf, and backs it up first. This is the practice folder, so it is safe to try.")
+              "named mods.vdf. This is the practice folder, so it is safe to try.")
         .open("redeploy.show", "filter=0;query=;mod=" QUIET)
         .target("redeploy.toggle")
         .missing("Enable is under the details on the right side when a mod is selected.")
@@ -331,7 +331,7 @@ RSR_TUTORIAL("redeploy.conflicts", "redeploy", "Conflicts between mods", "Why mo
         .on_state("redeploy.changed");
     game_step(t, "Why the other row stays",
               "The File conflict row is still there, because the game can still find search path files of a mod that is "
-              "switched off. To take them out completely, select the mod and click Remove. Roll back brings it back.")
+              "switched off. To take them out completely, select the mod and click Remove.")
         .open("redeploy.show", "tab=3")
         .target("redeploy.conflicts")
         .missing("All conflicts is the last tab of the file list. Show files opens the list.");
@@ -344,9 +344,9 @@ RSR_TUTORIAL("redeploy.conflicts", "redeploy", "Conflicts between mods", "Why mo
 RSR_TUTORIAL("redeploy.history", "redeploy", "Undo with history", "How backups and Roll back work.")
 {
     begin(t);
-    game_step(t, "Every change is kept",
-              "Before each change, ReDeploy copies the files it will touch into a backup folder. Changes to mods and to "
-              "plugins are in the same list. More has a line that opens each backup folder.")
+    game_step(t, "Every change is listed",
+              "Changes to mods and to plugins are in the same list. To be able to undo them, switch on \"Keep a backup of "
+              "each install\" in More. Backups take space, so it is off at first. The practice folder always keeps them.")
         .target("redeploy.history")
         .missing("History is at the bottom of the right side. Scroll down if you cannot see it.");
     game_step(t, "Make a change", "Switch Quiet Crates on in the practice folder so that there is something to undo.")

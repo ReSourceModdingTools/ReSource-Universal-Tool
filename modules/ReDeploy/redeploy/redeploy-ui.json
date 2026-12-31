@@ -437,9 +437,14 @@
     "rollback": "Roll back",
     "uninstall": "Remove",
     "prefer": "Resolve conflict",
-    "merge": "Install"
+    "merge": "Install",
+    "restore": "Put back originals of"
   },
   "historyStates": {
+    "noBackup": {
+      "label": "No backup",
+      "tone": "neutral"
+    },
     "committed": {
       "label": "",
       "tone": "neutral"
@@ -530,6 +535,18 @@
     "noPaks": "This mod loads no RPAKs",
     "historyTitle": "{action} {target}",
     "rollBack": "Roll back",
+    "putBack": "Put back",
+    "putBackTip": "This change has no backup. Files that RUT did not make were kept, and this puts them back.",
+    "historyBackup": "{time}, {size} backup",
+    "historyOriginals": "{time}, {size} kept",
+    "deleteBackup": "Delete backup",
+    "deleteBackupTip": "Frees the space. The change stays, but it can no longer be rolled back.",
+    "deleteOriginalsTip": "Frees the space. The files kept here cannot be put back afterwards.",
+    "deleteShort": "Delete",
+    "deleteSure": "Delete it?",
+    "noBackupTip": "This change cannot be undone, because no backup of it was kept. \"Keep a backup of each install\" in More was off, or the backup was deleted.",
+    "settingNotSaved": "The setting could not be saved. {error}",
+    "compressing": "Compressing backups",
     "noHistory": "No changes yet",
     "conflictsHint": "Between installed mods",
     "emptyTitle": "No mods installed",
@@ -602,9 +619,14 @@
     "sourceFolder": "Folder",
     "sourceModels": "Models",
     "sourceMaterials": "Materials",
-    "sourceChange": "Change folder",
+    "sourceAdd": "Add folder",
+    "sourceCancel": "Cancel",
+    "sourceChecking": "Checking the folder",
+    "sourceChosen": "Chosen by you",
+    "sourceMore": "{n} more in Settings > Paths",
+    "sourcesTitle": "Source games",
+    "sourcesReading": "Looking at the folders of the source games",
     "sourceAutomatic": "Found automatically",
-    "sourceUseAutomatic": "Find automatically",
     "sourceSearched": "Looked in Steam, the registry and the store folders. If {source} is on another drive, choose its folder.",
     "resultCan": "Can make",
     "resultCannot": "Cannot",
@@ -627,7 +649,7 @@
     "addOther": "From somewhere else",
     "addFolder": "Mod folder",
     "addPlugin": "Plugin or .zip file",
-    "addSource": "Mods made from {source} use the files of your own {source}.",
+    "addSource": "Mods are made from your own files of these games. A folder can be the installed game, its packed files or its unpacked files. Files are only read.",
     "kindAll": "All",
     "kindMods": "Mods",
     "kindPlugins": "Plugins",
@@ -638,6 +660,9 @@
     "menuGame": "Choose game folder",
     "menuFilter": "Show {filter} mods",
     "menuPlugin": "New plugin",
+    "menuKeepBackups": "Keep a backup of each install",
+    "menuKeepBackupsTip": "Each change can then be undone with Roll back. Backups are compressed. When off, the old files are deleted once the change has worked. Files that RUT did not make are always kept.",
+    "menuCompress": "Compress backups",
     "menuModBackups": "Open mod backups",
     "menuPluginBackups": "Open plugin backups",
     "modsTitle": "Mods",
@@ -682,12 +707,12 @@
     "decideRemove": "Remove {mod}",
     "decideNow": "{mod}, as now",
     "decideShow": "Show all conflicts",
-    "decideFileNote": "If you pick another mod, RUT takes the same files out of the mods before it. Roll back puts them back.",
+    "decideFileNote": "If you pick another mod, RUT takes the same files out of the mods before it. It keeps them, and History can put them back.",
     "fixOne": "1 thing to fix",
     "fixLoader": "Plugin Loader is needed. You have {n} plugins, but the game cannot start them yet.",
     "fixLoaderOne": "Plugin Loader is needed. You have 1 plugin, but the game cannot start it yet.",
     "fixLoaderInstall": "Install Plugin Loader",
-    "fixLoaderNote": "RUT keeps a copy of every file it replaces, so you can roll this back.",
+    "fixLoaderNote": "RUT keeps a copy of the file it replaces.",
     "validateFine": "All files are fine",
     "validateNot": "Files not checked yet",
     "validateChanged": "{n} files changed",
@@ -843,8 +868,8 @@
     },
     {
       "key": "overwrite",
-      "one": "file to overwrite, backed up",
-      "label": "files to overwrite, backed up",
+      "one": "file to overwrite",
+      "label": "files to overwrite",
       "color": "#d99a1c"
     },
     {
@@ -855,8 +880,8 @@
     },
     {
       "key": "remove",
-      "one": "old file to remove, backed up",
-      "label": "old files to remove, backed up",
+      "one": "old file to remove",
+      "label": "old files to remove",
       "color": "#c53d2d"
     }
   ],
@@ -1021,7 +1046,7 @@
     "placing": {
       "head": "Installing",
       "body": "Step {step} of {steps}, {phase}.",
-      "note": "Each install is backed up first.",
+      "note": "If an install fails, the old files are put back.",
       "content": "ready to install",
       "contentPill": "{assets}",
       "tab": "What will be made",
@@ -1031,7 +1056,7 @@
       "head": "Installed",
       "body": "{made} of {assets} were made from your {source} install.",
       "more": "Missing: {missing}.",
-      "note": "Roll back in History undoes each install on its own.",
+      "note": "History lists each install on its own.",
       "modPill": "Installed",
       "modTone": "ok",
       "content": "not installed",
@@ -1098,7 +1123,7 @@
     {
       "key": "install",
       "label": "Install as container {container}",
-      "note": "A separate mod, backed up first",
+      "note": "A separate mod",
       "now": "writing to the game folder"
     }
   ],

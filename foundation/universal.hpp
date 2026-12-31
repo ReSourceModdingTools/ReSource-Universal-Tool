@@ -37,6 +37,7 @@ struct PreferencePathsHost
 {
     std::string *python = nullptr;             // the chosen one, empty while RUT chooses
     const std::string *python_found = nullptr; // the one in use
+    bool *backups = nullptr;                   // keep a backup of each install
     std::function<std::string *(const char *key)> dep;
     std::function<std::string(bool folder)> pick;
     std::function<void()> save;
@@ -95,7 +96,8 @@ void universal_find_game_install();
 int universal_setup(const std::vector<std::string> &args);
 // Asks for the game folder when none is saved and none is found on this PC. Drawn before the next window is placed.
 void universal_game_folder_prompt();
-std::vector<std::string> universal_game_candidates();
+// chosen: also the folders the user chose for the source games.
+std::vector<std::string> universal_game_candidates(bool chosen = true);
 void universal_queue_map_providers(std::vector<std::string> paths);
 // nullopt: nothing queued; a (possibly empty) list: mount exactly these providers (replace unless appending).
 std::optional<std::vector<std::string>> universal_take_map_providers();

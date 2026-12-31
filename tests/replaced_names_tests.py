@@ -1,5 +1,6 @@
 """An install that gives effects and other assets new names: which other mods use the old ones, and what happens to those mods."""
 
+import hashlib
 import json
 import sys
 import tempfile
@@ -20,9 +21,13 @@ OLD, NEW = 'resource/tf2/set/p_flash', 'resource/tf2/P_Flash_0123abcd'
 WEAPON = '\ufeffWeaponData\r\n{\r\n\t"fx_muzzle_flash_view" "%s" // "%s"\r\n\t"x" "%s_big"\r\n}\r\n' % (OLD, OLD, OLD)
 
 
+def guid(kind, name):
+    return '0x' + hashlib.sha256(f'{kind}:{name}'.encode()).hexdigest()[:16]
+
+
 def listed(host, paks, *_):
     """The test paks are lists of names."""
-    return [{**row, 'package': str(pak), 'guid': f'{row["type"]}:{row["name"]}'} for pak in paks for row in json.loads(Path(pak).read_bytes())]
+    return [{**row, 'package': str(pak), 'guid': guid(row["type"], row["name"])} for pak in paks for row in json.loads(Path(pak).read_bytes())]
 
 
 class Case(unittest.TestCase):
@@ -110,7 +115,7 @@ class Found(Case):
     def test_a_package_that_uses_it_is_named(self):
         source = self.sets()
         folder = self.mod('User')
-        (folder / 'paks/Win64/a.rpak').write_text(json.dumps([{'type': 'mdl_', 'name': 'm', 'dependencies': [f'efct:{OLD}']}]))
+        (folder / 'paks/Win64/a.rpak').write_text(json.dumps([{'type': 'mdl_', 'name': 'm', 'dependencies': [guid('efct', OLD)]}]))
         self.assertEqual(self.find(source), [('User', None, OLD, NEW)])
 
 

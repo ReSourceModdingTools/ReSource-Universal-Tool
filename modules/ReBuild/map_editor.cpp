@@ -1368,6 +1368,14 @@ bool map_editor_select_inspector(std::string_view name)
         focus_prop_tab(*state, PropTab::Authoring);
         return true;
     }
+    if (name == "particles")
+    {
+        if (!state)
+            state = std::make_unique<State>();
+        activate_authoring(*state, AuthoringMode::Particles);
+        focus_prop_tab(*state, PropTab::Authoring);
+        return true;
+    }
     const std::string_view names[] = {"materials", "surface", "authoring", "build",   "view",
                                       "navmesh",   "models",  "assets",    "triggers"};
     for (int i = 0; i < 9; ++i)

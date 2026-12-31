@@ -125,7 +125,7 @@ std::vector<std::shared_ptr<const AnimationClip>> load_loose_variants(const Prev
     }
     auto state = prepare_loose_animation_composition(saved, view->loose_animations, rig, *view->model, metadata);
     if (state.variants.empty())
-        throw Error(state.warnings.empty() ? "Loose animation is unavailable" : state.warnings.front());
+        throw Error(state.warnings.empty() ? "This animation cannot be played." : state.warnings.front());
     return std::move(state.variants);
 }
 std::vector<std::shared_ptr<const AnimationClip>> load_studio_variants(const Bytes &source, const ModelPreview &model,
@@ -144,7 +144,7 @@ void build_preview(App &a)
     const auto choice = a.builder.selection;
     auto primary = a.data->guids.find(choice.model);
     if (primary == a.data->guids.end())
-        throw Error("Selected preview model is not loaded");
+        throw Error("The model of this preview is not open. Open its package and try again.");
     auto data = a.data;
     auto ref = primary->second;
     std::size_t row = ref.asset;
@@ -160,7 +160,7 @@ void build_preview(App &a)
         {
             auto rig = data->guids.find(choice.rig);
             if (rig == data->guids.end())
-                throw Error("Selected animation rig is not loaded");
+                throw Error("The rig of this animation is not open. Open its package and try again.");
             const auto &p = data->packages[rig->second.package];
             const auto &asset = p.assets[rig->second.asset];
             r.view->animation_rig = std::make_shared<ModelPreview>(preview_rig(p, asset));
@@ -173,7 +173,7 @@ void build_preview(App &a)
         {
             auto hands = data->guids.find(choice.hands);
             if (hands == data->guids.end())
-                throw Error("Selected companion model is not loaded");
+                throw Error("The second model of this preview is not open. Open its package and try again.");
             r.view->companion = alpha::LoadPreviewCompanion(
                 data->packages[hands->second.package], data->packages[hands->second.package].assets[hands->second.asset]);
         }
@@ -223,12 +223,12 @@ void restore_descriptor(App &a)
             if (lower(asset.name) == lower(path_text(descriptor.model)))
             {
                 if (primary)
-                    throw Error("Saved preview model name is ambiguous");
+                    throw Error("Several open models have the name this preview was saved with. Close the packages you do not need.");
                 primary = ref;
             }
         }
     if (!primary)
-        throw Error("Saved preview model is not loaded");
+        throw Error("The model of this preview is not open. Open its package and try again.");
     auto ref = *primary;
     std::size_t row = ref.asset;
     for (std::size_t p = 0; p < ref.package; ++p)
@@ -240,12 +240,12 @@ void restore_descriptor(App &a)
         r.view = decode(*data, ref, {});
         auto &view = *r.view;
         if (!view.model)
-            throw Error("Saved preview does not select a supported model");
+            throw Error("This preview file does not name a model RUT can show.");
         if (descriptor.rig_guid)
         {
             auto found = data->guids.find(descriptor.rig_guid);
             if (found == data->guids.end())
-                throw Error("Saved preview rig is not loaded");
+                throw Error("The rig of this preview is not open. Open its package and try again.");
             auto rig = found->second;
             view.animation_rig = std::make_shared<ModelPreview>(
                 preview_rig(data->packages[rig.package], data->packages[rig.package].assets[rig.asset]));
@@ -259,7 +259,7 @@ void restore_descriptor(App &a)
         {
             auto found = data->guids.find(descriptor.hands_guid);
             if (found == data->guids.end())
-                throw Error("Saved companion model is not loaded");
+                throw Error("The second model of this preview is not open. Open its package and try again.");
             auto hands = found->second;
             view.companion =
                 alpha::LoadPreviewCompanion(data->packages[hands.package], data->packages[hands.package].assets[hands.asset]);
@@ -272,7 +272,7 @@ void restore_descriptor(App &a)
                     available.push_back({entry.info.name, 0, int(entry.index), selected.variant});
                 auto index = find_preview_sequence(selected, available);
                 if (index < 0)
-                    throw Error("Saved embedded animation is unavailable");
+                    throw Error("The model no longer has the animation this preview was saved with.");
                 return load_studio_animation(*view.studio_source, *view.model,
                                              view.studio_animations[std::size_t(index)].index,
                                              unsigned(selected.variant));
@@ -286,7 +286,7 @@ void restore_descriptor(App &a)
             }
             auto index = find_preview_sequence(selected, available);
             if (index < 0)
-                throw Error("Saved animation is unavailable");
+                throw Error("The animation of this preview is not open. Open its package and try again.");
             auto clip = view.animations.at(std::size_t(index));
             const auto &rig = view.animation_rig ? *view.animation_rig : *view.model;
             auto result =
@@ -303,7 +303,7 @@ void restore_descriptor(App &a)
                     std::vector<std::shared_ptr<const AnimationClip>> variants;
                     auto clip = load_saved_clip(selected);
                     if (require_nonadditive && animation_info(*clip).delta)
-                        throw Error("Saved base must be non-additive");
+                        throw Error("The base animation of this preview is an additive one, so it cannot be a base.");
                     const auto blends = animation_info(*clip).blends;
                     variants.push_back(clip);
                     for (unsigned blend = 1; blend < blends; ++blend)
@@ -314,7 +314,7 @@ void restore_descriptor(App &a)
                     return variants;
                 });
             if (composition.variants.empty())
-                throw Error(composition.warnings.empty() ? "Saved animation is unavailable"
+                throw Error(composition.warnings.empty() ? "This animation cannot be played."
                                                          : composition.warnings.front());
             view.animation = composition.variants[composition.variant];
             if (!composition.base_variants.empty())
@@ -365,7 +365,8 @@ void collect(App &a)
         }
         catch (const std::exception &e)
         {
-            a.error = std::string("Project registration failed: ") + e.what();
+            a.failed_work = "add the result to the project";
+            a.error = e.what();
         }
     if (!r->error.empty())
     {
@@ -380,6 +381,7 @@ void collect(App &a)
             a.texture->clear();
         }
         a.error = r->error;
+        a.failed_work = r->what;
         a.message(r->error);
         return;
     }
@@ -391,7 +393,7 @@ void collect(App &a)
     if (!r->index_warning.empty())
     {
         a.message("Warning: " + r->index_warning);
-        ui::notify(ui::NotifyKind::Warn, "Asset index not saved", r->index_warning.c_str(), "Details",
+        ui::notify(ui::NotifyKind::Warn, "The list of assets was not saved", r->index_warning.c_str(), "Details",
                    open_activity_action);
     }
     if (r->panel)
@@ -429,8 +431,14 @@ void collect(App &a)
         a.texture->clear();
         filter(a);
         rsr::load_trace("ui: filter done");
-        a.message(std::to_string(a.data->rows.size()) + " assets in " + std::to_string(a.data->packages.size()) +
-                  " packages");
+        // Packages that could not be opened next to the ones that were.
+        if (!r->message.empty())
+        {
+            a.message(r->message);
+            ui::notify(ui::NotifyKind::Warn, "Some packages could not be opened",
+                       r->message.substr(0, r->message.find('\n')).c_str(), "Details", open_activity_action);
+        }
+        a.message(counted(a.data->rows.size(), "asset") + " in " + counted(a.data->packages.size(), "package"));
         if (a.capture_asset || !a.capture_name.empty())
         {
             auto found = a.data->guids.find(a.capture_asset);
@@ -726,7 +734,9 @@ void save(App &a, PackageSave how)
     const auto state = patch_save_state(a);
     if (!state.invalid.empty())
     {
-        a.error = "Correct invalid drafts in " + path_text(state.invalid.front().filename()) + " before saving.";
+        a.failed_work = "save";
+        a.error = "A changed value in " + path_text(state.invalid.front().filename()) +
+                  " is not valid. Correct it in Asset info, or click Reset there.";
         a.message(a.error);
         return;
     }
@@ -736,7 +746,7 @@ void save(App &a, PackageSave how)
             docs.emplace_back(path, doc);
     if (docs.empty())
     {
-        a.message("No staged patch changes to save");
+        a.message("Nothing to save: no value was changed.");
         return;
     }
     std::vector<char> copy(docs.size(), overwrite ? 0 : 1);
@@ -745,6 +755,7 @@ void save(App &a, PackageSave how)
         for (const auto &[path, doc] : docs)
             if (streamed_changes(*doc))
             {
+                a.failed_work = "save";
                 a.error = path_text(path.filename()) +
                           " has changes in a STARPAK. A next patch file cannot hold them. Save a patched copy.";
                 a.message(a.error);
@@ -755,8 +766,8 @@ void save(App &a, PackageSave how)
         std::wstring names, streamed;
         for (std::size_t i = 0; i < docs.size(); ++i)
         {
-            const auto line = L"\n    " + docs[i].first.wstring() + L"  (" +
-                              std::to_wstring(docs[i].second->change_count()) + L" change(s))";
+            const auto line =
+                L"\n    " + docs[i].first.wstring() + L"  (" + wide(counted(docs[i].second->change_count(), "change")) + L")";
             if (streamed_changes(*docs[i].second))
             {
                 copy[i] = 1;
@@ -768,18 +779,16 @@ void save(App &a, PackageSave how)
         std::wstring text;
         if (!names.empty())
             text =
-                L"Overwrite the original RPak file(s) with the staged changes?" + names +
-                L"\n\nBefore each original is replaced, a verified backup is written beside it "
-                L"(<file>.bak-<timestamp>).";
+                L"Overwrite the original RPAK with your changes?" + names +
+                L"\n\nA backup is written beside each original first. Its name ends in .bak and the date.";
         if (!streamed.empty())
             text +=
                 (text.empty() ? L"" : L"\n\n") +
                 std::wstring(
-                    L"These packages contain streamed (STARPAK) edits. Overwriting is not supported for them because "
-                        L"STARPAKs may be shared with other packages, so they will be saved as patched copies in a "
-                        L"folder you choose:") +
+                    L"These packages have changes in a STARPAK. Other packages may use the same STARPAK, so it is not "
+                    L"overwritten. They are saved as patched copies in a folder you choose:") +
                 streamed;
-        if (rsr::dialogs::message(a.window, text.c_str(), L"Overwrite original RPak",
+        if (rsr::dialogs::message(a.window, text.c_str(), L"Overwrite original RPAK",
                         MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) != IDOK)
             return;
     }
@@ -802,7 +811,7 @@ void save(App &a, PackageSave how)
             return;
     }
     const auto packer = pack_tool();
-    a.message(overwrite ? "Saving patched RPak(s); originals are backed up first..." : "Saving patched RPak copies...");
+    a.message(overwrite ? "Saving. The originals are backed up first." : "Saving patched copies.");
     work(a, "save patched packages", [docs, copy, next, folder, packer](Result &r) {
         r.kind = Result::saved;
         std::size_t saved = 0;
@@ -833,7 +842,7 @@ void save(App &a, PackageSave how)
                 {
                     auto backup = doc->overwrite_original();
                     r.saved_outputs.push_back(path);
-                    lines += "\n" + name + ": original RPak updated. Backup: " + path_text(backup);
+                    lines += "\n" + name + ": original overwritten. Backup: " + path_text(backup);
                     // The saved document still describes the old bytes; adopt a fresh one opened on the new original.
                     std::shared_ptr<PatchDocument> fresh = std::make_shared<PatchDocument>();
                     try
@@ -843,7 +852,7 @@ void save(App &a, PackageSave how)
                     catch (const std::exception &e)
                     {
                         fresh.reset();
-                        lines += " (editing state reset: " + std::string(e.what()) + ")";
+                        lines += " (open it again to go on editing: " + std::string(e.what()) + ")";
                     }
                     r.overwritten.emplace_back(path, std::move(fresh));
                 }
@@ -853,11 +862,11 @@ void save(App &a, PackageSave how)
             {
                 ++r.save_failures;
                 saving.fail(e.what());
-                lines += "\n" + name + ": save failed: " + e.what();
+                lines += "\n" + name + ": not saved: " + e.what();
             }
         }
         r.message =
-            "Saved " + std::to_string(saved) + " of " + std::to_string(docs.size()) + " patched RPak(s)." + lines;
+            "Saved " + std::to_string(saved) + " of " + counted(docs.size(), "package") + "." + lines;
         if (!saved)
             r.error = r.message;
     });
@@ -877,15 +886,15 @@ void patch_save_button(App &a, const char *id)
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     {
         if (blocked)
-            ImGui::SetTooltip("Saving is blocked: correct the invalid draft(s) in %s.",
+            ImGui::SetTooltip("A changed value in %s is not valid. Correct or reset it first.",
                               path_text(state.invalid.front().filename()).c_str());
         else if (!state.changes)
-            ImGui::SetTooltip("No staged changes");
+            ImGui::SetTooltip("Nothing was changed yet. Change a value in Asset info first.");
         else
             ImGui::SetTooltip(
-                "%zu staged change(s) in %zu package(s). Save a patched copy (Ctrl+S) or overwrite the original with a "
-                "backup.",
-                state.changes, state.documents);
+                "%s in %s. Save a patched copy (%s), or overwrite the original and keep a backup.",
+                counted(state.changes, "change").c_str(), counted(state.documents, "package").c_str(),
+                rsr::keys::label("research.save").c_str());
     }
     if (ImGui::BeginPopup("patch-save"))
     {
@@ -901,7 +910,7 @@ static void change_package(App &a, std::size_t index, PackageChange change, bool
     if (const auto open = a.documents.find(change.package);
         open != a.documents.end() && open->second && (open->second->change_count() || open->second->has_invalid_drafts()))
     {
-        a.error = path_text(change.package.filename()) + " has changed fields. Save or reset them first.";
+        a.error = path_text(change.package.filename()) + " has changed values. Save or reset them first.";
         a.message(a.error);
         return;
     }
@@ -930,14 +939,14 @@ static void change_package(App &a, std::size_t index, PackageChange change, bool
         return;
     const auto packer = pack_tool();
     a.message("Saving " + path_text(change.package.filename()) + "...");
-    work(a, "change package", [change, place = *place, packer](Result &r) {
+    work(a, "change " + path_text(change.package.filename()), [change, place = *place, packer](Result &r) {
         r.kind = Result::saved;
         rsr::job_log::step("Change package");
         const auto done = save_edited_package(edit_package(change, packer), place, packer);
         r.saved_outputs.push_back(done.file);
         if (place.how == PackageSave::overwrite)
             r.overwritten.emplace_back(change.package, nullptr);
-        r.message = "Saved 1 of 1 patched RPak(s).\n" + path_text(change.package.filename()) + ": " + done.text;
+        r.message = "Saved 1 package.\n" + path_text(change.package.filename()) + ": " + done.text;
     });
 }
 void package_change_menu(App &a, std::size_t package, const std::vector<std::uint64_t> &guids)
@@ -959,7 +968,7 @@ void package_change_menu(App &a, std::size_t package, const std::vector<std::uin
 rapidjson::Document read_export_report(const fs::path &report)
 {
     if (!fs::is_regular_file(report))
-        throw Error("Native export ownership report is missing");
+        throw Error("The export ended without its list of files. Export again, and look in the Job log if it comes back.");
     std::ifstream input(report, std::ios::binary);
     std::string text((std::istreambuf_iterator<char>(input)), {});
     rapidjson::Document data;
@@ -972,7 +981,7 @@ std::vector<std::string> project_export_outputs(const fs::path &output, const ra
     if (data.HasParseError() || !data.IsObject() || !data.HasMember("schema") || !data["schema"].IsString() ||
         std::string(data["schema"].GetString()) != "resource-explorer-export-v1" || !data.HasMember("passed") ||
         !data["passed"].IsBool() || !data["passed"].GetBool() || !data.HasMember("files") || !data["files"].IsArray())
-        throw Error("Native export ownership report is invalid");
+        throw Error("The export did not finish. Export again, and look in the Job log if it comes back.");
     if (source_inputs && data.HasMember("automaticDependencies") && data["automaticDependencies"].IsObject())
     {
         const auto &discovery = data["automaticDependencies"];
@@ -987,12 +996,12 @@ std::vector<std::string> project_export_outputs(const fs::path &output, const ra
     for (const auto &file : data["files"].GetArray())
     {
         if (!file.IsObject() || !file.HasMember("path") || !file["path"].IsString())
-            throw Error("Native export file ownership entry is invalid");
+            throw Error("The list of exported files is damaged. Export again.");
         const auto relative = checked_relative(file["path"].GetString());
         const auto path = fs::canonical(root / relative);
         (void)checked_relative(path_text(fs::relative(path, root)));
         if (!fs::is_regular_file(path))
-            throw Error("Native export ownership does not resolve to a file");
+            throw Error("An exported file is missing: " + path_text(relative) + ". Export again.");
         if (seen.insert(path).second)
             outputs.push_back(path_text(path, false));
     }
@@ -1004,14 +1013,13 @@ void export_scope_controls(App &a)
     setting_control(a, "export_scope");
     RSR_TUT_INT("settings.export.scope", &a.export_dependency_scope);
     hint(
-        "Automatic: rig selections export only their animations; other selections include references. "
-        "Full references can include models, materials, textures and shaders. Cycles are deduplicated.");
+        "Automatic exports a rig with its animations, and everything else with what it uses. All referenced assets adds "
+        "models, materials, textures and shaders.");
     ImGui::SetNextItemWidth(250);
     setting_control(a, "model_format");
     RSR_TUT_INT("research.export_format", &a.model_export_format);
     hint(
-        "Choose QC + SMD to write a .qc and its skeleton/animation SMDs. SMD only deliberately does not generate a "
-        "QC.");
+        "QC + SMD writes a .qc with its skeleton and animation SMDs, ready to compile again. SMD only writes no .qc.");
 }
 fs::path folder_memory(const App &a, const char *purpose)
 {
@@ -1037,11 +1045,11 @@ void run_export_isolated(App &a, const std::vector<std::string> &args, const fs:
     std::array<wchar_t, 32768> module{};
     const auto moduleLength = GetModuleFileNameW(nullptr, module.data(), DWORD(module.size()));
     if (!moduleLength || moduleLength >= module.size())
-        throw Error("Cannot locate the RUT executable for export");
+        throw Error("RUT could not find its own program file to export with.");
     std::array<wchar_t, MAX_PATH + 1> temp{};
     // A too-small buffer returns the required length and leaves it unwritten.
     if (const auto tempLength = GetTempPathW(DWORD(temp.size()), temp.data()); !tempLength || tempLength >= temp.size())
-        throw Error("Cannot locate the temporary folder for export");
+        throw Error("Windows gave no temporary folder to export with.");
     const auto argvFile = fs::path(temp.data()) / ("rut-export-" + std::to_string(GetCurrentProcessId()) + "-" +
                                                    std::to_string(GetTickCount64()) + ".json");
     {
@@ -1056,7 +1064,7 @@ void run_export_isolated(App &a, const std::vector<std::string> &args, const fs:
         std::ofstream file(argvFile, std::ios::binary);
         file << json;
         if (!file)
-            throw Error("Cannot write the export argument file");
+            throw Error("The temporary folder could not be written. Check that the disk is not full.");
     }
     struct RemoveArgv
     {
@@ -1077,14 +1085,14 @@ void run_export_isolated(App &a, const std::vector<std::string> &args, const fs:
     }
     run->job = CreateJobObjectW(nullptr, nullptr);
     if (!run->job)
-        throw Error("Cannot create the export job boundary");
+        throw Error("Windows could not start the export. Close some programs and try again.");
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
     SetInformationJobObject(run->job, JobObjectExtendedLimitInformation, &limits, sizeof(limits));
     SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
     HANDLE rd = nullptr, wr = nullptr;
     if (!CreatePipe(&rd, &wr, &sa, 0))
-        throw Error("Cannot create the export output pipe");
+        throw Error("Windows could not start the export. Close some programs and try again.");
     SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
     STARTUPINFOW si{sizeof(si)};
     si.dwFlags = STARTF_USESTDHANDLES;
@@ -1097,7 +1105,7 @@ void run_export_isolated(App &a, const std::vector<std::string> &args, const fs:
         const auto code = GetLastError();
         CloseHandle(rd);
         CloseHandle(wr);
-        throw Error("Cannot start the export process (Windows error " + std::to_string(code) + ")");
+        throw Error("Windows could not start the export (error " + std::to_string(code) + ")");
     }
     CloseHandle(wr);
     run->process = pi.hProcess;
@@ -1155,7 +1163,7 @@ void run_export_isolated(App &a, const std::vector<std::string> &args, const fs:
             break;
         end = start;
     }
-    throw Error(message.empty() ? "Export failed (exit code " + std::to_string(code) + ")" : message);
+    throw Error(message.empty() ? "The export stopped without saying why (code " + std::to_string(code) + "). Look in the Job log." : message);
 }
 void export_selection(App &a)
 {
@@ -1229,7 +1237,7 @@ void export_selection(App &a)
     args.push_back("--report");
     args.push_back(path_text(report));
     universal_set_research_busy(true);
-    work(a, "export " + std::to_string(a.selected.size()) + " asset(s)", [&a, args = std::move(args), output, report, graphInputs = std::move(graphInputs)](Result &r) {
+    work(a, "export " + counted(a.selected.size(), "asset"), [&a, args = std::move(args), output, report, graphInputs = std::move(graphInputs)](Result &r) {
         r.kind = Result::exported;
         r.graphModule = "retriever";
         r.graphAction = "export";
@@ -1267,13 +1275,13 @@ void export_selection(App &a)
                 }
             }
         // Counts every published file; QC/SMD totals are added only when the export produced them.
-        r.message = "Exported " + std::to_string(r.graphOutputs.size()) + " file(s)" +
+        r.message = "Exported " + counted(r.graphOutputs.size(), "file") +
                     (qcs || smds ? " (" + std::to_string(qcs) + " QC, " + std::to_string(smds) + " SMD)"
                                  : std::string()) +
                     " to " + path_text(output) +
-                    (failedCount ? "\n" + std::to_string(failedCount) +
-                                       " asset(s) could not be exported and were skipped. First: " + firstFailure +
-                                       "\nAll reasons are in the export report."
+                    (failedCount ? "\n" + counted(failedCount, "asset") +
+                                       " could not be exported and " + (failedCount == 1 ? "was" : "were") +
+                                       " skipped. First: " + firstFailure + "\nAll reasons are in the Job log."
                                  : std::string());
     });
 }

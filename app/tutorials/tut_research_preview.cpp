@@ -415,7 +415,7 @@ RSR_TUTORIAL("research.animation", "research", "Play animations",
 
 // ===================================================================================================== 9. tables
 RSR_TUTORIAL("research.tables", "research", "Tables, text and small edits",
-             "Read a data table, change a value as a draft, and read text from a VPK.")
+             "Read a data table, change a value, and read text from a VPK.")
 {
     begin(t);
 
@@ -437,8 +437,7 @@ RSR_TUTORIAL("research.tables", "research", "Tables, text and small edits",
         .missing("The table is in the middle of ReSearch.");
 
     table_step(t, "Change a value",
-               "You can change values here. The change is only a draft, and the package on your disk stays as it is "
-               "until you save.")
+               "You can change values here. The package on your disk stays as it is until you save.")
         .target("research.cell.0.1")
         .focus("research.values")
         .action("Change the count of crate_small to 12.")
@@ -446,13 +445,13 @@ RSR_TUTORIAL("research.tables", "research", "Tables, text and small edits",
         .on_state("research.draft")
         .type("research.cell.0.1", "12");
 
-    table_step(t, "Pending changes", "This button counts your drafts. Click it to open a small window with the ways to "
+    table_step(t, "Unsaved changes", "This button counts your changes. Click it to open a small window with the ways to "
                                      "save them.")
         .need("research.draft", "Change a value in the table first.")
         .target("research.pending")
         .focus("research.values")
         .action("Click the button to see the choices.")
-        .missing("The button is in the bar at the top. It only appears when there is a draft.")
+        .missing("The button is in the bar at the top. It only appears when there is a change.")
         .on_click()
         .press("research.pending");
 
@@ -463,14 +462,14 @@ RSR_TUTORIAL("research.tables", "research", "Tables, text and small edits",
         .focus("research.values")
         .missing("The button is above the table.");
 
-    table_step(t, "Undo a draft",
-               "\"Reset draft\" restores the value from the package. The info panel lists every draft under \"Patch "
-               "drafts\".")
+    table_step(t, "Undo a change",
+               "\"Reset\" restores the value from the package. The info panel lists every change under \"Changed "
+               "values\".")
         .need("research.draft", "Change a value in the table first.")
         .target("research.reset_draft")
         .focus("research.panel.info")
-        .action("Click \"Reset draft\".")
-        .missing("The button is in the info panel on the right, under \"Patch drafts\".")
+        .action("Click \"Reset\".")
+        .missing("The button is in the info panel on the right, under \"Changed values\".")
         .open("research.info_tab", "asset")
         .on_state("research.no_draft")
         .press("research.reset_draft");
@@ -586,7 +585,7 @@ RSR_TUTORIAL("research.effects", "research", "Effects and game menus",
 
     effect_step(t, "Effect facts",
                 "The info panel shows facts under \"Particle effect\". An effect can start other effects, which are "
-                "listed under \"Child hierarchy\".")
+                "listed under \"Child effects\".")
         .target("research.panel.info")
         .missing("The info panel is on the right of ReSearch.")
         .open("research.info_tab", "asset");

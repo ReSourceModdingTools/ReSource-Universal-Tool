@@ -163,7 +163,7 @@ Themes, your own palette and list colours.
 4. **Custom.** Click "Custom". Custom uses the colours from "Custom palette" on this page.
 5. **Custom palette.** Each row sets the colour of 1 part of the window: Background, Panels, Text, Editor, Editor text and Dividers. The other rows, such as Models and Textures, are the colours of asset types. Click a colour to change it. This also switches the theme to Custom.
 6. **Undo your colours.** "Reset custom palette" returns the custom colours to their defaults.
-7. **Alpha appearance.** This section has more colour options. "Theme" is a list of ready-made looks. A colorway is a named set of colours. "Customize colorway" lets you change the accent, backgrounds and text, and "Save colorway" keeps the result.
+7. **More colors.** This section has more colour options. "Theme" is a list of ready-made looks. A colorway is a named set of colours. "Customize colorway" lets you change the accent, backgrounds and text, and "Save colorway" keeps the result.
 8. **Colours in lists.** "Table column colors" gives each column of a list its own tint. "Asset type colors" sets a colour for each kind of asset. Both have a reset button. "Restore default theme" brings back the original look.
 
 ## Settings: game and tool paths
@@ -176,7 +176,7 @@ What each path is for and when you need it.
 4. **Python.** Python is a programming language. Some RUT tools are Python scripts. RUT brings its own Python, so leave this empty unless you want another one.
 5. **Blender.** Blender is a free 3D modelling program. RUT can send models to it. Set its path in the Blender panel.
 6. **Decoders.** A decoder reads compressed data. Some packages of later games need the Oodle library, and the Miles decoder plays game sound. RUT looks for both in the game folder. Files that use Zstd open without these.
-7. **Missing packages.** An open package can depend on other packages. When you have packages open in ReSearch, "Locate missing packages" helps you find the ones it needs.
+7. **Missing packages.** An open package can depend on other packages. When you have packages open in ReSearch, "Find missing packages" helps you find the ones it needs.
 
 ## Settings: export options
 

@@ -78,7 +78,7 @@ void unload(App &a, bool all, std::optional<std::size_t> package, bool confirm)
     if (a.busy)
         return;
     if (confirm && unsaved(a) &&
-        rsr::dialogs::message(a.window, L"Discard staged edits before unloading packages?", L"Unsaved changes",
+        rsr::dialogs::message(a.window, L"The changes in these packages are not saved. Unload them and lose the changes?", L"Unsaved changes",
                     MB_YESNO | MB_ICONQUESTION) != IDYES)
         return;
     std::set<std::size_t> removed;
@@ -156,11 +156,11 @@ void saved_result(App &a, Result &r)
     for (const auto &path : r.saved_outputs)
         list += L"\n    " + path.wstring();
     const auto prompt =
-        wide(summary) + L"\n\nReload the saved package(s) now?" + list +
+        wide(summary) + L"\n\nOpen what was saved now?" + list +
         (r.overwritten.empty()
              ? L""
-             : L"\n\nOverwritten packages are unloaded and loaded again so previews and exports use the new bytes.");
-    if (rsr::dialogs::message(a.window, prompt.c_str(), L"Patched RPak saved", MB_YESNO | MB_ICONINFORMATION) != IDYES)
+             : L"\n\nOverwritten packages are opened again, so that previews and exports show the new version.");
+    if (rsr::dialogs::message(a.window, prompt.c_str(), L"Package saved", MB_YESNO | MB_ICONINFORMATION) != IDYES)
         return;
     for (const auto &[path, fresh] : r.overwritten)
     {
@@ -179,18 +179,18 @@ void choose_associations(App &a)
     std::array<wchar_t, 32768> module{};
     const auto n = GetModuleFileNameW(nullptr, module.data(), static_cast<DWORD>(module.size()));
     if (!n || n >= module.size())
-        throw Error("Cannot locate application executable");
+        throw Error("RUT could not find its own program file, so Windows cannot open files with it.");
     auto write = [](const std::wstring &key, const wchar_t *name, const std::wstring &value) {
         HKEY handle = nullptr;
         const auto created =
             RegCreateKeyExW(HKEY_CURRENT_USER, key.c_str(), 0, nullptr, 0, KEY_SET_VALUE, nullptr, &handle, nullptr);
         if (created != ERROR_SUCCESS)
-            throw Error("Cannot register per-user file association");
+            throw Error("Windows did not let RUT add itself to the programs that open packages.");
         const auto result = RegSetValueExW(handle, name, 0, REG_SZ, reinterpret_cast<const BYTE *>(value.c_str()),
                                            static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)));
         RegCloseKey(handle);
         if (result != ERROR_SUCCESS)
-            throw Error("Cannot write per-user file association");
+            throw Error("Windows did not let RUT add itself to the programs that open packages.");
     };
     const std::wstring prog = L"ReSourceReSearch.Package";
     write(L"Software\\Classes\\" + prog, nullptr, L"ReSource asset package");
@@ -220,7 +220,7 @@ void choose_associations(App &a)
     RegDeleteKeyValueW(HKEY_CURRENT_USER, L"Software\\RegisteredApplications", /*kRenamed*/ L"ReSource Retriever");
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
     ShellExecuteW(a.window, L"open", L"ms-settings:defaultapps", nullptr, nullptr, SW_SHOWNORMAL);
-    a.message("Choose ReSource ReSearch for .rpak/.vpk in Windows Settings.");
+    a.message("In the Windows Settings window, choose ReSource ReSearch for .rpak and .vpk files.");
 }
 void choose_codec(App &a)
 {
@@ -229,8 +229,8 @@ void choose_codec(App &a)
     std::array<wchar_t, 32768> file{};
     OPENFILENAMEW d{sizeof(d)};
     d.hwndOwner = a.window;
-    d.lpstrFilter = L"User-supplied audio codec (*.dll)\0*.dll\0\0";
-    d.lpstrTitle = L"Locate your Miles-compatible audio codec DLL";
+    d.lpstrFilter = L"Miles decoder (*.dll)\0*.dll\0\0";
+    d.lpstrTitle = L"Choose the Miles decoder of your game";
     d.lpstrFile = file.data();
     d.nMaxFile = DWORD(file.size());
     d.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
@@ -240,7 +240,7 @@ void choose_codec(App &a)
     a.preferences.audio_codec = path_text(audio_codec_path(), false);
     if (!a.preferences_failed)
         save_preferences_preserving_roam(a.settings_path, a.preferences);
-    a.message("Audio codec configured");
+    a.message("Miles decoder set. Sound previews use it from now on.");
     if (a.active < a.data->rows.size())
         select(a, a.active);
 }
@@ -251,8 +251,8 @@ void choose_oodle(App &a)
     std::array<wchar_t, 32768> file{};
     OPENFILENAMEW d{sizeof(d)};
     d.hwndOwner = a.window;
-    d.lpstrFilter = L"User-supplied Oodle codec (*.dll)\0*.dll\0\0";
-    d.lpstrTitle = L"Locate your Oodle decoder DLL";
+    d.lpstrFilter = L"Oodle library (*.dll)\0*.dll\0\0";
+    d.lpstrTitle = L"Choose the Oodle library of your game";
     d.lpstrFile = file.data();
     d.nMaxFile = DWORD(file.size());
     d.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
@@ -276,7 +276,7 @@ void choose_oodle(App &a)
                     }
         rebuild(*r.data);
     });
-    a.message("Oodle decoder configured for supported compressed scripts.");
+    a.message("Oodle library set. Compressed files open with it from now on.");
 }
 std::optional<Ref> selected_rui(const App &a)
 {
@@ -325,7 +325,7 @@ void port_selection(App &a)
                                      std::to_string(GetTickCount64()) + ".json");
     write_porting_request(request, a.data->packages, selection, module.data());
     universal_selection(path_text(request, false));
-    a.message("Selection added to Universal Asset Porting for inspection.");
+    a.message("The selection was added to RePort.");
 }
 namespace
 {
@@ -482,7 +482,10 @@ void builder_links(App &a, std::uint64_t guid, const char *what)
         if (!ref)
             ImGui::PopStyleColor();
         if (ImGui::IsItemHovered() && target)
-            ImGui::SetTooltip(ref ? "GUID %s" : "GUID %s is not in the loaded packages", hex64(target).c_str());
+            ImGui::SetTooltip(ref ? "GUID %s"
+                                  : "No open package has this asset. File, Find missing packages finds the package that "
+                                    "does.\nGUID %s",
+                              hex64(target).c_str());
         ImGui::TableSetColumnIndex(1);
         if (ref && ui::link_button("Browse"))
             navigate_asset(a, *ref);
@@ -521,10 +524,10 @@ void builder_links(App &a, std::uint64_t guid, const char *what)
                 ImGui::PopID();
             }
         });
-    const auto used = std::string(what) + " dependants";
+    const auto used = std::string(what) + " is used by";
     if (ui::section_header(used.c_str(), int(dependants.size()), false))
     {
-        hint("Reverse references from currently loaded packages; unloaded packages are not searched.");
+        hint("Assets in the open packages that use this one. Packages that are not open are not searched.");
         table("dependants", [&] {
             int n = 0;
             for (auto r : dependants)
@@ -597,10 +600,10 @@ void sequences_builder_section(App &a)
             b.looseRoot = path_text(found.root, false);
             b.looseRig = path_text(found.rig, false);
             b.looseAnimations = path_text(found.animations, false);
-            b.status = found.rigs.empty()       ? "No rig found; choose a rig and animation folder."
-                       : found.rigs.size() > 1  ? std::format("{} rigs found; choose the intended rig.", found.rigs.size())
-                       : found.animations.empty() ? "Found rig and export root; choose the animation folder."
-                                                  : "Found rig, animation folder and export root.";
+            b.status = found.rigs.empty()       ? "No rig was found near this model. Choose the rig and the animation folder."
+                       : found.rigs.size() > 1  ? std::format("{} rigs were found. Choose the one this model uses.", found.rigs.size())
+                       : found.animations.empty() ? "The rig was found, but no animations. Choose the animation folder."
+                                                  : "The rig and its animations were found.";
         }
         catch (const std::exception &error)
         {
@@ -639,7 +642,7 @@ void sequences_builder_section(App &a)
                 b.status.clear();
             if (!b.missing.empty())
             {
-                const auto title = std::format("{} referenced assets are not loaded", b.missing.size());
+                const auto title = counted(b.missing.size(), "used asset is not open", "used assets are not open");
                 ImGui::PushID("missing");
                 if (ui::section_header(title.c_str(), int(b.missing.size()), false))
                     for (auto guid : b.missing)
@@ -686,8 +689,8 @@ void sequences_builder_section(App &a)
         if (ui::section_header("Optional files", -1, false))
         {
             builder_path(a, "Export root", b.looseRoot, nullptr, nullptr, "preview-export-root");
-            dim_text("Top export folder holding the mdl, material and texture folders; used to find exported "
-                     "materials and textures.");
+            dim_text("The folder that holds the exported mdl, material and texture folders. Without it the model shows "
+                     "no materials.");
             builder_path(a, "Hands", b.looseHands, model_filter, L"rmdl", "preview-hands");
         }
         ImGui::PopID();
@@ -814,9 +817,10 @@ void locator_window(App &a)
     if (!a.locator_open)
         return;
     ImGui::SetNextWindowSize({800, 590}, ImGuiCond_FirstUseEver);
-    if (ImGui::Begin("Dependency locator", &a.locator_open))
+    if (ImGui::Begin("Missing packages###Dependency locator", &a.locator_open))
     {
-        ImGui::TextWrapped("Finds the packages that provide missing assets");
+        ImGui::TextWrapped("The open packages use assets that are in other packages. This finds those packages in your "
+                           "game and in the folders you add.");
         // The index keeps itself up to date with the installed game; the packages opened by hand are added to it here.
         const auto index = installed_asset_index_status();
         if (index.reading && index.total)
@@ -841,7 +845,7 @@ void locator_window(App &a)
         {
             if (!a.busy)
             {
-                work(a, "index the open packages", [locator = a.locator, data = a.data](Result &r) {
+                work(a, "look for the missing assets", [locator = a.locator, data = a.data](Result &r) {
                     r.kind = Result::located;
                     (void)wait_installed_asset_index();
                     locator->index(data->packages);
@@ -856,12 +860,13 @@ void locator_window(App &a)
         const auto &panel = *a.panel;
         {
             auto stats = panel.stats;
-            ImGui::Text("%zu packages   %zu assets", stats.packages, stats.assets);
+            ImGui::TextDisabled("Searched %s with %s.", counted(stats.packages, "package").c_str(),
+                                counted(stats.assets, "asset").c_str());
         }
         ImGui::BeginDisabled(a.busy);
-        if (rsr::aligned_button("Add source folder..."))
+        if (rsr::aligned_button("Search another folder..."))
         {
-            auto folder = pick_folder(a.window, L"Choose a package source folder", folder_memory(a, "package-source"));
+            auto folder = pick_folder(a.window, L"Choose a folder with packages", folder_memory(a, "package-source"));
             if (!folder.empty())
             {
                 if (std::find(a.locator_roots.begin(), a.locator_roots.end(), folder) == a.locator_roots.end())
@@ -869,7 +874,7 @@ void locator_window(App &a)
                 a.locator_stop = std::stop_source{};
                 a.locator_done = 0;
                 a.locator_total = 0;
-                work(a, "index " + path_text(folder, false), [&a, locator = a.locator, folder, data = a.data, token = a.locator_stop.get_token()](Result &r) {
+                work(a, "search " + path_text(folder, false), [&a, locator = a.locator, folder, data = a.data, token = a.locator_stop.get_token()](Result &r) {
                     r.kind = Result::located;
                     const fs::path roots[]{folder};
                     auto progress = locator->scan(roots, {}, token, [&a](const LocatorProgress &p) {
@@ -878,9 +883,9 @@ void locator_window(App &a)
                     });
                     r.index_warning = locator->persist();
                     r.panel.emplace(*locator, data->packages);
-                    r.message = "Index: " + std::to_string(progress.indexed) + " packages indexed, " +
-                                std::to_string(progress.reused) + " reused, " + std::to_string(progress.rejected) +
-                                " rejected";
+                    r.message = "Searched " + counted(progress.indexed + progress.reused, "package") +
+                                (progress.rejected ? ". " + counted(progress.rejected, "file") + " could not be read"
+                                                   : std::string());
                     for (const auto &error : progress.errors)
                         r.message += "\n" + error;
                 });
@@ -890,15 +895,17 @@ void locator_window(App &a)
         if (a.busy && a.locator_total)
         {
             ImGui::ProgressBar(float(a.locator_done) / float(a.locator_total));
-            if (rsr::aligned_button("Cancel index scan"))
+            if (rsr::aligned_button("Cancel search"))
                 a.locator_stop.request_stop();
         }
         ImGui::Separator();
         ImGui::BeginDisabled(a.busy);
         ImGui::SetNextItemWidth(-160);
-        ImGui::InputTextWithHint("##lookup", "Exact asset name or hexadecimal GUID", &a.locator_query);
+        ImGui::InputTextWithHint("##lookup", "Full name of an asset", &a.locator_query);
         ImGui::SameLine();
         ImGui::Checkbox("GUID", &a.locator_guid);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Search by the asset's GUID instead of its name");
         ImGui::SameLine();
         if (rsr::aligned_button("Find"))
         {
@@ -914,16 +921,23 @@ void locator_window(App &a)
             ImGui::PushID(int(c));
             ImGui::TextWrapped("%s   %s", candidate.name.c_str(), path_text(candidate.source.package).c_str());
             ImGui::SameLine();
-            if (ImGui::SmallButton("Load"))
+            if (ImGui::SmallButton("Open"))
                 load(a, {candidate.source.package});
             ImGui::PopID();
         }
         const auto &found = panel.found;
         const auto ambiguous = panel.ambiguous;
-        ImGui::Text("%zu unresolved dependencies   %zu packages located   %zu ambiguous", panel.missing.size(),
-                    found.size(), ambiguous);
+        if (panel.missing.empty())
+            ImGui::TextUnformatted("Nothing is missing.");
+        else
+            ImGui::TextWrapped("%s missing, %s found.%s", counted(panel.missing.size(), "asset").c_str(),
+                               counted(found.size(), "package").c_str(),
+                               ambiguous ? (" " + counted(ambiguous, "asset is", "assets are") +
+                                            " in several packages: select it below and choose 1.")
+                                               .c_str()
+                                         : "");
         ImGui::BeginDisabled(found.empty());
-        if (rsr::aligned_button("Load located dependency packages"))
+        if (rsr::aligned_button("Open the packages that were found"))
             load(a, std::vector<fs::path>(found.begin(), found.end()));
         ImGui::EndDisabled();
         ImGui::BeginChild("##missing-dependencies", {0, std::max(80.f, ImGui::GetContentRegionAvail().y * .6f)},
@@ -950,19 +964,20 @@ void locator_window(App &a)
             const auto &missing = panel.missing[std::size_t(a.locator_selected)];
             ImGui::TextWrapped("%s", missing.owner_name.c_str());
             if (missing.lookup.candidates.empty())
-                ImGui::TextDisabled("No matching package");
+                ImGui::TextWrapped("No package with this asset was found. If you have it, add its folder with \"Search "
+                                   "another folder\".");
             for (std::size_t c = 0; c < missing.lookup.candidates.size(); ++c)
             {
                 const auto &candidate = missing.lookup.candidates[c];
                 ImGui::PushID(int(c));
                 ImGui::TextWrapped("%s", path_text(candidate.source.package).c_str());
-                if (ImGui::SmallButton("Load this package"))
+                if (ImGui::SmallButton("Open this package"))
                     load(a, {candidate.source.package});
                 ImGui::PopID();
             }
         }
         else
-            ImGui::TextDisabled("Select a dependency");
+            ImGui::TextDisabled("Select a missing asset to see the packages that have it.");
         ImGui::EndChild();
         ImGui::EndDisabled();
     }
@@ -1338,7 +1353,7 @@ void menu(App &a)
                 unload(a, false);
             if (ImGui::MenuItem("Unload all packages", nullptr, false, !a.busy && !a.data->packages.empty()))
                 unload(a, true);
-            if (ImGui::MenuItem("Locate dependencies..."))
+            if (ImGui::MenuItem("Find missing packages..."))
                 a.locator_open = true;
             ImGui::Separator();
             if (ImGui::MenuItem("Exit"))
@@ -1355,7 +1370,7 @@ void menu(App &a)
             if (ImGui::MenuItem("Command palette", "F3", false, ui::palette_opener != nullptr))
                 ui::open_palette();
             ImGui::Separator();
-            if (ImGui::MenuItem("Preferences"))
+            if (ImGui::MenuItem("Settings"))
                 open_preferences(0);
             ImGui::EndMenu();
         }
@@ -1493,8 +1508,7 @@ void menu(App &a)
             draw->AddText({p.x + pill - ks.x - m.space_s, p.y + (h - ks.y) * .5f}, t.dim, "F3");
             ui::pop_font();
             if (hit && !ui::open_palette())
-                ui::notify(ui::NotifyKind::Info, "Palette not ready",
-                           "The command palette arrives with the next build.");
+                ui::notify(ui::NotifyKind::Info, "The search is still starting", "Try again in a moment.");
             if (hovered)
                 ImGui::SetTooltip("Search commands, modules, settings and assets");
             ImGui::SameLine(0, m.space_s);
@@ -1504,7 +1518,7 @@ void menu(App &a)
             if (shell_icon("bell", ui::Icon::Bell, "Notifications", ui::notice_ring().unread))
                 ImGui::OpenPopup("Notifications");
             ImGui::SameLine(0, m.space_xs);
-            if (shell_icon("gear", ui::Icon::Gear, "Preferences", 0))
+            if (shell_icon("gear", ui::Icon::Gear, "Settings", 0))
                 open_preferences(sh.pref_category);
         }
         if (log)
@@ -1717,7 +1731,7 @@ void status_line(App &a)
                     sh.chip_assets = assets;
                     std::snprintf(sh.chips[0], sizeof(sh.chips[0]), "%zu package%s", packages,
                                   packages == 1 ? "" : "s");
-                    std::snprintf(sh.chips[1], sizeof(sh.chips[1]), "%zu assets", assets);
+                    std::snprintf(sh.chips[1], sizeof(sh.chips[1]), "%zu asset%s", assets, assets == 1 ? "" : "s");
                 }
                 if (selected != sh.chip_selected)
                 {
@@ -1934,7 +1948,7 @@ void pref_category_body(App &a, int category)
         }
         if (ui::section_header("Custom palette", -1, a.preferences.theme == Theme::custom))
             custom_palette_contents(a);
-        if (ui::section_header("Alpha appearance", -1, true))
+        if (ui::section_header("More colors", -1, true))
             draw_appearance_settings();
         break;
     }
@@ -1993,8 +2007,8 @@ void pref_category_body(App &a, int category)
         {
             pref_section("Game");
             row("Game folder", host->dep("gamePaks"), true, sh.path_state[game_slot],
-                "Game install folder (or its paks or paks\\Win64 folder). ReIgnite loads paks\\Win64\\common.rpak from "
-                "here when nothing is loaded.");
+                "The folder Apex Season 3 is installed in. RUT finds it itself when it can. Packages, textures and "
+                "materials of the game are read from here.");
             pref_section("External programs");
             row("Python", host->python, false, sh.path_state[python_slot],
                 "Leave empty to let RUT choose. It uses the Python it ships with, or one installed on this PC.",
@@ -2003,7 +2017,7 @@ void pref_category_body(App &a, int category)
         else
         {
             pref_section("External programs");
-            ImGui::TextDisabled("Open Preferences from the gear to edit tool paths.");
+            ImGui::TextDisabled("Open Settings from the gear to change these paths.");
         }
         bool clicked = false;
         path_display_row("blender", "Blender",
@@ -2035,9 +2049,9 @@ void pref_category_body(App &a, int category)
                 sh.path_check = 0;
             }
         }
-        ImGui::TextDisabled("Zstd files open without extra decoder DLLs.");
+        ImGui::TextDisabled("Both are part of the game and are found by RUT. Set them only if a file does not open.");
         ImGui::Dummy({0, m.space_s});
-        if (ui::secondary_button("Locate missing packages", ui::Icon::Search))
+        if (ui::secondary_button("Find missing packages", ui::Icon::Search))
             a.locator_open = true;
         ImGui::SameLine(0, m.space_m);
         ImGui::AlignTextToFramePadding();
@@ -2048,7 +2062,7 @@ void pref_category_body(App &a, int category)
         export_scope_controls(a);
         setting_control(a, "export_raw");
         RSR_TUT_BOOL("settings.export.raw", &a.raw);
-        hint("Preserve encoded asset data instead of normal converted exports.");
+        hint("Files are written exactly as the package stores them, without converting them.");
         pref_section("Textures");
         ui::prop_label("Format");
         ImGui::SetNextItemWidth(-1);
@@ -2061,7 +2075,7 @@ void pref_category_body(App &a, int category)
         ImGui::SetNextItemWidth(-1);
         setting_control(a, "model_format", "##mdlfmt");
         RSR_TUT_INT("settings.export.model_format", &a.model_export_format);
-        ImGui::TextDisabled("Model export uses the selected preview LOD and skin.");
+        ImGui::TextDisabled("A model is exported with the LOD and skin you chose in its preview.");
         break;
     case 5: {
         PreviewFrameRate::DrawSettings();
@@ -2083,7 +2097,7 @@ void pref_category_body(App &a, int category)
         break;
     }
     case 6:
-        ImGui::TextDisabled("Blender executable, receiver connection and transfer options.");
+        ImGui::TextDisabled("Send models to Blender and choose what goes along.");
         {
             int layout = int(a.blender.layout());
             ui::prop_label("Layout");
@@ -2238,7 +2252,7 @@ void application_settings(App &a)
         {
             save_preferences_preserving_roam(a.settings_path, a.preferences);
             sh.save_at = 0;
-            a.message("Preferences saved");
+            a.message("Settings saved");
         }
         catch (const std::exception &e)
         {
@@ -2303,22 +2317,16 @@ void loading_window(App &a)
             ImGui::Spacing();
             const float percent = a.load_percent.load() / 100.f;
             char label[96];
-            snprintf(label, sizeof(label), "%.1f%%", percent);
+            snprintf(label, sizeof(label), "%.0f%%", percent);
             ImGui::ProgressBar(percent / 100.f, {-1, 32}, label);
-            ImGui::Text("Packages opened: %zu / %zu", a.load_done.load(), a.load_total.load());
+            ImGui::Text("%zu of %s open", a.load_done.load(), counted(a.load_total.load(), "package").c_str());
             ImGui::SameLine();
-            ImGui::TextDisabled("   %.1f seconds elapsed", ImGui::GetTime() - a.load_started);
-            const auto total = a.load_units_total.load(), done = a.load_units.load();
-            if (total)
-            {
-                if (stage == "Reading file" || stage == "Decompressing package")
-                    ImGui::TextDisabled("%.1f / %.1f MiB", double(done) / 1048576, double(total) / 1048576);
-                else
-                    ImGui::TextDisabled("Stage work: %llu / %llu", static_cast<unsigned long long>(done),
-                                        static_cast<unsigned long long>(total));
-            }
+            ImGui::TextDisabled("   %.0f seconds", ImGui::GetTime() - a.load_started);
             ImGui::Spacing();
-            ImGui::TextDisabled("Loading and indexing...");
+            // The packages that were open before stay as they are.
+            const bool stopping = a.work_stop.stop_requested();
+            if (ui::secondary_button(stopping ? "Stopping" : "Cancel", ui::Icon::Stop, {0, 0}, !stopping))
+                a.work_stop.request_stop();
         }
         ImGui::EndPopup();
     }
@@ -2329,13 +2337,13 @@ void loading_window(App &a)
 void project_preview(App &a, const std::vector<std::string> &files)
 {
     if (files.empty())
-        throw Error("Project preview selection is empty");
+        throw Error("Select a file in Project to preview it.");
     std::vector<fs::path> paths;
     for (const auto &file : files)
     {
         auto path = fs::absolute(path_utf8(file));
         if (!fs::is_regular_file(path))
-            throw Error("Project preview file is missing: " + file);
+            throw Error("This file is no longer there: " + file + ". Make it again, or remove it from the project.");
         paths.push_back(std::move(path));
     }
     const auto extension = lower(path_text(paths.front().extension()));
@@ -2345,13 +2353,13 @@ void project_preview(App &a, const std::vector<std::string> &files)
         {
             const auto e = lower(path_text(path.extension()));
             if (e != ".rpak" && e != ".vpk" && e != ".mbnk" && e != ".wav")
-                throw Error("Choose package/audio files together or a single loose preview asset");
+                throw Error("Packages and sounds can be previewed together, other files 1 at a time.");
         }
         load(a, std::move(paths));
         return;
     }
     if (paths.size() != 1)
-        throw Error("Choose one loose asset for project preview");
+        throw Error("Choose 1 file to preview.");
     const auto path = paths.front();
     universal_preview();
     if (extension == ".rpreview")
@@ -2364,7 +2372,7 @@ void project_preview(App &a, const std::vector<std::string> &files)
         return;
     }
     if (extension != ".rmdl" && extension != ".rrig" && extension != ".dds" && extension != ".vtf")
-        throw Error("This project asset has no standalone preview; use its owning model or package");
+        throw Error("This kind of file has no preview of its own. Preview the model or package it belongs to.");
     a.active = SIZE_MAX;
     a.selected.clear();
     work(a, "preview " + path_text(path.filename()), [path, extension](Result &result) {
@@ -2440,7 +2448,7 @@ void frame(App &a)
         if (a.active == index && a.view->model)
             open_blender_panel(a);
         else
-            a.message("Blender export failed: see Preview notes");
+            a.message("The model could not be sent to Blender. The notes under the preview say why.");
     }
     universal_set_research_busy(a.busy, a.loading_packages, a.load_done.load(), a.load_total.load());
     if (!a.busy)
@@ -2583,8 +2591,15 @@ void frame(App &a)
         shell_app = &a;
         const std::string first = a.error.substr(0, a.error.find('\n'));
         a.message("Error: " + a.error);
-        ui::notify(ui::NotifyKind::Err, "Operation failed", first.c_str(), "Details", open_activity_action);
+        // Work the user stopped is no failure.
+        if (first.ends_with("cancelled"))
+            ui::notify(ui::NotifyKind::Info, first.c_str());
+        else
+            ui::notify(ui::NotifyKind::Err,
+                       a.failed_work.empty() ? "That did not work" : ("Could not " + a.failed_work).c_str(),
+                       first.c_str(), "Details", open_activity_action);
         a.error.clear();
+        a.failed_work.clear();
     }
     notification_toasts();
     // First-visit module tutorial card; one compare per frame while none is open.

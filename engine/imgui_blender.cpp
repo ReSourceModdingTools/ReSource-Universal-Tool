@@ -44,7 +44,7 @@ fs::path folder_dialog()
 {
     IFileOpenDialog *dialog = nullptr;
     if (FAILED(rsr::dialogs::create_open(&dialog)))
-        throw Error("Cannot open Blender transfer folder picker");
+        throw Error("Windows could not open its folder window. Try again.");
     struct Release
     {
         IFileOpenDialog *value;
@@ -55,12 +55,12 @@ fs::path folder_dialog()
         return {};
     IShellItem *item = nullptr;
     if (FAILED(dialog->GetResult(&item)))
-        throw Error("Cannot read selected transfer directory");
+        throw Error("Windows did not give the chosen folder. Try again.");
     PWSTR path = nullptr;
     const auto result = item->GetDisplayName(SIGDN_FILESYSPATH, &path);
     item->Release();
     if (FAILED(result))
-        throw Error("Cannot read transfer folder path");
+        throw Error("The chosen folder is not on a disk. Choose another one.");
     fs::path selected(path);
     CoTaskMemFree(path);
     return selected;
@@ -73,7 +73,7 @@ void save_path(const fs::path &file, std::string_view value)
     // The name is unique to this process, so a leftover from a crashed process with a recycled id is overwritten.
     auto h = CreateFileW(pending.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h == INVALID_HANDLE_VALUE)
-        throw Error("Cannot save Blender preference");
+        throw Error("The Blender settings could not be saved. Check that the disk is not full.");
     DWORD written = 0;
     const bool okay = value.size() < 131072 &&
                       WriteFile(h, value.data(), static_cast<DWORD>(value.size()), &written, nullptr) &&
@@ -82,7 +82,7 @@ void save_path(const fs::path &file, std::string_view value)
     if (!okay || !MoveFileExW(pending.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
     {
         DeleteFileW(pending.c_str());
-        throw Error("Cannot publish Blender preference");
+        throw Error("The Blender settings could not be saved. Check that the disk is not full.");
     }
 }
 fs::path valid_executable(std::string value)
@@ -126,25 +126,25 @@ void wait_probe(const BlenderTransfer &probe, std::uint32_t pid, const std::atom
             auto text = result_file(status);
             if (std::regex_search(text, std::regex("\\\"ok\\\"\\s*:\\s*true")))
                 return;
-            throw Error("Blender addon probe failed: " + text);
+            throw Error("The Blender add-on did not pass the test: " + text);
         }
         if (cancel)
         {
             if (process)
                 TerminateProcess(process, 23);
-            throw Error("Blender addon probe cancelled");
+            throw Error("The add-on test was cancelled");
         }
         if (std::chrono::steady_clock::now() > deadline)
         {
             if (process)
                 TerminateProcess(process, 23);
-            throw Error("Blender addon probe timed out");
+            throw Error("Blender did not answer in time. Start it once by hand, then test again.");
         }
         if (process && WaitForSingleObject(process, 0) == WAIT_OBJECT_0)
         {
             if (fs::is_regular_file(status))
                 continue;
-            throw Error("Blender exited without an addon probe result");
+            throw Error("Blender closed before the test was done. Check that Program is a working blender.exe.");
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
@@ -371,7 +371,7 @@ struct ImGuiBlenderPanel::Impl
             throw Error("Blender settings storage is not configured");
         executable = path_text(exe, false);
         save_path(settings / "blender-executable.txt", executable);
-        status = "Blender executable preference saved";
+        status = "Blender program saved";
         error.clear();
     }
     void persist_output()
@@ -379,7 +379,7 @@ struct ImGuiBlenderPanel::Impl
         if (settings.empty())
             throw Error("Blender settings storage is not configured");
         save_path(settings / "blender-transfer.txt", output);
-        status = "Blender transfer folder saved";
+        status = "Transfer folder saved";
         error.clear();
     }
     void save_preferences()
@@ -532,7 +532,7 @@ struct ImGuiBlenderPanel::Impl
         const auto workdir = fresh(probeOnly ? "Blender-Probe-" : "Blender-Transfer-");
         const auto executablePath = send || probeOnly ? valid_executable(executable) : fs::path{};
         const auto pipe = bridge();
-        run(probeOnly ? "check the Blender addon" : send ? "send to Blender" : "export for Blender",
+        run(probeOnly ? "test the Blender add-on" : send ? "send to Blender" : "export for Blender",
             [list = std::move(list), options, workdir, executablePath, pipe, send, probeOnly, what](Job &work) {
             if (send || probeOnly)
             {
@@ -540,7 +540,7 @@ struct ImGuiBlenderPanel::Impl
                 auto pid = launch_blender_transfer(executablePath, probe, true);
                 wait_probe(probe, pid, work.cancel);
                 if (probeOnly)
-                    return std::string("Blender addon probe passed for ") +
+                    return std::string("The Blender add-on works for ") +
                            (options.format == BlenderFormat::cast ? "CAST" : "SMD");
             }
             std::vector<BlenderTransferAsset> assets;
@@ -875,7 +875,7 @@ struct ImGuiBlenderPanel::Impl
             merging
                 ? "Merged weapons follow the arms rig and are not rotated. Only models that stay unmerged rotate once "
                   "after import."
-                : "Applies the authored hierarchy rotation once after import.");
+                : "Turns the model upright once after import.");
         if (ImGui::Checkbox("Bake delta reference", &bake))
             save_preferences();
         help("Lets additive animations export without a base pose.");
@@ -891,7 +891,7 @@ struct ImGuiBlenderPanel::Impl
         ImGui::SetNextItemWidth(std::max(1.f, ImGui::GetContentRegionAvail().x - browse - m.space_s));
         const bool enter = ui::path_input("##path", hint, &value, ImGuiInputTextFlags_EnterReturnsTrue);
         const bool edited = ImGui::IsItemDeactivatedAfterEdit();
-        help(folder ? "New transfer subfolders are written here; source assets are never changed."
+        help(folder ? "The files for Blender are written here, each time in a new folder."
                     : "The Blender installation that has the importer add-on.");
         if (enter || edited)
             guard([&] { folder ? persist_output() : persist(); });
@@ -938,17 +938,17 @@ struct ImGuiBlenderPanel::Impl
                 ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x)
                 ImGui::SameLine(0, gap);
         };
-        if (ui::secondary_button("Probe add-on"))
+        if (ui::secondary_button("Test add-on"))
             guard([&] { transfer(false, true); });
-        help("Starts your Blender in the background and checks the importer add-on.");
+        help("Starts Blender in the background to see if its importer add-on works.");
         next("Refresh");
         if (ui::secondary_button("Refresh"))
             guard([&] { refresh_connection(); });
-        help("Looks for an open Blender project with the receiver.");
+        help("Looks for a Blender window that was opened with \"Launch Blender\".");
         next(launchLabel);
         if (ui::secondary_button(launchLabel))
             guard([&] { launch(); });
-        help("Opens Blender with the receiver connected.");
+        help("Opens Blender, ready to receive models.");
     }
     void list_section(bool rule)
     {
@@ -1057,7 +1057,7 @@ struct ImGuiBlenderPanel::Impl
             names_measured = {context.animations, ImGui::GetFontSize(), box + s.ItemInnerSpacing.x, name};
         }
         w[2] = names_measured.width + s.ScrollbarSize;
-        w[3] = std::max(text_semibold("Probe add-on") + text_semibold("Refresh") + text_semibold("Launch") +
+        w[3] = std::max(text_semibold("Test add-on") + text_semibold("Refresh") + text_semibold("Launch") +
                             6 * m.space_l + 2 * m.space_s,
                         box + s.ItemInnerSpacing.x +
                             std::max(ImGui::CalcTextSize("Rotate +90 degrees X and apply").x,
@@ -1113,7 +1113,7 @@ struct ImGuiBlenderPanel::Impl
             ImGui::SameLine();
             if (ui::link_button("Cancel") && job)
                 job->cancel = true;
-            help("Cancels only the owned background probe or pending import. Open Blender projects are never closed.");
+            help("Stops this transfer. Your open Blender projects stay open.");
         }
         else if (!error.empty())
             message(error, t.err);

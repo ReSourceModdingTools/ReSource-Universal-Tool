@@ -387,14 +387,14 @@ RSR_TUTORIAL("home.menus", "home", "The menu bar", "What the File, Edit, View, W
         .missing(kInMenuBar);
 
     t.step("More in File",
-           "The 2 unload entries close packages without deleting anything on disk. \"Locate dependencies...\" helps "
+           "The 2 unload entries close packages without deleting anything on disk. \"Find missing packages...\" helps "
            "you find packages that an open package needs. \"Exit\" closes RUT.")
         .target("shell.menu.file")
         .missing(kInMenuBar);
 
     t.step("The Edit menu",
            "\"Find text\" searches the open text. \"Search all VScripts...\" searches the game scripts. \"Command "
-           "palette\" opens the command search. \"Preferences\" opens Settings.")
+           "palette\" opens the command search. \"Settings\" opens the settings.")
         .target("shell.menu.edit")
         .action("Click \"Edit\" to look at the entries.")
         .missing(kInMenuBar)

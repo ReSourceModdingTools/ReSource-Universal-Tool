@@ -125,6 +125,13 @@ std::wstring wide(std::string_view s);
 std::string utf8(std::wstring_view s);
 ImVec4 color(std::uint32_t c, float a = 1);
 void hint(const char *s);
+// "1 package", "3 packages": the name in the singular, its plural when it is not only an s.
+inline std::string counted(std::size_t n, std::string_view one, std::string_view many = {})
+{
+    std::string text = std::to_string(n) + " ";
+    text += n == 1 || many.empty() ? one : many;
+    return n == 1 || !many.empty() ? text : text + "s";
+}
 struct Ref
 {
     std::size_t package = 0, asset = 0;
@@ -199,6 +206,7 @@ struct Result
     std::optional<LocatorPanelData> panel;
     LocatorLookup matches;
     std::string message, error;
+    std::string what;          // the work itself, in words that follow "Could not"
     std::string index_warning; // the asset index works in memory but could not be saved
     std::string graphModule, graphAction;
     std::vector<std::string> graphInputs, graphOutputs;
@@ -386,6 +394,7 @@ struct App
     unsigned frames = 0, stable_frames = 0;
     std::string notification;
     double notification_until = 0;
+    std::string failed_work; // what the error in `error` stopped; empty = no job
     void notify(std::string text)
     {
         notification = std::move(text);
@@ -425,8 +434,9 @@ template <class F> void work(App &a, std::string what, F f)
         }
         catch (...)
         {
-            r->error = "Background job failed with an unknown error";
+            r->error = "RUT met an error it cannot name. Try again, and look in the Job log if it comes back.";
         }
+        r->what = what;
         if (!r->error.empty())
             log.fail(r->error);
         rsr::load_trace("worker: f returned");

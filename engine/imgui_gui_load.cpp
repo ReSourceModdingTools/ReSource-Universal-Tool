@@ -11,7 +11,7 @@ std::wstring wide(std::string_view s)
         return {};
     auto n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.data(), int(s.size()), nullptr, 0);
     if (!n)
-        throw Error("Text is not valid UTF-8");
+        throw Error("This text has characters RUT cannot read (it is not UTF-8).");
     std::wstring out(n, 0);
     MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.data(), int(s.size()), out.data(), n);
     return out;
@@ -22,7 +22,7 @@ std::string utf8(std::wstring_view s)
         return {};
     auto n = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, s.data(), int(s.size()), nullptr, 0, nullptr, nullptr);
     if (!n)
-        throw Error("Invalid Unicode text");
+        throw Error("This text has characters RUT cannot read.");
     std::string out(n, 0);
     WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, s.data(), int(s.size()), out.data(), n, nullptr, nullptr);
     return out;
@@ -207,7 +207,7 @@ std::vector<fs::path> pick_files(HWND owner)
     std::vector<fs::path> out;
     ComPtr<IFileOpenDialog> dialog;
     if (FAILED(rsr::dialogs::create_open(&dialog)))
-        throw Error("Cannot open file picker");
+        throw Error("Windows could not open its file window. Try again.");
     DWORD options = 0;
     dialog->GetOptions(&options);
     dialog->SetOptions(options | FOS_ALLOWMULTISELECT | FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR);
@@ -219,14 +219,14 @@ std::vector<fs::path> pick_files(HWND owner)
     ComPtr<IShellItemArray> items;
     DWORD count = 0;
     if (FAILED(dialog->GetResults(&items)) || FAILED(items->GetCount(&count)))
-        throw Error("Cannot read selected files");
+        throw Error("Windows did not give the chosen files. Try again.");
     out.reserve(count);
     for (DWORD i = 0; i < count; ++i)
     {
         ComPtr<IShellItem> item;
         PWSTR raw = nullptr;
         if (FAILED(items->GetItemAt(i, &item)) || FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &raw)))
-            throw Error("Cannot resolve a selected file");
+            throw Error("A chosen file is not on a disk. Copy it to a folder first.");
         out.emplace_back(raw);
         CoTaskMemFree(raw);
     }
@@ -256,7 +256,7 @@ fs::path pick_folder(HWND owner, const wchar_t *title, const fs::path &remember)
     }
     IFileOpenDialog *dialog = nullptr;
     if (FAILED(rsr::dialogs::create_open(&dialog)))
-        throw Error("Cannot open folder picker");
+        throw Error("Windows could not open its folder window. Try again.");
     struct Release
     {
         IFileOpenDialog *value;
@@ -279,12 +279,12 @@ fs::path pick_folder(HWND owner, const wchar_t *title, const fs::path &remember)
         return {};
     IShellItem *item = nullptr;
     if (FAILED(dialog->GetResult(&item)))
-        throw Error("Cannot read selected folder");
+        throw Error("Windows did not give the chosen folder. Try again.");
     PWSTR raw = nullptr;
     const auto hr = item->GetDisplayName(SIGDN_FILESYSPATH, &raw);
     item->Release();
     if (FAILED(hr))
-        throw Error("Cannot resolve selected folder");
+        throw Error("The chosen folder is not on a disk. Choose another one.");
     fs::path selected(raw);
     CoTaskMemFree(raw);
     if (!remember.empty())
@@ -341,7 +341,7 @@ bool research_confirm_close(HWND owner)
     auto *a = reinterpret_cast<App *>(GetWindowLongPtrW(owner, GWLP_USERDATA));
     if (!a || !unsaved(*a))
         return true;
-    const int answer = rsr::dialogs::message(owner, L"The changed packages are not saved. Save patched copies first?",
+    const int answer = rsr::dialogs::message(owner, L"The changes in your packages are not saved. Save patched copies first?",
                                              L"ReSearch", MB_YESNOCANCEL | MB_ICONQUESTION);
     if (answer != IDYES)
         return answer == IDNO;
@@ -378,17 +378,17 @@ void load(App &a, std::vector<fs::path> paths, bool editor, bool append)
     a.load_total = paths.size();
     rsr::load_trace("research: load start " + std::to_string(paths.size()) + " paths");
     a.load_file = paths.empty() ? std::string{} : path_text(paths.front().filename());
-    a.message("Loading " + std::to_string(paths.size()) + " source(s)...");
+    a.message("Opening " + counted(paths.size(), "package"));
     std::set<std::string> staged; // packages with open edit documents are never dropped by a map replace
     for (const auto &[path, doc] : a.documents)
         staged.insert(package_key(path));
-    const auto title = "open " + std::to_string(paths.size()) + " package(s)";
+    const auto title = "open " + counted(paths.size(), "package");
     work(a, title, [&a, current, locator, editor, append, staged = std::move(staged), paths = std::move(paths)](Result &r) {
         r.kind = Result::load;
         const auto stop = a.work_stop.get_token();
         const auto cancelled = [&stop] {
             if (stop.stop_requested())
-                throw Error("Package loading cancelled");
+                throw Error("Opening packages was cancelled");
         };
         r.data = std::make_shared<Snapshot>();
         if (!editor || append)
@@ -468,11 +468,11 @@ void load(App &a, std::vector<fs::path> paths, bool editor, bool append)
                             local = .25f + .20f * fraction;
                             break;
                         case LoadStage::assets:
-                            name = "Reading asset directory";
+                            name = "Reading the list of assets";
                             local = .45f + .25f * fraction;
                             break;
                         case LoadStage::references:
-                            name = "Resolving asset references";
+                            name = "Linking the assets";
                             local = .70f + .30f * fraction;
                             break;
                         }
@@ -524,13 +524,16 @@ void load(App &a, std::vector<fs::path> paths, bool editor, bool append)
                 r.data->packages.push_back(std::move(*package));
         if (!failed.empty() && r.data->packages.size() > first_new)
             for (auto &failure : failed)
+            {
                 r.data->packages[first_new].warnings.push_back("Package not loaded: " + failure);
+                r.message += (r.message.empty() ? "" : "\n") + failure;
+            }
         if (locator)
         {
             // Recovery looks packages up in the index, so a first start waits here until the game files are read.
             {
                 std::lock_guard lock(a.mutex);
-                a.load_stage = "Reading the index of the game files";
+                a.load_stage = "Reading the list of the game files";
             }
             (void)wait_installed_asset_index();
             // Saved again below with every open package, so only that result is reported.
@@ -562,7 +565,7 @@ void load(App &a, std::vector<fs::path> paths, bool editor, bool append)
         }
         {
             std::lock_guard lock(a.mutex);
-            a.load_stage = "Indexing assets and dependencies";
+            a.load_stage = "Linking all packages";
         }
         a.load_units = 0;
         a.load_units_total = 0;
@@ -576,13 +579,13 @@ void load(App &a, std::vector<fs::path> paths, bool editor, bool append)
             a.load_percent = 9750;
             {
                 std::lock_guard lock(a.mutex);
-                a.load_stage = "Saving package index";
+                a.load_stage = "Saving the list of assets";
             }
             r.index_warning = locator->persist();
             a.load_percent = 9900;
             {
                 std::lock_guard lock(a.mutex);
-                a.load_stage = "Checking dependencies";
+                a.load_stage = "Looking for missing assets";
             }
             r.panel.emplace(*locator, r.data->packages);
         }
@@ -622,7 +625,7 @@ std::shared_ptr<Preview> decode(const Snapshot &data, Ref ref, std::shared_ptr<P
             }
             catch (const std::exception &e)
             {
-                out->error = std::string("Editing unavailable: ") + e.what();
+                out->error = std::string("This asset cannot be edited: ") + e.what();
                 doc.reset();
             }
         }
@@ -646,7 +649,7 @@ std::shared_ptr<Preview> decode(const Snapshot &data, Ref ref, std::shared_ptr<P
                     }
                     catch (...)
                     {
-                        out->error = "Non-UTF8 script is read-only; export preserves original bytes.";
+                        out->error = "This script has characters the editor cannot keep, so it can only be read. An export keeps it unchanged.";
                     }
                     return out;
                 }
@@ -749,7 +752,7 @@ std::shared_ptr<Preview> decode(const Snapshot &data, Ref ref, std::shared_ptr<P
                         "\nDuration: " + std::to_string(info->duration) + " s";
         else
             out->text = "Animation: " + asset.name;
-        out->text += "\n\nLoad the owning rig/model and select this clip for contextual playback.";
+        out->text += "\n\nTo play it, open the package with its model or rig, then select this animation there.";
         return out;
     }
     if (p.format == "rpak" && asset.type == "wrap")
@@ -760,7 +763,7 @@ std::shared_ptr<Preview> decode(const Snapshot &data, Ref ref, std::shared_ptr<P
         if (std::find(bytes.begin(), bytes.end(), 0) == bytes.end())
             out->text.assign(reinterpret_cast<const char *>(bytes.data()), bytes.size());
         else
-            out->error = "Wrapped binary asset; use native export to preserve all bytes.";
+            out->error = "This file has no preview. Export it to get it unchanged.";
         return out;
     }
     if (p.format == "rpak" && asset.type == "dtbl")
@@ -878,8 +881,8 @@ std::shared_ptr<Preview> decode(const Snapshot &data, Ref ref, std::shared_ptr<P
             out->error = error.what();
             out->text =
                 "Audio: " + asset.name + "\n\n" + out->error +
-                "\n\nThe game decoder is detected automatically near the bank. Keep its matching MSTR files "
-                    "beside it, or configure the decoder in Settings > Audio.";
+                "\n\nKeep the MSTR files of this bank in the same folder. If it still does not play, choose the Miles "
+                "decoder in Settings, Paths.";
         }
         return out;
     }
@@ -915,7 +918,7 @@ std::shared_ptr<Preview> decode(const Snapshot &data, Ref ref, std::shared_ptr<P
             }
         }
     }
-    out->error = asset.blocker.empty() ? "A decoded preview is not available for this asset profile." : asset.blocker;
+    out->error = asset.blocker.empty() ? "This asset has no preview. It can still be exported." : asset.blocker;
     return out;
 }
 void prepare_initial_draw(const Snapshot &data, Preview &view)

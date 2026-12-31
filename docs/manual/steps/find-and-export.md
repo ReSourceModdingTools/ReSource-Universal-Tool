@@ -139,13 +139,13 @@ Bones, sequences, the timeline and playback speed.
 
 ## Tables, text and small edits
 
-Read a data table, change a value as a draft, and read text from a VPK.
+Read a data table, change a value, and read text from a VPK.
 
 1. **Select the table.** Click its row. A data table is a list of values the game reads, like a small spreadsheet.
-2. **Change a value.** Change a number in the table. You can change values here. The change is only a draft, and the package on your disk stays as it is until you save.
-3. **Pending changes.** Click the button to see the choices. This button counts your drafts. Click it to open a small window with the ways to save them.
+2. **Change a value.** Change a number in the table. You can change values here. The package on your disk stays as it is until you save.
+3. **Unsaved changes.** Click the button to see the choices. This button counts your changes. Click it to open a small window with the ways to save them.
 4. **How to save.** "Save patched RPak" can write a new copy, which is the safe choice. "Overwrite original" changes the package you opened. Never overwrite the files of a game without a backup.
-5. **Undo a draft.** Click "Reset draft". "Reset draft" restores the value from the package. The info panel lists every draft under "Patch drafts".
+5. **Undo a change.** Click "Reset". "Reset" restores the value from the package. The info panel lists every change under "Changed values".
 6. **Read a text file.** Packages also hold text, such as scripts and settings.
 7. **Search in the text.** Open the Edit menu at the top and choose "Find text". A search box opens for the text you are reading. Upper and lower case do not matter.
 
@@ -167,7 +167,7 @@ Play a particle effect, and learn how to open a RUI, the game's menu format.
 2. **Watch it.** The effect plays in the middle. Drag to turn the view.
 3. **Pause it.** Click the pause button. The bar under the effect has controls to play, pause, restart and repeat it.
 4. **Play it again.** Click the play button. Click play to continue. The restart button beside it starts the effect from the beginning.
-5. **Effect facts.** The info panel shows facts under "Particle effect". An effect can start other effects, which are listed under "Child hierarchy".
+5. **Effect facts.** The info panel shows facts under "Particle effect". An effect can start other effects, which are listed under "Child effects".
 6. **Edit in ReIgnite.** "Edit in ReIgnite" opens the effect in the module that can change it.
 7. **What a RUI is.** A RUI is a menu, a sign or part of the game's on-screen display. In a package, it is an asset of the type ui. It is stored as compiled code and data, not as a picture.
 8. **Decompile & Preview RUI.** Select a ui asset from a game package, and the info panel shows "Decompile & Preview RUI". It turns the compiled RUI back into parts you can read and opens the preview.
@@ -192,7 +192,7 @@ Choose formats, export an asset with everything it needs, export many at once, a
 2. **Export scope.** Open the list and pick "Selected assets only". The scope sets how much is saved. Automatic takes the asset and what it needs. For a rig, it takes only the animations. "Selected assets only" adds nothing else. "All referenced assets" takes everything that is linked.
 3. **Output format.** Open the list and pick a format. "Native files" keeps the game's own formats. SMD, CAST and RMAX are for 3D programs. "QC + SMD" also writes a QC, the script used to compile the model again. "Collision OBJ" and "Collision STL" save only the collision shape.
 4. **Raw data.** "Export raw diagnostic data" saves the bytes exactly as they are in the package. Leave it off unless you want to study the format.
-5. **Other formats.** The image and sound formats are in Preferences, under Export.
+5. **Other formats.** The image and sound formats are in Settings, under Export.
 6. **Export the asset.** Click Export, then confirm the folder. Pick that folder.
 7. **Select many assets.** Hold Ctrl and click a few more rows. You can export several assets at once. Click a row, then hold Ctrl and click some more.
 8. **Export them together.** Click Export, then confirm the folder. The number on the button is how many assets you selected. They are all exported to the same folder.

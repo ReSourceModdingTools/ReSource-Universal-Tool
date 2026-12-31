@@ -151,7 +151,7 @@ void animation_audio_controls(App &a)
 {
     if (ImGui::Checkbox("Animation audio", &a.animation_sounds) && !a.animation_sounds)
         a.animation_audio.clear();
-    hint("Play animation sound events through the selected bank and configured codec.");
+    hint("Plays the sounds of the animation from the chosen sound bank.");
     ImGui::TextDisabled("Audio volume");
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::SliderFloat("##audio-volume", &a.animation_volume, 0, 1);
@@ -160,7 +160,7 @@ void animation_audio_controls(App &a)
         ImGui::TextWrapped("%s", a.animation_audio.status().c_str());
         ImGui::Text("Sound events: %zu", a.audio_cues.size());
         if (a.animation_bank.empty())
-            ImGui::TextWrapped("No matching sound bank selected.");
+            ImGui::TextWrapped("No sound bank chosen. Choose the bank with this animation's sounds.");
         else
             ImGui::TextWrapped("Bank: %s", path_text(a.animation_bank).c_str());
         if (ImGui::SmallButton("Select audio bank..."))
@@ -336,7 +336,7 @@ void pose_parameter_controls(App &a)
     a.rig_pose_values.resize(rig.size());
     ImGui::BeginDisabled(!blendable);
     bool on = a.pose_grid && blendable;
-    if (ImGui::Checkbox("Pose-parameter blending", &on))
+    if (ImGui::Checkbox("Blend with pose parameters", &on))
     {
         a.pose_grid = on;
         if (on)
@@ -345,9 +345,9 @@ void pose_parameter_controls(App &a)
     }
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip("%s", blendable ? "Blend the sequence's variant grid with its pose parameters. Accent "
-                                            "markers show where a parameter changes the pose."
-                                          : "This sequence has no variant grid; pose parameters do not drive it.");
+        ImGui::SetTooltip("%s", blendable ? "Moves between the poses of this sequence, such as aim up and down. The "
+                                            "colored markers show where a parameter changes the pose."
+                                          : "This sequence has only 1 pose, so pose parameters do not change it.");
     if (!on)
         return;
     std::array<bool, 2> drives{};
@@ -381,7 +381,7 @@ void pose_parameter_controls(App &a)
         others += !((drives[0] && grid.axes[0].parameter == int(i)) || (drives[1] && grid.axes[1].parameter == int(i)));
     if (others && ImGui::TreeNode("Other rig parameters"))
     {
-        dim_text("These do not drive the selected sequence; other sequences of the rig start from these values.");
+        dim_text("This sequence does not use these. Other sequences of the rig start from these values.");
         for (std::size_t i = 0; i < rig.size(); ++i)
         {
             if ((drives[0] && grid.axes[0].parameter == int(i)) || (drives[1] && grid.axes[1].parameter == int(i)))
@@ -439,7 +439,7 @@ void additive_controls(App &a)
             if (ImGui::Selectable(leaf_name(item.name).c_str()))
             {
                 auto load = item.variants;
-                work(a, "animation " + item.name, [load](Result &r) {
+                work(a, "play " + item.name, [load](Result &r) {
                     r.kind = Result::base_animation;
                     r.variants = load(true);
                     for (const auto &clip : r.variants)
@@ -449,7 +449,7 @@ void additive_controls(App &a)
                             break;
                         }
                     if (!r.clip)
-                        throw Error("Choose a non-additive sequence as the base pose");
+                        throw Error("An additive sequence cannot be the base pose. Choose another one.");
                 });
             }
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
@@ -518,7 +518,7 @@ void animation_controls(App &a, bool options_only)
                     refs.push_back(ref);
             }
             if (refs.empty())
-                ImGui::TextDisabled("No matching declared animations are loaded.");
+                ImGui::TextDisabled("No open package has animations for this model.");
             ImGuiListClipper clip;
             clip.Begin(int(refs.size()));
             while (clip.Step())
@@ -531,7 +531,7 @@ void animation_controls(App &a, bool options_only)
                     {
                         auto data = a.data;
                         auto view = a.view;
-                        work(a, "animation " + asset.name, [data, view, ref](Result &r) {
+                        work(a, "play " + asset.name, [data, view, ref](Result &r) {
                             r.kind = Result::animation;
                             r.sequence = ref;
                             r.variants = load_variants(*data, ref, *view);
@@ -542,7 +542,7 @@ void animation_controls(App &a, bool options_only)
                 }
             ImGui::EndCombo();
         }
-        hint("Animation GUIDs come from the model and loaded rig libraries; incompatible clips are rejected.");
+        hint("Shows the animations of this model and its rig that are in the open packages.");
         if (!a.view->loose_animations.empty())
         {
             ImGui::SetNextItemWidth(-1);
@@ -557,7 +557,7 @@ void animation_controls(App &a, bool options_only)
                     {
                         auto view = a.view;
                         auto path = entry.path;
-                        work(a, "animation " + entry.info.name, [view, path](Result &r) {
+                        work(a, "play " + entry.info.name, [view, path](Result &r) {
                             r.kind = Result::animation;
                             r.variants = load_loose_variants(*view, path);
                             r.clip = r.variants.front();
@@ -590,7 +590,7 @@ void animation_controls(App &a, bool options_only)
                         auto source = a.view->studio_source;
                         auto model = a.view->model;
                         auto index = entry.index;
-                        work(a, "animation " + entry.info.name, [source, model, index](Result &r) {
+                        work(a, "play " + entry.info.name, [source, model, index](Result &r) {
                             r.kind = Result::animation;
                             r.variants = load_studio_variants(*source, *model, index);
                             r.clip = r.variants.front();
@@ -991,7 +991,7 @@ void sequence_simulation_section(App &a)
         return;
     if (ImGui::Checkbox("Simulate autolayers and IK", &a.animation_simulate))
         a.animation_uploaded = -1;
-    hint("Off previews the stored clip alone, as RSX-Alpha does.");
+    hint("Turn off to see only the animation itself.");
     if (!a.simulation_error.empty())
         dim_text(a.simulation_error.c_str());
     const ImGuiTableFlags flags =
@@ -1214,7 +1214,7 @@ void ui_gallery(App &a)
         auto found = a.data->guids.find(image.texture_guid);
         if (found == a.data->guids.end())
         {
-            ImGui::TextWrapped("Load this texture's package to preview it");
+            ImGui::TextWrapped("Open the package with this texture to see it");
             return;
         }
         try
@@ -1223,7 +1223,7 @@ void ui_gallery(App &a)
             const auto &p = a.data->packages[ref.package];
             auto files = export_rpak(p, p.assets[ref.asset], false);
             if (files.files.empty())
-                throw Error("UI atlas export returned no DDS");
+                throw Error("The images of this UI atlas could not be read.");
             auto &bytes = files.files.front().bytes;
             View h{bytes};
             h.require(0, 148);
@@ -1258,7 +1258,7 @@ void ui_gallery(App &a)
                 bytes[128 + b] = std::uint8_t(display >> (b * 8));
             auto texture = upload_dds(a.device.Get(), bytes);
             if (texture.slices != 1)
-                throw Error("This UI atlas requires an explicit array-layer profile");
+                throw Error("This UI atlas has several layers, which the preview cannot show. It can still be exported.");
             a.ui_textures.clear();
             a.ui_textures.emplace(image.texture_guid, std::move(texture));
         }
@@ -1319,15 +1319,15 @@ void collision_toggle(App &a, bool enabled)
         return;
     }
     if (a.active >= a.data->rows.size())
-        throw Error("Collision preview currently requires a native packaged model");
+        throw Error("Collision can only be shown for a model in an RPAK.");
     auto data = a.data;
     auto ref = data->rows[a.active];
-    work(a, "collision of " + data->packages[ref.package].assets[ref.asset].name, [data, ref](Result &result) {
+    work(a, "read the collision of " + data->packages[ref.package].assets[ref.asset].name, [data, ref](Result &result) {
         result.kind = Result::collision;
         auto mesh = model_collision(data->packages[ref.package], data->packages[ref.package].assets[ref.asset]);
         result.view = std::make_shared<Preview>();
         result.view->collision = std::make_shared<ModelPreview>(collision_preview(mesh, "Collision"));
-        result.message = "Collision: " + std::to_string(mesh.triangles.size()) + " triangles, " + mesh.profile;
+        result.message = "Collision: " + counted(mesh.triangles.size(), "triangle");
         for (const auto &warning : mesh.warnings)
             result.message += "\n" + warning;
     });
@@ -1616,7 +1616,7 @@ void preview_panel(App &a)
             {
                 a.error = error.what();
             }
-        hint("Decode the model's declared physics payload, independently of render geometry.");
+        hint("Shows the shape the game uses for bullets and movement.");
         ImGui::EndDisabled();
     }
     if (!a.view->error.empty() && ImGui::CollapsingHeader("Preview notes"))
@@ -2144,7 +2144,7 @@ void asset_list_contents(App &a)
     if (a.data->packages.empty())
     {
         ImGui::Spacing();
-        ImGui::TextWrapped("Your packages will appear here.");
+        ImGui::TextWrapped("Open a package or drop one here to see its assets.");
         return;
     }
     ImGui::BeginDisabled(a.busy);

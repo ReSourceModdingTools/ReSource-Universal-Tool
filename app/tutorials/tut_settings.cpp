@@ -99,7 +99,7 @@ RSR_TUTORIAL("settings.start", "settings", "Start here: set up RUT", "Find any o
 
     t.step("Saving",
            "Changes are saved automatically a moment after you make them. \"Save now\" saves at once and confirms with "
-           "\"Preferences saved\".")
+           "\"Settings saved\".")
         .target("settings.save_now")
         .missing("\"Save now\" is in Settings, near the list of pages.");
 
@@ -245,19 +245,19 @@ RSR_TUTORIAL("settings.theme", "settings", "Theme and colours", "Themes, your ow
         .target("settings.theme.reset_palette")
         .missing(kOnTheme);
 
-    t.step("Alpha appearance",
+    t.step("More colors",
            "This section has more colour options. \"Theme\" is a list of ready-made looks. A colorway is a named set "
            "of colours. \"Customize colorway\" lets you change the accent, backgrounds and text, and \"Save colorway\" "
            "keeps the result. Changes in this section stay after the tutorial, so only look for now.")
         .open("settings.page", "Theme")
-        .target("kit.section.Alpha appearance")
+        .target("kit.section.More colors")
         .missing(kOnTheme);
 
     t.step("Colours in lists",
            "\"Table column colors\" gives each column of a list its own tint. \"Asset type colors\" sets a colour for "
            "each kind of asset. Both have a reset button. \"Restore default theme\" brings back the original look.")
         .open("settings.page", "Theme")
-        .target("kit.section.Alpha appearance")
+        .target("kit.section.More colors")
         .focus("settings.body")
         .missing(kOnTheme);
 }
@@ -378,10 +378,10 @@ RSR_TUTORIAL("settings.paths", "settings", "Game and tool paths", "What each pat
         .missing(kOnPaths);
 
     t.step("Missing packages",
-           "An open package can depend on other packages. When you have packages open in ReSearch, \"Locate missing "
+           "An open package can depend on other packages. When you have packages open in ReSearch, \"Find missing "
            "packages\" helps you find the ones it needs.")
         .open("settings.page", "Paths")
-        .target("kit.button.Locate missing packages")
+        .target("kit.button.Find missing packages")
         .missing(kOnPaths);
 }
 

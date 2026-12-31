@@ -86,7 +86,7 @@ struct ImGuiScriptSearchPanel::Impl
                     if (single)
                     {
                         if (fresh->base >= input.size())
-                            throw Error("Selected script package is no longer loaded");
+                            throw Error("The chosen package is no longer open. Choose another one.");
                         input = input.subspan(fresh->base, 1);
                     }
                     auto found = search_scripts(input, options, &fresh->cancel);
@@ -158,13 +158,13 @@ std::optional<ScriptSearchNavigation> ImGuiScriptSearchPanel::draw(std::shared_p
     }
     if (!state.opened)
         cancel();
-    ImGui::TextDisabled("Search decoded scripts");
+    ImGui::TextDisabled("Searches the text of all scripts in the open packages");
     ImGui::BeginDisabled(state.busy || packages.empty());
     std::string label =
-        state.package < packages.size() ? path_text(packages[state.package].path.filename()) : "All loaded packages";
+        state.package < packages.size() ? path_text(packages[state.package].path.filename()) : "All open packages";
     if (ImGui::BeginCombo("Packages", label.c_str()))
     {
-        if (ImGui::Selectable("All loaded packages", state.package == SIZE_MAX))
+        if (ImGui::Selectable("All open packages", state.package == SIZE_MAX))
             state.package = SIZE_MAX;
         for (std::size_t i = 0; i < packages.size(); ++i)
         {
@@ -188,11 +188,11 @@ std::optional<ScriptSearchNavigation> ImGuiScriptSearchPanel::draw(std::shared_p
                                                 ImGuiInputTextFlags_EnterReturnsTrue);
     ImGui::Checkbox("Case sensitive", &state.sensitive);
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Uses the authored Alpha ASCII case-folding search when disabled.");
+        ImGui::SetTooltip("Capital and small letters must match");
     if (ImGui::CollapsingHeader("Search limits"))
     {
         ImGui::SetNextItemWidth(120);
-        ImGui::InputInt("CPU workers (0 = automatic)", &state.workers);
+        ImGui::InputInt("Processor cores to use (0 = automatic)", &state.workers);
         state.workers = std::max(state.workers, 0);
         ImGui::SetNextItemWidth(120);
         ImGui::InputInt("Maximum matches", &state.maximum);
@@ -215,25 +215,27 @@ std::optional<ScriptSearchNavigation> ImGuiScriptSearchPanel::draw(std::shared_p
         if (rsr::aligned_button("Cancel search"))
             cancel();
         ImGui::SameLine();
-        ImGui::TextDisabled("Decoding and searching scripts...");
+        ImGui::TextDisabled("Searching...");
     }
     if (!state.error.empty())
-        ImGui::TextWrapped("Search error: %s", state.error.c_str());
+        ImGui::TextWrapped("The search stopped: %s", state.error.c_str());
     if (state.result)
     {
         auto &result = *state.result;
         const bool stale = state.result_owner != owner;
         ImGui::Separator();
-        ImGui::Text("%zu matches in %zu searched scripts; %zu unavailable", result.matches.size(),
-                    result.scripts_searched, result.scripts_unavailable);
+        ImGui::Text("%zu matches in %zu scripts", result.matches.size(), result.scripts_searched);
+        if (result.scripts_unavailable)
+            ImGui::TextDisabled("%zu more scripts could not be read", result.scripts_unavailable);
         if (result.truncated || result.cancelled)
-            ImGui::TextColored(ImVec4(1, .7f, .25f, 1), "Incomplete results: %s%s",
-                               result.truncated ? "result limit reached " : "", result.cancelled ? "cancelled" : "");
+            ImGui::TextColored(ImVec4(1, .7f, .25f, 1), "%s",
+                               result.cancelled ? "The search was cancelled, so there may be more matches."
+                                                : "There are more matches. Raise \"Maximum matches\" to see them.");
         if (stale)
             ImGui::TextColored(
                 ImVec4(1, .7f, .25f, 1),
-                "These results belong to an earlier package snapshot. Run search again for the current session.");
-        ImGui::TextDisabled("Query: %s", result.options.query.c_str());
+                "Other packages are open now. Search again for new results.");
+        ImGui::TextDisabled("Searched for: %s", result.options.query.c_str());
         ImGui::BeginDisabled(result.matches.empty() || stale);
         const bool previous = rsr::aligned_button("Previous");
         ImGui::SameLine();
@@ -325,7 +327,7 @@ std::optional<ScriptSearchNavigation> ImGuiScriptSearchPanel::draw(std::shared_p
         }
     }
     else if (packages.empty())
-        ImGui::TextDisabled("Load RPAK or VPK packages before searching.");
+        ImGui::TextDisabled("Open an RPAK or VPK first.");
     ImGui::End();
     return navigate;
 }

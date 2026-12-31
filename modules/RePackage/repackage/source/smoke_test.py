@@ -606,6 +606,26 @@ def material_slots(exe, root):
     assert image.target(header + 104) - image.target(header + 96) == pixel_textures * 8
 
 
+def skin_mods(exe, root):
+    """2 materials can replace the same one for different skin mods. For the same skin mod the game hangs, so that is refused."""
+    manifest, document = fixture(root)
+    folder = root / "assets/material"
+    folder.mkdir()
+    files = [{"_type": "matl", "_path": f"material/{name}.rpak"} for name in ("one", "two")]
+    for second in ("art_b", "art_a"):
+        for name, mod in (("one", "art_a"), ("two", second)):
+            (folder / f"{name}.uber").write_bytes(bytes(16))
+            (folder / f"{name}.json").write_text(json.dumps(
+                {"name": name, "shaderType": "rgdu", "shaderSet": "0xABC0000000000001", "width": 1, "height": 1, "textures": {},
+                 "skinModBase": "0xABC0000000000004", "skinMod": mod}
+            ), encoding="utf-8")
+        document.update(name=f"mods_{second}", keepClientOnly=True, files=files)
+        manifest.write_text(json.dumps(document), encoding="utf-8")
+        result = invoke(exe, manifest, success=second != "art_a")
+        if second == "art_a":
+            assert "both replace" in result.stdout + result.stderr, result
+
+
 def material_without_family(exe, root):
     """The game's own TF|2 materials (code_private/ui) have no shader suffix. They keep their whole name."""
     manifest, document = fixture(root)
@@ -1045,6 +1065,8 @@ def main():
         compressed_content(args.executable, Path(directory))
     with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
         material_slots(args.executable, Path(directory))
+    with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
+        skin_mods(args.executable, Path(directory))
     with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
         settings_values(args.executable, Path(directory))
     with tempfile.TemporaryDirectory(prefix="repackage-") as directory:

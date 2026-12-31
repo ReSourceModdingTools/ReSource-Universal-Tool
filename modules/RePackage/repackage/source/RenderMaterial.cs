@@ -187,8 +187,10 @@ internal static partial class RenderAssets
         uber.CopyTo(cpu, uberOffset);
         if (skinModBase != 0)
         {
+            ushort mod = (ushort)AssetGuid.Hash(skinMod);
+            builder.AddSkinMod(input.Guid, skinModBase, mod);
             Put64(cpu, 16, skinModBase);
-            Put16(cpu, 24, (ushort)AssetGuid.Hash(skinMod));
+            Put16(cpu, 24, mod);
             Put32(header, flagsOffset, (uint)Number("glueFlags", uint.MaxValue) | SkinModFlag);
         }
 

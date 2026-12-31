@@ -79,6 +79,31 @@ class Skins(unittest.TestCase):
             model.with_suffix(runtime_skins.SUFFIX).write_text(json.dumps(placed))
             self.assertEqual(runtime_skins.materials(model), ['A_Paint', 'B_Art'])
 
+    def test_paks_with_2_materials_for_1_skin_mod_are_found(self):
+        import struct
+        import port_packages
+
+        def pak(path, rows):
+            headers = b''.join(bytes(136) + struct.pack('<I', 0x2000) + bytes(116) for _ in rows)
+            data = b''.join(bytes(16) + struct.pack('<QH', base, mod) + bytes(6) for _, base, mod in rows)
+            table = b''.join(struct.pack('<QQ4i', guid, 0, 0, at * 256, 1, at * 32) + bytes(40) + struct.pack('<I', 15) + b'matl'
+                             for at, (guid, *_) in enumerate(rows))
+            head = bytearray(128)
+            head[:8] = b'RPak' + struct.pack('<HH', 8, 0)
+            struct.pack_into('<5H', head, 72, 0, 0, 0, 2, 0)
+            struct.pack_into('<6i', head, 84, 0, len(rows), 0, 0, 0, 0)
+            pages = struct.pack('<iiI', 0, 16, len(headers)) + struct.pack('<iiI', 0, 16, len(data))
+            path.write_bytes(bytes(head) + pages + table + headers + data)
+            return path
+
+        with tempfile.TemporaryDirectory() as folder:
+            one = pak(Path(folder) / 'one.rpak', [(1, 7, 5), (2, 7, 6), (3, 8, 5)])
+            same = pak(Path(folder) / 'same.rpak', [(1, 7, 5)])
+            other = pak(Path(folder) / 'other.rpak', [(4, 7, 6)])
+            self.assertEqual(port_packages.skin_mods(one), [(1, 7, 5), (2, 7, 6), (3, 8, 5)])
+            self.assertEqual(port_packages.doubled_skin_mods([one, same]), [])
+            self.assertEqual(port_packages.doubled_skin_mods([one, other]), [(other, 4, one, 2)])
+
     def test_a_paint_that_other_models_have_for_other_vertices_is_known(self):
         import port_models
 
@@ -130,23 +155,25 @@ class Skins(unittest.TestCase):
             self.assertEqual(runtime_skins.source_decals(b'', {'decals': ['z', 'y']}), [])
             self.assertEqual(runtime_skins.source_decals(b'', {}), [])
 
-    def test_a_decal_becomes_a_skin_mod_of_its_number(self):
+    def test_a_decal_becomes_a_skin_mod_of_its_name(self):
         with tempfile.TemporaryDirectory() as folder:
             source, model = Path(folder) / 'body.mdl', Path(folder) / 'body.rmdl'
-            source.with_suffix(runtime_skins.SUFFIX).write_text(json.dumps({'schema': runtime_skins.SCHEMA, 'decals': ['b', None, 'art', 'gone']}))
+            source.with_suffix(runtime_skins.SUFFIX).write_text(json.dumps({'schema': runtime_skins.SCHEMA, 'decals': ['b', None, 'art', 'gone'], 'decalMods': ['b', 'a1', 'art', 'gone']}))
             model.write_bytes(self.studio()[0])
             guids = {'b': 7, 'art': 9}
             found = runtime_skins.decals(source, model, lambda name, kind: guids.get(name) and {'guid': guids[name]})
-            self.assertEqual(found, [{'base': 7, 'material': 9, 'skinMod': 'decal2'}])
+            self.assertEqual(found, [{'base': 7, 'material': 9, 'skinMod': 'art'}])
 
             art = Path(folder) / 'material/art_skn.json'
             art.parent.mkdir()
             art.write_text(json.dumps({'name': 'art', 'glueFlags': '0x2'}))
             data = {'assetsDir': folder, 'files': [{'_type': 'matl', '_path': 'material/art_skn.rpak', '$guid': '0x9'}]}
             runtime_skins.link_decals(data, found * 2)
-            self.assertEqual(json.loads(art.read_text()), {'name': 'art', 'glueFlags': '0x2', 'skinModBase': '0x0000000000000007', 'skinMod': 'decal2'})
+            self.assertEqual(json.loads(art.read_text()), {'name': 'art', 'glueFlags': '0x2', 'skinModBase': '0x0000000000000007', 'skinMod': 'art'})
             with self.assertRaises(ValueError):
                 runtime_skins.link_decals(data, [*found, {**found[0], 'skinMod': 'decal3'}])
+            with self.assertRaises(ValueError):  # the game hangs on 2 materials for 1 place
+                runtime_skins.link_decals(data, [*found, {**found[0], 'material': 10}])
 
     def test_a_camo_is_told_from_a_paint_by_its_material(self):
         with tempfile.TemporaryDirectory() as folder:

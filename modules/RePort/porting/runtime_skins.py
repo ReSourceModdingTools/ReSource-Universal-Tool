@@ -6,7 +6,8 @@ that the model's own materials of these slots are in. Season 3 has no such list,
 with the same numbers. A skin only changes which material a slot names; the materials are Titanfall 2's own.
 
 A model can also have decals in the list, such as the nose art of a Titan: any of them goes with any skin and any camo. Season 3
-draws a material in the place of another one on an entity with a skin mod, so each decal becomes a skin mod named by its number.
+draws a material in the place of another one on an entity with a skin mod, so each decal becomes a skin mod with its own name from
+the list. Its number is no name: 2 models with the same first decal can have different ones for the same number.
 
 A file beside the source model (`<model>.skins`) holds its skins from the moment the model is read until it is converted.
 """
@@ -25,12 +26,16 @@ import rut_scratch  # noqa: E402
 
 LIST = 'scripts/skins.rson'
 SUFFIX = '.skins'
-DECAL = 'decal{}'  # name of the skin mod of a decal
-SCHEMA = 'resource-runtime-skins-v3'
+SCHEMA = 'resource-runtime-skins-v4'
 
 
 def _canonical(name):
     return name.replace('\\', '/').casefold()
+
+
+def decal_mods(entry):
+    """The names of the skin mods for the decals of a listed model, in the order of their numbers."""
+    return [_canonical(name) for name in entry.get('decals') or ()]
 
 
 def newest(packages):
@@ -100,7 +105,7 @@ def place(models, entries, present):
     """
     from port_models import _source_metadata, required_model_frame_profile
 
-    found, frames, owned, art = {}, {}, {}, {}
+    found, frames, owned, art, mods = {}, {}, {}, {}, {}
     models = [path for path in map(Path, models)]
     if not any(path.name.casefold() in entries for path in models):
         return {}
@@ -112,7 +117,7 @@ def place(models, entries, present):
         owned[path] = {route(studio, name) for name in _source_metadata(studio)['materials']}
         if (entry := entries.get(path.name.casefold())) and (skins := source_skins(studio, entry)):
             found[path] = studio, *skins
-            art[path] = source_decals(studio, entry)
+            art[path], mods[path] = source_decals(studio, entry), decal_mods(entry)
     have = present(sorted({route(found[path][0], n) for path in found for row in (*found[path][2], art[path]) for n in row})) if found else ()
     shown = {path: {name: route(studio, name) for row in rows for name in row if route(studio, name) in have} for path, (studio, _, rows) in found.items()}
 
@@ -131,7 +136,8 @@ def place(models, entries, present):
         rows = [[name if name in shown[path] else None for name in row] for row in rows]
         decals = {name: target for name in art[path] if (target := route(studio, name)) in have}
         path.with_suffix(SUFFIX).write_text(
-            json.dumps({'schema': SCHEMA, 'slots': own, 'skins': rows, 'decals': [name if name in decals else None for name in art[path]], 'others': others(path), 'frame': frames[path]}, indent=1) + '\n',
+            json.dumps({'schema': SCHEMA, 'slots': own, 'skins': rows, 'decals': [name if name in decals else None for name in art[path]],
+                        'decalMods': mods[path], 'others': others(path), 'frame': frames[path]}, indent=1) + '\n',
             encoding='utf-8')
         out[path] = sorted({*shown[path].values(), *decals.values()})
     return out
@@ -227,7 +233,8 @@ def add(source, path, made):
 
 def decals(source, path, made):
     """The decals of a converted model that still has the material names of its source, as [{the material it replaces, material, skin mod}]."""
-    listed = (_placed(source) or {}).get('decals')
+    placed = _placed(source) or {}
+    listed = placed.get('decals')
     if not listed or not listed[0]:
         return []
     studio = Path(path).read_bytes()
@@ -238,19 +245,22 @@ def decals(source, path, made):
     became = [name and made(name, kind) for name in listed]
     if not became[0]:
         return []
-    return [{'base': became[0]['guid'], 'material': new['guid'], 'skinMod': DECAL.format(at)}
-            for at, new in enumerate(became) if new and new['guid'] != became[0]['guid']]
+    return [{'base': became[0]['guid'], 'material': new['guid'], 'skinMod': mod}
+            for mod, new in zip(placed['decalMods'], became, strict=True) if new and new['guid'] != became[0]['guid']]
 
 
 def link_decals(data, rows):
     """Write into the materials of a finished port which material each of the decals replaces, and for which skin mod."""
     from port_camos import _graph, _read, _replace
 
-    places = {}
+    places, taken = {}, {}
     for row in rows:
         place = row['base'], row['skinMod']
         if places.setdefault(row['material'], place) != place:
-            raise ValueError(f'The decal 0x{row["material"]:016x} has different numbers or places on 2 models')
+            raise ValueError(f'The decal 0x{row["material"]:016x} has different names or places on 2 models')
+        # The game hangs while it loads 2 materials for the same place.
+        if (other := taken.setdefault(place, row['material'])) != row['material']:
+            raise ValueError(f'The decals 0x{other:016x} and 0x{row["material"]:016x} both replace 0x{place[0]:016x} for the skin mod {place[1]}')
     files = _graph(data['files'], data['assetsDir'], ('matl',))['matl'] if places else {}
     for guid, (base, name) in places.items():
         path = files[f'0x{guid:016x}'][1]

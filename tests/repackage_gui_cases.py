@@ -632,6 +632,148 @@ def thousands_of_assets(desk):
     print('   ', [(s['step'], s['ms']) for s in report['steps'] if s['ms'] > 1500][:8] if 'steps' in report else list(report))
 
 
+def links(desk):
+    """The example material with its 2 textures, opened as a list, the material last."""
+    shutil.copytree(EXAMPLES / 'links', desk.assets, dirs_exist_ok=True)
+    texture = [slashed(p) for p in sorted((desk.assets / 'texture').rglob('*.dds'))]
+    material = next((desk.assets / 'material').rglob('*.json'))
+    rows = [{'_type': 'matl', '_path': os.path.relpath(material, desk.assets).replace('\\', '/').replace('.json', '.rpak')}]
+    path = desk.folder / 'links.json'
+    path.write_text(json.dumps({**listing(desk, texture), 'files': listing(desk, texture)['files'] + rows}), encoding='utf-8')
+    return texture, material, [{'keys': 'Ctrl+O'}, {'answer': {'path': slashed(path)}}, {'wait': 1.5}, {'wait': {'gone': 'Working'}}]
+
+
+@case
+def an_asset_gets_another_path(desk):
+    """B10 C8"""
+    texture, material, opened = links(desk)
+    path = desk.folder / 'renamed.json'
+    plate = {'contains': 'crate_col', 'kind': 'widget'}
+    desk.drive(opened, {'click': plate}, {'expect': {'text': 'Used by'}}, {'click': {'id': 'repackage.asset_path'}}, {'keys': 'Ctrl+A'},
+               {'clipboard': 'texture/renamed/new_col.rpak'}, {'keys': 'Ctrl+V'}, {'keys': 'Enter'}, {'wait': 2}, {'picture': 'renamed'}, save_as(path), desk.names('renamed'), {'click': 'Build RPAK'}, BUILT)  # fmt: skip
+    assert ('txtr', 'texture/renamed/new_col.rpak') in entries(path)
+    packed = [b[148:] for b in pictures(desk, 'renamed')]
+    for s in texture:
+        pixels = bytearray(Path(s).read_bytes()[128:])
+        pixels[0::4], pixels[2::4] = pixels[2::4], pixels[0::4]  # The source is BGRA, the pack RGBA.
+        assert bytes(pixels) in packed, s
+    found = desk.listed('renamed')['assets']
+    textures = {r['guid'] for r in found if r['type'] == 'txtr'}
+    used = next(r for r in found if r['type'] == 'matl')['dependencies']
+    assert len(textures) == 3 and set(used[-2:]) <= textures, 'the material lost a texture'
+
+
+@case
+def an_asset_is_packed_another_way(desk):
+    """B7 B9"""
+    files = desk.textures(1)
+    raw, back = desk.folder / 'raw.json', desk.folder / 'back.json'
+    plate = {'contains': 't0000', 'kind': 'widget'}
+    kind = {'id': 'repackage.asset_type'}
+    before = Path(files[0]).read_bytes()
+    desk.drive(drop(files), READY, desk.names('raw'), {'click': plate}, {'click': kind}, {'click': 'Pack the file unchanged'}, {'wait': 2}, READY,
+               save_as(raw), {'click': 'Build RPAK'}, BUILT, {'click': 'Back to assets'}, {'click': plate}, {'click': kind}, {'click': 'Detect it from the file'}, {'wait': 2}, READY, save_as(back))  # fmt: skip
+    assert [e['_type'] for e in saved(raw)['files']] == ['wrap'] and [e['_type'] for e in saved(back)['files']] == ['txtr']
+    assert Path(files[0]).read_bytes() == before and [r['type'].strip() for r in desk.listed('raw')['assets']] == ['wrap']
+    desk.drive({'click': 'TF|2'}, {'wait': 2}, {'click': plate}, {'click': kind}, {'wait': 0.5}, {'expect': {'no_text': 'Pack the file unchanged'}})
+
+
+@case
+def extra_settings_are_applied(desk):
+    """C14"""
+    files = desk.textures(1)
+    path = desk.folder / 'set.json'
+    plate = {'contains': 't0000', 'kind': 'widget'}
+
+    def fields(text):
+        return [{'click': plate}, {'click': 'Extra settings'}, {'wait': 0.5}, {'picture': 'fields'}, {'clipboard': text}, {'click': [1390, 690]},
+                {'keys': 'Ctrl+A'}, {'keys': 'Ctrl+V'}, {'click': 'Apply settings'}, {'wait': 2}]  # fmt: skip
+
+    desk.drive(drop(files), READY, desk.names('set'), fields('{"$guid": "0x1122334455667788"}'), READY, save_as(path), {'click': 'Build RPAK'}, BUILT)
+    assert saved(path)['files'][0]['$guid'] == '0x1122334455667788'
+    assert int(desk.listed('set')['assets'][0]['guid'], 16) == 0x1122334455667788
+
+
+@case
+def the_packer_is_chosen(desk):
+    """C17"""
+    files = desk.textures(1)
+    data = listing(desk, files, repackageExe='C:/nowhere/RePackage.exe')
+    print('   ', work(desk, data, 'check')[:300])
+
+
+@case
+def a_picture_is_exported(desk):
+    """D4 D5"""
+    import zlib
+
+    name = desk.put('texture/case/wide.dds', dds(48, 20, seed=9))
+    target = desk.folder / 'wide.png'
+    desk.drive(drop([name]), READY, {'click': {'contains': 'wide', 'kind': 'widget'}}, {'wait': 1}, {'click': [1180, 266]}, {'click': 'PNG of mip 0'},
+               {'answer': {'path': slashed(target)}}, {'wait': {'file': slashed(target)}, 'timeout': 20}, {'wait': 1})  # fmt: skip
+    data, at, packed = target.read_bytes(), 8, b''
+    while at < len(data):
+        size, tag = struct.unpack_from('>I4s', data, at)
+        if tag == b'IHDR':
+            width, height, _, colour = struct.unpack_from('>IIBB', data, at + 8)
+        packed += data[at + 8 : at + 8 + size] if tag == b'IDAT' else b''
+        at += 12 + size
+    step = {2: 3, 6: 4}[colour]
+    lines, body, above = zlib.decompress(packed), bytearray(), bytes(width * step)
+    for y in range(height):
+        kind, row = lines[y * (width * step + 1)], bytearray(lines[y * (width * step + 1) + 1 :][: width * step])
+        for x in range(len(row)):
+            a, b, c = row[x - step] if x >= step else 0, above[x], above[x - step] if x >= step else 0
+            near = min((a, b, c), key=lambda v: abs(a + b - c - v))
+            row[x] = (row[x] + (0, a, b, (a + b) // 2, near)[kind]) & 255
+        body += row
+        above = row
+    source = Path(name).read_bytes()[128:]
+    assert (width, height) == (48, 20)
+    wrong = sum(body[i * step : i * step + 3] != source[i * 4 : i * 4 + 3] for i in range(width * height))
+    assert not wrong, f'{wrong} pixels differ'
+
+
+@case
+def the_packer_ends_by_itself(desk):
+    """K5"""
+    files = [desk.put(f'texture/case/big{i}.dds', dds(2048, 2048, seed=i)) for i in range(4)]
+    path = desk.folder / 'work.json'
+    path.write_text(json.dumps(listing(desk, files, 'ended', compressLevel=22)), encoding='utf-8')
+    shot = "Get-CimInstance Win32_Process -Filter \"Name='RePackage.exe'\" | Where-Object { $_.CommandLine -like '*%s*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force; $_.ProcessId }" % desk.folder.name
+    with ThreadPoolExecutor(1) as pool:
+
+        def stop():
+            until = time.time() + 60
+            while time.time() < until:
+                if subprocess.run(['powershell.exe', '-NoProfile', '-Command', shot], capture_output=True, text=True).stdout.strip():
+                    return True
+            return False
+
+        stopped = pool.submit(stop)
+        opened = [{'keys': 'Ctrl+O'}, {'answer': {'path': slashed(path)}}, {'wait': 1.5}, READY]
+        desk.drive(opened, {'click': 'Build RPAK'}, {'wait': {'job': {'tool': 'packing', 'state': 'failed'}}, 'timeout': 300}, {'wait': 2}, {'picture': 'ended'})
+        assert stopped.result(), 'the packer was never seen'
+    state = saved(desk.workspace / 'projects/packing-native/session.json')
+    print('   ', state.get('status'), state.get('errors'))
+    assert not list(desk.out.iterdir()) and len(state['entries']) == 4
+    data = listing(desk, desk.textures(1), 'next')
+    work(desk, data)
+    assert len(desk.listed('next')['assets']) == 1
+
+
+@case
+def finished_and_foreign_files(desk):
+    """E25 I1 I3"""
+    files = [desk.put('a/pack.rpak', b'RPak' + bytes(300)), desk.put('a/pack.starpak', b'SRPk' + bytes(300)), desk.put('a/fx.efct', bytes(64)), desk.put('a/fx.rpsk', bytes(64)), desk.put('a/fx.pcf', b'<!-- dmx encoding binary 2 format pcf 1 -->\n\0' + bytes(9))]
+    session = desk.workspace / 'projects/packing-native/session.json'
+    for one in files:
+        desk.drive(drop([one]), {'wait': 1.5}, {'picture': Path(one).suffix[1:]})
+        state = saved(session)
+        said = ' '.join(map(str, [state.get('status'), *state.get('messages', []), *state.get('errors', [])]))
+        print('   ', Path(one).suffix, '|', len(state['entries']), said[:230])
+
+
 def main():
     exe = Path(sys.argv[1]).resolve(strict=True)
     chosen = sys.argv[2:] or list(CASES)

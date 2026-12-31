@@ -97,7 +97,16 @@ internal sealed class AssetInput(BuildManifest manifest, JsonElement entry)
     internal bool KeepClientOnly => manifest.KeepClientOnly;
     internal bool KeepServerOnly => manifest.KeepServerOnly;
     internal bool HasDynamicLibrary => manifest.HasDynamicLibrary;
-    internal string Resolve(string packageRelativePath) => manifest.Resolve(packageRelativePath);
+    // The file that the asset is made from, when it has another name than the asset. The files next to it follow it.
+    private string? Source => Entry.OptionalString("$source")?.Replace('\\', '/');
+    internal string Resolve(string packageRelativePath)
+    {
+        string route = packageRelativePath.Replace('\\', '/');
+        if (Source is not string source || !Stem(route).Equals(Stem(Path), StringComparison.OrdinalIgnoreCase))
+            return manifest.Resolve(route);
+        return manifest.Resolve(route == Path ? source : System.IO.Path.ChangeExtension(source, System.IO.Path.GetExtension(route)));
+    }
+    private static string Stem(string route) => System.IO.Path.ChangeExtension(route, null);
     internal byte[] Read(string packageRelativePath) => File.ReadAllBytes(Resolve(packageRelativePath));
     internal ulong Reference(JsonElement value) => manifest.Reference(value);
     internal ulong Reference(string path) => manifest.Reference(JsonSerializer.SerializeToElement(path));
@@ -204,6 +213,7 @@ internal sealed class BuildManifest
             throw new InvalidDataException("Each files entry must be an object.");
         var input = new AssetInput(this, entry);
         _ = Resolve(input.Path);
+        _ = input.Resolve(input.Path);
         if (input.Type == "anir" && !KeepServerOnly || IsClientAsset(input.Type) && !KeepClientOnly)
             return;
         if (!Supports(input.Type, Version))
@@ -216,7 +226,7 @@ internal sealed class BuildManifest
     // another and would wait for each check, so all sources and their companions are opened on every core first.
     private void OpenSources()
     {
-        var folders = declared.Select(input => Resolve(input.Path)).GroupBy(path => Path.GetDirectoryName(path)!,
+        var folders = declared.Select(input => input.Resolve(input.Path)).GroupBy(path => Path.GetDirectoryName(path)!,
             path => Path.GetFileNameWithoutExtension(path), StringComparer.OrdinalIgnoreCase);
         string[] sources = folders.AsParallel().SelectMany(folder =>
         {

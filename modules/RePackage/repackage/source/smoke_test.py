@@ -662,6 +662,31 @@ def read_only_output(exe, root):
     invoke(exe, manifest)
 
 
+def renamed_source(exe, root):
+    """$source names the file of an asset that has another name. The package is the one of a file with that name."""
+    manifest, document = fixture(root)
+    folder = (manifest.parent / document["assetsDir"]).resolve()
+    (folder / "cfg").mkdir()
+    (folder / "cfg/plain.txt").write_text("text", encoding="utf-8")
+    files = [{"_type": "txtr", "_path": "texture/test.rpak"}, {"_type": "wrap", "_path": "cfg/plain.txt"}]
+    document.update(createdTime="2026-01-01T00:00:00Z", files=files)
+    package = (manifest.parent / document["outputDir"]).resolve() / f"{document['name']}.rpak"
+
+    def build(success=True):
+        manifest.write_text(json.dumps(document), encoding="utf-8")
+        invoke(exe, manifest, success=success)
+        return package.read_bytes()
+
+    before = build()
+    for file, new in zip(files, ("texture/elsewhere.dds", "cfg/other.cfg")):
+        held = folder / new
+        next(held.parent.glob(Path(file["_path"]).stem + ".*")).rename(held)
+        file["$source"] = new
+    assert build() == before
+    files[0]["$source"] = "../elsewhere.dds"
+    build(success=False)
+
+
 def empty_image(exe, root):
     """An image without an area has infinite anchors and ratios in the game's own atlases. They are packed as they are."""
     manifest, document = fixture(root)
@@ -858,6 +883,8 @@ def main():
         read_only_output(args.executable, Path(directory))
     with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
         empty_image(args.executable, Path(directory))
+    with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
+        renamed_source(args.executable, Path(directory))
     with tempfile.TemporaryDirectory() as directory:
         material_without_family(args.executable, Path(directory))
     print("v7/v8 atlas, engine types, creation time, native structure, particle textures, material slots, settings values, a read-only package, images without an area, stream files, a stopped build, repeat build, Zstandard roundtrip, and negative cases passed.")

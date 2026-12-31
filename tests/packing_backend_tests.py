@@ -58,6 +58,24 @@ try:
     links = [x['state'] for x in state['entries'][0]['links'] if x['type'] == 'txtr']
     check(links == ['present', 'external'], 'an empty slot is no link, an absent texture is outside the package')
 
+    root = WORK / 'renamed'
+    shutil.copytree(EXAMPLES / 'links', root)
+    state = added(root, [str(root / 'material/tutorial/crate.json')])
+    check(not state['errors'] and not any('$source' in e['fields'] for e in state['entries']), 'a file with the name of its asset needs no more')
+    row = next(e for e in state['entries'] if e['_path'].endswith('crate_col.rpak'))
+    row['_path'] = 'texture/other/name.rpak'
+    state = packing.run(state, {'action': 'discover'})
+    check(not state['errors'] and row['fields']['$source'] == 'texture/tutorial/crate_col.dds', 'an asset with a new name keeps its file')
+    links = {x['path']: x['state'] for e in state['entries'] for x in e['links'] if x['type'] == 'txtr'}
+    check(links['texture/tutorial/crate_col.rpak'] == 'present', 'and what uses the old name still finds it')
+    packing.run(state, {'action': 'save', 'path': str(root / 'list.json')})
+    state = packing.run(fresh(root), {'action': 'open', 'path': str(root / 'list.json')})
+    row = next(e for e in state['entries'] if e['_path'] == 'texture/other/name.rpak')
+    check(Path(row['source']).name == 'crate_col.dds' and len(state['entries']) == 3, 'also after the list was saved and opened')
+    row['_path'] = 'texture/tutorial/crate_col.rpak'
+    state = packing.run(state, {'action': 'validate'})
+    check('$source' not in row['fields'] and not state['errors'], 'and with the old name again it is as before')
+
     root = WORK / 'atlas'
     row = ['a8caddac', '', '4', '4', '0', '0', '1', '1', '0', '0', '1', '1', '0', '0', '1', '1', '0']
     names = 'hash name width height u v size_u size_v crop_left crop_top anchor_end_x anchor_end_y'

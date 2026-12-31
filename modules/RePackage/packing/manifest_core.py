@@ -580,6 +580,30 @@ def source_for(state, lp, t, paths=None):
     return next((path for path in found if paths.is_file(path)), main)
 
 
+def entry_source(state, e, paths=None):
+    """The file of an asset in the list. It has the name of the asset, or $source says which one it is."""
+    own = e['fields'].get('$source') if isinstance(e.get('fields'), dict) else None
+    if own is not None and not isinstance(own, str):
+        raise ValueError('$source must be a path inside the asset folder')
+    return source_for(state, own or e['_path'], e['_type'], paths)
+
+
+def _name_sources(state):
+    """The path of an asset is its name in the game and can be edited. $source then keeps the file it is made from."""
+    if not state.get('assetsDir'):
+        return
+    root = os.path.join(os.path.abspath(state['assetsDir']), '')
+    for e in state['entries']:
+        source, fields = os.path.abspath(e['source']), e.get('fields')
+        if not e['_path'] or not isinstance(fields, dict) or not os.path.normcase(source).startswith(os.path.normcase(root)):
+            continue
+        same = (lambda p: p) if rule(e['_type'], 'raw_file') else (lambda p: os.path.splitext(p)[0])
+        if os.path.normcase(same(source)) == os.path.normcase(same(os.path.normpath(root + e['_path']))):
+            fields.pop('$source', None)
+        elif os.path.isfile(source):
+            fields['$source'] = source[len(root) :].replace('\\', '/')
+
+
 def _join_atlases(state):
     """ReSearch writes an atlas next to its image list or font and, as a dependency, under its own name. Keep 1 of them."""
     textures = [e for e in state['entries'] if e['_type'] == 'txtr']
@@ -621,6 +645,14 @@ def discover(state, *, map_io=map, view=None):
             return identities.get((t, guid))
         path = f'{root}/0x{guid:016x}{RPAK["package_extension"]}'
         return path if paths.is_file(source_for(state, path, t, paths)) else None
+
+    renamed = {(e['_type'], e['_path'].replace('\\', '/').lower()): e for e in pending if e['fields'].get('$source')}
+
+    def local_source(lp, t):
+        """The file of the asset with this name. For a name that is not in the list, the packer takes the file that has it."""
+        e = renamed.get((t, lp.replace('\\', '/').lower()))
+        path = Path(e['source']) if e else source_for(state, lp, t, paths)
+        return path, paths.is_file(path)
 
     def located(e, lp, t, find):
         """What find says about a reference. A reference that names no file of the asset folder is the asset's own fault."""
@@ -724,13 +756,14 @@ def discover(state, *, map_io=map, view=None):
             if not isinstance(lp, str) or lp.lower().startswith('0x'):
                 checked.append((lp, t, None, False))
             else:
-                p = located(e, lp, t, lambda: source_for(state, lp, t, paths))
-                if p is None:
-                    continue
-                if p not in present:
-                    present[p] = paths.is_file(p), str(p.parent)
-                exists, folder = present[p]
-                discovery_dirs.add(folder)
+                key = lp, t
+                if key not in present:
+                    present[key] = located(e, lp, t, lambda: local_source(lp, t))
+                    if present[key] is None:
+                        del present[key]
+                        continue
+                p, exists = present[key]
+                discovery_dirs.add(str(p.parent))
                 checked.append((lp, t, p, exists))
         return e, discovery_dirs, checked
 
@@ -927,7 +960,11 @@ def problems(state, *, map_io=map, view=None):
                 + ', '.join(missing)
                 + ' in the package list. Open a list that has it'
             )
-        expected = source_for(state, lp, e['_type'], paths)
+        try:
+            expected = entry_source(state, e, paths)
+        except ValueError as ex:
+            errors.append(tag + str(ex))
+            return key, errors
         if not paths.is_file(expected):
             errors.append(tag + 'The file was not found: ' + str(expected))
             return key, errors
@@ -1060,15 +1097,16 @@ def open_manifest(state, path, *, map_io=map, view=None):
             raise ValueError('An asset in this list has no type or path')
         t = e['_type']
         lp = e['_path']
+        fields = {k: v for k, v in e.items() if k not in ['_type', '_path']}
         try:
-            f = source_for(fresh, lp, t, paths)
+            f = entry_source(fresh, {'_type': t, '_path': lp, 'fields': fields}, paths)
         except ValueError:
             f = Path(fresh['assetsDir']) / lp  # problems() says what is wrong with the path; the other assets open.
         return {
             'source': str(f),
             '_type': t,
             '_path': lp,
-            'fields': {k: v for k, v in e.items() if k not in ['_type', '_path']},
+            'fields': fields,
             'companions': [],
             'warnings': [],
         }
@@ -1088,9 +1126,16 @@ def _pack(exe, buildfile, out, log, cancel=None, timeout=None):
     packer = subprocess.Popen(
         [str(exe), str(buildfile)], cwd=buildfile.parent, stdout=log, stderr=subprocess.STDOUT, creationflags=hidden
     )
+
+    def recover():
+        return subprocess.run([str(exe), '-recover', str(out)], stdout=log, stderr=subprocess.STDOUT, creationflags=hidden).returncode
+
     while True:
         try:
-            return packer.wait(0.1)
+            code = packer.wait(0.1)
+            if code:
+                recover()  # A packer that was ended from outside could not clean up. Its own code is what counts.
+            return code
         except subprocess.TimeoutExpired:
             cancelled = cancel and Path(cancel).exists()
             late = timeout and time.monotonic() - began > timeout
@@ -1098,8 +1143,7 @@ def _pack(exe, buildfile, out, log, cancel=None, timeout=None):
                 continue
         packer.kill()
         packer.wait()
-        back = subprocess.run([str(exe), '-recover', str(out)], stdout=log, stderr=subprocess.STDOUT, creationflags=hidden)
-        if back.returncode:
+        if recover():
             raise ValueError(f'The build was stopped, but the files before it could not be put back in {out}')
         if late:
             raise ValueError(f'The package was not ready after {timeout} seconds')
@@ -1114,6 +1158,7 @@ def run(state, request, *, map_io=map):
     state['issues'] = []
     # Status reports this run only; a failure from an earlier run must not outlive a successful one.
     state['status'] = ''
+    _name_sources(state)
     if action == 'new':
         state = initial()
     elif action == 'add':
@@ -1177,7 +1222,7 @@ def run(state, request, *, map_io=map):
         state['builtRpak'] = str(package)
         if exitcode or not package.is_file():
             said = [line.strip() for line in log.splitlines() if line.strip()]
-            raise ValueError('The package could not be built. ' + (said[-1] if said else 'RePackage gave no reason.'))
+            raise ValueError('The package could not be built. ' + (said[-1] if said else 'RePackage ended by itself.'))
         state['messages'] += [line[len(NOTE) :] for line in log.splitlines() if line.startswith(NOTE)]
         starmaps = [
             out / Path(data[k].replace('\\', '/')).with_suffix('.starmap').name for k in RPAK['stream_files'] if data.get(k)

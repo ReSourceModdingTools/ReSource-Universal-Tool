@@ -1115,6 +1115,25 @@ void draw_icon(ImDrawList *d, Icon icon, ImVec2 center, float size, ImU32 c)
         d->PathLineTo(P(16, 12));
         d->PathStroke(c, ImDrawFlags_Closed, th);
         break;
+    case Icon::ModBrowser: // brand object: a hammer crossed with a wrench
+        line(5, 20, 14, 11);
+        poly({11, 5, 14, 2, 21, 9, 18, 12}, true);
+        line(19, 20, 10, 11);
+        poly({7, 3, 9.5f, 5.5f, 9.5f, 8.5f, 6.5f, 8.5f, 4, 6, 3, 8, 5, 11, 8, 12, 10, 11, 12, 8, 11, 5}, false);
+        break;
+    case Icon::Heart:
+        d->PathLineTo(P(12, 20));
+        d->PathBezierCubicCurveTo(P(2, 13), P(3, 5), P(8, 5));
+        d->PathBezierCubicCurveTo(P(10, 5), P(11, 6), P(12, 8));
+        d->PathBezierCubicCurveTo(P(13, 6), P(14, 5), P(16, 5));
+        d->PathBezierCubicCurveTo(P(21, 5), P(22, 13), P(12, 20));
+        d->PathStroke(c, ImDrawFlags_Closed, th);
+        break;
+    case Icon::SmallGrid:
+        for (float x : {3.f, 9.5f, 16.f})
+            for (float y : {3.f, 9.5f, 16.f})
+                rect(x, y, x + 5, y + 5, 0);
+        break;
     default:
         circle(12, 12, 8);
         break;
@@ -1143,6 +1162,7 @@ const ModuleInfo &module_info(Module module)
 {
     static const ModuleInfo table[kModuleCount + 1] = {
         {"ReSearch", "Browse", Icon::ReSearch, hex(0x4c8dff), "Browse packages and assets"},
+        {"Mod browser", "Browse", Icon::ModBrowser, hex(0xf0566e), "Find, install and publish mods"},
         {"RePort", "Assets", Icon::RePort, hex(0x3fb8a8), "Port and convert packages, models, shaders and materials"},
         {"RePackage", "Assets", Icon::RePackage, hex(0xd9a441), "Build and edit RPAK packages"},
         {"ReIgnite", "Assets", Icon::ReIgnite, hex(0xe0773c), "Edit particle effects"},
@@ -2442,7 +2462,7 @@ Icon icon_named(std::string_view name)
         "Bolt",        "Person",       "Crouch",      "Push",        "Wind",   "Snow",      "Exit",        "Hook",
         "Teleport",    "Gravity",      "Cylinder",    "Torch",       "Gun",    "Rope",      "Brush",       "Water",
         "ReConnect",   "ReWire",       "ReDeploy",    "ReLocalize",  "ReArmory",
-        "RePlug",      "Eraser",       "Eyedropper"};
+        "RePlug",      "Eraser",       "Eyedropper", "ModBrowser", "Heart",  "SmallGrid"};
     static_assert(std::size(names) == std::size_t(Icon::Count), "icon names follow the Icon enum");
     // Icon names saved before the module renames keep resolving.
     static constexpr std::pair<std::string_view, Icon> renamed[] = {

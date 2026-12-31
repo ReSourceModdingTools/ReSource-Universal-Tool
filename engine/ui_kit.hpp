@@ -228,6 +228,9 @@ enum class Icon : std::uint8_t
     RePlug,
     Eraser,
     Eyedropper,
+    ModBrowser,
+    Heart,
+    SmallGrid,
     Count
 };
 void draw_icon(ImDrawList *draw, Icon icon, ImVec2 center, float size, ImU32 color);
@@ -255,6 +258,7 @@ void icon(Icon icon, ImU32 color = 0, float size = 0);
 enum class Module : std::uint8_t
 {
     ReSearch,
+    ModBrowser,
     RePort,
     RePackage,
     ReIgnite,

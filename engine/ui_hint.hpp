@@ -1,6 +1,7 @@
 // Shared hint helpers: every module explains itself with at most 1 muted line or a hover tooltip.
 // Text size is the current font (sizes come only from ui_kit.cpp); colour is the theme's dim token.
 #pragma once
+#include "foundation/ui_drive.hpp"
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <cstdarg>
@@ -71,6 +72,8 @@ inline void hintf(const char *fmt, ...)
 // Tooltip for the previous item (wrapped at 30 em).
 inline void item_tooltip(const char *text)
 {
+    if (ui_drive::active())
+        ui_drive::hint(text); // a window script can name the item by its tooltip
     if (!text || !*text || !ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled))
         return;
     ImGui::BeginTooltip();

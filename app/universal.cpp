@@ -389,7 +389,7 @@ const std::string &python_in_use()
     return s.python;
 }
 int process(const std::vector<std::string> &args, const std::string &given, std::string *output, State *owner,
-            const std::string &projectFile, bool mergeStderr)
+            const std::string &projectFile, bool mergeStderr, const std::string *input)
 {
     const auto &python = given.empty() ? python_in_use() : given;
     auto home = root();
@@ -422,6 +422,15 @@ int process(const std::vector<std::string> &args, const std::string &given, std:
     si.hStdOutput = wr;
     si.hStdError = (owner || mergeStderr) ? wr : GetStdHandle(STD_ERROR_HANDLE);
     si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    HANDLE given_rd = nullptr, given_wr = nullptr; // what the program reads, for a text that must not be on its command line
+    if (input && CreatePipe(&given_rd, &given_wr, &sa, DWORD(input->size())))
+    {
+        DWORD written = 0;
+        WriteFile(given_wr, input->data(), DWORD(input->size()), &written, nullptr); // the pipe is as large as the text
+        CloseHandle(given_wr);
+        si.hStdInput = given_rd;
+    }
+    const std::unique_ptr<void, decltype(&CloseHandle)> given_end(given_rd, &CloseHandle);
     PROCESS_INFORMATION pi{};
     HANDLE job = CreateJobObjectW(nullptr, nullptr);
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
@@ -1586,6 +1595,7 @@ struct ShellModule
    RePort Models lane and ReShader's Parameters tab. */
 constexpr ShellModule kShellModules[] = {
     {ui::Module::ReSearch, ReSearchPage, "ReSearch", "research", igui::research_confirm_close},
+    {ui::Module::ModBrowser, ModBrowserPage, "Mod browser", "modbrowser", mod_browser::confirm_close, Drops::Own},
     {ui::Module::RePort, PortingPage, "RePort", "report",
      "Lists of files to convert; each job writes its own output", Drops::Own},
     {ui::Module::RePackage, PackingPage, "RePackage", "repackage", PackingOriginal::confirm_close, Drops::Routed},
@@ -1623,7 +1633,7 @@ struct ShellGroup
     int first, last;
 };
 constexpr ShellGroup kShellGroups[] = {
-    {"BROWSE", int(ui::Module::ReSearch), int(ui::Module::ReSearch)},
+    {"BROWSE", int(ui::Module::ReSearch), int(ui::Module::ModBrowser)},
     {"ASSETS", int(ui::Module::RePort), int(ui::Module::Project)},
     {"MODELS", int(ui::Module::ReMDL), int(ui::Module::ModelConverter)},
     {"SHADERS AND MATERIALS", int(ui::Module::ReShader), int(ui::Module::Atlas)},
@@ -2943,6 +2953,7 @@ bool universal_command(const std::vector<std::string> &args)
                       "source-customization",
                       "camos",
                       "redeploy",
+                      "mods",
                       "tf2port",
                       "plugins",
                       "resync",
@@ -3737,6 +3748,7 @@ bool universal_capture_loading()
            (state().page == ReConnectPage && interact::loading()) ||
            (state().page == ReWirePage && sqre_ui::loading()) ||
            (state().page == ReDeployPage && redeploy::loading()) ||
+           (state().page == ModBrowserPage && mod_browser::loading()) ||
            (state().page == ReLocalizePage && reloc_ui::loading()) ||
            (state().page == ReArmoryPage && rearmory::loading()) ||
            (state().page == EfctEditorPage && EfctEditorWorkspace::loading()) ||
@@ -3760,6 +3772,7 @@ bool universal_capture_ready()
             (!PackingOriginal::worker && PackingOriginal::state.HasMember("entries"))) &&
            (s.page != ReDirectPage || !skit::loading()) && (s.page != ReConnectPage || !interact::loading()) &&
            (s.page != ReWirePage || !sqre_ui::loading()) && (s.page != ReDeployPage || !redeploy::loading()) &&
+           (s.page != ModBrowserPage || !mod_browser::loading()) &&
            (s.page != ReLocalizePage || !reloc_ui::loading()) && (s.page != ReArmoryPage || !rearmory::loading()) &&
            (s.page != AudioPage || !reaudition_capture_loading()) &&
            (s.page != MapEditorPage || !map_editor_capture_loading()) &&
@@ -4599,6 +4612,9 @@ void universal_draw(const std::function<void()> &application_settings, ID3D11Dev
             [[fallthrough]];
         case ReDeployPage:
             redeploy::draw(s);
+            break;
+        case ModBrowserPage:
+            mod_browser::draw(s);
             break;
         case ReLocalizePage:
             reloc_ui::draw(s);

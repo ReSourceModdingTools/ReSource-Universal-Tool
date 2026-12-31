@@ -219,7 +219,7 @@ class Browse(Case):
 
     def test_pictures_are_loaded_once(self):
         for name in ('Good', 'Small', 'Gone'):
-            self.site.add('A', name, '1.0.0')
+            self.site.add('A', name, '1.0.0', self.mod('Mod.' + name))
         self.site.files |= {'/icon/A-Good-1.0.0': png(), '/icon/A-Small-1.0.0': png(64, 64)}
         self.assertEqual([None] * 3, [r['picture'] for r in self.good('list')['packages']])
         rows = self.good('pictures', 'A-Good', 'A-Small', 'A-Gone')['pictures']
@@ -229,6 +229,9 @@ class Browse(Case):
         self.good('pictures', 'A-Good')
         self.assertEqual(1, self.site.count('/icon/A-Good'))
         self.assertEqual(rows[0]['picture'], next(r['picture'] for r in self.good('list')['packages'] if r['name'] == 'Good'))
+        written = Path(rows[0]['picture']).stat().st_mtime_ns
+        self.good('install', 'A-Good')
+        self.assertEqual(written, Path(rows[0]['picture']).stat().st_mtime_ns, 'the same picture is not written again while the window shows it')
 
     def test_every_version_with_its_changelog(self):
         log = '# Changelog\n## [1.1.0] - 2026-12-01\n### Fixed\n- a sound of 1.0.0\n```\n# no heading\n```\n## v1.0\nFirst\n## Thanks\nAll\n'
@@ -309,6 +312,11 @@ class Install(Case):
         self.assertEqual([], list(self.work.rglob('*.zip')), 'the archives are gone after the install')
 
     def test_update_then_undo_in_redeploy(self):
+        import universal_transactions
+
+        kept = universal_transactions.keeping(True)
+        kept.__enter__()
+        self.addCleanup(kept.__exit__, None, None, None)
         self.site.add('Team', 'Main', '1.0.0', [*self.mod('Main', '1', 'old.txt'), *self.mod('Extra')])
         self.good('install', 'Team-Main')
         redeploy.set_enabled(self.game, 'Main', False)
@@ -358,6 +366,41 @@ class Install(Case):
         with mock.patch.object(browser.rut_job_log, 'step', lambda text, *more: steps.append(text.split()[0])):
             self.good('install', 'Team-Main')
         self.assertEqual(['Downloading', 'Unpacking', 'Installing'], [s for s in dict.fromkeys(steps) if s in ('Downloading', 'Unpacking', 'Installing')])
+
+    def test_the_window_follows_every_step_and_picture(self):
+        self.site.add('Team', 'Main', '1.0.0', self.mod('Main'))
+        self.site.files['/icon/Team-Main-1.0.0'] = png()
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            self.good('install', 'Team-Main')
+            self.good('pictures', 'Team-Main')
+        lines = [line.split(' ', 1) for line in said.getvalue().splitlines() if line.startswith('mods-')]
+        steps = [json.loads(text) for kind, text in lines if kind == 'mods-step']
+        self.assertEqual(['Downloading', 'Unpacking', 'Installing'], list(dict.fromkeys(s['what'] for s in steps)))
+        shown = [json.loads(text) for kind, text in lines if kind == 'mods-picture']
+        self.assertEqual(['Team-Main'], [p['package'] for p in shown])
+        self.assertTrue(Path(shown[0]['picture']).is_file())
+
+    def test_a_plugin_is_asked_for_and_loaded_once(self):
+        self.site.add('Team', 'Plug', '1.0.0', [('mods/Plug/mod.vdf', VDF.format('Plug', '1')), ('own.dll', 'MZ')])
+        for answer in ('release', 'install'):
+            question = self.run_worker('install', 'Team-Plug', '--ask-plugins')['question']
+            self.assertEqual(('--plugins', 'Team-Plug-1.0.0', 'Team'), (question['option'], question['package'], question['team']))
+            self.assertEqual([], self.folders())
+            self.assertEqual(1, len(list(self.work.rglob('*.zip'))), 'the download waits for the answer')
+            if answer == 'release':
+                self.good('release')
+                self.assertEqual([], list(self.work.rglob('*.zip')))
+        before = self.site.count('/file/')
+        self.assertEqual(['own.dll'], self.good('install', 'Team-Plug')['installed'][0]['left_out'])
+        self.assertEqual(before, self.site.count('/file/'))
+        self.assertEqual([], list(self.work.rglob('*.zip')))
+
+    def test_mods_that_came_as_files_are_listed_too(self):
+        (self.game / 'mods/Mine').mkdir()
+        (self.game / 'mods/Mine/mod.vdf').write_text(VDF.format('Mine', '2'))
+        rows = self.good('installed', '--offline')
+        self.assertEqual(([], [(None, '2', 'Mine')]), (rows['packages'], [(r['package'], r['version'], r['mods'][0]['folder']) for r in rows['others']]))
 
     def test_names_that_are_not_there(self):
         self.assertIn('not in the community', self.bad('install', 'Team-Main'))
@@ -511,6 +554,19 @@ class Publish(Case):
         self.good('install', sent)
         tree = lambda top: {p.relative_to(top).as_posix(): p.read_bytes() for p in top.rglob('*') if p.is_file()}  # noqa: E731
         self.assertEqual(tree(mod), tree(self.game / 'mods/My.Mod'))
+
+    def test_the_form_of_the_window(self):
+        self.made(output=self.root / 'x.zip')
+        mod = self.root / 'My.Mod'
+        (mod / 'CHANGELOG.md').write_text('## 1.2.0\nOld')
+        about = self.good('about', mod)
+        self.assertEqual(('My.Mod', '1.2.0'), (about['folder'], about['version']))
+        self.assertGreater(about['bytes'], 0)
+        out = self.root / 'own.zip'
+        for text in ('-first', 'second'):
+            self.good('build', mod, '--output', out, '--replace', f'--changes={text}', '--version=1.3.0', '--icon', self.root / 'i.png')
+        with zipfile.ZipFile(out) as z:
+            self.assertEqual('## 1.3.0\n\nsecond\n\n## 1.2.0\nOld', z.read('CHANGELOG.md').decode().replace('\r', '').strip())
 
     def test_a_picture_of_any_size_is_drawn_square(self):
         seen = []

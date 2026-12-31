@@ -1000,7 +1000,7 @@ void add_list(Ui &u, State &s_, Pen &pen)
     RSR_TUT_TARGET("redeploy.install");
     tip(txt("installTip").c_str());
     if (wide_button("##add-plugin", txt("addPlugin"), {pen.p.x + half + 12 * s, pen.p.y}, half, quiet(), p.hasList && !locked(u)))
-        for (auto &file : PackingOriginal::pick(false, false, true, L"*.dll;*.zip"))
+        for (auto &file : PackingOriginal::pick(false, false, true, (L"*.dll;" + std::wstring(rsr::kArchivePatterns)).c_str()))
             s_.dropped[ReDeployPage].push_back(std::move(file)); // installed like dropped files
     RSR_TUT_TARGET("replug.install");
     pen.p.y += 46 * s;

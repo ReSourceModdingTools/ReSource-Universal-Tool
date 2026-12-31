@@ -18,6 +18,10 @@ import zlib
 from rut_archive import unpack
 
 
+# The first bytes of the archives that are neither .zip nor .tar: 7-Zip, RAR 4 and 5 (https://www.rarlab.com/technote.htm), Windows cabinet.
+SIGNATURES = b'7z\xbc\xaf\x27\x1c', b'Rar!\x1a\x07', b'MSCF\0\0\0\0'
+
+
 def _reader():
     path = Path(os.environ.get('SystemRoot', r'C:\Windows'), 'System32', 'tar.exe')
     if not path.is_file():
@@ -90,19 +94,32 @@ class _Archive:
         raise ValueError(f'The archive changed while it was read: {entry.filename}')
 
 
-def extract(archive, folder):
-    """Unpack archive into folder, which is new. An archive that is refused or damaged raises ValueError with its name."""
+def readable(path):
+    """True when the file is an archive extract can open: by what is in it, not by its name."""
+    path = Path(path)
+    if not path.is_file():
+        return False
+    if zipfile.is_zipfile(path) or tarfile.is_tarfile(path):
+        return True
+    with path.open('rb') as file:
+        head = file.read(max(map(len, SIGNATURES)))
+    return head.startswith(SIGNATURES)
+
+
+def extract(archive, folder, wanted=lambda name: True):
+    """Unpack archive into folder, which is new. wanted: which names of the archive. An archive that is refused or damaged raises
+    ValueError with its name."""
     archive, folder = Path(archive), Path(folder)
     try:
         if zipfile.is_zipfile(archive):
             with zipfile.ZipFile(archive) as z:
-                unpack(z, folder)
+                unpack(z, folder, wanted)
             return
         other = _Archive(archive, folder.absolute())
         entries = other.infolist()
         other.infolist = lambda: entries
         with other._members() as other.stream:
-            unpack(other, folder)
+            unpack(other, folder, wanted)
     except (ValueError, zipfile.BadZipFile, zlib.error, EOFError, FileExistsError, RuntimeError, tarfile.TarError) as exc:
         # RuntimeError: a password, or a way of packing Python cannot read. FileExistsError: 2 files with the same name.
         raise ValueError(f'{archive.name} could not be unpacked: {exc}') from exc

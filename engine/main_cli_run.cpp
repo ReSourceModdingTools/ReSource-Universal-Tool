@@ -1320,7 +1320,7 @@ int run(Options o)
                    "audio research porting models studio shaders materials material-buffer shader-native\n  "
                    "shader-design atlas particles packing rui rui-project conversion-batch catalog native-analysis "
                    "\n  menu-lighting runtime-diagnostics source-bloom source-customization camos\n"
-                   "  redeploy plugins relocalize rearmory cleanup sequence interact efct-edit source-exposure\n"
+                   "  redeploy plugins mods relocalize rearmory cleanup sequence interact efct-edit source-exposure\n"
                "Exit codes: 0 success, 2 rejected input/unsupported route/failure. Raw export is forensic data, not "
                "conversion-ready.\n";
         return 0;

@@ -70,17 +70,23 @@ def _number(version):
     return tuple(map(int, version.split('.')))
 
 
-class Progress:
-    """Bytes of a transfer in the job log, as whole megabytes and only when that number changes."""
+def _step(what, name, total=None, done=0, unit=''):
+    """The job begins this part. The log gets it, and so does the window that started the worker: 1 line of standard error."""
+    rut_job_log.step(f'{what} {name}' + (f', {unit}' if unit else ''), total, done)
+    print('mods-step', json.dumps({'what': what, 'name': str(name), 'done': done, 'total': total, 'unit': unit}), file=sys.stderr, flush=True)
 
-    def __init__(self, name, total=None):
-        self.name, self.total, self.shown = name, total, -1
+
+class Progress:
+    """Bytes of a transfer as whole megabytes, told only when that number changes."""
+
+    def __init__(self, what, name, total=None):
+        self.what, self.name, self.total, self.shown = what, name, total, -1
 
     def __call__(self, done, total=None):
         total = total or self.total
         if (now := done // 1_000_000) != self.shown:
             self.shown = now
-            rut_job_log.step(self.name + ', MB', None if total is None else max(1, -(-total // 1_000_000)), now)
+            _step(self.what, self.name, None if total is None else max(1, -(-total // 1_000_000)), now, 'MB')
 
 
 class Ref:
@@ -112,7 +118,12 @@ class Service:
         self.site, self.community = profile['service'].rstrip('/'), profile['community']
         self.web = rut_web.Client(profile['agent'], token)
         self.folder = rut_paths.WORKSPACE / 'cache' / 'mods' / re.sub(r'[^\w.-]', '_', urllib.parse.urlsplit(self.site).netloc)
+        self.waiting = self.folder / 'waiting'  # downloads of an install that asked something; the answer starts it again
         self._index = None
+
+    def release(self):
+        """Delete the downloads an install left behind for the answer to its question."""
+        shutil.rmtree(self.waiting, ignore_errors=True)
 
     def url(self, route, **names):
         return self.site + self.profile['routes'][route].format(**{key: urllib.parse.quote(str(value), safe='') for key, value in {'community': self.community, **names}.items()})
@@ -176,13 +187,14 @@ class Service:
             has = {c.casefold() for c in row['categories']}
             counts['all'] += 1
             counts['categories'].update(row['categories'])
-            for section in self.profile['sections']:
-                counts['sections'][section['name']] += fits(section, has)
+            sections = [s['name'] for s in self.profile['sections'] if fits(s, has)]
+            for name in sections:
+                counts['sections'][name] += 1
             if (wanted and not wanted & has) or not fits(rule, has):
                 continue
             where = ' '.join((row['name'].replace('_', ' '), row['name'], row['owner'], newest['description'])).casefold()
             if all(word in where for word in words):
-                rows.append(self.card(row))
+                rows.append({**self.card(row), 'sections': sections, 'find': where})
         rows.sort(key=SORTS[sort], reverse=sort != 'name')
         return sorted(rows, key=lambda p: not p['pinned']), counts
 
@@ -194,6 +206,8 @@ class Service:
         file = self.picture_file(full_name)
         if problem := _icon_problem(file.name, source.read_bytes(), self.rules):
             return problem
+        if file.is_file() and file.read_bytes() == source.read_bytes():
+            return None  # the window shows this file: writing it again makes it load again, and fail while it is replaced
         file.parent.mkdir(parents=True, exist_ok=True)
         with rut_scratch.TemporaryDirectory(prefix='picture-', dir=file.parent) as work:
             rut_scratch.replace(shutil.copyfile(source, Path(work) / file.name), file)
@@ -213,6 +227,7 @@ class Service:
                 except (OSError, ValueError, rut_web.Refused) as exc:
                     problem = str(exc)
             out.append({'package': ref.package, 'picture': None if problem else str(file), 'problem': problem})
+            print('mods-picture', json.dumps(out[-1]), file=sys.stderr, flush=True)  # each one shows as soon as it is there
         return out
 
     def categories(self):
@@ -316,8 +331,11 @@ class Service:
     def download(self, ref, row, folder):
         """The archive of this version, in a folder of the caller."""
         size, file = row.get('file_size'), Path(folder) / f'{ref}.zip'
+        if (kept := self.waiting / file.name).is_file():
+            rut_scratch.replace(kept, file)
+            return file
         with rut_job_log.item('download', str(ref)) as item:
-            done = self.web.download(self.url('download', team=ref.team, name=ref.name, version=ref.version), file, Progress(f'Downloading {ref.name}', size))
+            done = self.web.download(self.url('download', team=ref.team, name=ref.name, version=ref.version), file, Progress('Downloading', ref.name, size))
             if (size is not None and done != size) or not zipfile.is_zipfile(file):
                 raise ValueError(f'The download of {ref} is not complete or not a package')
             item.note(f'{done} bytes')
@@ -346,7 +364,7 @@ class Service:
             begun = self.web.json(self.url('upload_begin'), {'filename': archive.name, 'file_size_bytes': size}, login=True)
             upload = begun['user_media']['uuid']
             try:
-                parts, progress = [], Progress(f'Uploading {ref.name}', size)
+                parts, progress = [], Progress('Uploading', ref.name, size)
                 with archive.open('rb') as file:
                     for part in sorted(begun['upload_urls'], key=lambda p: p['part_number']):
                         tag = self.web.upload(part['url'], file, part['offset'], part['length'], progress)
@@ -360,7 +378,7 @@ class Service:
                 except (OSError, ValueError) as exc:
                     rut_job_log.warn(f'The unfinished upload stays on the site until it runs out: {exc}')
                 raise
-            rut_job_log.step('Waiting for the site to check the package')
+            _step('Checking', ref.name)
             state = self.web.json(self.url('submit'), {
                 'author_name': team, 'communities': [self.community], 'community_categories': {self.community: list(categories)},
                 'has_nsfw_content': adult, 'upload_uuid': upload}, login=True)
@@ -538,27 +556,50 @@ def _square(picture, side, work):
         now, step, layout = now // 2, step + 1, [0, 0, 1, 1, 1]
 
 
-def build(profile, sources, output, *, icon=None, readme=None, name=None, version=None, description=None, website='', changelog=None, needs=()):
-    """A package from mod folders. What is not given comes from the first mod: its settings and the files about it in its folder."""
+def _fields(mod):
+    if not (mod / redeploy.SETTINGS_FILE).is_file():
+        raise ValueError(f'{mod} is not a mod folder: it has no {redeploy.SETTINGS_FILE}')
+    return redeploy._settings(mod)[0]
+
+
+def _name(text):
+    return re.sub(r'[^a-zA-Z0-9_]+', '_', text).strip('_')
+
+
+def _version(fields):
+    digits = re.findall(r'\d+', fields.get('version', ''))[:3]  # a mod may count 1.2, a package needs 3 numbers
+    return '.'.join((digits + ['0'] * 3)[:3]) if digits else ''
+
+
+def about(profile, mod):
+    """What a package of this mod folder would say, for the form of the window."""
+    mod, rules = Path(mod).resolve(), profile['package']
+    fields, files = _fields(mod), [p for p in redeploy._tree(mod)]
+    icon = mod / rules['icon']
+    return {'ok': True, 'mod': str(mod), 'folder': mod.name, 'name': fields.get('name', '') or mod.name, 'version': _version(fields), 'description': fields.get('description', ''),
+            'icon': str(icon) if icon.is_file() else None, 'bytes': sum(p.stat().st_size for p in files)}
+
+
+def build(profile, sources, output, *, icon=None, readme=None, name=None, version=None, description=None, website='', changelog=None, changes=None, needs=(), replace=False):
+    """A package from mod folders. What is not given comes from the first mod: its settings and the files about it in its folder.
+    changes: what is new in this version, written above the changelog."""
     rules, output, sources = profile['package'], Path(output), [Path(s).resolve() for s in sources]
-    if output.exists():
+    if output.exists() and not replace:
         raise ValueError(f'{output} is already there')
-    fields = {}
     for source in reversed(sources):
-        if not (source / redeploy.SETTINGS_FILE).is_file():
-            raise ValueError(f'{source} is not a mod folder: it has no {redeploy.SETTINGS_FILE}')
-        fields = redeploy._settings(source)[0]
-    if version is None:  # a mod may count 1.2, a package needs 3 numbers
-        digits = re.findall(r'\d+', fields.get('version', ''))[:3]
-        version = '.'.join((digits + ['0'] * 3)[:3]) if digits else ''
+        fields = _fields(source)
+    version = _version(fields) if version is None else version
     manifest = {
-        'name': name or re.sub(r'[^a-zA-Z0-9_]+', '_', fields.get('name', '')).strip('_'), 'version_number': version,
+        'name': _name(name or fields.get('name', '')), 'version_number': version,
         'website_url': website, 'description': fields.get('description', '') if description is None else description, 'dependencies': list(needs)}
     files = [(source.name + '/' + p.relative_to(source).as_posix(), p) for source in sources for p in redeploy._tree(source) if not (p.parent == source and p.match(_records(profile)))]
     given = {key: Path(value) if value else sources[0] / rules[key] for key, value in (('icon', icon), ('readme', readme), ('changelog', changelog))}
     if not given['icon'].is_file():
         raise ValueError('Choose a picture first')
     texts = {rules[key]: given[key].read_bytes().removeprefix(b'\xef\xbb\xbf') for key in ('readme', 'changelog') if given[key].is_file() or (readme if key == 'readme' else changelog)}
+    if changes:
+        old = texts.get(rules['changelog'], b'').decode('utf-8')
+        texts[rules['changelog']] = f'## {version}\n\n{changes.strip()}\n'.encode() + (f'\n{old}'.encode() if old else b'')
     texts.setdefault(rules['readme'], f'# {fields.get("name") or manifest["name"]}\n\n{manifest["description"]}\n'.encode())
     output.parent.mkdir(parents=True, exist_ok=True)
     with rut_scratch.TemporaryDirectory(prefix='package-', dir=output.parent) as work:
@@ -567,7 +608,7 @@ def build(profile, sources, output, *, icon=None, readme=None, name=None, versio
             (drawn := Path(work) / 'picture').mkdir()
             picture = _square(picture, rules['icon_size'][0], drawn)
         files.append((rules['icon'], picture))
-        rut_job_log.step(f'Compressing {manifest["name"]}', len(files))
+        _step('Compressing', manifest['name'], len(files), unit='files')
         with zipfile.ZipFile(new, 'x', zipfile.ZIP_DEFLATED) as z:
             z.writestr(rules['manifest'], json.dumps(manifest, indent=4, ensure_ascii=False))
             for inside, data in texts.items():
@@ -577,7 +618,7 @@ def build(profile, sources, output, *, icon=None, readme=None, name=None, versio
                     z.write(path, inside)
         out = check(new, rules, notices=profile['notices'])
         if not out['errors']:
-            rut_scratch.publish(new, output)
+            (rut_scratch.replace if replace else rut_scratch.publish)(new, output)
     return {**out, 'ok': not out['errors'], 'archive': str(output) if not out['errors'] else None}
 
 
@@ -639,7 +680,7 @@ def _own_folder(mod):
     return named.pop() if len(named) == 1 else None
 
 
-def _install_one(game, service, source, ref, options, plugins_too, game_files):
+def _install_one(game, service, source, ref, options, plugins_too, game_files, ask_plugins=False):
     """Install all mods, and with plugins_too the plugins, of 1 archive or folder. Gives its answer; done has what can be undone."""
     import universal_replug as replug
 
@@ -650,9 +691,9 @@ def _install_one(game, service, source, ref, options, plugins_too, game_files):
             top = source
             if source.is_file():
                 top = Path(work) / ((ref.package if ref else source.stem).strip(' .') or 'mod')
-                rut_job_log.step(f'Unpacking {ref.name if ref else source.name}')
+                _step('Unpacking', ref.name if ref else source.name)
                 rut_compressed.extract(source, top)
-            rut_job_log.step(f'Installing {ref.name if ref else source.name}')
+            _step('Installing', ref.name if ref else source.name)
             ref, needs = _package_of(top, source, service, ref)
             row['package'] = str(ref) if ref else source.name
             found = redeploy._mod_sources(top)
@@ -664,6 +705,10 @@ def _install_one(game, service, source, ref, options, plugins_too, game_files):
             plugins = archives.plugin_files(top, [p.parent for p in top.rglob(redeploy.SETTINGS_FILE)])
             if not found and not plugins and not needs:
                 raise ValueError(f'{source.name} has no mod and no plugin in it. A mod has a {redeploy.SETTINGS_FILE}, a plugin is a .dll file')
+            if plugins and ask_plugins and not plugins_too:
+                raise Question(f'{row["package"]} has a plugin in it', {
+                    'option': '--plugins', 'package': row['package'], 'team': ref.team if ref else None, 'lines': [p.name for p in plugins],
+                    'head': 'This mod has a plugin in it', 'ask': 'A plugin is a program that runs inside the game. Install it only when you trust ' + (f'{ref.team}.' if ref else 'where it is from.')})
             have, before = installed(game, service.profile), set()
             if ref:
                 before = {m['id'] for m in have.get(ref.package.casefold(), {}).get('mods', ())}
@@ -687,7 +732,7 @@ def _install_one(game, service, source, ref, options, plugins_too, game_files):
                 if over and not game_files:
                     raise Question(f'{row["package"]} replaces files of the game: ' + ', '.join(over), {
                         'option': '--game-files', 'lines': over, 'head': f'{row["package"]} replaces these files of the game:',
-                        'ask': 'Replace them? They are backed up, and Undo in the history puts them back.'})
+                        'ask': 'Replace them?' + UNDO * redeploy.keeps_backups()})
                 answer = redeploy.install(game, mod, replace=True, enable='keep', **more, **options)
                 if not answer['ok']:
                     raise ValueError('. '.join(e['message'] for e in answer['errors']))
@@ -721,7 +766,7 @@ def undo(game, done):
         back(game, transaction)
 
 
-def install(game, service, wanted, *, plugins=False, game_files=False, **options):
+def install(game, service, wanted, *, plugins=False, game_files=False, ask_plugins=False, **options):
     """Install packages of the site with everything they need, and archives or folders of the user, all or none."""
     local, refs = [], []
     for text in wanted:
@@ -742,12 +787,17 @@ def install(game, service, wanted, *, plugins=False, game_files=False, **options
         try:
             for source, ref in jobs:
                 with rut_job_log.item('install', str(ref or source.name)):
-                    row, steps = _install_one(game, service, source, ref, options, plugins, game_files)
+                    row, steps = _install_one(game, service, source, ref, options, plugins, game_files, ask_plugins)
                 rows.append(row)
                 done += steps
-        except BaseException:
+        except BaseException as exc:
             undo(game, done)
+            if isinstance(getattr(exc, 'value', None), dict):  # it asked; the answer starts the install again
+                service.waiting.mkdir(parents=True, exist_ok=True)
+                for source, ref in jobs[:len(order)]:
+                    rut_scratch.replace(source, service.waiting / source.name)
             raise
+    service.release()
     have = installed(game, service.profile)
     for row in rows:
         row['missing'] = [n for n in row['missing'] if not _have(have, n, service)]
@@ -765,6 +815,8 @@ def updates(game, service, offline=False):
         rows.append({**row, 'card': service.card(known) if known else None, 'picture': str(picture) if picture.is_file() else None, 'newest': newest, 'update': bool(newest and _number(newest) > _number(row['version'])), 'deprecated': bool(known and known['is_deprecated'])})
     return rows
 
+UNDO = ' Undo in the history of ReDeploy puts them back.'  # only true while backups are kept
+
 
 def remove(game, service, names, force=False):
     have = installed(game, service.profile)
@@ -776,7 +828,7 @@ def remove(game, service, names, force=False):
               for need in row['needs'] or () if service.ref(need).package.casefold() in going]
     if needed and not force:
         return {'ok': False, 'errors': [{'message': text} for text in needed], 'question': {
-            'option': '--force', 'lines': needed, 'head': 'Other packages need this:', 'ask': 'Remove it anyway? Undo in the history puts it back.'}}
+            'option': '--force', 'lines': needed, 'head': 'Other packages need this:', 'ask': 'Remove it anyway?' + UNDO * redeploy.keeps_backups()}}
     answer = redeploy.uninstall(game, [m['id'] for key in going for m in have[key]['mods']])
     return {**answer, 'packages': [have[key]['package'] for key in going]}
 
@@ -808,7 +860,7 @@ def parser():
     top = argparse.ArgumentParser(prog='mods', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     top.add_argument('--profile')
     sub = top.add_subparsers(dest='action', required=True)
-    add = {name: sub.add_parser(name) for name in ('list', 'categories', 'pictures', 'readme', 'changelog', 'versions', 'install', 'installed', 'update', 'remove', 'check', 'build', 'publish', 'token')}
+    add = {name: sub.add_parser(name) for name in ('list', 'categories', 'pictures', 'readme', 'changelog', 'versions', 'install', 'installed', 'update', 'remove', 'check', 'build', 'publish', 'token', 'about', 'release')}
     for name in ('list', 'install', 'installed', 'update', 'remove'):
         add[name].add_argument('--game')
     p = add['list']
@@ -826,18 +878,21 @@ def parser():
     add['update'].add_argument('wanted', nargs='*')
     for name in ('install', 'update'):
         add[name].add_argument('--plugins', action='store_true', help='also install the plugins (.dll) of the packages')
+        add[name].add_argument('--ask-plugins', action='store_true', help='stop with a question when a package has a plugin and --plugins is not given')
         add[name].add_argument('--game-files', action='store_true', help='a package may replace files of the game; RUT backs them up')
         add[name].add_argument('--other-mods', choices=('update', 'keep'))
         add[name].add_argument('--take-over', action='append', default=[])
     add['installed'].add_argument('--offline', action='store_true')
     add['remove'].add_argument('--force', action='store_true')
+    add['about'].add_argument('mod')
     add['check'].add_argument('archive')
     add['check'].add_argument('--team')
     add['build'].add_argument('--output', required=True)
+    add['build'].add_argument('--replace', action='store_true', help='an archive that is already there is replaced')
     for name in ('build', 'publish'):
         p = add[name]
         p.add_argument('mods', nargs='+')
-        for key in ('icon', 'readme', 'name', 'version', 'description', 'changelog'):
+        for key in ('icon', 'readme', 'name', 'version', 'description', 'changelog', 'changes'):
             p.add_argument('--' + key)
         p.add_argument('--website', default='')
         p.add_argument('--needs', action='append', default=[])
@@ -859,18 +914,23 @@ def run(opts):
         found = check(opts.archive, profile['package'], opts.team, profile['notices'])
         return {**found, 'ok': not found['errors']}
     redeploy.configure(use_settings=True)
+    if action == 'about':
+        return about(profile, opts.mod)
     if action in ('build', 'publish'):
-        about = {key: getattr(opts, key) for key in ('icon', 'readme', 'name', 'version', 'description', 'website', 'changelog', 'needs')}
+        given = {key: getattr(opts, key) for key in ('icon', 'readme', 'name', 'version', 'description', 'website', 'changelog', 'changes', 'needs')}
     if action == 'build':
-        return build(profile, opts.mods, opts.output, **about)
+        return build(profile, opts.mods, opts.output, replace=opts.replace, **given)
     service = Service(profile, rut_secrets.read(_secret(profile)) if action == 'publish' and not opts.dry_run else None)
     if action == 'publish':
         rest = (opts.team, opts.category, opts.adult, opts.dry_run)
         if len(opts.mods) == 1 and Path(opts.mods[0]).is_file():
             return service.publish(opts.mods[0], *rest)
         with rut_scratch.TemporaryDirectory(prefix='publish-', dir=rut_paths.WORKSPACE) as work:
-            built = build(profile, opts.mods, Path(work) / 'package.zip', **about)
+            built = build(profile, opts.mods, Path(work) / 'package.zip', **given)
             return {**(service.publish(built['archive'], *rest) if built['ok'] else {**built, 'published': False}), 'archive': None}
+    if action == 'release':
+        service.release()
+        return {'ok': True}
     if action == 'categories':
         return {'ok': True, 'categories': service.categories(), 'sections': [s['name'] for s in profile['sections']]}
     if action == 'pictures':
@@ -894,10 +954,14 @@ def run(opts):
         return {'ok': True, 'community': service.community, 'community_name': profile['community_name'], 'counts': counts, 'packages': rows}
     game = redeploy.game_root(opts.game)
     if action == 'installed':
-        return {'ok': True, 'packages': updates(game, service, opts.offline)}
+        packages = updates(game, service, opts.offline)
+        ours = {m['folder'] for row in packages for m in row['mods']}
+        others = [{'package': None, 'version': m['version'], 'team': m['author'], 'description': m['description'], 'mods': [{'folder': m['folder'], 'id': m['id'], 'name': m['name'], 'state': m['load_state']}]}
+                  for m in redeploy.scan(game)['mods'] if m['folder'] not in ours]
+        return {'ok': True, 'packages': packages, 'others': others}
     if action == 'remove':
         return remove(game, service, opts.wanted, opts.force)
-    more = {'plugins': opts.plugins, 'game_files': opts.game_files, 'other_mods': opts.other_mods, 'take_over': opts.take_over}
+    more = {'plugins': opts.plugins, 'ask_plugins': opts.ask_plugins, 'game_files': opts.game_files, 'other_mods': opts.other_mods, 'take_over': opts.take_over}
     if action == 'install':
         return install(game, service, opts.wanted, **more)
     chosen = {service.ref(name).package.casefold() for name in opts.wanted}

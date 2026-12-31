@@ -6,6 +6,10 @@
       "default": null,
       "meaning": "ReDeploy profile overrides, deep-merged over foundation/profiles/redeploy/mod-system.json (same sections: game, mod_system, ...); a --profile file merges last"
     },
+    "modBrowser": {
+      "default": null,
+      "meaning": "Mod browser service overrides, deep-merged over modules/ModBrowser/profiles/service.json (site, community, routes, package rules); a --profile file merges last"
+    },
     "keepInstallBackups": {
       "default": false,
       "meaning": "Keep a compressed backup of each change of mods and plugins, so it can be rolled back. Off: the old files are deleted once the change worked; only files RUT did not write are kept, compressed"

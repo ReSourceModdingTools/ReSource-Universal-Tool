@@ -234,6 +234,10 @@ UI widget editor. You draw layers (shapes, text and images), set anchors and arg
 
 The Prompts tab of ReInterface, before a module named ReConnect. Interaction editor for Apex Season 3. You create interactable objects with prompts (press, hold or alternate) and actions such as doors, sounds, effects, animations, movement, spawns, ziplines and messages. It shows a live preview, generates the scripts, validates them, saves them as a mod and installs it. Objects can be imported from a map or picked in ReBuild.
 
+### Mod browser
+
+Finds the mods of the community, installs them with everything they need, and keeps them up to date. Every version is there with what changed in it. It also installs mods from an archive on your PC, and packs and publishes your own.
+
 ### ReLocalize
 
 ![ReLocalize](docs/screenshots/relocalize.png)

@@ -56,7 +56,7 @@ import universal_mod_merge as modmerge  # noqa: E402
 import universal_patch_lists as patchlists  # noqa: E402
 import universal_shared_audio as sharedaudio  # noqa: E402
 from universal_rpak_models import models_past_memory  # noqa: E402
-from universal_transactions import Store, inside as _inside, rel as _rel, sha256 as _sha256  # noqa: E402
+from universal_transactions import BACKUP_HELP, Store, asked, keeps_backups, inside as _inside, rel as _rel, sha256 as _sha256  # noqa: E402
 
 PROFILE_FILE = (Path(__file__).resolve().parents[3] / 'foundation/profiles/redeploy/mod-system.json')
 SETTINGS_KEY = 'redeploy'  # universal-settings.json key deep-merged over PROFILE_FILE
@@ -1214,7 +1214,7 @@ def _finish(game, txn, raw, text):
     patchlists.write(txn, patches)
     data = _encode_like(raw or b'', text)
     if data != raw:
-        txn.change(f'{MODS_DIR}/{STATUS_LIST}', data)
+        txn.change(f'{MODS_DIR}/{STATUS_LIST}', data, edited=True)
     return value['files'], _needed(audio)
 
 
@@ -1388,7 +1388,7 @@ def _with_priority(text, value):
 def prefer(game, ident, over):
     """Let 1 mod win the files it shares with others, in one transaction. A changed game file (overrides) follows the
     priority of the mod. A loose file follows the folder order, which other RUT parts find a mod by, so the copies in front
-    of the winner's are taken out instead; rolling back puts them back."""
+    of the winner's are taken out instead. They are always kept: a rollback or restore puts them back."""
     game = _home(game)
     state = scan(game)
     rows = {m['folder']: m for m in state['mods']}
@@ -1413,9 +1413,9 @@ def prefer(game, ident, over):
             file = Path(mod['path']) / SETTINGS_FILE
             before = file.read_bytes()
             text = _with_priority(_text(file), max(max(ahead) + 1, mod['override_priority']))
-            txn.change(_rel(file, game), _encode_like(before, text))
+            txn.change(_rel(file, game), _encode_like(before, text), kept=True)
         for route in out:
-            txn.change(route)
+            txn.change(route, kept=True)
         merged = _finish(game, txn, raw, _text(path))[0] if raw is not None else []
     return {'ok': True, 'changed': True, 'mod': name, 'files_out': out, 'transaction': txn.id, 'backup': str(txn.folder),
             'merged': merged, 'voices': refresh_voices(game, project)}
@@ -1444,6 +1444,13 @@ def rollback(game, transaction):
 
     out = {'ok': True, **BACKUPS.rollback(game, transaction, _game_closed, make)}
     return {**out, 'voices': refresh_voices(game, project)}
+
+
+def restore(game, transaction):
+    """Put back what a transaction without a backup replaced and RUT did not write, then fit the generated files to it."""
+    game = _home(game)
+    out = BACKUPS.restore(game, transaction, _game_closed)
+    return {'ok': True, **out, 'merged': merge(game)['merged']}
 
 
 # ---------------------------------------------------------------- install
@@ -1502,7 +1509,7 @@ def install_plan(game, source, *, folder=None, replace=False, without=(), take_o
         raise ValueError(f'Not a folder: {source}')
     if _inside(game, source) or _inside(source, game):
         raise ValueError('The source folder must be outside the game folder')
-    skipped = []
+    skipped, backed = [], ' and backed up' if keeps_backups() else ''
     if any(p.name.casefold() == SETTINGS_FILE.casefold() for p in source.iterdir() if p.is_file()):
         layout, roots = 'mod', [source]
         prefix = PurePosixPath(MODS_DIR, folder or source.name)
@@ -1563,7 +1570,7 @@ def install_plan(game, source, *, folder=None, replace=False, without=(), take_o
             collisions += _other_mods(game, root, mods[-1]['folder'], fields, installed, coming)
         if (game / target).exists():
             collisions.append({'kind': 'mod_folder', 'blocking': not replace, 'path': target,
-                               'message': 'This mod folder is already installed' + ('. Its assets are updated, everything else stays' if replace and assets_only else '. It is replaced and backed up' if replace else '. Turn on "Replace the installed mod folder" to update it')})
+                               'message': 'This mod folder is already installed' + ('. Its assets are updated, everything else stays' if replace and assets_only else '. It is replaced' + backed if replace else '. Turn on "Replace the installed mod folder" to update it')})
     planned = {rel.casefold() for _, rel in entries}
     if _rule('sound_files'):  # with every mod of the source enabled
         kept = [m for m in installed if m['load_state'] == 'enabled' and m['folder'].casefold() not in {x['folder'].casefold() for x in mods}]
@@ -1592,7 +1599,7 @@ def install_plan(game, source, *, folder=None, replace=False, without=(), take_o
             inside = any(PurePosixPath(rel).is_relative_to(t) for t in targets.values())
             if not inside:
                 collisions.append({'kind': 'file', 'blocking': not replace, 'path': rel,
-                                   'message': 'The game folder has a different file here' + ('. It is replaced and backed up' if replace else '. Turn on "Replace the installed mod folder" to replace it. RUT backs it up')})
+                                   'message': 'The game folder has a different file here' + ('. It is replaced' + backed if replace else '. Turn on "Replace the installed mod folder" to replace it')})
     remove = []
     if replace and not assets_only:
         for target in targets.values():
@@ -1704,7 +1711,7 @@ def install(game, source, *, folder=None, replace=False, enable=None, dry_run=Fa
         mod.update(load_state=row.get('load_state'), skip_reason=row.get('skip_reason'))
     plan['warnings'] = plan.get('warnings', []) + [text for m in plan['mods'] for text in _needs_text(rows.get(m['folder'].casefold(), {}))]
     if plan['updated_mods']:
-        plan['warnings'].append('Names changed in ' + ', '.join(sorted({row['mod'] for row in plan['updated_mods']})) + '. Undo of this install puts them back.')
+        plan['warnings'].append('Names changed in ' + ', '.join(sorted({row['mod'] for row in plan['updated_mods']})) + '. The history can put the old files back.')
     done = {id(row) for row in plan['updated_mods']}
     plan['warnings'] += replaced_names.lines([row for row in names if id(row) not in done])
     plan['conflicts'] = [c for c in state['conflicts'] if folders & {f.casefold() for f in c['mods']}]
@@ -1774,7 +1781,7 @@ READ_ONLY = ('scan', 'inspect', 'conflicts', 'history', 'locate', 'images')
 
 def add_other_mods(command):
     command.add_argument('--other-mods', choices=('update', 'keep'), help='Mods RUT did not make that use a name this install replaces: change the '
-                         'name in them (backed up, rollback puts it back), or leave them. Without it the install lists them and stops')
+                         'name in them (the old files are kept, restore or rollback puts them back), or leave them. Without it the install lists them and stops')
 
 
 def failed(exc):
@@ -1801,19 +1808,24 @@ def parser():
     q.add_argument('--verify', action='store_true')
     add('conflicts', 'Only the conflicts between mods')
     add('images', 'Image names that are in more than 1 atlas of the enabled mods and the game: these hang the game when it closes')
-    add('enable', 'Enable a mod in mods/mods.vdf (backed up)', mod=True)
-    q = add('disable', 'Disable a mod in mods/mods.vdf (backed up)', mod=True)
+    add('enable', 'Enable a mod in mods/mods.vdf', mod=True)
+    q = add('disable', 'Disable a mod in mods/mods.vdf', mod=True)
     q.add_argument('--force', action='store_true', help='Disable even when conflicts.engine_slot.on_disable is "refuse" and loaded mods read slots only this mod fills')
-    add('remove', 'Take a mod out of the game (backed up)', mod=True)
-    q = add('prefer', 'Let a mod win the files it shares with other mods (backed up)', mod=True)
+    add('remove', 'Take a mod out of the game', mod=True)
+    q = add('prefer', 'Let a mod win the files it shares with other mods', mod=True)
     q.add_argument('--over', required=True, action='append', help='Folder or id of a mod that has the files too; can be given more than once')
     add('history', 'ReDeploy transactions that can be rolled back')
     q = add('rollback', 'Restore the files changed by a transaction', mod=False)
     q.add_argument('--transaction', required=True)
+    q = add('restore', 'Put back the files RUT did not write that a transaction without a backup replaced')
+    q.add_argument('--transaction', required=True)
+    q = add('delete-backup', 'Delete the backup of a transaction')
+    q.add_argument('--transaction', required=True)
+    add('compress-backups', 'Compress the backups that are not yet, and delete those that nothing can use any more')
     q = add('install', 'Copy a mod folder or an export (game overlay) folder into the game, journaled, then enable it')
     q.add_argument('--source', required=True, help='Folder holding the mod settings file, or an export folder with a mods folder; or a .zip with them')
     q.add_argument('--folder', help='Target folder name under mods (single mod folder only; default: the source folder name)')
-    q.add_argument('--replace', action='store_true', help='Update an installed mod folder and overwrite differing files (all backed up)')
+    q.add_argument('--replace', action='store_true', help='Update an installed mod folder and overwrite differing files')
     add_other_mods(q)
     q.add_argument('--assets-only', action='store_true', help='Update only the paks and sounds of an installed mod; its settings, scripts and other paks stay')
     q.add_argument('--take-over', action='append', default=[], metavar='FOLDER',
@@ -1823,6 +1835,7 @@ def parser():
     q = add('merge', 'Rebuild the generated mod that combines files several enabled mods override')
     q.add_argument('--dry-run', action='store_true', help='Report what would be merged without writing')
     for action in sub.choices.values():
+        action.add_argument('--backup', choices=('on', 'off'), help=BACKUP_HELP)
         action.add_argument('--profile', help='JSON deep-merged over foundation/profiles/redeploy/mod-system.json and settings["redeploy"]')
     return p
 
@@ -1851,6 +1864,13 @@ def run(opts):
         return history(game)
     if opts.action == 'rollback':
         return rollback(game, opts.transaction)
+    if opts.action == 'restore':
+        return restore(game, opts.transaction)
+    if opts.action == 'delete-backup':
+        return {'ok': True, **BACKUPS.delete_backup(_home(game), opts.transaction)}
+    if opts.action == 'compress-backups':
+        done = BACKUPS.compress_backups(_home(game))
+        return {'ok': True, **done, 'warnings': done['problems']}
     if opts.action == 'install':
         return install_from(game, opts.source, folder=opts.folder, replace=opts.replace, enable=opts.enable, dry_run=opts.dry_run,
                             other_mods=opts.other_mods, take_over=opts.take_over, assets_only=opts.assets_only)
@@ -1862,7 +1882,8 @@ def run(opts):
 def main(args):
     opts = parser().parse_args(args)
     try:
-        result = run(opts)
+        with asked(opts.backup):
+            result = run(opts)
     except (ValueError, OSError, RuntimeError) as exc:
         result = failed(exc)
     print(json.dumps(result, ensure_ascii=True))

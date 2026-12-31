@@ -10,7 +10,7 @@ from pathlib import Path
 import struct
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
+from rut_scratch import TemporaryDirectory
 import wave
 
 from miles_s3_mod import bink_decoder

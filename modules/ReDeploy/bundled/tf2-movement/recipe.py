@@ -47,7 +47,7 @@ def build(job):
         with player_settings.RawSettings(stock, work) as raw:
             for name, document in pilots.items():
                 fields = document['data']['fields']
-                native = native or movement_profile.native_defaults(Path(root) / 'server.dll', fields)
+                native = native or movement_profile.native_defaults(source.file('server.dll'), fields)
                 values, poses, _ = movement_profile.profile(fields, chain, native)
                 assets[name] = {'layoutAsset': player_settings.PLAYER_LAYOUT, 'uniqueId': document['data']['uniqueId'],
                                 'settings': changed(document, values, poses), **raw.modifiers(document)}

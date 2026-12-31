@@ -46,15 +46,7 @@ class Game:
 
     def package(self, stem, suffix='.rpak'):
         """The newest package of a family, for example ui -> ui(11).rpak."""
-        found = [
-            p
-            for content in self.source.data['content']
-            for p in (self.source.root / content).rglob('*' + suffix)
-            if self.patch.sub('', p.stem) == stem
-        ]
-        if not found:
-            raise ValueError(f'{stem}{suffix} is not in this {self.source.data["label"]} install')
-        return self.newest(found)
+        return self.source.package(stem, suffix)
 
     def table(self, name):
         """The rows of datatable/<name>.rpak."""

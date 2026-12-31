@@ -39,11 +39,9 @@ def record_native_edits(directory, names, *, stage, details=None):
             if name in names:
                 if name.endswith(('.rmdl', '.rrig')):
                     parse_skeleton(raw, 54)
-                elif (
-                    name.endswith('.rseq')
-                    and stage == 'effect-reference-relink'
-                    and isinstance(details, dict)
-                    and details.get('eventPolicy') == 'namespace-mapped-particle-events'
+                elif name.endswith('.rseq') and isinstance(details, dict) and (
+                    stage == 'effect-reference-relink' and details.get('eventPolicy') == 'namespace-mapped-particle-events'
+                    or stage == 'first-person-camera' and details.get('moves')
                 ):
                     # The complete prospective bundle below resolves each sequence's
                     # owning rig and parses the animation before publishing evidence.

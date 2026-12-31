@@ -10,6 +10,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'modules/ReDeploy/scripts'))
 import universal_replug as replug  # noqa: E402
+from universal_transactions import keeping  # noqa: E402
 
 PLUGIN = ROOT / 'plugins/live_content'
 
@@ -159,6 +160,7 @@ class DataFiles(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     replug.read_info(self.rut / 'plugins/sample' / replug.INFO)
 
+    @keeping(True)
     def test_rollback_of_install_and_remove(self):
         self.write(self.a, b'mine')
         before = self.files()

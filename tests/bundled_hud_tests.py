@@ -389,7 +389,7 @@ class HudTests(unittest.TestCase):
         # In another order, and with an upgrade of the core meter, which is not one of the numbered ones.
         tables['titan_passives'] = [dict(passive=f'pas_vanguard_{n}', name=f'#GEAR_{n.upper()}', image='rui/hud/gun') for n in ('coremeter', 'core2', 'core1')]
         widgets = ('ammo_counter', 'crosshair_plus', 'minimap_base', 'minimap_object', 'scoreboard_ping', 'targetinfo_a', 'not_the_hud')
-        source = types.SimpleNamespace(data={'patch_suffix': r'\((\d+)\)$', 'label': 'Titanfall 2'}, root=retail)
+        source = types.SimpleNamespace(data={'patch_suffix': r'\((\d+)\)$', 'label': 'Titanfall 2'}, root=retail, package=module.tf2port.Source(None, module.tf2port.load_profile(), 'tf2', retail).package)
         said = []
         with (
             mock.patch.object(module.tf2port, 'Tools'), mock.patch.object(module.tf2port, 'Source', return_value=source),

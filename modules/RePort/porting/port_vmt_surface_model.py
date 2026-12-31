@@ -18,6 +18,8 @@ HERE = Path(__file__).resolve().parent
 PROFILE = 'vmt-lit-surface'
 SHADERS = {'vertexlitgeneric', 'lightmappedgeneric'}
 ENTITY_PROXY = 'entityidlightcolor'
+# The engine's copy of the scene and how opaque each panel of the glass is. A surface that names both is a window.
+SCENE_KEYS = ('$cockpitscreentexture', '$cockpitscreenmask')
 BC1_SRGB, BC1, BC2_SRGB, BC3_SRGB, BC4, BC5 = 72, 71, 75, 78, 80, 83
 RGBA8_SRGB, RG8, R8 = 29, 49, 61
 # What the source game's conversion binds when a VMT names no map: black specular, gloss 28 of 255, a flat normal.
@@ -87,6 +89,9 @@ def inspect_surface(parsed):
             notes.append('$selfillum without $selfillummask is not drawn as a light.')
     if _flag(values, '$vertexcolor') or _flag(values, '$vertexalpha'):
         features.add('tint' if _flag(values, '$vertcoloristint') else 'vertex')
+    if all(values.get(key) for key in SCENE_KEYS):
+        # The glass shader draws the scene in place of the surface, so nothing else of the surface shows.
+        features = {'scene'}
     shaders, wanted = table()['shaders'], set(features)
     known = {frozenset(key.split()): key for key in shaders}
     for optional in ('', *table()['optional']):
@@ -266,8 +271,9 @@ def _source_shaders():
             f'{profile["sources"][rule["shader_source"]]["label"]} is not installed. '
             'Its lit shaders are needed for this material.'
         )
-    package, program = game / rule['shader_package'], host_executable()
-    guids = sorted({guid for pair in rule['shaders'].values() for guid in pair})
+    held = sources.Source(sources.Tools(), profile, rule['shader_source'], game)
+    package, program = held.file(rule['shader_package']), host_executable()
+    guids = sorted({guid for pair in rule['shaders'].values() for guid in pair if guid})
 
     def read():
         names = [f'shaderset/{guid}.rpak' for guid in guids]
@@ -281,7 +287,7 @@ def _source_shaders():
             lacking = [guid for guid, path in files.items() if not path.is_file()]
             if done.returncode or lacking:
                 raise ValueError('The lit shaders of the source game were not read: '
-                                 + (', '.join(lacking) or done.stderr.decode(errors='replace')[-600:]))
+                                 + (done.stderr.decode(errors='replace').strip()[-600:] if done.returncode else ', '.join(lacking)))
             data = [path.read_bytes() for path in files.values()]
         return struct.pack(f'<{len(data)}Q', *map(len, data)) + b''.join(data)
 
@@ -303,6 +309,8 @@ def lift(source, folder, source_root, draw_family):
     profile = inspect_surface(parsed)
     family, shader = ('skn', 0) if draw_family == 'sknp' else ('fix', 1)
     guid = profile['shaders'][shader]
+    if guid is None:
+        raise ValueError('The source game has no shader for rigid models with these features: ' + ', '.join(profile['features']))
     images = _maps(profile, lambda name: port_materials._texture_path(source, name, source_root))
     name = source.stem
     sets = folder / 'shaderset'

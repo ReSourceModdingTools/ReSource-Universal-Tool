@@ -5,6 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+import rut_scratch  # noqa: E402
 
 
 import rut_paths
@@ -12,7 +13,6 @@ import json
 import re
 import sys
 import subprocess
-import tempfile
 from pathlib import Path
 
 
@@ -398,13 +398,10 @@ def main(args, host=None):
         print(json.dumps({'routes': SUPPORTED_MATERIAL_ROUTES}))
         return 0
     if action in ('validate', 'create', 'opaque'):
-        from rut_scratch import own
-
         sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'modules/ReShader/designer'))
         from shader_design import complete_material
 
-        with tempfile.TemporaryDirectory(prefix='rut-material-') as work:
-            own(work)
+        with rut_scratch.TemporaryDirectory(prefix='rut-material-') as work:
             return material_request(action, complete_material(request, work, host))
     return material_request(action, request)
 

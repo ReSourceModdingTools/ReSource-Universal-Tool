@@ -13,10 +13,10 @@ import hashlib
 import json
 import os
 import sys
-import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402
+import rut_scratch  # noqa: E402
 from universal_transactions import sha256, write_atomic  # noqa: E402
 
 for _folder in ('modules/RePort/porting', 'modules/ReAudition/audio_authoring'):
@@ -151,7 +151,7 @@ def write(game, txn, value):
     if not value['build']:
         return
     ship, project = game / mod_banks.SHIP, game / mod_banks.PROJECT
-    with tempfile.TemporaryDirectory(prefix='shared-audio-', dir=rut_paths.WORKSPACE) as folder:
+    with rut_scratch.TemporaryDirectory(prefix='shared-audio-', dir=rut_paths.WORKSPACE) as folder:
         data, slot, bank_hash = shared_bank.with_row(project, value['name'])
         grown, made = Path(folder) / 'audio.mprj', Path(folder) / 'ship'
         grown.write_bytes(data)
@@ -164,4 +164,4 @@ def write(game, txn, value):
         if data != project.read_bytes():
             txn.change(mod_banks.PROJECT, source=grown)
         row = {**value['row'], 'files': _hashes(made, value['name']), 'renamed': report['kept_under_new_name']}
-        txn.change(value['receipt'], (json.dumps(row, indent=2) + '\n').encode())
+        txn.change(value['receipt'], (json.dumps(row, indent=2) + '\n').encode(), edited=True)

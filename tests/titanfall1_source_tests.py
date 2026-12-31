@@ -451,6 +451,29 @@ class SpecularMaps(unittest.TestCase):
         self.assertTrue(any('$reflectiontintcolor' in note for note in read['warnings']))
 
 
+class SceneGlass(unittest.TestCase):
+    def test_a_surface_that_shows_the_scene_through_a_mask_gets_the_glass_shader(self):
+        sys.path.insert(0, str(ROOT / 'modules/RePort/porting'))
+        from port_materials import parse_vmt
+        from port_vmt_surface_model import inspect_surface, table
+
+        named = lambda *keys: inspect_surface(parse_vmt((LIT % 1)[:-1] + ''.join(f' "{key}" "a/b"\n' for key in keys) + '}'))  # noqa: E731
+        plain, glass = named(), named('$cockpitscreentexture', '$cockpitscreenmask')
+        self.assertEqual(glass['features'], ['scene'])
+        self.assertEqual(glass['shaders'], table()['shaders']['scene'])
+        for key in ('$cockpitscreentexture', '$cockpitscreenmask'):
+            self.assertEqual(named(key)['shaders'], plain['shaders'])
+
+    def test_a_shader_the_source_game_lacks_for_rigid_models_is_named(self):
+        import port_vmt_surface_model
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'glass.vmt'
+            path.write_text((LIT % 0)[:-1] + ' "$cockpitscreentexture" "a/b"\n "$cockpitscreenmask" "a/b"\n}')
+            with self.assertRaisesRegex(ValueError, 'scene'):
+                port_vmt_surface_model.lift(path, Path(folder), Path(folder), 'rgdp')
+
+
 class Groups(unittest.TestCase):
     def test_models_that_draw_a_material_with_other_vertices_are_converted_in_another_run(self):
         from types import SimpleNamespace
@@ -486,7 +509,7 @@ class Groups(unittest.TestCase):
             key = {c: tf2port.name_guid(c) for c in 'abcd'}
             held = {str(paths[n]): {key[c]: () for c in tables[n]} for n in tables}
             source = tf2port.Source.__new__(tf2port.Source)
-            source.root, source.data, source.loose = Path(folder), {'patch_suffix': r'\((\d+)\)$', 'label': 'x'}, False
+            source.root, source.folders, source.data, source.loose = Path(folder), (Path(folder),), {'patch_suffix': r'\((\d+)\)$', 'label': 'x'}, False
             source._newest, source._reading = {}, threading.Lock()
             source.holders = lambda guids: {g: [p for p in held if g in held[p]] for g in guids}
             source.contents = lambda some: {p: held[p] for p in some}
@@ -522,7 +545,7 @@ class Counterparts(unittest.TestCase):
                 mock.patch.object(source_set.SourceSet, 'animate_like') as like,
                 mock.patch.object(source_set.SourceSet, 'animate_own', return_value={}) as own,
                 mock.patch.object(source_set.SourceSet, 'add_materials', return_value=[]),
-                mock.patch.object(universal_tf2port, 'Source'),
+                mock.patch.object(universal_tf2port, 'Source', side_effect=lambda tools, profile, ident, root: mock.Mock(root=Path(root), loose=True)),
                 mock.patch.object(universal_tf2port, 'Tools'),
             ):
                 npc_mods.port_with_counterparts(job, base, 'pack', plan, 'one', 'two')

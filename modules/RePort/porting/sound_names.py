@@ -236,14 +236,17 @@ class Sounds:
 
 @lru_cache(maxsize=2)
 def game_texts(root, loose):
-    """Texts of a game: those in its archives, and in its loose folder unless that is None."""
+    """Texts of a game: those in its archives and in its loose folder. Without loose it is a source game, which can have several folders."""
     from port_sounds import _native
+    import universal_tf2port as tf2port
 
     with rut_scratch.TemporaryDirectory() as work:
-        archives = sorted((Path(root) / 'vpk').glob('*_dir.vpk'))
+        parts = [] if loose or root is None else tf2port.source_parts(root)
+        folders = [loose] if loose else [p for part in parts for base in part.bases if (p := base / 'scripts').is_dir()]
+        archives = sorted((Path(root) / 'vpk').glob('*_dir.vpk')) if loose else [a for part in parts for a in sorted(part.archives)]
         if archives:
             _native(['export', *archives, '--match', '*scripts/*', '--out', work])
-        return Texts([work, *([loose] if loose else [])])
+        return Texts([work, *folders])
 
 
 class Origin:

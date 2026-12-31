@@ -281,26 +281,43 @@ def settings_layouts(install, package):
 
 
 def source_install(paths):
-    """(game root, bank) of a game with an importable bank: the port's own source files, then installed games."""
+    """(game root, bank) of a game with an importable bank: the port's own source files, then the folders and installs of the games."""
     import audio_profiles
+    from source_folders import files_below, folders, within
+    import universal_tf2port as tf2port
     from miles_v13_import import u32
 
     profiles = [row for row in audio_profiles.profiles() if row.get('bank_version') == 13]
 
-    def bank(root, row):
-        for folder in row['bank_folders']:
-            for path in sorted((root / folder).glob('*.mbnk')):
-                with path.open('rb') as stream:
-                    head = stream.read(8)
-                if len(head) == 8 and u32(head, 4) == row['bank_version']:
-                    return path
+    def first(banks, row):
+        for path in banks:
+            with path.open('rb') as stream:
+                head = stream.read(8)
+            if len(head) == 8 and u32(head, 4) == row['bank_version']:
+                return path
         return None
 
-    roots = dict.fromkeys(p for path in paths for p in (Path(path).resolve(), *Path(path).resolve().parents))
-    for root in roots:
-        for row in profiles:
-            if root.is_dir() and (found := bank(root, row)):
-                return root, found
+    def bank(root, row):
+        return first((p for folder in row['bank_folders'] for p in sorted((root / folder).glob('*.mbnk')) if within(p, root)), row)
+
+    def beside(root, row):
+        """A bank anywhere in a folder with files of the game."""
+        return first((p for p in files_below(root) if p.suffix.casefold() == '.mbnk'), row) if root.is_dir() else None
+
+    games = tf2port.load_profile()['sources']
+    for given in paths:
+        places = [folder.resolve() for folder in folders(given)]
+        for find, roots in ((bank, [p for place in places for p in (place, *place.parents)]), (beside, places)):
+            for root in dict.fromkeys(roots):
+                for row in profiles:
+                    if root.is_dir() and (found := find(root, row)):
+                        return given if len(places) > 1 else root, found
+    for row in profiles:
+        game = tf2port.find_source(tf2port.load_profile(), row['id']) if row['id'] in games else None
+        for find in (bank, beside) if game else ():
+            for root in folders(game):
+                if found := find(root, row):
+                    return game, found
     for row in profiles:
         folder = audio_profiles.default_banks(row['id'])
         for root in Path(folder).resolve().parents if folder else ():
@@ -363,13 +380,17 @@ def footstep_types(game, models, work):
     wanted = {Path(name.replace('\\', '/')).stem.casefold() for name in models}
     if not wanted:
         return set()
-    packages = sorted((Path(game) / 'vpk').glob('*_dir.vpk'))
+    import universal_tf2port as tf2port
+
+    parts = tf2port.source_parts(game)
+    packages = [archive for part in parts for archive in sorted(part.archives)]
     match = ['--match', '*scripts/aisettings*']
     owners = {row['file_name'] for row in _inventory(packages, *match)} if packages else set()
     if packages := [p for p in packages if p.name in owners]:
         _native(['export', *packages, *match, '--out', work])
     settings = {}
-    for path in [*(Path(game) / 'scripts/aisettings').rglob('*.txt'), *Path(work).rglob('*.txt')]:
+    loose = [base / 'scripts/aisettings' for part in reversed(parts) for base in part.bases]
+    for path in (p for folder in (work, *loose) for p in Path(folder).rglob('*.txt')):  # the last one counts
         text = re.sub(r'//[^\n]*', '', path.read_text(encoding='utf-8', errors='replace'))
         settings[path.stem.casefold()] = [(k.casefold(), v) for k, v in SETTING.findall(text)]
 
@@ -661,7 +682,7 @@ def deliver(name, out, *, target, sources=(), sequences=(), models=(), scripts=(
         steps |= {event_key(value) for guid, field, value in settings if field.casefold() == 'footstep_type' and guid not in spared}
         prefixes = set()
         if (walks or typed) and bank:
-            roots = dict.fromkeys([game, *(root for root in map(Path, sources) if root.is_dir())])
+            roots = dict.fromkeys([game, *(root for root in sources if Path(root).is_dir())])
             prefixes = {event_key(p) for at, root in enumerate(roots)
                         for p in footstep_types(root, {*models, *packed_models}, temp / f'settings-{at}')}
         wanted.update((key, key) for p in prefixes | steps for key in families.get(back_steps.get(p, p), ()))

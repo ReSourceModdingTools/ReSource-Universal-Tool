@@ -15,8 +15,10 @@
     "cutout tint": ["0x0df8397e088f494e", "0x3ec5290b29b05561"],
     "blend": ["0x19e02a31e52f8354", "0x4aad19bf06508f67"],
     "blend emissive": ["0xc36188d744d9bf8c", "0x931ca436bd7924b7"],
-    "add": ["0xb944ac5efb6bf895", "0xcbca8f47e31f72a0"]
+    "add": ["0xb944ac5efb6bf895", "0xcbca8f47e31f72a0"],
+    "scene": ["0x4e4c25665b62c238", null]
   },
+  "_scene_doc": "The glass of a cockpit, which draws the engine's copy of the scene. The game has it for skinned models alone.",
   "optional": ["vertex", "entity", "tint", "emissive"],
   "_optional_doc": "Features left out, in this order, when no shader set has them all. The material reports it."
 }

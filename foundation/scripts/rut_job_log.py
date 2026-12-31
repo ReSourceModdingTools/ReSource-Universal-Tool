@@ -9,12 +9,22 @@ started with subprocess and text for stdout and stderr come by themselves. Outsi
 
 The owner looks at the job every second. What moves is measured (lines in the log, bytes read and written, CPU time of
 each process), so a slow item and a stuck one are told apart. It only reports and never stops anything.
+
+No work is silent: jobs given to any pool of threads or processes are counted by themselves (see _hook_pools), and while
+nothing else writes a line, the owner says what is at work.
+
+Everything is measured: steps, items, jobs of pools and programs. A job ends with a table per type (see Times), also as
+times.json: how many, average, standard deviation, and how far each of the slowest is above the average of its type.
 """
 
+import atexit
+import concurrent.futures.process
+import concurrent.futures.thread
 import contextlib
 import functools
 import itertools
 import json
+import math
 import os
 import re
 import shutil
@@ -23,6 +33,7 @@ import sys
 import threading
 import time
 import traceback
+import weakref
 from pathlib import Path
 
 import rut_paths
@@ -30,12 +41,15 @@ import rut_scratch
 
 VARIABLE = 'RUT_JOB_LOG'
 LOG, STATUS = 'job.log', 'status.json'
+TIMES, TIMES_PARTS = 'times.json', 'times.part'
 CANCELLED = 'cancelled'  # an empty file the window leaves when the user stops the job
 KEEP = 'jobLogKeepDays', 'jobLogKeepMegabytes'
 SCHEMA = 'resource-job-status-v1'
 LOOK = 1.0  # seconds between 2 looks
 QUIET_LOOKS = 5  # looks without any movement before it is written down; the next lines come at double the time
 BUSY = 0.01  # part of 1 core below which a process only idles
+BEAT = 5.0  # seconds without a word about running work
+WORKING = 'Working: '  # how such a line begins for whoever reads the output
 TICK = 1 / 64  # Windows counts CPU time in steps of this many seconds
 
 _write_lock = threading.RLock()
@@ -392,13 +406,16 @@ def _hook_programs():
             write('error', f'{problem}: could not start {command}')
             raise
         program = args if isinstance(args, (str, bytes)) else os.fspath(args[0])
-        self._job_log = [time.perf_counter(), Path(os.fsdecode(program)).name, 'universal_worker.py' in command]
+        self._job_log = [time.perf_counter(), Path(os.fsdecode(program)).name, 'universal_worker.py' in command,
+                         next(filter(None, map(_named, [a for a in args[1:] if not os.fspath(a).startswith('-')])), '') if not isinstance(args, (str, bytes)) else '']
         write('run', f'process {self.pid} {command}', visible=False)
 
     def ended(self):
         if self.returncode is not None and self._job_log and self._job_log[0] is not None:
             began, self._job_log[0] = self._job_log[0], None
-            took = seconds(time.perf_counter() - began)
+            took = time.perf_counter() - began
+            measured('program ' + self._job_log[1], took, self._job_log[3])
+            took = seconds(took)
             write('exit', f'process {self.pid} {self._job_log[1]} exit code {self.returncode} ({took})', visible=False)
 
     def wait(self, *args, **options):
@@ -429,6 +446,236 @@ def _hook_programs():
     subprocess.Popen.wait = wait
     subprocess.Popen.poll = poll
     subprocess.Popen.communicate = communicate
+
+
+class Times:
+    """The durations of 1 type of work: count, average, standard deviation and the slowest ones."""
+
+    SLOWEST = 5  # how many are named; the numbers are of all
+
+    def __init__(self):
+        self.count, self.sum, self.squares, self.slowest = 0, 0.0, 0.0, []
+
+    def add(self, took, name):
+        self.merge({'count': 1, 'sum': took, 'squares': took * took, 'slowest': [[took, name]]})
+
+    def merge(self, other):
+        self.count += other['count']
+        self.sum += other['sum']
+        self.squares += other['squares']
+        self.slowest = sorted([*self.slowest, *map(tuple, other['slowest'])], key=lambda row: -row[0])[: self.SLOWEST]
+
+    def raw(self):
+        return {'count': self.count, 'sum': self.sum, 'squares': self.squares, 'slowest': self.slowest}
+
+    def summary(self):
+        mean = self.sum / self.count
+        deviation = math.sqrt(max(0.0, self.squares / self.count - mean * mean))
+        rows = [
+            {
+                'name': name,
+                'seconds': round(took, 4),
+                'percent_from_average': round(100 * (took / mean - 1), 1) if mean else 0.0,
+                'deviations_from_average': round((took - mean) / deviation, 2) if deviation else 0.0,
+            }
+            for took, name in self.slowest
+        ]
+        return {'count': self.count, 'total_seconds': round(self.sum, 3), 'average_seconds': round(mean, 4), 'standard_deviation_seconds': round(deviation, 4),
+                'standard_deviation_percent': round(100 * deviation / mean, 1) if mean else 0.0, 'slowest': rows}
+
+
+def _short(value):
+    return f'{value * 1000:.3g} ms' if value < 0.1 else seconds(value)
+
+
+def time_lines(times):
+    """The table of a job as text, the type that took the most time first."""
+    for kind, all_of in sorted(times.items(), key=lambda row: -row[1].sum):
+        s = all_of.summary()
+        line = f'{kind}: {s["count"]} in {_short(s["total_seconds"])}'
+        if s['count'] == 1:
+            yield f'{line}, "{s["slowest"][0]["name"]}"'
+            continue
+        yield f'{line}, average {_short(s["average_seconds"])}, standard deviation {_short(s["standard_deviation_seconds"])} ({s["standard_deviation_percent"]:.0f}%)'
+        for row in s['slowest']:
+            if row['percent_from_average'] > 0:
+                yield (f'    {_short(row["seconds"])} "{row["name"]}": {row["percent_from_average"]:+.0f}% from the average, '
+                       f'{row["deviations_from_average"]:+.1f} standard deviations')
+
+
+_times = {}
+
+
+def measured(kind, took, name=''):
+    """A duration for the table of this job, from any thread or worker of it."""
+    if active():
+        with _work_lock:
+            _times.setdefault(kind, Times()).add(took, _clean(name)[:200])
+
+
+def _flush():
+    """The durations of this process go to the log, where the owner of the job adds them up."""
+    with _work_lock:
+        rows = {kind: times.raw() for kind, times in _times.items()}
+        _times.clear()
+    if not rows or not active():
+        return
+    if _owner is not None:
+        _owner.state.add_times(rows)
+        return
+    # Beside the log, not in it: whoever reads the log wants the table, not its parts.
+    with contextlib.suppress(OSError):
+        handle = _open(Path(os.environ[VARIABLE]) / TIMES_PARTS)
+        try:
+            os.write(handle, (json.dumps(rows) + '\n').encode())
+        finally:
+            os.close(handle)
+
+
+atexit.register(_flush)
+
+
+@contextlib.contextmanager
+def timed(kind, name=''):
+    """Measure a part of a step: `with timed('sound bank', path.name):`."""
+    began = time.perf_counter()
+    try:
+        yield
+    finally:
+        measured(kind, time.perf_counter() - began, name)
+
+
+class _Work:
+    """The jobs of 1 function in 1 pool: how many are ready."""
+
+    def __init__(self, pool, name):
+        self.pool, self.name, self.total, self.done, self.failed, self.told = pool, name, 0, 0, 0, -1
+        self.began = self.moved = self.said = time.monotonic()
+
+    def line(self, now):
+        left = self.total - self.done
+        text = f'{self.name}: {self.done} of {self.total} ready, {min(left, self.pool)} at work, {seconds(now - self.began)} so far'
+        if self.failed:
+            text += f', {self.failed} failed'
+        return text + (f', none ready for {seconds(now - self.moved)}' if now - self.moved >= 2 * BEAT else '')
+
+
+_work, _work_lock, _beating = {}, threading.Lock(), False
+
+
+def _called(function, args):
+    """What a job is: the name of the function that does it. A pool may wrap that one in a method of its own."""
+    while args and callable(args[0]) and (getattr(function, '__self__', None) is not None or function.__name__.startswith('_')):
+        function, args = args[0], args[1:]
+    while isinstance(function, functools.partial):
+        # map() of a pool of processes gives its jobs in groups.
+        function = function.args[0] if function.func is concurrent.futures.process._process_chunk else function.func
+    parts = getattr(function, '__qualname__', type(function).__name__).split('.')
+    name = next((part for part in reversed(parts) if not part.startswith('<')), parts[-1])
+    return name.strip('_').replace('_', ' ')
+
+
+def _beat():
+    """Every few seconds a line for each pool that still has jobs, until none has."""
+    global _beating
+    while True:
+        time.sleep(BEAT)
+        now, lines = time.monotonic(), []
+        with _work_lock:
+            if not _work:
+                _beating = False
+                break
+            for work in _work.values():
+                # A single job is told by the owner. Without news the lines get rarer.
+                if work.total > 1 and now - work.said >= (BEAT if work.done != work.told else min(6 * BEAT, now - work.moved)) * 0.9:
+                    work.told, work.said = work.done, now
+                    lines.append(work.line(now))
+        for line in lines:
+            write('beat', line)
+            with quiet(), contextlib.suppress(OSError, ValueError, AttributeError):
+                print(WORKING + line, file=sys.stderr, flush=True)
+    _flush()
+
+
+def _hook_pools():
+    """Every job given to a pool of threads or processes, of RUT or of Python, counts in the progress that _beat tells."""
+    for kind in (concurrent.futures.thread.ThreadPoolExecutor, concurrent.futures.process.ProcessPoolExecutor):
+        if not getattr(kind.submit, '_in_job_log', False):
+            kind.submit = _counted(kind.submit)
+
+
+def _counted(submit):
+    @functools.wraps(submit)
+    def counted(self, function, /, *args, **kwargs):
+        global _beating
+        future = submit(self, function, *args, **kwargs)
+        key = id(self), _called(function, args)
+        with _work_lock:
+            work = _work.get(key) or _work.setdefault(key, _Work(self._max_workers, key[1]))
+            work.total += 1
+            line = _lines.setdefault(self, _Line())
+            line.given += 1
+            row = [line.given, time.perf_counter(), next(filter(None, map(_named, (*args, *kwargs.values()))), f'number {work.total}')]
+        run = future.set_running_or_notify_cancel
+
+        def running():
+            row[1] = time.perf_counter()
+            return run()
+
+        future.set_running_or_notify_cancel = running
+        with _work_lock:
+            if start := not _beating:
+                _beating = True
+        future.add_done_callback(functools.partial(_ready, key, work, line, row, isinstance(self, concurrent.futures.process.ProcessPoolExecutor)))
+        if start:
+            threading.Thread(target=_beat, name='progress', daemon=True).start()
+        return future
+
+    counted._in_job_log = True
+    return counted
+
+
+class _Line:
+    """The jobs of a pool in their order, to know when a free worker took one."""
+
+    def __init__(self):
+        self.given, self.ended = 0, []
+
+
+_lines = weakref.WeakKeyDictionary()
+
+
+def _named(value):
+    """What a job works on, from what it was given."""
+    if isinstance(value, os.PathLike):
+        return Path(value).name
+    if isinstance(value, str) and value:
+        return Path(value).name[:120] if len(value) < 1000 else None
+    if isinstance(value, (tuple, list)) and value:
+        return next(filter(None, map(_named, value[:4])), None)
+    if isinstance(value, dict):
+        return next((_named(value[key]) for key in ('name', 'path', 'source', 'id') if isinstance(value.get(key), (str, os.PathLike))), None)
+    return None
+
+
+def _ready(key, work, line, row, waits, future):
+    now = time.perf_counter()
+    with _work_lock:
+        if waits:
+            # A pool of processes calls a job running while it still waits for a worker: that one came free later.
+            at = row[0] - work.pool - 1
+            if 0 <= at < len(line.ended):
+                row[1] = max(row[1], line.ended[at])
+            line.ended.append(now)
+        if not future.cancelled() and active():
+            _times.setdefault(key[1], Times()).add(now - row[1], _clean(row[2]))
+        work.done, work.moved = work.done + 1, time.monotonic()
+        work.failed += not future.cancelled() and future.exception() is not None
+        if work.done == work.total:
+            _work.pop(key, None)
+
+
+_hook_pools()
 
 
 def call(command, **options):
@@ -563,6 +810,7 @@ class State:
         self.steps = {}  # process: name, total, done and start of its step, the newest last
         self.items, self.failed, self.kinds, self.parents, self.programs = {}, [], {}, {}, {}
         self.finished = self.lines = 0
+        self.times = {}
         self.last = {}  # pid: when it last wrote something
         self.text = self.error = ''
         self._rest = b''
@@ -583,7 +831,7 @@ class State:
         except ValueError:
             at = now or time.time()
         self.lines += 1
-        if mark in ('still', 'slow', 'moves', 'beat'):
+        if mark in ('still', 'slow', 'moves', 'beat', 'time'):
             return
         self.last[pid], self.text = at, text
         if mark == 'error' and text[:1].strip():
@@ -593,7 +841,7 @@ class State:
             if found and found[3] and self.steps.get(pid, {}).get('name') == found[1]:
                 self.steps[pid]['done'] = max(self.steps[pid]['done'], int(found[3]))
             elif found:
-                self.steps.pop(pid, None)
+                self.end_step(pid, at)
                 self.steps[pid] = {'name': found[1], 'total': int(found[2]) if found[2] else None, 'done': 0, 'at': at}
         elif mark in ('start', 'done', 'fail', 'lost'):
             self._item(mark, pid, text, at)
@@ -610,6 +858,14 @@ class State:
                 self.programs.pop(int(words[1]), None)
                 if len(self.steps) > 1:
                     self.steps.pop(int(words[1]), None)  # The step of the process that waited for it goes on.
+
+    def add_times(self, rows):
+        for kind, row in rows.items():
+            self.times.setdefault(kind, Times()).merge(row)
+
+    def end_step(self, pid, at):
+        if step := self.steps.pop(pid, None):
+            self.times.setdefault('step', Times()).add(max(0.0, at - step['at']), step['name'])
 
     def _item(self, mark, pid, text, at):
         found = _ITEM.match(text)
@@ -634,6 +890,7 @@ class State:
             row['done'] += 1
             row['seconds'] += took
             row['slowest'] = max(row['slowest'], took)
+            self.times.setdefault(kind, Times()).add(took, name)
         else:
             row['failed'] += 1
             self.failed.append({'kind': kind, 'name': name, 'pid': pid, 'error': re.sub(r'^\([^)]*\) ?', '', found['rest'] or '')})
@@ -742,6 +999,7 @@ class _Owner:
             self.moved[pid] = max(self.moved.get(pid, 0), at)
         self.ended(set(pids), now)
         self.judge(pids, now)
+        self.beat(now)
         if self.shown:
             self.status(now)
         # What this look itself used is not work of the job.
@@ -831,6 +1089,24 @@ class _Owner:
         self.items, self.alive = items, alive
 
     latest, still, items, alive = 0.0, 0.0, (), ()
+    beaten = 0.0
+
+    def beat(self, now):
+        """Work that writes nothing itself: say what is at work and how busy the processes are."""
+        used = {pid: self.marks[pid][0] for pid in self.alive if pid in self.marks}
+        if not self.shown or self.still or now - max([self.beaten, self.began, *self.state.last.values()]) < 2 * BEAT:
+            return
+        before, self.beaten = self.beat_marks, now
+        self.beat_marks = now, used
+        state = self.state
+        step = f'step "{state.step or "start"}"' + (f' {state.done}/{state.total}' if state.total else '')
+        rows = [f'{r["kind"]} "{r["name"]}" for {seconds(now - r["at"])}' for r in self.items]
+        more = f' and {len(rows) - 3} more' if len(rows) > 3 else ''
+        spent = sum(max(0, value - before[1].get(pid, value)) for pid, value in used.items()) / (now - before[0]) if before[0] else None
+        busy = '' if spent is None else f', {spent:.1f} cores busy'
+        write('beat', f'{step} works' + (': ' + '; '.join(rows[:3]) + more if rows else '') + f'. {len(self.alive)} processes{busy}')
+
+    beat_marks = 0.0, {}
 
     def status(self, now, last=False):
         state = self.state
@@ -897,6 +1173,19 @@ class _Owner:
         with contextlib.suppress(OSError):
             for _ in range(2):  # A worker that died or moved again since the last look is in the log too.
                 self.look()
+        _flush()
+        self.read(now)
+        for step in self.state.steps.values():  # the last one of each process
+            self.state.times.setdefault('step', Times()).add(max(0.0, now - step['at']), step['name'])
+        parts = self.folder / TIMES_PARTS
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+            for line in parts.read_text(encoding='utf-8').splitlines():
+                self.state.add_times(json.loads(line))
+            parts.unlink()
+        if times := self.state.times:
+            for line in time_lines(times):
+                write('time', line)
+            _atomic(self.folder / TIMES, {kind: t.summary() for kind, t in times.items()}, last=True)
         took = seconds(time.monotonic() - self.clock)
         self.finished = 'failed' if failed else 'done'
         if failed:

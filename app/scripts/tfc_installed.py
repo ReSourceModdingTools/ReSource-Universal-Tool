@@ -36,13 +36,16 @@ def installed_maps(chosen=None):
     try:
         game = tf2port.find_source(profile, source_id, chosen)
     except ValueError as error:
-        return dict(game='', maps=[], error=f'{error}. Choose the folder of the game.')
+        return dict(source=source_id, game='', maps=[], error=f'{error}. Choose the folder of the game.')
     if game is None:
-        return dict(game='', maps=[], error=f'{label} was not found on this computer. Choose its folder.')
+        return dict(source=source_id, game='', maps=[], error=f'{label} was not found on this computer. Choose its folder.')
+    from source_folders import folders
     from tfc_installed_source import map_names
 
+    # A map is made from the packed files of 1 folder: the first one that has maps.
+    game = next((folder for folder in folders(game) if map_names(folder)), game)
     maps = map_names(game)
-    return dict(game=str(game), maps=maps, error='' if maps else f'No multiplayer maps were found in {game}.')
+    return dict(source=source_id, game=str(game), maps=maps, error='' if maps else f'No multiplayer maps were found in {game}.')
 
 
 def register(sub):

@@ -9,6 +9,7 @@ GEOMETRY = (
     ('external_ani', ('.ani',)),
 )
 SOURCE_COMPANIONS = (*GEOMETRY, ('physics', ('.phy',)))
+EMBEDDED = 53  # the first model version that has them all inside
 SUFFIXES = tuple(suffix for _, suffixes in SOURCE_COMPANIONS for suffix in suffixes)
 
 

@@ -1,17 +1,20 @@
 """Scratch folders of RUT's scripts.
 
 They are written down while they exist, so what a cancelled, crashed or killed run leaves behind is removed by a later
-run. formats/scratch.cpp reads the records and removes the folders. Never record the only copy of something, e.g. an old
+run: by sweep() here or by formats/scratch.cpp, which reads the same records by the same rules. Never record the only copy of something, e.g. an old
 version kept to be put back on failure.
 """
 
 import atexit
 import ctypes
 import os
+import re
 import secrets
 import shutil
 import stat
+import sys
 import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
@@ -21,25 +24,88 @@ from pathlib import Path
 import rut_paths
 
 EPOCH = 116444736000000000  # 1970 as a Windows file time
+RECORD = re.compile(r'(\d+)-(\d+)\.txt')  # process id and its start
+_sweeping, _swept = threading.Lock(), False
+
+
+def _start_of(kernel, process):
+    kernel.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+    times = [wintypes.FILETIME() for _ in range(4)]
+    if not kernel.GetProcessTimes(process, *map(ctypes.byref, times)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return times[0].dwHighDateTime << 32 | times[0].dwLowDateTime
 
 
 def _process_start():
     kernel = ctypes.WinDLL('kernel32', use_last_error=True)
     kernel.GetCurrentProcess.restype = wintypes.HANDLE
-    kernel.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
-    times = [wintypes.FILETIME() for _ in range(4)]
-    if not kernel.GetProcessTimes(kernel.GetCurrentProcess(), *map(ctypes.byref, times)):
-        raise ctypes.WinError(ctypes.get_last_error())
-    return times[0].dwHighDateTime << 32 | times[0].dwLowDateTime
+    return _start_of(kernel, kernel.GetCurrentProcess())
+
+
+def _runs(process, start):
+    """Whether the process that began at start still runs. Anything that cannot be told for certain counts as running."""
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel.OpenProcess(0x101000, False, process)  # limited information, and wait for its end
+    if not handle:
+        return ctypes.get_last_error() != 87  # 87: there is no such process
+    try:
+        return kernel.WaitForSingleObject(handle, 0) != 0 and _start_of(kernel, handle) == start
+    except OSError:
+        return True
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def _created(path):
+    found = os.stat(path)
+    return getattr(found, 'st_birthtime_ns', found.st_ctime_ns) // 100 + EPOCH
+
+
+def sweep():
+    """Remove the scratch of processes that no longer run. Only what is still the very file or folder they recorded."""
+    journal = rut_paths.WORKSPACE / 'scratch'
+    for record in list(journal.iterdir()) if journal.is_dir() else ():
+        named = RECORD.fullmatch(record.name)
+        if not named or _runs(int(named[1]), int(named[2])):
+            continue
+        try:
+            lines = record.read_text(encoding='utf-8', errors='replace').splitlines()
+        except OSError:
+            continue  # another sweep has it
+        clean = True
+        for created, _, path in (line.partition(' ') for line in lines):
+            try:
+                if created.isdigit() and os.path.isabs(path) and _created(path) == int(created):
+                    remove(path) if os.path.isdir(path) else delete(path)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                clean = False  # something still reads it: the record stays for the next sweep
+        if clean:
+            try:
+                record.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def _sweep_once():
+    global _swept
+    with _sweeping:
+        first, _swept = not _swept, True
+    if first:
+        sweep()
 
 
 def own(path):
     """Record a scratch file or folder this process created. Returns the path."""
     if os.name == 'nt':
         try:
+            _sweep_once()
             # An unrecorded folder is still removed by its owner in every case but a crash.
-            found = os.stat(path)
-            created = getattr(found, 'st_birthtime_ns', found.st_ctime_ns) // 100 + EPOCH
+            created = _created(path)
             journal = rut_paths.WORKSPACE / 'scratch'
             journal.mkdir(parents=True, exist_ok=True)
             with (journal / f'{os.getpid()}-{_process_start()}.txt').open('ab') as out:
@@ -64,6 +130,12 @@ def by_folder(work, items, place):
     def run(indexes):
         for index in indexes:
             results[index] = work(items[index])
+
+    if not threading.main_thread().is_alive():
+        # Python starts no more threads while it ends, which is when folder() deletes its folder.
+        for indexes in folders.values():
+            run(indexes)
+        return results
 
     from universal_resources import pool_workers
 
@@ -195,12 +267,22 @@ class TemporaryDirectory:
         return self.name
 
     def __exit__(self, kind, error, trace):
-        if os.path.exists(self.name):
+        self.cleanup()
+
+    def cleanup(self):
+        """Delete the folder. The records of this process keep one that cannot be deleted for the next sweep."""
+        if not os.path.exists(self.name):
+            return
+        try:
             remove(self.name)
+        except OSError as problem:
+            # The work itself is done or has an error of its own, and neither may be lost for this.
+            print(f'Warning: the temporary folder {self.name} could not be deleted now: {problem}. The next run of RUT deletes it.',
+                  file=sys.stderr, flush=True)
 
 
 def folder(prefix, parent=None):
     """A new scratch folder that is removed when this process ends."""
-    path = own(make(prefix, parent))
-    atexit.register(shutil.rmtree, path, ignore_errors=True)
-    return path
+    made = TemporaryDirectory(prefix, parent)
+    atexit.register(made.cleanup)
+    return Path(made.name)

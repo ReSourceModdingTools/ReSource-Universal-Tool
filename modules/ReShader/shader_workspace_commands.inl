@@ -14,8 +14,6 @@ void shader_from_games(State &s, ShaderWorkspace &w, const char *tool, const std
         return;
     w.gamesOutput = free_folder(path_utf8(folder) / path_utf8(name));
     std::vector<std::string> args{tool, "from-games", "--target-game", game, "--output-dir", w.gamesOutput};
-    if (const auto it = s.values.find("redeploy/tf2"); it != s.values.end() && !it->second.empty())
-        args.insert(args.end(), {"--source-game", it->second}); // the folder chosen in ReDeploy
     w.gamesRun = enqueue(s, args);
 }
 /* Shows the new folder once its job is done; what failed is in the job log. */

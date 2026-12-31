@@ -50,15 +50,20 @@ fs::path settings_file()
 {
     return rsr::workspace_root() / "universal-settings.json";
 }
+rapidjson::Document read_settings()
+{
+    rapidjson::Document j;
+    if (std::ifstream f(settings_file(), std::ios::binary); f)
+    {
+        const std::string text{std::istreambuf_iterator<char>(f), {}};
+        j.Parse(text.c_str());
+    }
+    return j;
+}
 std::map<std::string, std::string> dependencies()
 {
     std::map<std::string, std::string> deps;
-    std::ifstream f(settings_file(), std::ios::binary);
-    if (!f)
-        return deps;
-    std::string text{std::istreambuf_iterator<char>(f), {}};
-    rapidjson::Document j;
-    j.Parse(text.c_str());
+    const auto j = read_settings();
     if (j.IsObject() && j.HasMember("dependencies") && j["dependencies"].IsObject())
         for (auto it = j["dependencies"].MemberBegin(); it != j["dependencies"].MemberEnd(); ++it)
             if (it->value.IsString())
@@ -363,6 +368,40 @@ std::filesystem::path normalize_game_install(std::filesystem::path root)
 std::filesystem::path environment_game_folder()
 {
     return game_folder();
+}
+std::vector<fs::path> chosen_source_folders()
+{
+    std::vector<fs::path> folders;
+    const auto j = read_settings();
+    if (!j.IsObject())
+        return folders;
+    if (const auto games = j.FindMember("sourceGames"); games != j.MemberEnd() && games->value.IsObject())
+        for (auto game = games->value.MemberBegin(); game != games->value.MemberEnd(); ++game)
+            if (game->value.IsArray())
+                for (const auto &folder : game->value.GetArray())
+                    if (folder.IsString() && folder.GetStringLength())
+                        folders.push_back(from_utf8(folder.GetString()));
+    return folders;
+}
+bool may_run_code_from(const fs::path &path)
+{
+    const auto real = [](const fs::path &p) {
+        std::error_code ec;
+        auto found = fs::weakly_canonical(p, ec);
+        return lower((ec ? p.lexically_normal() : found).wstring());
+    };
+    const auto file = real(path);
+    const auto inside = [&](const fs::path &folder) {
+        auto base = real(folder);
+        while (!base.empty() && (base.back() == L'\\' || base.back() == L'/'))
+            base.pop_back();
+        return !base.empty() && file.starts_with(base) && (file.size() == base.size() || file[base.size()] == L'\\');
+    };
+    const auto chosen = chosen_source_folders();
+    if (std::none_of(chosen.begin(), chosen.end(), inside))
+        return true;
+    const auto installed = universal_game_candidates(false);
+    return inside(game_folder()) || std::any_of(installed.begin(), installed.end(), [&](const auto &p) { return inside(from_utf8(p)); });
 }
 std::filesystem::path watched_game_folder()
 {

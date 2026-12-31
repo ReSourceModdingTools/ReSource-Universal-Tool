@@ -260,12 +260,9 @@ def originals(names, endings, known):
 
 def source_assets(tools, installed):
     """(Source, asset rows) of the installed source game."""
-    import port_sounds
-
-    install, _ = port_sounds.source_install(())
     profile = tf2port.load_profile()
-    source = tf2port.Source(tools, profile, profile['default_source'], install)
-    return source, installed._list(tools, sorted(p for c in source.data['content'] for p in (install / c).rglob('*.rpak')))
+    source = tf2port.Source(tools, profile, profile['default_source'], tf2port.find_source(profile, profile['default_source']))
+    return source, installed._list(tools, sorted(p for part in source.parts for p in part.paks))
 
 
 def few_packages(holders, wanted):

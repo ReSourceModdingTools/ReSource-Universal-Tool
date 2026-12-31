@@ -1,4 +1,4 @@
-"""A folder with some models of an unpacked Source game and every file they need, ready for changes before a port.
+"""A folder with some models of a Source game and every file they need, ready for changes before a port.
 
 The game folder is only read. The set is what texture_recolor lays its looks over, and where a model can take the animations
 of its counterpart in another game: then it moves like that one, and of its own game's clips it keeps those the other lacks.
@@ -45,7 +45,7 @@ def same_build(one, other):
 def _other_file(other, name):
     row = other.named_model(name)
     if not row:
-        raise ValueError(f'{name} is not in this {other.data["label"]} install')
+        raise ValueError(f'{name} is not in the {other.data["label"]} files that RUT was given')
     return Path(other.files([row[:2]])[0][0])
 
 
@@ -65,13 +65,25 @@ def _activities(body, find):
 
 
 class SourceSet:
-    def __init__(self, root, folder):
-        self.root, self.folder = Path(root), Path(folder)
+    """root: the unpacked game. files: the SourceFiles of a game that has packed files; those that are asked for are unpacked below root."""
+
+    def __init__(self, root, folder, files=None):
+        self.root, self.folder, self.files = Path(root), Path(folder), files
+        self._alike = {}  # {counterpart: the bodies that took its animations}
         self.folder.mkdir(parents=True, exist_ok=True)
+
+    def _game(self, name):
+        """The place of a file of the game, with the companions of a model beside it. It can be absent."""
+        from resource_model.companions import SUFFIXES
+
+        if self.files and not (self.root / name).is_file() and name in self.files.names:
+            beside = [name.removesuffix('.mdl') + s for s in SUFFIXES] if name.endswith('.mdl') else []
+            self.files.unpack([name, *(n for n in beside if n in self.files.names)])
+        return self.root / name
 
     def _find(self, name):
         """The file of this name: the set's own, else the one of the game."""
-        return next((path for base in (self.folder, self.root) if (path := base / name).is_file()), None)
+        return next((path for find in (self.folder.joinpath, self._game) if (path := find(name)).is_file()), None)
 
     def _take(self, name):
         """Copy a file of the game into the set, unless the set has its own. False when there is none."""
@@ -86,8 +98,8 @@ class SourceSet:
 
         for name in map(_plain, names):
             if not self._take(name):
-                raise ValueError(f'{name} is not in {self.root.name}')
-            for path in companion_files(self.root / name):
+                raise ValueError(f'{name} is not in {self.files.source.data["label"] if self.files else self.root.name}')
+            for path in companion_files(self._game(name)):
                 self._take((Path(name).parent / path.name).as_posix())
 
     def add_animations(self):
@@ -102,13 +114,18 @@ class SourceSet:
             for name in map(_plain, included_routes(waiting.pop().read_bytes())):
                 if (self.folder / name).is_file() or not self._take(name):
                     continue
-                for path in companion_files(self.root / name):
+                for path in companion_files(self._game(name)):
                     self._take((Path(name).parent / path.name).as_posix())
                 waiting.append(self.folder / name)
 
     def add_files(self, names):
         for name in names:
             self._take(_plain(name))
+
+    def add_material_files(self, names):
+        """Materials by name, such as 'models/body', each with the files it names."""
+        for name in names:
+            self._material(f'materials/{_plain(name)}.vmt', set())
 
     def lay_over(self, folder):
         """Files that replace those of the set, such as the looks texture_recolor made."""
@@ -168,7 +185,7 @@ class SourceSet:
             shutil.copyfile(source, target)
         added = {}
         for name in map(_plain, included_routes(path.read_bytes())):
-            data = (self.root / name).read_bytes()
+            data = self._game(name).read_bytes()
             own = [clip for clip, _ in sequences(data) if clip.casefold() not in clips]
             if not own:
                 continue
@@ -177,11 +194,52 @@ class SourceSet:
             target = self.folder / copy
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(keep_sequences(data, own, activities - {''}))
-            for extra in companion_files(self.root / name):
+            for extra in companion_files(self._game(name)):
                 shutil.copyfile(extra, target.with_name(extra.name))
             added[copy] = len(own)
+        self._alike.setdefault(counterpart, []).append(_plain(body))
         path.write_bytes(set_includes(path.read_bytes(), [*libraries, *added]))
         return added
+
+    def drive_bones(self, driven, other):
+        """Move the bones that only the bodies of this game have in the clips they took from their counterparts, after animate_like.
+
+        driven: {bone: [the bones of the counterpart that do its work]}. How it turns comes from the clips of this game.
+        Returns {counterpart: the bones that were given to its animation models}.
+        """
+        from port_models import included_routes
+        from resource_model.driven_bones import DrivenBone, Library, axes_of, drive_bones, turned_clips
+
+        given = {}
+        for counterpart, bodies in self._alike.items():
+            names = list(map(_plain, included_routes(_other_file(other, counterpart).read_bytes())))
+            taken = {name: Library(_other_file(other, name).read_bytes()) for name in names}
+            drivers = list(dict.fromkeys(bone for row in driven.values() for bone in row))
+            axes, clips = axes_of(taken.values(), drivers), turned_clips(taken.values(), drivers)
+            own, bones, seen = {}, {}, set()
+            for body in bodies:
+                data = self._game(body).read_bytes()
+                drawn, model = drawn_bones(data), Library(data)
+                routes = tuple(map(_plain, included_routes(data)))
+                for bone, by in driven.items():
+                    if bone.casefold() not in drawn:
+                        continue
+                    record = model.data[model.bone(bone) + 4 : model.bone(bone) + 76]
+                    if (bone, record, routes) in seen:
+                        continue
+                    seen.add((bone, record, routes))
+                    if bone in bones:
+                        raise ValueError(f'{bone} of {body} is another bone than that of a body with the same animations')
+                    for name in routes:
+                        if name not in own:
+                            path = self._game(name)
+                            frames = path.with_suffix('.ani')
+                            own[name] = Library(path.read_bytes(), frames.read_bytes() if frames.is_file() else None)
+                    bones[bone] = DrivenBone(bone, by, model, [own[name] for name in routes], clips)
+            for name, library in taken.items():
+                (self.folder / name).write_bytes(drive_bones(library.data, list(bones.values()), axes))
+            given[counterpart] = sorted(bone for bone, row in bones.items() if row.range)
+        return given
 
     def lacks(self, body, like, other):
         """The activities that like, a body of other (a universal_tf2port.Source), has clips for and body has none for."""
@@ -205,20 +263,20 @@ class SourceSet:
         libraries, waiting = [], list(map(_plain, included_routes(path.read_bytes())))
         while waiting:
             name = waiting.pop(0)
-            if name not in libraries and (self.root / name).is_file():
+            if name not in libraries and self._game(name).is_file():
                 libraries.append(name)
-                waiting += map(_plain, included_routes((self.root / name).read_bytes()))
+                waiting += map(_plain, included_routes(self._game(name).read_bytes()))
 
         def put(name, data, folder):
             target = self.folder / folder / name.removeprefix('models/')
             if not target.is_file():
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(data)
-                for extra in companion_files(self.root / name):
+                for extra in companion_files(self._game(name)):
                     shutil.copyfile(extra, target.with_name(extra.name))
             return target.relative_to(self.folder).as_posix()
 
-        files = {name: (self.root / name).read_bytes() for name in libraries}
+        files = {name: self._game(name).read_bytes() for name in libraries}
         known = {activity.casefold() for data in [path.read_bytes(), *files.values()] for _, activity in sequences(data)}
         labels = {clip.casefold(): rows for clip, rows in (labels or {}).items()}
         playable, uses, counted = {}, {}, {}  # the first clip of a name counts

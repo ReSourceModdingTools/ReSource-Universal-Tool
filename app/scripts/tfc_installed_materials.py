@@ -8,9 +8,9 @@ import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 
 
 import rut_paths
+import rut_scratch
 from pathlib import Path
 import re
-import tempfile
 
 from modules.RePort.porting.resource_model.identity import material_guid
 from tfc_container import consolidated, read_source, siblings
@@ -42,7 +42,7 @@ def _inventory(bsp, host, lump_folder):
 
     source = Path(bsp).resolve(strict=True)
     native = host or (Path(__file__).resolve().parents[2] / 'build/resource_universal.exe')
-    with tempfile.TemporaryDirectory(prefix='tfc-materials-') as tmp:
+    with rut_scratch.TemporaryDirectory(prefix='tfc-materials-') as tmp:
         work = Path(tmp)
         # Native inventory reads an internal BSP. Mirror tfc_route's handling
         # of decoded sibling lumps, preserving the original map filename.

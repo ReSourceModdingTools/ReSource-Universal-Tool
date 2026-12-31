@@ -6,6 +6,8 @@
 #include "app/universal_efct_editor.hpp"
 #include "engine/ui_list_view.hpp"
 #include "foundation/game_session.hpp"
+#include "foundation/source_games.hpp"
+#include "formats/scratch.hpp"
 #include <deque>
 namespace rsr
 {

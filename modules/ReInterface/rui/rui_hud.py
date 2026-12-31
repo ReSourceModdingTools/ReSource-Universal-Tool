@@ -28,7 +28,6 @@ FOLDER = 'mods/ResourceTitanfallHudParts'
 PARTS = 'hud-parts.json'  # what the scripts of the HUD need to know about the packages beside it
 NAME = 'resource_titanfall_hud'
 PAKS = 'paks/Win64'
-SOURCE_PAKS = 'r2/' + PAKS
 
 WIDGETS = {
     'ability_hud', 'ability_hud_ammo', 'inventory_hud', 'ready_info', 'ammo_counter', 'ammo_status_hint', 'earn_meter', 'meter_hint',
@@ -66,18 +65,6 @@ TEXT_FILES = {'.gnut', '.nut', '.txt', '.res', '.menu', '.rson', '.json', '.set'
 HUD_ICON = r'"hud_icon"\s*"([^"\n]+)"'
 
 
-def newest(folder, stem, suffix):
-    """The latest revision of a package: name(11).rpak beside name.rpak."""
-    found = {}
-    for path in folder.glob(stem + '*.rpak'):
-        revision = re.search(suffix, path.stem)
-        if (path.stem[: revision.start()] if revision else path.stem) == stem:
-            found[int(revision[1]) if revision else 0] = path
-    if not found:
-        raise ValueError(f'{stem}.rpak is not in {folder}')
-    return found[max(found)]
-
-
 def installed_names(game, widgets):
     """{widget: more names} other mods of this game already use. Older versions made a name from the Titanfall 2 path.
 
@@ -106,25 +93,27 @@ def decode(raw):
 
 
 def source_folder(tools, source, name, work):
-    """{route in lower case: path} of every file below a folder of the source game. Archives of 1 map come last."""
+    """{route in lower case: path} of every file below a folder of the source game, each from what counts first in Source.archives()."""
     archives = source.archives()
-    order = {archive.name.casefold(): archive for archive in archives}
+    order = {str(archive).casefold(): archive for archive in archives}
     rows = {}
     for row in tools.list(archives, '--match', name):
-        rows.setdefault(Path(row['package']).name.casefold(), set()).add(re.sub(r'[\\/]+', '/', row['name']).casefold())
+        rows.setdefault(str(Path(row['package'])).casefold(), set()).add(re.sub(r'[\\/]+', '/', row['name']).casefold())
     chosen, known = [], set()
     for key in order:
         if new := rows.get(key, set()) - known:
             known |= new
-            chosen.append((order[key], work / str(len(chosen))))
+            chosen.append((order[key], order[key] if order[key].is_dir() else work / str(len(chosen))))
 
     def export(job):
         tools._json(['export', job[0], '--match', name, '--no-auto-dependencies', '--out', job[1]])
 
-    list(tf2port.side_by_side(export, chosen, 'export'))
+    list(tf2port.side_by_side(export, [job for job in chosen if job[0] != job[1]], 'export'))
     found = {}
-    for _, folder in chosen:
-        for path in folder.rglob('*'):
+    for archive, folder in chosen:
+        # Unpacked files are read where they are.
+        paths = map(folder.joinpath, (row['name'] for row in tools.list([archive], '--match', name))) if archive == folder else folder.rglob('*')
+        for path in paths:
             route = path.relative_to(folder).as_posix().casefold()
             if route.startswith(name) and path.is_file():
                 found.setdefault(route, path)
@@ -202,8 +191,7 @@ def convert(job):
     out = job.output / FOLDER
 
     job.report('Reading the HUD of Titanfall 2')
-    paks = Path(root) / SOURCE_PAKS
-    ui, *resources = (newest(paks, stem, source.data['patch_suffix']) for stem in ('ui', 'common', 'common_mp', 'ui_mp'))
+    ui, *resources = map(source.package, ('ui', 'common', 'common_mp', 'ui_mp'))
     names = [row['name'] for row in rui.list_native_widgets(ui, rui.HOME / 'build/resource_universal.exe')]
     selected = sorted(name for name in names if name in WIDGETS or name.startswith(WIDGET_GROUPS))
     images = atlas_catalog([ui, *resources], job.work / 'images')

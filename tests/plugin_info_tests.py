@@ -11,6 +11,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'modules/ReDeploy/scripts'))
 import universal_replug as replug  # noqa: E402
+from universal_transactions import keeping  # noqa: E402
 
 
 class PluginInfo(unittest.TestCase):
@@ -263,6 +264,7 @@ class Loader(unittest.TestCase):
         replug.remove(self.root, [self.dll.name])
         self.assertEqual(self.layout.loader.read_bytes(), b'older')
 
+    @keeping(True)
     def test_rollback(self):
         self.write(self.layout.direct / 'Mine.dll', b'mine')
         before = self.files()

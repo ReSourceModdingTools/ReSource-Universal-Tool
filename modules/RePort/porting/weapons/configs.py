@@ -9,7 +9,7 @@ Every value in a row is written with the names of the source game.
 import rut_paths  # noqa: F401  (finds the scripts of every module)
 from pilots import config_edits
 from rearmory import apply_operation, find_node, split_path
-from weapon_config import adapt_s3_weapon_config, parse_weapon_config
+from weapon_config import BONE_MERGE, adapt_s3_weapon_config, adapt_s3_world_model, merges_world_model, parse_weapon_config
 
 ROOT = 'WeaponData'
 RENAMED = {
@@ -77,6 +77,14 @@ def split_pairs(tree, ours, inherited=None, place=''):
     return out
 
 
+def loose_world_model(tree, ours):
+    """True when the world model of a finished weapon is one that we made (ours(model)) and nothing holds it to the bones of its owner.
+
+    Its own sequences then move it away from the hand, which the source game never shows."""
+    settings = {name: value for name, (_, value) in tree.items() if isinstance(value, str)}
+    return ours(settings.get('playermodel', '')) and merges_world_model(settings) and not int(settings.get(BONE_MERGE) or 0)
+
+
 def own_file(text, tree, row, value):
     """The user's own file with the edits of a row. value(key, text) gives what a source value becomes here."""
     if len(both := set(MODEL_PAIR) & {*row.get('copy', ()), *row.get('set', {})}) == 1:
@@ -85,6 +93,10 @@ def own_file(text, tree, row, value):
     found = taken(tree, row)
     # A setting without a closing quote runs into the next line; the game reads only its start.
     wanted = {path: found[path].strip() for path in row.get('copy', ())} | row.get('set', {})
+    if 'playermodel' in wanted:  # The model of the source game is held the way the source game holds it.
+        hand = look_up(tree, 'projectile_adjust_to_hand')
+        held = merges_world_model({'playermodel': wanted['playermodel']} | ({hand[0]: hand[1]} if hand else {}))
+        wanted = {BONE_MERGE: str(int(held))} | wanted
     for path, old in wanted.items():
         text = apply_operation(text, {'op': 'set', 'path': f'{ROOT}/{path}', 'value': value(split_path(path)[-1], old)})
     for path in row.get('remove', ()):
@@ -97,7 +109,7 @@ def new_file(tree, row, value):
     def swap(tree):
         return {name: [key, swap(old) if isinstance(old, dict) else value(key, old)] for name, (key, old) in tree.items()}
 
-    return config_edits.text(swap(config_edits.edited(tree, {}, row.get('change', {}))))
+    return adapt_s3_world_model(config_edits.text(swap(config_edits.edited(tree, {}, row.get('change', {})))))
 
 
 def target_settings(tree):

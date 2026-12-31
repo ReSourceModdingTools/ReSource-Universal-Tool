@@ -17,6 +17,7 @@ import errno
 import hashlib
 from itertools import islice
 import json
+import mmap
 import os
 import queue
 import re
@@ -1095,6 +1096,49 @@ def inspect_rpak(path, *, check_resident_geometry=False):
                 _check_resident_vertex_group(source, asset, page_spans, guid)
                 source.seek(next_asset)
     return result
+
+
+SKIN_MOD = 0x2000  # material flag: it stands in for another material on an entity with a skin mod
+
+
+def skin_mods(path):
+    """[(material GUID, GUID of the material it replaces, short hash of the skin mod)] of a pak that is not compressed, else None."""
+    with Path(path).open('rb') as source, mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        version, flags = struct.unpack_from('<HH', data, 4)
+        if version != 8 or flags & 0x8300:
+            return None
+        streams, optional, segments, pages, patches = struct.unpack_from('<5H', data, 72)
+        pointers, assets, guids, dependents, external, external_bytes = struct.unpack_from('<6i', data, 84)
+        if patches:
+            return None
+        at = rpak_header('size', version) + streams + optional + segments * 16
+        sizes = [struct.unpack_from('<I', data, at + i * 12 + 8)[0] for i in range(pages)]
+        table = at + pages * 12 + pointers * 8
+        starts = [table + assets * 80 + guids * 8 + (dependents + external) * 4 + external_bytes]
+        for size in sizes:
+            starts.append(starts[-1] + size)
+        found = []
+        for i in range(table, table + assets * 80, 80):
+            if data[i + 76:i + 80] != b'matl' or data[i + 72] < 15:
+                continue
+            page, offset, cpu_page, cpu_offset = struct.unpack_from('<4i', data, i + 16)
+            if struct.unpack_from('<I', data, starts[page] + offset + 136)[0] & SKIN_MOD:
+                found.append((struct.unpack_from('<Q', data, i)[0], *struct.unpack_from('<QH', data, starts[cpu_page] + cpu_offset + 16)))
+        return found
+
+
+def doubled_skin_mods(paks):
+    """[(pak, material, other pak, other material)] of materials that replace the same material for the same skin mod.
+
+    The game hangs while it loads the second one.
+    """
+    places, doubled = {}, []
+    for pak in paks:
+        for material, *place in skin_mods(pak) or ():
+            first = places.setdefault(tuple(place), (pak, material))
+            if first[1] != material:
+                doubled.append((pak, material, *first))
+    return doubled
 
 
 def _check_resident_vertex_group(source, asset, page_spans, guid):

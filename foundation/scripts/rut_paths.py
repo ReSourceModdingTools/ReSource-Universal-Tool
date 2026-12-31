@@ -7,6 +7,7 @@ use; RUT_WORKSPACE overrides it. The native host resolves the same places throug
 rsr::tool_folder() and rsr::workspace_root().
 """
 
+import json
 import os
 import sys
 from pathlib import Path
@@ -32,6 +33,15 @@ def _workspace():
 
 
 WORKSPACE = _workspace()
+
+
+def user_settings():
+    """What the user set in RUT (universal-settings.json), without the defaults."""
+    path = Path(os.environ.get('RUT_SETTINGS', WORKSPACE / 'universal-settings.json'))
+    try:
+        return json.loads(path.read_text(encoding='utf-8-sig'))
+    except FileNotFoundError:
+        return {}
 
 
 def folders(name):

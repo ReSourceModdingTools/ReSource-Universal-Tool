@@ -5,7 +5,7 @@ This module writes build maps, never rewrites imported assets.
 """
 
 from pathlib import Path
-import copy, hashlib, json, re, shutil, stat, struct, sys, subprocess, datetime, os, tempfile, threading, time
+import copy, hashlib, json, re, shutil, stat, struct, sys, subprocess, datetime, os, threading, time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402,F401  (finds every scripts folder)
@@ -1263,7 +1263,7 @@ def _change_package(state, request, *, map_io=map):
         raise ValueError(f'{target.name} is not an RPAK')
     version = struct.unpack_from('<H', head, 4)[0]
     command = [request['program'], 'patch', str(target)]
-    with tempfile.TemporaryDirectory(prefix='rut-change-') as scratch:
+    with rut_scratch.TemporaryDirectory(prefix='rut-change-') as scratch:
         if 'take' in request:
             for row in request['take']:
                 command += ['--take', f'0x{_entry_guid(state["entries"][row]):016x}']

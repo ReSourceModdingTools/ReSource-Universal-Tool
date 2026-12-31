@@ -161,7 +161,7 @@ def more(prefix, rows, properties, models):
 def script(rows, properties, kinds, models, dome, dome_effect, texts, camos, kits, nose_arts=(), impacts=()):
     """The script with the data of the Titans: their classes, the loadouts of the source game, the NPC types, the models to load,
     the texts {'#KEY': text} that the scripts show, the camos in the order of the source game, the kits for a Titanfall,
-    the impact tables to load and (model, how many nose arts it has) for each model that has some."""
+    the impact tables to load and (model, the skin mods of its nose arts) for each model that has some."""
     classes, loadouts = data_rows(rows, properties)
     prefix = 'ResourceTF2TitanData_'
     out = [f'global function {prefix}{name}' for name in ('Classes', 'Loadouts', 'Types', 'Models', 'Dome', 'DomeEffect', 'Label', 'Camos', 'Kits', 'Impacts', 'NoseArts')] + ['', STRUCTS]
@@ -175,6 +175,6 @@ def script(rows, properties, kinds, models, dome, dome_effect, texts, camos, kit
     out += [f'string function {prefix}Label( string key )', '{', '\tswitch ( key )', '\t{',
             *(line for key, text in texts.items() for line in (f'\t\tcase {quote(key)}:', f'\t\t\treturn {quote(text)}', '')),
             '\t}', '', '\treturn key', '}', '']
-    out += [f'int function {prefix}NoseArts( asset model )', '{',
-            *(line for model, count in nose_arts for line in (f'\tif ( model == $"{model}" )', f'\t\treturn {count}')), '\treturn 0', '}', '']
+    out += [f'// The skin mods of the nose arts of a model, by number.', f'array<string> function {prefix}NoseArts( asset model )', '{',
+            *(line for model, mods in nose_arts for line in (f'\tif ( model == $"{model}" )', f'\t\treturn [ {", ".join(quote(m) for m in mods)} ]')), '\treturn []', '}', '']
     return '\n'.join(out)

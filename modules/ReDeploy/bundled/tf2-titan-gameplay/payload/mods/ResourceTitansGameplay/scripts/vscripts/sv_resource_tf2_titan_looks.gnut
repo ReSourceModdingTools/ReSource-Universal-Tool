@@ -163,11 +163,14 @@ void function ResourceTF2TitanLooks_Dress( entity player, TitanLoadoutDef loadou
 // 0 is the one that the model has itself: no material stands in for that number.
 void function ResourceTF2TitanLooks_SetNoseArt( entity titan, int number )
 {
+	array<string> arts = ResourceTF2TitanData_NoseArts( titan.GetModelName() )
+	if ( number >= arts.len() )
+		return
 	int now = titan in file.noseArts ? file.noseArts[ titan ] : 0
 	if ( number == now )
 		return
 	file.noseArts[ titan ] <- number
-	titan.SetSkinModByName( "decal" + string( number ) )
+	titan.SetSkinModByName( arts[ number ] )
 }
 
 // The soul goes from the Titan to its Pilot and back, and to nobody when the Titan is gone.
@@ -227,7 +230,7 @@ array<int> function PaintNumbers( entity titan )
 array<int> function NoseArtNumbers( entity titan )
 {
 	array<int> numbers
-	for ( int number = 1; number < ResourceTF2TitanData_NoseArts( titan.GetModelName() ); number++ )
+	for ( int number = 1; number < ResourceTF2TitanData_NoseArts( titan.GetModelName() ).len(); number++ )
 		numbers.append( number )
 	return numbers
 }

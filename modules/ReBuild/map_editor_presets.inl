@@ -713,15 +713,15 @@ bool group_payload(const std::string &raw, std::vector<Brush> &brushes, std::vec
 {
     rapidjson::Document d;
     d.Parse(raw.c_str(), raw.size());
-    auto it = !d.HasParseError() && d.IsObject() ? d.FindMember("document") : d.MemberEnd();
-    if (d.HasParseError() || !d.IsObject() || it == d.MemberEnd() || !it->value.IsObject())
+    const auto *body = !d.HasParseError() && d.IsObject() && d.HasMember("document") ? &d["document"] : nullptr;
+    if (!body || !body->IsObject())
     {
         error = "Preset has no document.";
         return false;
     }
     rapidjson::StringBuffer buffer;
     rapidjson::Writer<rapidjson::StringBuffer> w(buffer);
-    it->value.Accept(w);
+    body->Accept(w);
     Document doc;
     if (!parse_project(std::string_view(buffer.GetString(), buffer.GetSize()), doc, error))
         return false;

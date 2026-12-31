@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from pathlib import Path
 import struct
 import subprocess
-from tempfile import TemporaryDirectory
+from rut_scratch import TemporaryDirectory
 
 from rui_inspect import inspect_rsx_export, validate_job_stream
 from rui_native_layout import describe_layout, job_stream

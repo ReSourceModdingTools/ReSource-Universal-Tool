@@ -1710,7 +1710,11 @@ void studio_header(State &s, StudioPageUi &v, const V &actions, const StudioProf
     const float z = m.scale, row = studio_header_row();
     ImGui::BeginChild("menubar", {0, studio_header_height(v)}, 0,
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-    ImGui::SetCursorPos({8 * z, (row - 24 * z) * .5f});
+    // The line starts at the top of its tallest controls, so everything that follows the lower module name keeps 1 height.
+    ImGui::SetCursorPos({8 * z, (row - m.control_h) * .5f});
+    ImGui::Dummy({0, m.control_h});
+    ImGui::SameLine(0, 0);
+    ImGui::SetCursorPosY((row - 24 * z) * .5f);
     sui::compact_module_dropdown(sui::Module::ReMDL, &next);
     RSR_TUT_TARGET("remdl.module");
     module_context_menu(s, sui::Module::ReMDL);

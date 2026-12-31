@@ -649,7 +649,7 @@ void browser()
 {
     using namespace ImGui;
     const char *tabs[] = {"Audio", "Events", "Buses", "Library"};
-    if (ui::segmented("browser tabs", &left, tabs, 4))
+    if (ui::segmented("browser tabs", &left, tabs, 4, nullptr, nullptr, GetContentRegionAvail().x))
         search.clear();
     SetNextItemWidth(-40);
     InputTextWithHint("##filter", left == 0 ? "Filter sources and events" : "Filter", &search);
@@ -1402,7 +1402,7 @@ void workspace()
         m.space_m = 5;
         m.space_s = 6;
         m.icon_button = 26;
-        m.control_h = 28;
+        m.control_h = std::max(28.f, std::ceil(GetFontSize() * 1.25f) + 4 * m.scale); // the text with its tails
         m.row_h = 32;
         const auto &t = ui::tok();
         PushStyleVar(ImGuiStyleVar_FramePadding, {5, 3});
@@ -1533,7 +1533,11 @@ void workspace()
                                      : "reaudition.tree";
         if (showDetails)
             detailsPane = eqLayout ? "reaudition.eq.details" : mix ? "reaudition.mix.details" : "reaudition.details";
-        const float listLeast = ui::pane_list_least(), formLeast = ui::pane_form_least();
+        // The browser is never narrower than the names of its tabs.
+        float tabNames = 2 * GetStyle().WindowPadding.x + GetStyle().ScrollbarSize;
+        for (const char *name : {"Audio", "Events", "Buses", "Library"})
+            tabNames += CalcTextSize(name).x + 2 * ui::met().space_xs;
+        const float listLeast = std::max(ui::pane_list_least(), tabNames), formLeast = ui::pane_form_least();
         {
             const auto sides = ui::pane_fit(GetContentRegionAvail(), {treePane, l, listLeast},
                                             {detailsPane, r, formLeast}, formLeast, panelGap);
@@ -1589,6 +1593,8 @@ void workspace()
                        ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
             PopStyleColor();
             auto bar = GetWindowPos();
+            const float control = m.control_h;
+            m.control_h = 28; // the bar has a fixed height
             if (eqLayout)
             {
                 PopStyleVar();
@@ -1726,6 +1732,18 @@ void workspace()
             const float metersWidth = 133 + 31;
             bool flowLevels = flowBar && transportStart + transportTools + metersWidth <= GetWindowWidth();
             bool showTransport = flowBar ? transportStart + transportTools <= GetWindowWidth() : gap > 100;
+            // `gap` is measured from the start of the line; the items before the transport take their part of it.
+            const auto transportAt = [&] {
+                return GetWindowWidth() - (eqLayout ? clockWidth + CalcTextSize("Generate bank").x + 117 + (pinPlay ? 25 : 0)
+                                                    : reserved + (laneWorkspace ? 93.f : gap > 166 ? 162.f : 98.f));
+            };
+            if (!flowBar && transportAt() < transportStart)
+                gap = std::min(gap, 166.f);
+            if (!flowBar && transportAt() < transportStart)
+            {
+                showTransport = false;
+                gap = 0;
+            }
             transport = transport || !showTransport;
             bool fullLaneBar = laneWorkspace && gap > 100 && !pinPlay && !showDetails;
             if (showTransport && !fullLaneBar)
@@ -1734,12 +1752,10 @@ void workspace()
                     SameLine(GetWindowWidth() - transportTools - (flowLevels ? metersWidth : 0));
                 else if (eqLayout)
                 {
-                    float start =
-                        GetWindowWidth() - clockWidth - CalcTextSize("Generate bank").x - 117 - (pinPlay ? 25 : 0);
-                    SameLine(std::max(GetItemRectMax().x - bar.x + 5, start));
+                    SameLine(std::max(GetItemRectMax().x - bar.x + 5, transportAt()));
                 }
                 else
-                    SameLine(GetWindowWidth() - reserved - (laneWorkspace ? 93.f : gap > 166 ? 162.f : 98.f));
+                    SameLine(transportAt());
                 auto transportButton = [&](const char *id, Icon icon, const char *hint, bool on = false) {
                     return routing ? flowTool(id, icon, hint, on) : ui::icon_button(id, icon, hint, on);
                 };
@@ -1862,8 +1878,8 @@ void workspace()
             {
                 PopStyleVar();
                 m.icon_button = 26;
-                m.control_h = 28;
             }
+            m.control_h = control;
             EndChild();
             if (eqLayout)
                 SetCursorPosY(GetCursorPosY() - 3);

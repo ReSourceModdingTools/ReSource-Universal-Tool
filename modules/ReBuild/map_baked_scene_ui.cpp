@@ -271,12 +271,15 @@ bool draw_map_baked_scene_viewport(ID3D11Device *device, MapBakedScenePanelState
         }
         auto *draw = ImGui::GetWindowDrawList();
         draw->PushClipRect(origin, {origin.x + width, origin.y + height}, true);
-        draw->AddRectFilled({origin.x + 6, origin.y + 6}, {origin.x + width - 6, origin.y + 56},
+        const char *what = "Compiled bake, read only. Real secondary UVs and HDR irradiance.";
+        const char *keys = "Right mouse and WASD to fly, Q and E for up and down, F to frame, Esc to edit again.";
+        const float wrap = std::max(1.f, width - 24), line = ImGui::GetTextLineHeight();
+        const int first = int(rsr::ui::wrap_lines(what, wrap).size()), second = int(rsr::ui::wrap_lines(keys, wrap).size());
+        draw->AddRectFilled({origin.x + 6, origin.y + 6}, {origin.x + width - 6, origin.y + 16 + line * (first + second)},
                             IM_COL32(17, 25, 32, 220));
-        draw->AddText({origin.x + 12, origin.y + 10}, IM_COL32(127, 225, 199, 255),
-                      "READ-ONLY COMPILED BAKE | Actual secondary UVs + HDR irradiance");
-        draw->AddText({origin.x + 12, origin.y + 31}, IM_COL32(208, 220, 229, 255),
-                      "RMB + WASD: fly | Q/E: up/down | F: frame | Esc: return to editing");
+        rsr::ui::text_fit_lines(draw, {origin.x + 12, origin.y + 10}, wrap, first, IM_COL32(127, 225, 199, 255), what);
+        rsr::ui::text_fit_lines(draw, {origin.x + 12, origin.y + 12 + line * first}, wrap, second,
+                                IM_COL32(208, 220, 229, 255), keys);
         draw->PopClipRect();
     }
     catch (const std::exception &e)

@@ -1926,7 +1926,11 @@ void module_grid_popup(State &s)
     const auto &t = ui::tok();
     const auto &m = ui::met();
     static char filter[64]{};
-    const float column = 290 * m.scale, width = column * 3 + m.gutter * 2 + ImGui::GetStyle().WindowPadding.x * 2;
+    const float column = 290 * m.scale, sides = ImGui::GetStyle().WindowPadding.x * 2;
+    // As many columns of that width as the window holds.
+    const int columns =
+        std::clamp(int((ImGui::GetMainViewport()->WorkSize.x - sides + m.gutter) / (column + m.gutter)), 1, 3);
+    const float width = column * columns + m.gutter * (columns - 1) + sides;
     ImGui::SetNextWindowPos(shellGridPos, ImGuiCond_Appearing, shellGridPivot);
     ImGui::SetNextWindowSizeConstraints({width, 0}, {width, FLT_MAX});
     RSR_TUT_STATE("shell.modules.grid.open", ImGui::IsPopupOpen(module_grid_id(), ImGuiPopupFlags_AnyPopupLevel));
@@ -1946,11 +1950,26 @@ void module_grid_popup(State &s)
     ImGui::Dummy({0, m.space_xs});
     int first = -1;
     const auto current = current_module(s);
-    if (ImGui::BeginTable("##module-grid", 3, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoSavedSettings))
+    if (ImGui::BeginTable("##module-grid", columns, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoSavedSettings))
     {
+        // Every row is as high as the longest description needs at this column width.
+        const float is = 22 * m.scale, pin_w = m.icon_button, text_x = m.space_s * 2 + is;
+        std::size_t lines = 1;
+        float h = 0;
         for (const auto &group : kShellGroups)
         {
             ImGui::TableNextColumn();
+            if (h == 0)
+            {
+                const float text_w = std::max(1.f, ImGui::GetContentRegionAvail().x - text_x - pin_w - m.space_xs);
+                ImGui::PushFont(nullptr, m.type_small);
+                for (int i = 0; i < ui::kModuleCount; ++i)
+                    if (ui::module_listed(ui::Module(i)))
+                        lines = std::max(lines, ui::wrap_lines(ui::module_info(ui::Module(i)).description, text_w).size());
+                h = std::max(m.row_h + m.space_m,
+                             m.space_xs * 2 + 1 + ImGui::GetTextLineHeight() * float(lines) + ui::met().type_body);
+                ImGui::PopFont();
+            }
             ui::section_title(group.title);
             for (int i = group.first; i <= group.last; ++i)
             {
@@ -1966,20 +1985,22 @@ void module_grid_popup(State &s)
                 ImGui::PushID(i);
                 auto *d = ImGui::GetWindowDrawList();
                 const ImVec2 p = ImGui::GetCursorScreenPos();
-                const float w = ImGui::GetContentRegionAvail().x, h = m.row_h + m.space_m, pin_w = m.icon_button;
+                const float w = ImGui::GetContentRegionAvail().x;
                 const bool open = ImGui::InvisibleButton("##open", {std::max(1.f, w - pin_w), h});
                 RSR_TUT_CONTROL_N("shell.modules.open.", shell_module_brand(mod));
                 const bool hovered = ImGui::IsItemHovered();
                 module_context_menu(s, mod);
                 if (mod == current || hovered)
                     d->AddRectFilled(p, {p.x + w, p.y + h}, mod == current ? t.accent_soft : t.hover, m.radius_m);
-                const float is = 22 * m.scale;
                 ui::draw_module_icon(d, mod, {p.x + m.space_s + is * .5f, p.y + h * .5f}, is, info.color);
-                const float tx = p.x + m.space_s * 2 + is;
+                const float tx = p.x + text_x;
                 ImFont *font = ImGui::GetFont();
                 d->AddText(font, ImGui::GetFontSize(), {tx, p.y + m.space_xs}, t.text, info.name);
-                d->AddText(font, m.type_small, {tx, p.y + m.space_xs + ImGui::GetFontSize() + 1}, t.dim,
-                           info.description);
+                const float below = p.y + m.space_xs + ImGui::GetFontSize() + 1;
+                ImGui::PushFont(nullptr, m.type_small);
+                ui::text_fit_lines(d, {tx, below}, std::max(1.f, w - text_x - pin_w - m.space_xs), int(lines), t.dim,
+                                   info.description);
+                ImGui::PopFont();
                 ImGui::SetCursorScreenPos({p.x + w - pin_w, p.y + (h - pin_w) * .5f});
                 const bool pinned = shell_pinned(s, mod);
                 if (mod != ui::Module::Settings &&
@@ -2013,7 +2034,7 @@ void module_grid_popup(State &s)
     ImGui::PopStyleColor();
     static const char *const modes[] = {"Ribbon", "Tabs"};
     const float seg_w = 150 * m.scale;
-    ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowContentRegionMax().x - seg_w));
+    ui::same_line_right(seg_w);
     int mode = s.shellMode;
     if (ui::segmented("##switcher", &mode, modes, 2))
         shell_set_mode(s, mode);

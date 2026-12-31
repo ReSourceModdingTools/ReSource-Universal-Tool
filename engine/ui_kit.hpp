@@ -237,6 +237,10 @@ void draw_icon(ImDrawList *draw, Icon icon, ImVec2 center, float size, ImU32 col
 bool path_input(const char *id, const char *hint, std::string *value, int flags = 0);
 // Text at pos in colour; ends with an ellipsis at max_x instead of clipping mid-glyph (current font).
 void text_fit(ImDrawList *draw, ImVec2 pos, float max_x, ImU32 color, const char *text, const char *text_end = nullptr);
+// The next item goes on the same line at the right edge, width wide, and never over the item before it.
+void same_line_right(float width, float gap = 0);
+// The same over at most `lines` lines; the last one takes the rest of the text and ends with an ellipsis if it is longer.
+void text_fit_lines(ImDrawList *draw, ImVec2 pos, float width, int lines, ImU32 color, const char *text);
 // Greedy wrap of text into lines no wider than width in the current font: breaks at a space, then a name separator
 // (_ / - . \), then any character, so long names never clip. Lines point into text.
 std::vector<std::pair<const char *, const char *>> wrap_lines(const char *text, float width);

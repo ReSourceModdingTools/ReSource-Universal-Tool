@@ -2482,7 +2482,7 @@ void studio_summary_bar(StudioPageUi &v, float height)
         ImGui::TextUnformatted(text);
         ImGui::PopStyleColor();
     }
-    ImGui::SameLine(std::max(ImGui::GetCursorPosX() + m.space_m, ImGui::GetWindowContentRegionMax().x - w));
+    sui::same_line_right(w, m.space_m);
     if (!v.lastOutput.empty() && v.jobs.empty())
     {
         if (sui::link_button("Open output", sui::Icon::Folder))

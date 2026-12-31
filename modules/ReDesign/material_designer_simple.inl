@@ -292,8 +292,8 @@ void redesign_simple_bench(ShaderWorkspace &w, const std::vector<DesignSlot> &sl
     look::fill(a, {a.x + size.x, a.y + 3 * s}, look::kEdge);
     ImGui::BeginChild("cards", {0, 0}, ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
     if (slots.empty())
-        ImGui::TextUnformatted(w.materialTab == 0 ? "Choose a material to see its textures"
-                                                  : "The textures of the shader show here");
+        ImGui::TextWrapped("%s", w.materialTab == 0 ? "Choose a material to see its textures"
+                                                    : "The textures of the shader show here");
     const ImVec2 at = ImGui::GetCursorScreenPos();
     for (int i = 0; i < int(slots.size()); ++i)
     {

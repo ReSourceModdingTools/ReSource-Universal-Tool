@@ -1,4 +1,5 @@
 #include "engine/code_editor.hpp"
+#include "engine/ui_kit.hpp"
 #include "foundation/text.hpp"
 #include "imgui_internal.h"
 #include "misc/cpp/imgui_stdlib.h"
@@ -185,10 +186,11 @@ void assist_list(CodeEditor &e, ImVec2 cursor, float lineheight)
                                         ImGui::GetColorU32(i == a.selected ? ImGuiCol_Header : ImGuiCol_HeaderHovered));
                 if (hot && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
                     a.apply = i;
-                draw->AddText(at, item.color ? item.color : ImGui::GetColorU32(ImGuiCol_Text), item.label.c_str());
+                rsr::ui::text_fit(draw, at, at.x + size.x, item.color ? item.color : ImGui::GetColorU32(ImGuiCol_Text),
+                                  item.label.c_str());
                 const auto detail = e.assist->detail(item);
-                draw->AddText({at.x + ImGui::CalcTextSize(item.label.c_str()).x + gap, at.y},
-                              ImGui::GetColorU32(ImGuiCol_TextDisabled), detail.c_str());
+                rsr::ui::text_fit(draw, {at.x + ImGui::CalcTextSize(item.label.c_str()).x + gap, at.y}, at.x + size.x,
+                                  ImGui::GetColorU32(ImGuiCol_TextDisabled), detail.c_str());
             }
     }
     ImGui::End();

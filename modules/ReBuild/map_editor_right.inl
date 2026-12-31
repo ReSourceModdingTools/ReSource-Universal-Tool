@@ -226,10 +226,8 @@ bool tool_tile(const char *id, StudioIcon glyph, rsr::ui::Icon fallback, const c
     else
         rsr::ui::draw_icon(draw, fallback, center, glyph_size, ink);
     const float width = ImGui::CalcTextSize(caption).x;
-    draw->PushClipRect({a.x, box.y}, b, true);
-    draw->AddText({center.x - std::min(width, edge) * .5f, box.y + ImGui::GetStyle().ItemSpacing.y * .5f},
-                  ImGui::GetColorU32(selected ? ImGuiCol_Text : ImGuiCol_TextDisabled), caption);
-    draw->PopClipRect();
+    rsr::ui::text_fit(draw, {center.x - std::min(width, edge) * .5f, box.y + ImGui::GetStyle().ItemSpacing.y * .5f}, b.x,
+                      ImGui::GetColorU32(selected ? ImGuiCol_Text : ImGuiCol_TextDisabled), caption);
     return clicked;
 }
 // Tile edge that fits the widest caption of a row, never smaller than the kit tile.

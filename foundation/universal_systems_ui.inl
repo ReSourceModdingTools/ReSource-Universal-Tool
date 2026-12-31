@@ -701,10 +701,10 @@ void steps(State &s, const std::vector<Action> &flow, Action &next)
             d->AddText({c.x - size.x / 2, c.y - size.y / 2}, t.text, n.c_str());
         }
         ui::push_font_semibold();
-        d->AddText({p.x + 56 * z, p.y + 11 * z}, t.text, caption(a).c_str());
+        ui::text_fit(d, {p.x + 56 * z, p.y + 11 * z}, hi.x - 8 * z, t.text, caption(a).c_str());
         ui::pop_font();
         ui::push_font_small();
-        d->AddText({p.x + 56 * z, p.y + 36 * z},
+        ui::text_fit(d, {p.x + 56 * z, p.y + 36 * z}, hi.x - 8 * z,
                    running || queued ? t.accent
                    : failed          ? t.err
                    : success         ? t.ok

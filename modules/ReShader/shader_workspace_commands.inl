@@ -517,12 +517,13 @@ void shader_status_bar(State &s, ShaderWorkspace &w, float height, bool design)
     const bool found = !pack_tool_seen(s).empty();
     const char *pack = found ? "RePackage ready" : "RePackage not found";
     const float pw = ImGui::CalcTextSize(pack).x + m.space_l * 2;
-    ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowContentRegionMax().x - pw - m.space_m));
+    ui::same_line_right(pw + m.space_m, m.space_l);
     ui::status_dot(found ? ui::Tone::Ok : ui::Tone::Warn);
     ImGui::SameLine(0, m.space_s);
-    ImGui::PushStyleColor(ImGuiCol_Text, t.dim);
-    ImGui::TextUnformatted(pack);
-    ImGui::PopStyleColor();
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    const float room = std::max(1.f, std::min(ImGui::CalcTextSize(pack).x, p.x + width - m.space_s - at.x));
+    ImGui::Dummy({room, ImGui::GetTextLineHeight()});
+    ui::text_fit(d, at, at.x + room, t.dim, pack);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(found
                               ? "RePackage packs the converted files into RPAKs. Change its path in Preferences, Paths."

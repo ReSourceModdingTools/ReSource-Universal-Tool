@@ -186,9 +186,8 @@ void heading(const char *text, const std::string &note = {}, ImU32 note_color = 
         ui::push_font_small();
         const ImVec2 size = ImGui::CalcTextSize(note.c_str());
         const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
-        draw->AddText(ImGui::GetFont(), ImGui::GetFontSize(),
-                      {std::max(hi.x + m.space_s, right - size.x), lo.y + (hi.y - lo.y - size.y) * .5f},
-                      note_color ? note_color : t.dim, note.c_str());
+        ui::text_fit(draw, {std::max(hi.x + m.space_s, right - size.x), lo.y + (hi.y - lo.y - size.y) * .5f}, right,
+                     note_color ? note_color : t.dim, note.c_str());
         ui::pop_font();
     }
     ImGui::Dummy({0, m.space_xs});

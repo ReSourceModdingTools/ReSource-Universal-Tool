@@ -52,6 +52,9 @@ struct Text
     ImGuiID window = 0, root = 0;
     std::string text;
     int item = -1;
+    ImVec2 first;           // middle of its first letter
+    bool goes_on = false;   // the same line goes on after a normal space, but over another widget
+    bool cut_x = false, cut_y = false; // letters that the clip rectangle takes away, whole or in part
 };
 struct Pane
 {
@@ -315,7 +318,7 @@ void read_texts(Screen &screen)
                         ? letters.find((a.uv + c.uv) * .5f)
                         : nullptr;
                 i += quad ? 6 : 3;
-                if (!known || !(a.col & IM_COL32_A_MASK) || !clip.Contains((a.pos + c.pos) * .5f))
+                if (!known || !(a.col & IM_COL32_A_MASK))
                     continue;
                 const auto &glyph = *known->glyph;
                 const float scale = (c.pos.x - a.pos.x) / std::max(1e-6f, c.uv.x - a.uv.x) * (glyph.U1 - glyph.U0) /
@@ -326,6 +329,14 @@ void read_texts(Screen &screen)
                 const float per_u = (c.pos.x - a.pos.x) / std::max(1e-6f, c.uv.x - a.uv.x);
                 const float left = a.pos.x - (a.uv.x - glyph.U0) * per_u - glyph.X0 * scale;
                 const float size = known->size * scale, gap = left - pen;
+                if (!clip.Contains((a.pos + c.pos) * .5f))
+                {
+                    // The next letter of this line is past the edge.
+                    if (!run.text.empty() && std::abs(top - line) <= size * .2f && gap > -size * .35f &&
+                        gap <= known->space * scale * 1.2f && (a.pos.x + c.pos.x) * .5f >= clip.Max.x)
+                        run.cut_x = true;
+                    continue;
+                }
                 if (!run.text.empty() && (std::abs(top - line) > size * .2f || std::abs(size - em) > size * .1f ||
                                           gap < -size * .35f || gap > size * 1.2f))
                     finish();
@@ -333,17 +344,33 @@ void read_texts(Screen &screen)
                 const ImVec2 middle = (a.pos + c.pos) * .5f;
                 // The names of 2 widgets side by side, such as those of a menu bar, are 2 texts.
                 if (word && widget_at(screen, run.root, middle) != widget_at(screen, run.root, last))
+                {
+                    run.goes_on = std::abs(gap - known->space * scale) <= 1.f;
                     finish();
+                }
                 last = middle;
                 if (run.text.empty())
                 {
                     run.rect = ImRect(a.pos, c.pos);
+                    run.first = middle;
                     line = top;
                     em = size;
                 }
                 else if (word)
                     run.text += ' ';
                 append(run.text, glyph.Codepoint);
+                // The graphics card cuts at the clip rectangle; Dear ImGui cuts the letter itself.
+                const auto hidden = [](float from, float to, float low, float high) {
+                    return std::max(low - from, 0.f) + std::max(to - high, 0.f);
+                };
+                const float wide = (c.pos.x - a.pos.x) / std::max(c.uv.x - a.uv.x, 1e-6f),
+                            tall = (c.pos.y - a.pos.y) / std::max(c.uv.y - a.uv.y, 1e-6f);
+                if (glyph.Codepoint == 0x2026)
+                    run.cut_x = false; // shortened on purpose: only the ellipsis itself has to be whole
+                run.cut_x |= hidden(a.pos.x, c.pos.x, clip.Min.x, clip.Max.x) +
+                                 hidden(glyph.U0, glyph.U1, a.uv.x, c.uv.x) * wide > 1.5f;
+                run.cut_y |= hidden(a.pos.y, c.pos.y, clip.Min.y, clip.Max.y) +
+                                 hidden(glyph.V0, glyph.V1, a.uv.y, c.uv.y) * tall > 1.5f;
                 run.rect.Add(ImRect(a.pos, c.pos));
                 pen = left + glyph.AdvanceX * scale;
             }
@@ -1225,6 +1252,62 @@ bool on_screen(const Screen &s, const std::string &wanted)
     return false;
 }
 
+// Texts that leave their widget, are cut off without an ellipsis, or are drawn over each other. Where a person can scroll
+// or type, a cut text is normal.
+// `moved` are canvases whose content is dragged about: it is cut at their edges like the content of a pane that scrolls.
+std::vector<std::string> misfits(const Screen &s, const std::vector<Item> &moved)
+{
+    std::vector<std::string> out;
+    const auto scrolls = [&](ImGuiID id, ImGuiAxis axis) {
+        for (const auto *p = s.pane(id); p; p = s.pane(p->parent))
+            if (p->scroll_max[axis] > 0)
+                return true;
+        return false;
+    };
+    const auto typed = [&](const Text &t) {
+        for (const auto &i : s.items)
+            if ((i.is_text_box && (i.id == t.window || (i.root == t.root && i.rect.Contains(t.first)))) ||
+                ((i.status & ImGuiItemStatusFlags_Inputable) && i.root == t.root && i.rect.Contains(t.first)))
+                return true;
+        return false;
+    };
+    const auto place = [&](const Text &t) {
+        return " in " + s.pane_name(t.window) + " at " + std::to_string(int(t.rect.Min.x)) + ", " +
+               std::to_string(int(t.rect.Min.y));
+    };
+    for (const auto &t : s.texts)
+    {
+        if (typed(t) || std::any_of(moved.begin(), moved.end(), [&](const Item &i) {
+                return i.root == t.root && i.rect.Contains(t.first);
+            }))
+            continue;
+        // A panel laid over a widget has a window of its own.
+        if (const int w = widget_at(s, t.root, t.first); w >= 0 && s.items[std::size_t(w)].window == t.window)
+        {
+            const Item &i = s.items[std::size_t(w)];
+            const float right = t.rect.Max.x - i.rect.Max.x, below = t.rect.Max.y - i.rect.Max.y;
+            const bool lost = t.goes_on && !scrolls(t.window, ImGuiAxis_X) && !scrolls(t.window, ImGuiAxis_Y);
+            if (right > 2 || below > 2 || lost)
+                out.push_back("'" + t.text + "' runs out of " + (bare(i.label).empty() ? kind_of(i) + " " + i.label : bare(i.label)) +
+                              (lost ? "" : " by " + std::to_string(int(std::max(right, below))) + " px") + place(t));
+        }
+        if ((t.cut_x && !scrolls(t.window, ImGuiAxis_X)) || (t.cut_y && !scrolls(t.window, ImGuiAxis_Y)))
+            out.push_back("'" + t.text + "' is cut off" + place(t));
+    }
+    for (std::size_t i = 0; i < s.texts.size(); ++i)
+        for (std::size_t j = i + 1; j < s.texts.size(); ++j)
+        {
+            const Text &a = s.texts[i], &b = s.texts[j];
+            ImRect both = a.rect;
+            if (a.window != b.window || a.text == b.text || !both.Overlaps(b.rect))
+                continue;
+            both.ClipWith(b.rect);
+            if (both.GetWidth() > 3 && both.GetHeight() > .35f * std::min(a.rect.GetHeight(), b.rect.GetHeight()))
+                out.push_back("'" + a.text + "' and '" + b.text + "' are drawn over each other" + place(b));
+        }
+    return out;
+}
+
 // ============================================================================================ conditions
 // Empty: every condition of the object holds. Otherwise what is missing.
 std::string unmet(const Value &c, const Screen &s, Json &json)
@@ -1253,6 +1336,13 @@ std::string unmet(const Value &c, const Screen &s, Json &json)
     });
     test("no_text", [&](const Value &v) {
         return !on_screen(s, text_of(v)) ? std::string() : "the screen says '" + text_of(v) + "'";
+    });
+    test("text_fits", [&](const Value &v) {
+        std::string all;
+        const auto *moved = v.IsObject() ? member(v, "but_in") : nullptr;
+        for (const auto &one : misfits(s, moved ? matches(*moved, s, true) : std::vector<Item>{}))
+            all += (all.empty() ? "" : "\n") + one;
+        return all;
     });
     test("widget", [&](const Value &v) {
         return !matches(v, s, true).empty() ? std::string() : "no widget on the screen is called " + spec_name(v);
@@ -1770,6 +1860,17 @@ void do_step(const Value &step, Json &json)
         frames(3);
         const auto now = look().size;
         put(json, "size", rect_json({{0, 0}, now}, json), json);
+    }
+    else if (const auto *scale = has("text_scale"))
+    {
+        if (!scale->IsNumber() || scale->GetDouble() <= 0)
+            throw Fail("\"text_scale\" is a number, 1 is the normal size");
+        on_ui([by = float(scale->GetDouble())] {
+            static const float normal = ImGui::GetStyle().FontSizeBase;
+            ImGui::GetStyle().FontSizeBase = normal * by;
+            ui::apply_style_metrics(ImGui::GetStyle());
+        });
+        frames(3);
     }
     else if (has("list"))
     {

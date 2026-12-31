@@ -2307,8 +2307,8 @@ void inspector_pane(Ui &u, State &s)
             if (picked)
                 d->AddCircleFilled(dot, radio * .3f, t.accent);
             push(Face::Regular, "small");
-            d->AddText({pos.x + textX, pos.y + cpy + vh}, col("label", t.dim),
-                       (file_name(v.source) + ", line " + std::to_string(v.line)).c_str());
+            ui::text_fit(d, {pos.x + textX, pos.y + cpy + vh}, pos.x + ImGui::GetItemRectSize().x, col("label", t.dim),
+                         (file_name(v.source) + ", line " + std::to_string(v.line)).c_str());
             pop();
             ImGui::PopID();
             if (i + 1 < c->values.size())
@@ -2450,7 +2450,10 @@ void issues_pane(Ui &u, State &s)
         push(Face::Regular, "small");
         const auto info = "Checked " + std::to_string(u.m.sources.size()) + " sources against " + reference_language(u);
         const auto ts = ImGui::CalcTextSize(info.c_str());
-        d->AddText({p.x + w - pad - ts.x, p.y + (barH - ts.y) * .5f}, col("label", t.dim), info.c_str());
+        const ImVec2 at{std::max(x, p.x + w - pad - ts.x), p.y + (barH - ts.y) * .5f};
+        ui::text_fit(d, at, p.x + w - pad, col("label", t.dim), info.c_str());
+        if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(at, {p.x + w - pad, at.y + ts.y}))
+            ImGui::SetTooltip("%s", info.c_str());
         pop();
     }
     ImGui::SetCursorScreenPos({p.x, p.y + barH});
@@ -2566,17 +2569,20 @@ void footer(Ui &u)
     const auto left = busy ? std::string("Working")
                            : std::to_string(u.rows.size()) + " tokens, " + std::to_string(u.m.langs.size()) +
                                  " languages, " + std::to_string(u.m.sources.size()) + " sources";
-    d->AddText({p.x + pad + ds + lay("footer_gap", m.space_m), ty}, col("label", t.dim), left.c_str());
     std::size_t edits = unwritten(u, u.language, u) ? u.sets.size() + u.removes.size() : 0;
     for (const auto &[lang, e] : u.stash)
         if (unwritten(u, lang, e))
             edits += e.sets.size() + e.removes.size();
+    float end = p.x + w - pad;
     if (edits)
     {
         const auto right = std::to_string(edits) + (edits == 1 ? " unsaved edit" : " unsaved edits") +
                            ", written to a new file";
-        d->AddText({p.x + w - pad - ImGui::CalcTextSize(right.c_str()).x, ty}, col("label", t.dim), right.c_str());
+        end -= ImGui::CalcTextSize(right.c_str()).x;
+        d->AddText({end, ty}, col("label", t.dim), right.c_str());
+        end -= m.space_m;
     }
+    ui::text_fit(d, {p.x + pad + ds + lay("footer_gap", m.space_m), ty}, end, col("label", t.dim), left.c_str());
     pop();
     ImGui::Dummy({w, h});
     RSR_TUT_TARGET("relocalize.footer");

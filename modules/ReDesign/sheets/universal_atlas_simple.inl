@@ -547,12 +547,17 @@ void simple_hint_row(Ui &s, float h)
     kit::push_font_small();
     const float y = p.y + (h - ImGui::GetFontSize()) * .5f;
     d->AddCircleFilled({p.x + m.space_m, p.y + h * .5f}, 4 * m.scale, c);
-    d->AddText({p.x + m.space_m + 12 * m.scale, y}, t.text, text.c_str());
+    float right = p.x + w - m.space_m;
     if (s.result && !s.dirty)
     {
         const auto extent = std::to_string(s.result->width) + " x " + std::to_string(s.result->height);
-        d->AddText({p.x + w - m.space_m - ImGui::CalcTextSize(extent.c_str()).x, y}, t.dim, extent.c_str());
+        right -= ImGui::CalcTextSize(extent.c_str()).x;
+        d->AddText({right, y}, t.dim, extent.c_str());
+        right -= m.space_m;
     }
+    kit::text_fit(d, {p.x + m.space_m + 12 * m.scale, y}, right, t.text, text.c_str());
+    if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(p, {right, p.y + h}))
+        ImGui::SetTooltip("%s", text.c_str());
     kit::pop_font();
     ImGui::Dummy({w, h});
 }

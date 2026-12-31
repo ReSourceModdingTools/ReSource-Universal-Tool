@@ -806,9 +806,11 @@ void lanes(Ui &u, State &s_, ImVec2 size)
     {
         const ImVec2 after = ImGui::GetCursorScreenPos();
         ImGui::SetCursorScreenPos({plateAt.x, std::max(plateAt.y, view0.y)});
-        ImGui::BeginChild("##redeploy-running", {plateW, std::min(plateH, size.y)}, 0,
-                          ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar);
-        plate::caution(ImGui::GetWindowPos(), plateW, col("gold"), txt("runningTitle"), txt("runningBody"), true);
+        // A plate higher than the lanes scrolls inside them.
+        ImGui::BeginChild("##redeploy-running", {plateW, std::min(plateH, size.y)}, 0, ImGuiWindowFlags_NoBackground);
+        const ImVec2 plate = ImGui::GetCursorScreenPos();
+        ImGui::Dummy({1, plateH});
+        plate::caution(plate, plateW, col("gold"), txt("runningTitle"), txt("runningBody"), true);
         ImGui::EndChild();
         ImGui::SetCursorScreenPos(after);
     }

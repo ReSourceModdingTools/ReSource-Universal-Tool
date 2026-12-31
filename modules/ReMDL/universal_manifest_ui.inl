@@ -741,7 +741,8 @@ void conversion_manifest(State &s)
         ui::pop_font();
         ImGui::SameLine(0, m.space_s);
         ui::count_badge(int(rows.size()));
-        ImGui::SameLine(std::max(ImGui::GetCursorPosX(), right - 3 * m.icon_button - 2 * m.space_xs));
+        ImGui::SameLine(0, m.space_s);
+        ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), right - 3 * m.icon_button - 2 * m.space_xs));
         ImGui::BeginDisabled(busy);
         if (ui::icon_button("manifest-files", ui::Icon::Plus, "Add input files"))
             prepared_add_files(s);

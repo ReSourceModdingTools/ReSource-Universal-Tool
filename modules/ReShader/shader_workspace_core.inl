@@ -361,11 +361,9 @@ const char *shader_file_name(const std::string &path)
 }
 void shader_text(ImDrawList *d, ImVec2 p, ImU32 c, const char *text, float clipRight, float size = 0)
 {
-    ImFont *f = ImGui::GetFont();
-    const float fs = size > 0 ? size : ImGui::GetFontSize();
-    d->PushClipRect({p.x, p.y - 2}, {clipRight, p.y + fs * 3}, true);
-    d->AddText(f, fs, p, c, text);
-    d->PopClipRect();
+    ImGui::PushFont(nullptr, size > 0 ? size : ImGui::GetFontSize());
+    ui::text_fit(d, p, clipRight, c, text);
+    ImGui::PopFont();
 }
 /* Report text fingerprint: the report is parsed only when it changes (ui2 section 5). */
 std::uint64_t shader_report_stamp(State &s)

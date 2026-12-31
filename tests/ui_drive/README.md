@@ -104,6 +104,7 @@ A text is tried as: tutorial target or full id, label, text or 1 line of the tex
 {"expect": {"disabled": "Convert", "no_text": "Error"}}
 {"expect": {"count": {"of": {"kind": "tick"}, "at_least": 2}}}
 {"expect": {"value": {"of": {"caption": "Name"}, "is": "my_model"}}}
+{"expect": {"text_fits": true}}
 {"expect": {"no_file": "${out}/exports/*.tmp"}}
 {"list": {}}
 {"list": {"kind": "button"}}
@@ -113,6 +114,7 @@ A text is tried as: tutorial target or full id, label, text or 1 line of the tex
 {"file_calls": true}
 {"clipboard": "text that Ctrl+V pastes"}
 {"size": [1280, 720]}
+{"text_scale": 1.5}
 {"picture": "result"}
 {"find": {"install": "*Titanfall*", "files": "**/*.rpak", "pick": "smallest", "at_least_bytes": 100000, "as": "pack"}}
 {"find": {"files": "${game}/paks/Win64/*.rpak", "pick": "smallest", "holds": "efct", "as": "pack"}}
@@ -128,7 +130,9 @@ A text is tried as: tutorial target or full id, label, text or 1 line of the tex
 |---|---|
 | `type` | with `into` it replaces the text of the field (`"replace": false` adds) and checks what the field holds afterwards. It fails when the field loses the caret on the way. Sliders are opened with Ctrl+click, as by hand. A code editor is a `field` too; `{"kind": "field", "label": "##source"}` names one without a caption |
 | `answer` | file, folder and message boxes. Checks like the real dialog: the file must exist, a file that is there needs `"overwrite": true`, the button must exist. While a box is open every other step fails and names it |
-| `wait`, `expect` | the same conditions; `wait` has the longer time. Several keys must all hold; a list means each of them. `text`, `no_text`, `widget`, `gone`, `enabled`, `disabled`, `on`, `off`, `value`, `count`, `module`, `state`, `typing`, `clipboard`; `dialog`, `job`, `file`, `no_file` and `closed` stand alone |
+| `wait`, `expect` | the same conditions; `wait` has the longer time. Several keys must all hold; a list means each of them. `text`, `no_text`, `widget`, `gone`, `enabled`, `disabled`, `on`, `off`, `value`, `count`, `module`, `state`, `typing`, `clipboard`, `text_fits`; `dialog`, `job`, `file`, `no_file` and `closed` stand alone |
+| `text_fits` | `true`: no text on screen runs out of its widget, is cut off without an ellipsis, or is drawn over other text of its window. Text boxes and panes that scroll are left out; `{"but_in": {"id": "##canvas"}}` instead of `true` also leaves out a canvas whose content is dragged about. `self/text_fits.json` checks every module's start page with it |
+| `text_scale` | the size of all text and of the controls sized by it, as a factor of the normal size |
 | `job` | the first job of the run that fits and was not waited for yet. A failed job fails the step at once with its error. `log`: text the job's log must have |
 | `file` | `*` and `?` stay in 1 folder, `**` crosses folders. Only files written since the script began, unless `"old": true`. `count`, `contains` |
 | `find` | without `in` or `install`, `files` is a full path. `pick` is `first`, `smallest` or `largest`, `nth` goes on from there. `holds` takes only packages with an asset of that type; `{"type", "match", "at_least", "nth"}` says more, and `${as.asset}`, `${as.guid}` and `${as.assets}` are the name and GUID of the chosen asset and the number of them. Also sets `${as.name}`, `${as.stem}` and `${as.folder}` |

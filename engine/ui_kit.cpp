@@ -1182,9 +1182,26 @@ void text_fit(ImDrawList *draw, ImVec2 pos, float max_x, ImU32 color, const char
         draw->AddText(pos, color, text, text_end);
         return;
     }
+    if (pos.x + ImGui::CalcTextSize("\xE2\x80\xA6").x > max_x)
+        return; // no room for the ellipsis itself: half of it says nothing
     ImGui::PushStyleColor(ImGuiCol_Text, color);
     ImGui::RenderTextEllipsis(draw, pos, {max_x, pos.y + size.y}, max_x, text, text_end, &size);
     ImGui::PopStyleColor();
+}
+void text_fit_lines(ImDrawList *draw, ImVec2 pos, float width, int lines, ImU32 color, const char *text)
+{
+    const auto wrapped = wrap_lines(text, width);
+    const float line = ImGui::GetTextLineHeight();
+    for (int i = 0; i < std::min(int(wrapped.size()), std::max(lines, 1)); ++i)
+        text_fit(draw, {pos.x, pos.y + line * i}, pos.x + width, color, wrapped[std::size_t(i)].first,
+                 i + 1 >= lines ? text + std::strlen(text) : wrapped[std::size_t(i)].second);
+}
+void same_line_right(float width, float gap)
+{
+    // After an item the cursor stands at the start of the next line, so where the item ends is only known once the line
+    // is taken up again.
+    ImGui::SameLine(0, gap);
+    ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowContentRegionMax().x - width));
 }
 bool module_listed(Module module)
 {
@@ -1412,7 +1429,13 @@ int area_header_end(const HeaderTail &tail)
     const float right = k.header_start.x + k.header_width - m.space_s;
     float x = right - pri_w - (log_w > 0 && pri_w > 0 ? m.space_s : 0) - log_w - (sec_w > 0 ? sec_w + m.space_s : 0) -
               (ext_w > 0 ? ext_w + m.space_s : 0);
-    x = std::max(x, window->DC.CursorPos.x);
+    if (const float lacking = window->DC.CursorPos.x - x; lacking > 0)
+    {
+        // The menus take their room first; the main action gives up letters of its label, never its icon.
+        x = window->DC.CursorPos.x;
+        if (pri_w > 0)
+            pri_w = std::max(pri_w - lacking, pri_w - pri_ts.x);
+    }
     const float y =
         k.header_start.y + (k.header_height == m.control_h ? 0.f : m.strip_h + (m.header_h - m.control_h) * .5f);
     auto *d = window->DrawList;
@@ -1495,10 +1518,13 @@ int area_header_end(const HeaderTail &tail)
             draw_icon(d, tail.primary_icon, {cx + fs * .425f, bb.GetCenter().y}, fs * .85f, t.on_accent);
             cx += fs * .85f + m.space_s;
         }
-        draw_text(d, semibold_font(), fs, {cx, bb.Min.y + (m.control_h - pri_ts.y) * .5f}, t.on_accent,
-                  tail.primary_label);
+        ImGui::PushFont(semibold_font(), fs);
+        const bool whole = cx + pri_ts.x <= bb.Max.x - m.space_m + 1;
+        text_fit(d, {std::floor(cx), std::floor(bb.Min.y + (m.control_h - pri_ts.y) * .5f)},
+                 whole ? bb.Max.x : bb.Max.x - m.space_s, t.on_accent, tail.primary_label);
+        ImGui::PopFont();
         ImGui::EndDisabled();
-        tooltip(tail.primary_tooltip);
+        tooltip(whole ? tail.primary_tooltip : tail.primary_label);
     }
     ImGui::PopStyleVar(k.header_vars);
     k.header_vars = 0;
@@ -1629,8 +1655,13 @@ bool segmented(const char *id, int *value, const char *const *labels, int count,
         }
         if (labels && labels[i] && *labels[i])
         {
-            draw_text(d, ImGui::GetFont(), fs, {cx, bb.Min.y + (bb.GetHeight() - fs) * .5f}, c, labels[i],
-                      label_end(labels[i]));
+            const char *to = label_end(labels[i]);
+            const bool whole = cx >= bb.Min.x && cx + ImGui::CalcTextSize(labels[i], to).x <= bb.Max.x;
+            const float edge = whole ? 0.f : m.space_xs;
+            text_fit(d, {std::floor(std::max(cx, bb.Min.x + edge)), std::floor(bb.Min.y + (bb.GetHeight() - fs) * .5f)},
+                     bb.Max.x - edge, c, labels[i], to);
+            if (!whole && hovered && !(tips && tips[i]))
+                ImGui::SetItemTooltip("%.*s", int(to ? to - labels[i] : std::strlen(labels[i])), labels[i]);
         }
         ImGui::EndDisabled();
         x += seg_w;
@@ -1943,9 +1974,15 @@ void key_cap(const char *key)
     const ImVec2 ts = text_size(font, fs, key);
     const float h = fs + 4 * m.scale, w = ts.x + m.space_s;
     const float lh = ImGui::GetTextLineHeight();
-    const ImVec2 p(window->DC.CursorPos.x, window->DC.CursorPos.y + std::max(0.f, (lh - h) * .5f) + row_offset(lh));
+    // The cap is centred on the text of its line: it follows a line aligned to frame padding, and the text after it
+    // follows the cap when that is the taller one.
+    const bool header = kit().header_open || kit().row2_open;
+    const float above = header ? 0.f : std::max(0.f, (h - lh) * .5f);
+    const float down = header ? 0.f : std::max(0.f, window->DC.CurrLineTextBaseOffset - above);
+    const ImVec2 p(window->DC.CursorPos.x,
+                   window->DC.CursorPos.y + std::max(0.f, (lh - h) * .5f) + down + row_offset(lh));
     const ImRect bb(p, {p.x + w, p.y + h});
-    ImGui::ItemSize(ImVec2(w, line_height(std::max(lh, h))));
+    ImGui::ItemSize(ImVec2(w, line_height(std::max(lh, h))), header ? -1.f : above);
     if (!ImGui::ItemAdd(bb, 0))
         return;
     window->DrawList->AddRect(bb.Min, bb.Max, mix(t.line, t.dim, .25f), m.radius_s * .75f);
@@ -2368,25 +2405,26 @@ bool thumb_row(const char *id, const ThumbRow &row, float width)
     }
     const float tx = tr.Max.x + m.space_m;
     const float fs = ImGui::GetFontSize();
-    d->PushClipRect({tx, bb.Min.y}, {std::max(tx, right), bb.Max.y}, true);
     // A title wider than the text column wraps onto as many lines as the row height holds (taller thumbnails), then
-    // clips.
+    // ends in an ellipsis; the full text shows on hover.
     const float text_w = std::max(1.f, right - tx), below = row.subtitle ? m.type_small + 2 * m.scale : 0.f;
     const int lines = std::max(1, int((h - 2 * m.space_s - below) / fs));
-    const float title_h =
-        lines > 1 ? std::min(body_font()->CalcTextSizeA(fs, FLT_MAX, text_w, row.title).y, lines * fs) : fs;
+    ImGui::PushFont(body_font(), fs);
+    const int wrapped = int(wrap_lines(row.title, text_w).size());
+    const float title_h = fs * float(std::clamp(wrapped, 1, lines));
     const float ty = bb.GetCenter().y - (title_h + below) * .5f;
-    if (lines > 1)
-    {
-        d->PushClipRect({tx, ty}, {std::max(tx, right), ty + title_h}, true);
-        d->AddText(body_font(), fs, {std::floor(tx), std::floor(ty)}, t.text, row.title, nullptr, text_w);
-        d->PopClipRect();
-    }
-    else
-        draw_text(d, body_font(), fs, {tx, ty}, t.text, row.title);
+    text_fit_lines(d, {std::floor(tx), std::floor(ty)}, text_w, lines, t.text, row.title);
+    ImGui::PopFont();
+    bool shortened = wrapped > lines;
     if (row.subtitle)
-        draw_text(d, body_font(), m.type_small, {tx, ty + title_h + 2 * m.scale}, t.dim, row.subtitle);
-    d->PopClipRect();
+    {
+        ImGui::PushFont(body_font(), m.type_small);
+        shortened |= ImGui::CalcTextSize(row.subtitle).x > text_w;
+        text_fit(d, {std::floor(tx), std::floor(ty + title_h + 2 * m.scale)}, tx + text_w, t.dim, row.subtitle);
+        ImGui::PopFont();
+    }
+    if (shortened && hovered)
+        ImGui::SetItemTooltip("%s%s%s", row.title, row.subtitle ? "\n" : "", row.subtitle ? row.subtitle : "");
     return pressed;
 }
 Icon icon_named(std::string_view name)
@@ -2444,9 +2482,13 @@ std::vector<std::pair<const char *, const char *>> wrap_font(ImFont *font, const
             lines.push_back({at, end});
             break;
         }
-        const char *fit = at + 1; // at least one character per line
-        while (fit < end && text_size(font, fs, at, fit + 1).x <= width)
-            ++fit;
+        const auto next = [&](const char *c) {
+            unsigned int letter = 0;
+            return c + std::max(1, ImTextCharFromUtf8(&letter, c, end));
+        };
+        const char *fit = next(at); // at least one character per line
+        while (fit < end && text_size(font, fs, at, next(fit)).x <= width)
+            fit = next(fit);
         const char *cut = nullptr;
         for (const char *c = fit; c > at && !cut; --c)
             if (c[-1] != ' ' && c < end && *c == ' ')
@@ -2695,18 +2737,24 @@ bool drop_zone(const char *id, const char *label, ImVec2 size, bool stack_icon)
     dashed_rect(d, {bb.Min.x + .5f, bb.Min.y + .5f}, {bb.Max.x - .5f, bb.Max.y - .5f}, c, 6 * m.scale, 5 * m.scale,
                 1.f);
     const float fs = ImGui::GetFontSize();
-    const ImVec2 ts = ImGui::CalcTextSize(label);
-    const float w = fs * .8f + m.space_s + ts.x;
+    // A label wider than the zone wraps under itself.
+    const float beside = stack_icon ? 0.f : fs * .8f + m.space_s;
+    const float room = std::max(1.f, bb.GetWidth() - 2 * m.space_s - beside);
+    const auto lines = wrap_lines(label, room);
+    ImVec2 ts{0, ImGui::GetTextLineHeight() * float(lines.size())};
+    for (const auto &[from, to] : lines)
+        ts.x = std::max(ts.x, ImGui::CalcTextSize(from, to).x);
+    const auto say = [&](ImVec2 at) { text_fit_lines(d, at, room, int(lines.size()), over ? t.text : t.dim, label); };
+    const float w = beside + ts.x;
     const ImVec2 o(bb.GetCenter().x - w * .5f, bb.GetCenter().y);
     if (stack_icon)
     {
         draw_icon(d, over ? Icon::Upload : Icon::Plus, {bb.GetCenter().x, o.y - fs}, fs, over ? t.accent : t.dim);
-        draw_text(d, ImGui::GetFont(), fs, {bb.GetCenter().x - ts.x * .5f, o.y + m.space_xs}, over ? t.text : t.dim,
-                  label);
+        say({std::floor(bb.GetCenter().x - ts.x * .5f), std::floor(o.y + m.space_xs)});
         return over;
     }
     draw_icon(d, over ? Icon::Upload : Icon::Plus, {o.x + fs * .4f, o.y}, fs * .8f, over ? t.accent : t.dim);
-    draw_text(d, ImGui::GetFont(), fs, {o.x + fs * .8f + m.space_s, o.y - ts.y * .5f}, over ? t.text : t.dim, label);
+    say({std::floor(o.x + beside), std::floor(o.y - ts.y * .5f)});
     return over;
 }
 void packing_drop_overlay(const char *label)

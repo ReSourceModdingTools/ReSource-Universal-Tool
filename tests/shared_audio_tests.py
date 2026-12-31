@@ -199,6 +199,19 @@ class SharedAudio(unittest.TestCase):
         self.assertEqual(self.lists(), {'One', 'Two', 'Own'})
         self.assertTrue(value['ok'])
 
+    def test_the_old_shared_bank_is_not_kept_and_an_undo_makes_it_again(self):
+        kept = lambda: [p.name for p in self.game.rglob('RUT-backups/**/resource_shared_audio*')]  # noqa: E731
+        undo = lambda: redeploy.rollback(self.game, redeploy.history(self.game)['transactions'][0]['id'])  # noqa: E731
+        redeploy.merge(self.game)
+        write_bank(self.ship, 'two_bank', 2, 1, {'tone': b'new tones'}, {'shot': [('play', 'tone')]})
+        redeploy.merge(self.game)
+        changed = self.state()
+        redeploy.set_enabled(self.game, 'Test.Two', False)  # takes the shared bank away
+        self.assertEqual(kept(), [])
+        undo()
+        self.assertEqual(self.state(), changed)
+        self.assertEqual(kept(), [])
+
     def test_a_bank_that_is_asked_for_comes_along_when_its_mod_is_off(self):
         script = self.game / 'mods/Own/scripts/vscripts/own.gnut'
         script.parent.mkdir(parents=True)

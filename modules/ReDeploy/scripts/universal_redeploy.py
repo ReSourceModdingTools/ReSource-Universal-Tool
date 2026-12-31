@@ -1371,7 +1371,12 @@ def history(game):
 def rollback(game, transaction):
     game = _home(game)
     project = _project_hash(game)
-    out = {'ok': True, **BACKUPS.rollback(game, transaction, _game_closed)}
+
+    def make(txn):
+        path = game / MODS_DIR / STATUS_LIST
+        sharedaudio.write(game, txn, audio_plan(game, _text(path) if path.is_file() else None)[0])
+
+    out = {'ok': True, **BACKUPS.rollback(game, transaction, _game_closed, make)}
     return {**out, 'voices': refresh_voices(game, project)}
 
 

@@ -29,10 +29,11 @@ Blocks without a changed texel keep their original bytes; size, format, mips, gl
 from __future__ import annotations
 
 from array import array
-from collections import Counter
+from collections import Counter, deque
 import hashlib
 import json
 import math
+from operator import add, sub
 from pathlib import Path
 import re
 import shutil
@@ -159,6 +160,8 @@ class Dds(Texture):
 def _bc7_pixels(blocks, width, height):
     out, across, known = array('I', bytes(4 * width * height)), (width + 3) // 4, {}
     for index in range(len(blocks) // 16):
+        if index % across == 0:
+            known = {}  # equal blocks are plain areas and lie side by side; most others occur only once
         block = blocks[16 * index : 16 * index + 16]
         texels = known.get(block)
         if texels is None:
@@ -668,28 +671,35 @@ def blurred(pixels, width, height, radius):
         return pixels
     result = array('I', bytes(4 * len(pixels)))
     for shift in (0, 8, 16):
-        channel = bytes(v >> shift & 255 for v in pixels)
-        for step, length, starts in (
-            (1, width, range(0, width * height, width)),
-            (width, height, range(width)),
-        ):
-            # Numbers side by side: a list would hold a Python object for each texel.
-            out = array('d', bytes(8 * width * height)) if step == 1 else None
-            for start in starts:
-                line = channel[start : start + length] if step == 1 else channel[start :: step]
-                total, count = sum(line[:radius]), min(radius, length)
-                for i in range(length):
-                    if i + radius < length:
-                        total += line[i + radius]
-                        count += 1
-                    if i - radius > 0:
-                        total -= line[i - radius - 1]
-                        count -= 1
-                    if step == 1:
-                        out[start + i] = total / count
-                    else:
-                        result[start + i * step] |= int(total / count) << shift
-            channel = out
+
+        def across(y):
+            line = bytes(v >> shift & 255 for v in pixels[y * width : (y + 1) * width])
+            total, count, out = sum(line[:radius]), min(radius, width), []
+            for i in range(width):
+                if i + radius < width:
+                    total += line[i + radius]
+                    count += 1
+                if i - radius > 0:
+                    total -= line[i - radius - 1]
+                    count -= 1
+                out.append(total / count)
+            return out
+
+        # Only the rows under the box are held, not the whole picture in numbers with a fraction.
+        rows = deque(map(across, range(min(radius, height))))
+        totals, count = [sum(column) for column in zip(*rows)] or [0] * width, len(rows)
+        for y in range(height):
+            if y + radius < height:
+                rows.append(across(y + radius))
+                totals = list(map(add, totals, rows[-1]))
+                count += 1
+            if y - radius > 0:
+                totals = list(map(sub, totals, rows.popleft()))
+                count -= 1
+            at = y * width
+            result[at : at + width] = array(
+                'I', [old | int(total / count) << shift for old, total in zip(result[at : at + width], totals)]
+            )
     return result
 
 
@@ -990,9 +1000,15 @@ def all_parts(rules, rule):
     return [part for kit in kits for part in rules['kits'][kit]] + rule.get('parts', [])
 
 
+def _numbered(numbers, top):
+    """The same numbers in an array with room for top."""
+    code = next(c for c in 'BHI' if top < 1 << 8 * array(c).itemsize)
+    return numbers if numbers.typecode == code else array(code, numbers)
+
+
 def _areas(parts, label, width, height):
     """(per texel the number of the parts that may touch it, {number: those parts as bits}). Number 0 is no part."""
-    combined, numbers, sets = array('I', bytes(4 * width * height)), {0: 0}, [0]
+    combined, numbers, sets = array('B', bytes(width * height)), {0: 0}, [0]
     for bit, part in enumerate(parts):
         with_part = {}
         for i, on in enumerate(area_mask(part, label, width, height)):
@@ -1004,6 +1020,7 @@ def _areas(parts, label, width, height):
                     new = with_part[old] = numbers.setdefault(bits, len(sets))
                     if new == len(sets):
                         sets.append(bits)
+                        combined = _numbered(combined, new)
                 combined[i] = new
     return combined, sets
 
@@ -1028,10 +1045,12 @@ def recolor_material(root, rules, variant, name, triangles, output, suffix):
     rule['clean'] = [scaled(item, *scale) for item in rule.get('clean', ())]
     spec = load(maps[SPECULAR]) if SPECULAR in maps else None
     same = spec is not None and (spec.width, spec.height) == (width, height)
-    spec_before = spec.pixels() if spec else None
     # What is not written to is shared: a copy of a picture of 4096 x 4096 is 64 MB.
     ground = array('I', before) if rule['clean'] else before
-    spec_ground = array('I', spec_before) if same and rule['clean'] else spec_before
+    spec_before = spec_ground = None
+    if same and rule['clean']:
+        spec_before = spec.pixels()
+        spec_ground = array('I', spec_before)
     clean([ground, spec_ground] if same else [ground], width, height, rule['clean'])
     label = pieces(triangles, width, height) if triangles else array('H', bytes(2 * width * height))
     smooth = blurred(ground, width, height, rule.get('smooth', 1))
@@ -1051,7 +1070,7 @@ def recolor_material(root, rules, variant, name, triangles, output, suffix):
     mirror = None
     if any('shine_key' in p for p in parts):
         _check(spec, name + ' has no reflection texture for a shine_key.')
-        soft = blurred(spec_before, spec.width, spec.height, rule.get('smooth', 1))
+        soft = blurred(spec_before or spec.pixels(), spec.width, spec.height, rule.get('smooth', 1))
         mirror = array('I', (
             soft[y * spec.height // height * spec.width + x * spec.width // width] & 0xFFFFFF
             for y in range(height)
@@ -1078,7 +1097,7 @@ def recolor_material(root, rules, variant, name, triangles, output, suffix):
 
     # Every texel has the number of its mix of parts. Many colors have the same mix, and mix 0 is no part at all.
     mixes, numbers, known = [()], {(): 0}, {}
-    shares = array('I', bytes(4 * width * height))
+    shares = array('B', bytes(width * height))
     for i, (area, v) in enumerate(zip(combined, smooth)):
         if not area:
             continue
@@ -1091,9 +1110,13 @@ def recolor_material(root, rules, variant, name, triangles, output, suffix):
             if number is None:
                 number = numbers[mix] = len(mixes)
                 mixes.append(mix)
+                shares = _numbered(shares, number)
             known[key] = number
         shares[i] = number
     del combined, smooth, gloss, mirror, known, numbers
+
+    if same and spec_before is None:
+        spec_before = spec_ground = spec.pixels()
 
     # A group is measured as one, so its pieces keep their differences to each other.
     groups = [(p['part'], p.get('group', '')) for p in parts]

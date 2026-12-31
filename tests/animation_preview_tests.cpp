@@ -93,6 +93,27 @@ void test_animation_preview()
     }
     {
         auto bytes = fixture();
+        f32(bytes, 224, 0);
+        auto clip = load_animation(bytes, skeleton);
+        check(animation_info(*clip).duration == 0, "a still of 0 frames per second lasts no time");
+        const auto first = sample_animation(*clip, 0, true).local[0].position;
+        check(sample_animation(*clip, 3, true).local[0].position == first &&
+                  sample_animation(*clip, 3, false).local[0].position == first,
+              "a still keeps its first frame");
+        f32(bytes, 224, -1);
+        bool rejected = false;
+        try
+        {
+            load_animation(bytes, skeleton);
+        }
+        catch (const Error &)
+        {
+            rejected = true;
+        }
+        check(rejected, "a negative frame rate is refused");
+    }
+    {
+        auto bytes = fixture();
         put(bytes, 216, 0x260000);
         put(bytes, 228, 0x20);
         put(bytes, 264, 0x69746e61);

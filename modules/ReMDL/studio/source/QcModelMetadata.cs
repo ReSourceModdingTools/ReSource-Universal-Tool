@@ -50,7 +50,13 @@ static partial class StudioCompiler
                 case "bulletclip": mask|=0x400000; break;
                 case "monster": mask|=0x2000000; break;
                 case "debris": mask|=0x4000000; break;
-                default: throw new FormatException($"Unknown contents value '{token}'.");
+                default:
+                    // Bits without a name, as Decompile writes them.
+                    if(!token.StartsWith("0x",StringComparison.OrdinalIgnoreCase)
+                        || !int.TryParse(token.AsSpan(2),NumberStyles.AllowHexSpecifier,CultureInfo.InvariantCulture,out int bits))
+                        throw new FormatException($"Unknown contents value '{token}'.");
+                    mask|=bits;
+                    break;
             }
         }
         if (!any || (empty && mask!=0)) throw new FormatException("Invalid or conflicting contents values.");
@@ -106,7 +112,7 @@ static partial class StudioCompiler
                 return true;
             case "$bonemerge" when f.Length==2: meta.Merge.Add(QcText(f[1])); return true;
             case "$includemodel" when f.Length==2:
-                string path=QcText(f[1]).Replace('\\','/');
+                string path=string.Join('/',QcText(f[1]).Split(['/','\\'],StringSplitOptions.RemoveEmptyEntries));
                 if(path.Contains(':')||path.Split('/').Any(s=>s is "" or "." or ".."))
                     throw new FormatException("Expected a relative model include path.");
                 meta.Includes.Add(path); return true;
@@ -169,7 +175,7 @@ static partial class StudioCompiler
         }
     }
 
-    private static void ResolveMetadata(QcModelMetadata meta, StudioBone[] bones, List<NativeAttachment> attachments)
+    private static void ResolveMetadata(QcModelMetadata meta, StudioBone[] bones)
     {
         var known=bones.Select(b=>b.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach(var bone in meta.Surfaces.Keys.Concat(meta.Masks.Keys).Concat(meta.Merge).Concat(meta.HitBones)
@@ -179,15 +185,29 @@ static partial class StudioCompiler
             meta.Surfaces.Remove(bone);meta.Masks.Remove(bone);meta.Merge.Remove(bone);meta.HitBones.Remove(bone);
             foreach(var set in meta.Sets)set.Boxes.RemoveAll(box=>box.Bone.Equals(bone,StringComparison.OrdinalIgnoreCase));
         }
-        if(meta.IlluminationBone is string parent && meta.Illumination is Vector3 p)
+        if(meta.IlluminationBone is string parent && !known.Contains(parent))
+            throw new FormatException($"Unknown illumination bone '{parent}'.");
+    }
+
+    // The model names the light position by the number of an attachment, so this needs the finished list of them.
+    private static StudioAsset ResolveIllumination(QcModelMetadata meta, StudioAsset asset)
+    {
+        if(meta.IlluminationBone is not string parent || meta.Illumination is not Vector3 p)return asset;
+        NativeAttachment[] attachments=asset.Attachments??[];
+        float[] matrix=[1,0,0,p.X, 0,1,0,p.Y, 0,0,1,p.Z];
+        // The position of an attachment the model has already is that attachment.
+        int same=Array.FindIndex(attachments,a=>a.Bone.Equals(parent,StringComparison.OrdinalIgnoreCase)
+            && a.Matrix.AsSpan().SequenceEqual<float>(matrix));
+        if(same<0)
         {
-            if(!known.Contains(parent))throw new FormatException($"Unknown illumination bone '{parent}'.");
             string name="illumposition";
             for(int i=1;attachments.Any(a=>a.Name.Equals(name,StringComparison.OrdinalIgnoreCase));++i)
                 name="illumposition_"+i;
-            attachments.Add(new(name,parent,[1,0,0,p.X, 0,1,0,p.Y, 0,0,1,p.Z]));
-            meta.IlluminationAttachment=attachments.Count;
+            same=attachments.Length;
+            attachments=[..attachments,new(name,parent,matrix)];
         }
+        meta.IlluminationAttachment=same+1;
+        return asset with { Attachments=attachments };
     }
 
     // What the engine uses each bone for. The server only calculates bones with a hitbox (0x100), an attachment
@@ -231,7 +251,7 @@ static partial class StudioCompiler
         if(asset.Metadata is not {} m)return;
         int offset=version==53?-4:0;
         if(m.Eye is {} eye)vector(84,eye);
-        if(m.IlluminationAttachment!=0)integer(400+offset,m.IlluminationAttachment);
+        if(m.IlluminationAttachment!=0)integer(version==53?392:400,m.IlluminationAttachment);
         else if(m.Illumination is {} illum)vector(96,illum);
         if(m.Hull is {} hull){vector(108,hull.Min);vector(120,hull.Max);}
         if(m.View is {} view){vector(132,view.Min);vector(144,view.Max);}
@@ -240,7 +260,9 @@ static partial class StudioCompiler
             integer(320+offset,text(kv));
             integer(324+offset,Encoding.UTF8.GetByteCount(kv)+1);
         }
-        if(m.Includes.Count!=0){
+        if(m.Includes.Count!=0 && version==54)
+            Note("$includemodel is for Titanfall 2. An Apex model gets shared animations from the rigs in its package.");
+        else if(m.Includes.Count!=0){
             int table=reserve(checked(m.Includes.Count*8));
             integer(344+offset,m.Includes.Count);integer(348+offset,table);
             for(int i=0;i<m.Includes.Count;++i){
@@ -269,5 +291,195 @@ static partial class StudioCompiler
                 if(box.HitGroup.Length>0)integer(row+40,text(box.HitGroup)-row);
             }
         }
+    }
+
+    private static readonly (int Bit,string Command)[] FlagCommands=
+    [
+        (4,"$opaque"),(8,"$mostlyopaque"),(0x800,"$noforcedfade"),(0x1000,"$forcephonemecrossfade"),
+        (0x10000,"$ambientboost"),(0x20000,"$donotcastshadows"),(0x40000,"$casttextureshadows")
+    ];
+
+    /// <summary>The settings WriteModelMetadata stores, read back from a compiled model.</summary>
+    private static QcModelMetadata ReadModelMetadata(ModelInput model,int version,StudioBone[] bones,
+        NativeAttachment[] attachments)
+    {
+        int offset=version==53?-4:0;
+        QcBounds Bounds(int at)=>new(model.Vec3(at),model.Vec3(at+12));
+        // A reference counts from its own record; 0 is none.
+        string Text(int row,int field)=>model.I32(row+field) is var at and not 0?model.CString(checked(row+at)):"";
+        int Table(int count,int table,int stride,string what)
+        {
+            if(count<0 || count>model.Length/stride)throw new FormatException($"Invalid {what} count.");
+            model.Check(count==0?0:table,count*stride);
+            return count;
+        }
+
+        var meta=new QcModelMetadata
+        {
+            Eye=model.Vec3(84),Illumination=model.Vec3(96),Hull=Bounds(108),View=Bounds(132),Flags=model.I32(156),
+            Contents=model.I32(340+offset),Surface=Text(0,316+offset) is {Length:>0} surface?surface:"default"
+        };
+        int illumination=model.I32(version==53?392:400);
+        if(illumination>0 && illumination<=attachments.Length)
+        {
+            var at=attachments[illumination-1];
+            meta.IlluminationBone=at.Bone;
+            meta.Illumination=new(at.Matrix[3],at.Matrix[7],at.Matrix[11]);
+        }
+        int size=model.I32(324+offset);
+        if(size>0)meta.KeyValues=model.Text(model.I32(320+offset));
+        int includes=model.I32(348+offset);
+        // -1: the package names the rigs.
+        for(int i=0,count=Table(Math.Max(0,model.I32(344+offset)),includes,8,"included model");i<count;++i)
+            meta.Includes.Add(Text(includes+8*i,4));
+
+        int stride=version==53?244:184,rows=model.I32(164);
+        for(int i=0;i<bones.Length;++i)
+        {
+            int row=rows+i*stride;
+            string bone=bones[i].Name,own=Text(row,version==53?200:164);
+            if(own.Length!=0 && !own.Equals(meta.Surface,StringComparison.OrdinalIgnoreCase))meta.Surfaces[bone]=own;
+            int contents=model.I32(row+(version==53?204:168));
+            if(contents!=meta.Contents)meta.Masks[bone]=contents;
+            if((model.I32(row+(version==53?184:148))&0x40000)!=0)meta.Merge.Add(bone);
+        }
+
+        int sets=model.I32(180),box=version==53?68:44;
+        for(int i=0,count=Table(model.I32(176),sets,12,"hitbox set");i<count;++i)
+        {
+            int set=sets+12*i,boxes=checked(set+model.I32(set+8));
+            var list=new List<QcHitbox>();
+            for(int j=0,inside=Table(model.I32(set+4),boxes,box,"hitbox");j<inside;++j)
+            {
+                int row=boxes+j*box,bone=model.I32(row);
+                if((uint)bone>=bones.Length)throw new FormatException("A hitbox is on a bone the model does not have.");
+                list.Add(new(bones[bone].Name,model.I32(row+4),Bounds(row+8),Text(row,32),model.I32(row+36)!=0,
+                    Text(row,40)));
+            }
+            meta.Sets.Add(new(Text(set,0),list));
+        }
+        return meta;
+    }
+
+    private static void AppendModelMetadataQc(StringBuilder qc,QcModelMetadata meta)
+    {
+        static string Point(Vector3 v)=>FormattableString.Invariant($"{v.X:R} {v.Y:R} {v.Z:R}");
+        static string Name(string text)
+        {
+            if(text.Contains('"') || text.Any(char.IsControl))
+                throw new FormatException($"The name '{text}' cannot be written in a QC.");
+            return $"\"{text}\"";
+        }
+
+        if(!meta.Surface.Equals("default",StringComparison.OrdinalIgnoreCase))
+            qc.Append($"$surfaceprop {Name(meta.Surface)}\n");
+        foreach(var (bone,surface) in meta.Surfaces)qc.Append($"$jointsurfaceprop {Name(bone)} {Name(surface)}\n");
+        if(meta.Contents!=1)qc.Append($"$contents {ContentsQc(meta.Contents)}\n");
+        foreach(var (bone,contents) in meta.Masks)qc.Append($"$jointcontents {Name(bone)} {ContentsQc(contents)}\n");
+        foreach(var (bit,command) in FlagCommands)
+            if((meta.Flags&bit)!=0)qc.Append(command).Append('\n');
+        if(meta.Eye is {} eye && eye!=Vector3.Zero)qc.Append($"$eyeposition {Point(eye)}\n");
+        if(meta.Illumination is {} light)
+            qc.Append(meta.IlluminationBone is {} parent?$"$illumposition {Point(light)} {Name(parent)}\n"
+                :$"$illumposition {Point(new(-light.Y,light.X,light.Z))}\n");
+        // Without any bounds the compiler measures the mesh. An empty $cbox means the engine takes $bbox.
+        var none=new QcBounds(Vector3.Zero,Vector3.Zero);
+        if(meta.Hull is {} hull && meta.View is {} view && (hull!=none || view!=none))
+            qc.Append($"$bbox {Point(hull.Min)} {Point(hull.Max)}\n$cbox {Point(view.Min)} {Point(view.Max)}\n");
+        foreach(var path in meta.Includes)qc.Append($"$includemodel {Name(path)}\n");
+        foreach(var bone in meta.Merge)qc.Append($"$bonemerge {Name(bone)}\n");
+        foreach(var set in meta.Sets)
+        {
+            // A model without hitboxes has 1 empty set, which the compiler makes itself.
+            if(meta.Sets.Count==1 && set.Boxes.Count==0)break;
+            qc.Append($"$hboxset {Name(set.Name.Length==0?"default":set.Name)}\n");
+            foreach(var box in set.Boxes)
+            {
+                qc.Append(CultureInfo.InvariantCulture,
+                    $"$hbox {box.Group} {Name(box.Bone)} {Point(box.Bounds.Min)} {Point(box.Bounds.Max)}");
+                if(box.Name.Length!=0)qc.Append($" {Name(box.Name)}");
+                if(box.Critical)qc.Append(" force_crit");
+                if(box.HitGroup.Length!=0)qc.Append($" hitdata_group {Name(box.HitGroup)}");
+                qc.Append('\n');
+            }
+        }
+        if(meta.KeyValues is {} text)AppendKeyValuesQc(qc,text);
+    }
+
+    private static string ContentsQc(int mask)
+    {
+        if(mask==0)return "notsolid";
+        var words=new List<string>();
+        foreach(string word in new[]{"solid","window","grate","water","playerclip","titanclip","bulletclip","monster","debris"})
+        {
+            int bit=QcContents([word]);
+            if((mask&bit)==0)continue;
+            words.Add(word);
+            mask&=~bit;
+        }
+        if(mask!=0)words.Add($"0x{mask:x}");
+        return string.Join(' ',words);
+    }
+
+    // The model stores "mdlkeyvalue { ... }"; the QC block holds what is inside.
+    private static void AppendKeyValuesQc(StringBuilder qc,string text)
+    {
+        var inside=new StringBuilder();
+        int depth=0;
+        bool fresh=true;
+        void Line()
+        {
+            if(!fresh)inside.Append('\n');
+            fresh=true;
+        }
+        void Word(ReadOnlySpan<char> word)
+        {
+            if(depth==0)return;
+            inside.Append(fresh?new string(' ',2*depth):" ").Append('"').Append(word).Append('"');
+            fresh=false;
+        }
+        for(int i=0;i<text.Length;)
+        {
+            if(char.IsWhiteSpace(text[i]))
+            {
+                if(text[i++]=='\n')Line();
+            }
+            else if(text[i]=='"')
+            {
+                int end=text.IndexOf('"',i+1);
+                if(end<0)throw new FormatException("The key values of the model have a quote without an end.");
+                Word(text.AsSpan(i+1,end-i-1));
+                i=end+1;
+            }
+            else if(text[i]=='{')
+            {
+                if(depth++>0)
+                {
+                    inside.Append(fresh?new string(' ',2*(depth-1)):" ").Append("{\n");
+                    fresh=true;
+                }
+                i++;
+            }
+            else if(text[i]=='}')
+            {
+                if(--depth<0)throw new FormatException("The key values of the model have a brace too many.");
+                Line();
+                if(depth>0)
+                {
+                    inside.Append(' ',2*depth).Append("}\n");
+                    fresh=true;
+                }
+                i++;
+            }
+            else
+            {
+                int end=i;
+                while(end<text.Length && !char.IsWhiteSpace(text[end]) && text[end] is not ('"' or '{' or '}'))end++;
+                Word(text.AsSpan(i,end-i));
+                i=end;
+            }
+        }
+        if(depth!=0)throw new FormatException("The key values of the model have a block without an end.");
+        if(inside.Length!=0)qc.Append("$keyvalues {\n").Append(inside).Append("}\n");
     }
 }

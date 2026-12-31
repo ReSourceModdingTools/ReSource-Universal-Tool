@@ -49,6 +49,15 @@ class Options(unittest.TestCase):
                     self.assertEqual(field['choices'], usage.split('|') if named else [])
                     self.assertEqual(field['kind'], 'choice' if named else 'value' if usage else 'boolean')
 
+    def test_files_have_a_browse_button(self):
+        for command, fields in self.actions.items():
+            for flag, field in fields.items():
+                usage = re.match(r'"--[\w-]+ ?([^"]*)"', self.reference[flag])[1]
+                with self.subTest(command=command, flag=flag, usage=usage):
+                    named = usage == 'FILE' or re.search(r'\w\.[a-z]+(\||$)', usage) and not usage.startswith('PATH')
+                    self.assertEqual(field['file'], bool(named))
+        self.assertTrue(self.actions['compile']['--surface-list']['file'])
+
     def test_help_lists_every_accepted_option(self):
         usage = re.sub(r'\n +', ' ', remdl('--help').stdout)
         shown = {}

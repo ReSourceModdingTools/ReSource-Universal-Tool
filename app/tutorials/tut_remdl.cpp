@@ -1308,7 +1308,7 @@ RSR_TUTORIAL("remdl.pieces", "remdl", "Recipe pieces", "Let ReMDL write the long
 
     t.step("What triggers it",
            "\"Activity\" links the animation to an action the game asks for, such as idle or reload. \"Activity "
-           "Weight\" sets how often this animation is picked when several share the action. It only works with "
+           "weight\" sets how often this animation is picked when several share the action. It only works with "
            "\"Activity\".")
         .open("remdl.prepare", "task=sequence-create;input=remdl/arm_idle.smd;field.name=idle;" PANELS ";more=1")
         .target("remdl.field.activity")
@@ -1316,9 +1316,9 @@ RSR_TUTORIAL("remdl.pieces", "remdl", "Recipe pieces", "Let ReMDL write the long
         .missing("This box is in the settings on the right. Optional boxes are under More settings.");
 
     t.step("The advanced boxes",
-           "\"Delta\" and \"Subtract\" are for movement added on top of another animation. \"Frames Start\" and "
-           "\"Frames End\" use only part of the file. \"Reverse\" plays it backwards. \"Events\", \"Blend\", "
-           "\"Layers\" and \"Pose Parameters\" take files with extra data. Leave them blank unless you know you need "
+           "\"Delta\" and \"Subtract\" are for movement added on top of another animation. \"Frames start\" and "
+           "\"Frames end\" use only part of the file. \"Reverse\" plays it backwards. \"Events\", \"Blend\", "
+           "\"Layers\" and \"Pose parameters\" take files with extra data. Leave them blank unless you know you need "
            "them.")
         .open("remdl.prepare", "task=sequence-create;input=remdl/arm_idle.smd;field.name=idle;" PANELS ";more=1")
         .target("remdl.field.delta")
@@ -1478,7 +1478,7 @@ RSR_TUTORIAL("remdl.collision", "remdl", "Collision and ragdolls", "Make simple 
 
     t.step("Do it while compiling",
            "\"Compile model\" can make the shape itself. \"Player collision (hull)\" picks the kind of shape and "
-           "\"Collision Padding\" its extra size. \"Collision File\" uses your own SMD instead. Choose the hull or the "
+           "\"Collision padding\" its extra size. \"Collision file\" uses your own SMD instead. Choose the hull or the "
            "file, not both. This is for a $staticprop with 1 bone and no collision of its own.")
         .open("remdl.prepare", "task=compile;" "input=remdl/crate_plain.qc;" "field.collision-proxy=;"
               "field.collision-file=;" PANELS ";more=1")
@@ -1493,7 +1493,7 @@ RSR_TUTORIAL("remdl.collision", "remdl", "Collision and ragdolls", "Make simple 
     t.step("BVH for Apex",
            "A BVH sorts triangles into a tree, so that Apex can find exact hits quickly, such as those of bullets. In "
            "\"Per-poly collision (BVH)\", render builds it from the visible mesh and collision from the simple shape. "
-           "\"Bvh File\" uses one you made before. Fill in only 1 of these 2 boxes.")
+           "\"BVH file\" uses one you made before. Fill in only 1 of these 2 boxes.")
         .open("remdl.prepare", "task=compile;input=remdl/crate_plain.qc;" PANELS ";more=1")
         .target("remdl.field.bvh")
         .focus("remdl.field.bvh-file")
@@ -1580,14 +1580,14 @@ RSR_TUTORIAL("remdl.decompile", "remdl", "Take a model apart", "Turn a finished 
 
     t.step("Keep the VG close",
            "An RMDL needs its VG file for the triangles. If the VG is beside it with the same name, ReMDL finds it. If "
-           "it is elsewhere, choose it in \"Vg\".")
+           "it is elsewhere, choose it in \"VG\".")
         .open("remdl.prepare", "task=decompile;input=remdl-built/crate.rmdl;" PANELS ";more=1")
         .target("remdl.field.vg")
         .focus("remdl.props")
         .missing("This box is in the settings on the right. Optional boxes are under More settings.");
 
     t.step("What to leave out",
-           "\"Mesh Only\" writes just the shapes. \"No Collision\" and \"No Bvh\" skip the collision data. \"Phy\" "
+           "\"Mesh only\" writes just the shapes. \"No collision\" and \"No BVH\" skip the collision data. \"Phy\" "
            "picks a separate collision file. \"Modelname\" sets a new name in the recipe. \"Definebone\" writes the "
            "bones as text.")
         .open("remdl.prepare", "task=decompile;input=remdl-built/crate.rmdl;" PANELS ";more=1")
@@ -1727,8 +1727,8 @@ RSR_TUTORIAL("remdl.advanced", "remdl", "Advanced collision tools", "Export and 
         .request("remdl.prepare", "input=remdl-built/crate.rmdl");
 
     t.step("Export BVH",
-           "This saves the BVH to files. Turn on \"Json\" for a text version that you can read, and use again in \"Bvh "
-           "File\" when you compile.")
+           "This saves the BVH to files. Turn on \"JSON\" for a text version that you can read, and use again in \"BVH "
+           "file\" when you compile.")
         .open("remdl.prepare", "task=bvh-export;input=;field.json=;" PANELS ";more=1")
         .target("remdl.field.input")
         .focus("remdl.props")
@@ -1754,7 +1754,7 @@ RSR_TUTORIAL("remdl.advanced", "remdl", "Advanced collision tools", "Export and 
         .request("remdl.prepare", "path.packed=remdl/crate_lid.smd");
 
     t.step("How much rounding",
-           "\"Max Error\" is the largest rounding error you accept, in model units. The normal value is 0.01. \"Bone\" "
+           "\"Max error\" is the largest rounding error you accept, in model units. The normal value is 0.01. \"Bone\" "
            "picks the bone that the shapes follow.")
         .open("remdl.prepare", "task=bvh-mixed-create;" "input=remdl/crate.smd;" "path.packed=remdl/crate_lid.smd;"
               "field.name=crate_mixed;" PANELS ";more=1")
@@ -1763,7 +1763,7 @@ RSR_TUTORIAL("remdl.advanced", "remdl", "Advanced collision tools", "Export and 
         .missing("This box is in the settings on the right. Optional boxes are under More settings.");
 
     t.step("Run and use it",
-           "Press the button to write the recipe. Then choose it in \"Bvh File\" under \"Compile model\".")
+           "Press the button to write the recipe. Then choose it in \"BVH file\" under \"Compile model\".")
         .open("remdl.prepare", "task=bvh-mixed-create;" "input=remdl/crate.smd;" "path.packed=remdl/crate_lid.smd;"
               "field.name=crate_mixed;" "out?=remdl/mixed;" PANELS)
         .target("remdl.run")

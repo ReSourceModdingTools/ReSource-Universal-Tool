@@ -133,7 +133,7 @@ static partial class StudioCompiler
             ? DecodeTfBodyGroups(model, bones)
             : DecodeApexBodyGroups(model, ModelInput.Open(LocalPath(Path.ChangeExtension(path, ".vg"))), bones);
         var clips = staticProp ? [] : version == 53
-            ? DecodeTfClips(model, bones, graph) : DecodeApexClips(model, bones);
+            ? DecodeTfClips(model, bones, graph).Where(clip => !clip.NoSequence).ToArray() : DecodeApexClips(model, bones);
         if (!staticProp && clips.Length != model.I32(0xc0) && graph?.ApexRows is not null)
             throw new FormatException(
                 "Apex append cannot reindex a sparse graph with unavailable sequence slots.");

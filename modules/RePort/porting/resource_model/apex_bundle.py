@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from .binary import FormatError
 from .bundle import asset_path
+from .companions import GEOMETRY
 from .model import convert_rmdl8
 
 
@@ -16,7 +17,7 @@ def convert_apex8_bundle(source, *, asset_name=None):
         raise FormatError('Apex8 model asset name must end in .rmdl')
     inputs = {str(source.resolve()): hashlib.sha256(data).hexdigest()}
     companions = {}
-    for role, suffixes in (('vtx', ('.dx90.vtx', '.vtx')), ('vvd', ('.vvd',)), ('vvc', ('.vvc',)), ('vvw', ('.vvw',))):
+    for role, suffixes in (*GEOMETRY[:3], ('vvw', ('.vvw',))):
         found = []
         for suffix in suffixes:
             path = source.with_suffix(suffix)

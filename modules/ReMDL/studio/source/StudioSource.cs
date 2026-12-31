@@ -23,7 +23,7 @@ sealed record StudioClip(string Name, float Fps, bool Loop, StudioPose[][] Frame
     StudioIkLock[]? IkLocks = null, StudioSequenceTransition? Transition = null,
     StudioSequenceActivity? Activity = null, StudioActivityModifier[]? Modifiers = null,
     StudioAnimEvent[]? Events = null, float[]? BoneWeights = null, float FadeIn = .2f, float FadeOut = .2f,
-    StudioAutoLayer[]? Layers = null, NativeSequenceFeatures? Native = null);
+    StudioAutoLayer[]? Layers = null, NativeSequenceFeatures? Native = null, bool NoSequence = false);
 sealed record StudioAsset(StudioBone[] Bones, Corner[] Corners, StudioClip[] Clips, bool StaticProp = false,
     StudioIkChain[]? IkChains = null, StudioTransitions? Transitions = null, StudioCollision? Collision = null,
     StudioBodyGroup[]? BodyGroups = null, StudioSkinGroup? SkinGroup = null, string[]? MaterialPaths = null,

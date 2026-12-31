@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -101,6 +102,24 @@ class ModelSettings(unittest.TestCase):
                     'removemodel "model.body-001-000.smd"', '}'])
                 low = next(again.rglob('model.lod1.smd')).read_text().split('triangles\n')[1]
                 self.assertEqual(len(low.split('end')[0].splitlines()), len(rows) // 8 * 4)
+
+    def test_an_animation_without_a_sequence_stays_one(self):
+        source = self.folder / 'two.qc'
+        source.write_text('$modelname "props/two.mdl"\n$body "arm" "arm.smd"\n$cdmaterials ""\n'
+                          '$sequence "idle" "arm_idle.smd" fps 30\n$sequence "walk" "arm_idle.smd" fps 24\n')
+        self.tool('compile', '--target', 'tf2', '--out', self.folder / 'two', source)
+        model = next((self.folder / 'two').rglob('*.mdl'))
+        data = bytearray(model.read_bytes())
+        walk = struct.unpack_from('<i', data, 0xc4)[0] + 232
+        struct.pack_into('<H', data, walk + struct.unpack_from('<i', data, walk + 0x3c)[0], 0)
+        model.write_bytes(data)
+        self.tool('decompile', '--out', self.folder / 'back', model)
+        qc = next((self.folder / 'back').rglob('*.qc'))
+        text = '\n'.join(lines(qc))
+        self.assertEqual((text.count('$sequence "'), text.count('$animation "')), (2, 1), text)
+        self.tool('compile', '--target', 'tf2', '--out', self.folder / 'again', qc)
+        again = next((self.folder / 'again').rglob('*.mdl')).read_bytes()
+        self.assertEqual(struct.unpack_from('<i', again, 0xc0)[0], 2)
 
     def test_nothing_is_invented(self):
         source = self.folder / 'plain.qc'

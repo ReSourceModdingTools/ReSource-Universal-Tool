@@ -428,9 +428,11 @@ static partial class StudioCompiler
         {
             if (visited[i])
                 continue;
+            // No sequence plays this one: it is a $animation of the source, not one more sequence.
             StudioClip? loose = Read(i);
             if (loose is null)
                 continue;
+            loose = loose with { NoSequence = true };
             exportedPoses = checked(exportedPoses + loose.Frames.Length * bones.Length);
             if (exportedPoses > MaxPoseSamples)
                 throw new FormatException("TF|2 model exceeds the exported animation pose limit.");

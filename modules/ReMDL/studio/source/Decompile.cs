@@ -471,7 +471,7 @@ static partial class StudioCompiler
             weightList = $"weights_{stem}{clipSuffix}";
             AppendWeightList(qc, weightList, bones, weights);
         }
-        qc.Append($"$sequence \"{clip.Name}\" {{\n");
+        qc.Append($"{(clip.NoSequence ? "$animation" : "$sequence")} \"{clip.Name}\" {{\n");
         WriteVariant(clipSuffix, clip.Frames);
         if (clip.Blend is { } grid)
         {

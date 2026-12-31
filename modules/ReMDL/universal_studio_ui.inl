@@ -531,14 +531,35 @@ struct StudioRefEntry
 /* Transient studio build folder; removed once no preview, rig or sequence list still reads from it. */
 struct StudioScratch
 {
-    fs::path dir;
+    const fs::path dir;
+    explicit StudioScratch(fs::path folder) : dir(std::move(folder))
+    {
+        std::scoped_lock lock(guard);
+        live.insert(dir);
+    }
+    StudioScratch(const StudioScratch &) = delete;
+    StudioScratch &operator=(const StudioScratch &) = delete;
     ~StudioScratch()
     {
-        std::error_code ec;
-        if (!dir.empty())
-            fs::remove_all(dir, ec);
+        std::scoped_lock lock(guard);
+        remove(dir);
+        live.erase(dir);
     }
+    static void remove(const fs::path &folder)
+    {
+        std::error_code ec;
+        fs::remove_all(folder, ec);
+    }
+    static inline std::mutex guard;
+    static inline std::set<fs::path> live;
 };
+// RUT ends without running destructors, so the folders of the previews that are still open are removed here.
+void studio_remove_scratch()
+{
+    std::scoped_lock lock(StudioScratch::guard);
+    for (const auto &folder : StudioScratch::live)
+        StudioScratch::remove(folder);
+}
 /* A sequence the viewport can play: an RSEQ on disk, decoded against its own source rig. */
 struct StudioSequence
 {
@@ -1289,13 +1310,12 @@ StudioPreviewLoad studio_source_preview(const std::string &source, const std::st
     // A private output root prevents previewing from changing the user's build products.
     // Model and sequence loads run on separate workers; the serial keeps two loads in one tick apart.
     static std::atomic<unsigned> serial{0};
-    auto scratch = std::make_shared<StudioScratch>();
     const auto folder = fs::temp_directory_path() /
                         ("rut-remdl-" + std::to_string(GetCurrentProcessId()) + "-" +
                          std::to_string(GetTickCount64()) + "-" + std::to_string(serial.fetch_add(1)));
     if (!fs::create_directory(folder))
         throw Error("Could not reserve a preview folder.");
-    scratch->dir = folder;
+    const auto scratch = std::make_shared<StudioScratch>(folder);
     std::vector<std::string> args{"studio", "preview-source"};
     if (animation)
         args.push_back("--animation");

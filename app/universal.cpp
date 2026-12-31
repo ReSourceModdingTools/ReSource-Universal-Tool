@@ -3469,6 +3469,7 @@ void universal_persist_for_exit()
     ui::tutorial::stop(); // puts back what a running tutorial changed while the modules are still alive
     EfctEditorWorkspace::finish_saves();
     PackingOriginal::shutdown();
+    universal_internal::studio_remove_scratch();
     terminate_embedded_editors();
     auto &s = state();
     s.cancel = true;

@@ -1277,14 +1277,10 @@ def check_effects(paks, game=None, report=lambda text: None):
         return rows
     elsewhere = check_materials(effects, {int(row['guid'], 16) for found in rows.values() for row in found if row.get('guid')})
     if game and elsewhere:
-        def materials(pak):
-            try:
-                return {guid_key(row['guid']) for row in tools.listed([pak]) if row['type'] == 'matl'}
-            except RuntimeError as error:
-                report(f'{pak.name} was not searched for particle materials: {error}')
-                return set()
-
-        known = set().union(*side_by_side(materials, sorted((Path(game) / 'paks/Win64').glob('*.rpak')), 'list'))
+        lists, unread = readable_lists(tools, sorted((Path(game) / 'paks/Win64').glob('*.rpak')))
+        for pak, error in unread.items():
+            report(f'{pak.name} was not searched for particle materials: {error}')
+        known = {guid_key(row['guid']) for found in lists.values() for row in found if row['type'] == 'matl'}
         if absent := [f'{name} ({kind})' for name, kind in elsewhere if name_guid(material_asset(name, kind)) not in known]:
             report('No pak has these particle materials: ' + ', '.join(absent))
     return rows
@@ -1499,6 +1495,19 @@ def listings(tools, paks, kept=True):
     return {pak: files.get(_same_file(pak), []) for pak in paks}
 
 
+def readable_lists(tools, paks):
+    """({pak: its assets}, {pak: why it cannot be read}) of paks of a game. A list of several fails as a whole, so the paks
+    are halved around those that fail."""
+    try:
+        return listings(tools, paks), {}
+    except (RuntimeError, OSError) as error:
+        if len(paks) == 1:
+            return {}, {paks[0]: error}
+    half = len(paks) // 2
+    (lists, failed), (more, others) = (readable_lists(tools, part) for part in (paks[:half], paks[half:]))
+    return {**lists, **more}, {**failed, **others}
+
+
 def by_guid(rows):
     return {guid_key(a['guid']): a for a in rows if a.get('guid')}
 
@@ -1633,22 +1642,15 @@ def installed_assets(tools, game, without=()):
     """{GUID: asset} of the paks of the enabled mods. Stock paks cannot hold ported content: its GUIDs were free there.
     without: folders of mods that do not count."""
     without = {name.casefold() for name in without}
-    found, unread, paks = {}, [], []
+    found, paks = {}, []
     for mod in redeploy.scan(game)['mods']:
         if mod['load_state'] not in redeploy.PAKS['resident_load_states'] or mod['folder'].casefold() in without:
             continue
         root = Path(game) / redeploy.MODS_DIR / mod['folder']
         listed = pak_lists(root)
         paks += [pak for pak in mod_paks(root) if pak.name.casefold() in listed]
-    try:
-        lists = listings(tools, paks)
-    except (RuntimeError, OSError):  # 1 of them cannot be read: say which
-        lists = {}
-        for pak in paks:
-            try:
-                lists.update(listings(tools, [pak]))
-            except (RuntimeError, OSError) as exc:
-                unread.append({'pak': pak.relative_to(Path(game) / redeploy.MODS_DIR).as_posix(), 'message': str(exc)})
+    lists, failed = readable_lists(tools, paks)
+    unread = [{'pak': pak.relative_to(Path(game) / redeploy.MODS_DIR).as_posix(), 'message': str(exc)} for pak, exc in failed.items()]
     for rows in lists.values():
         found.update(by_guid(rows))
     return found, unread

@@ -20,6 +20,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'modules/RePackage/repackage/source'))
 from smoke_test import Image, compiled_shader, model_files  # noqa: E402
 
+import package_edit_tests  # noqa: E402
+import package_save_tests  # noqa: E402
+
 EXAMPLES = ROOT / 'app/tutorials/examples/repackage'
 CASES = {}
 SKIP = {'click': {'tip': 'Skip tutorial'}}
@@ -736,6 +739,30 @@ def a_picture_is_exported(desk):
 
 
 @case
+def texture_bytes_without_a_name_stay(desk):
+    """B6: what the header keeps after its mip counts comes back through a DDS with its settings."""
+    kept = list(range(3, 16))
+    folder, name = desk.assets / 'texture/case', desk.put('texture/case/kept.dds', dds(64, 64, mips=7))
+    Path(name).with_suffix('.json').write_text(json.dumps({'mipInfo': kept}))
+    packs = []
+    for turn in ('first', 'second'):
+        desk.drive(drop([folder.parents[1]]), READY, desk.names(turn), built(desk, turn))
+        pack = (desk.out / f'{turn}.rpak').read_bytes()
+        assert bytes(kept) in pack, turn
+        packs.append(pack[pack.index(bytes(kept)) - 35 :][:48])
+        out = desk.folder / f'read-{turn}'
+        done = subprocess.run([str(desk.exe), 'export', str(desk.out / f'{turn}.rpak'), '--all', '--texture-format', 'dds', '--out', str(out)],
+                              capture_output=True, text=True)
+        assert not done.returncode, done.stderr[-600:]
+        made = [p for p in out.rglob('*.dds')]
+        assert len(made) == 1 and json.loads(made[0].with_suffix('.json').read_text())['mipInfo'] == kept
+        shutil.rmtree(folder.parents[1])
+        shutil.copytree(out, folder.parents[1])
+        shutil.rmtree(desk.workspace, ignore_errors=True)
+    assert packs[0][16:] == packs[1][16:], 'the header changed'
+
+
+@case
 def the_packer_ends_by_itself(desk):
     """K5"""
     files = [desk.put(f'texture/case/big{i}.dds', dds(2048, 2048, seed=i)) for i in range(4)]
@@ -1043,6 +1070,160 @@ def assets_with_the_same_stored_name(desk):
     assert len(names) == 2 and names[0].startswith('0x') and names[0] in guids, names
     again.drive(drop([again.assets / 'x']), READY, again.names('same'), {'click': 'Build RPAK'}, BUILT)
     assert {a['guid'] for a in again.listed('same')['assets'] if a['type'] == 'matl'} == guids
+
+
+class Game:
+    """A made-up game with 1 package of its own and 1 mod, and a list with the source files of that package."""
+
+    def __init__(self, desk):
+        self.rut, self.packer = package_save_tests.Rut(desk.exe), ROOT / 'modules/RePackage/repackage/bin/RePackage.exe'
+        package_edit_tests.small(self.packer, desk.folder / 'source')
+        self.source = desk.folder / 'source/built'
+        self.stock, self.mod = desk.folder / 'game/paks/Win64', desk.folder / 'game/mods/My.Mod/paks/Win64'
+        self.stock.mkdir(parents=True)
+        self.mod.mkdir(parents=True)
+        for path in self.source.glob('first*'):
+            shutil.copy2(path, self.stock)
+        package_save_tests.catalogue(self.packer, self.stock, 8, {'ui.rpak': 3})
+        self.pack = self.stock / 'first.rpak'
+        self.before = package_save_tests.tree(self.stock)
+        self.list = desk.folder / 'source/build.json'
+        self.assets = self.held(self.pack)
+
+    def held(self, path):
+        done = subprocess.run([str(self.rut.exe), 'list', str(path), '--format', 'json'], capture_output=True, text=True)
+        assert not done.returncode, done.stderr[-500:]
+        return {int(a['guid'], 16): a['type'] for a in package_save_tests.assets_of(json.loads(done.stdout))}
+
+    def of_a_level(self):
+        """The game loads the package with a level, after it has read the patch lists of mods."""
+        settings = self.stock.parents[1] / 'platform/scripts/levels/settings'
+        settings.mkdir(parents=True)
+        (settings / 'mp_any.kv').write_text('"LevelSet"\n{\n\t"PakList"\n\t{\n\t\t"first.rpak" "2"\n\t}\n}\n')
+
+
+def folder_answer(path):
+    Path(path).mkdir(exist_ok=True)
+    return {'answer': {'path': slashed(path)}}
+
+
+@case
+def a_list_goes_into_a_package(desk):
+    """E23"""
+    game = Game(desk)
+    second = game.held(game.source / 'second.rpak')
+    put = lambda how: [*menu('Package', 'Put the list into a package'), {'click': {'label': how}}]  # noqa: E731
+    copy, next_file, over = 'Save patched copy...', 'Save next patch file...', 'Overwrite original (with backup)...'
+    done = [{'wait': 1}, READY]
+    copies, early, stock = (desk.folder / n for n in ('copies', 'early', 'stock'))
+    own = desk.folder / 'own.rpak'
+    shutil.copy2(game.pack, own)
+    for path in game.source.glob('first*.starpak'):
+        shutil.copy2(path, desk.folder)
+    pack = {'answer': {'path': slashed(game.pack)}}
+    ask = {'title': 'Save next patch file', 'text': 'before it reads the patch files of mods'}
+    desk.drive(
+        {'keys': 'Ctrl+O'}, {'answer': {'path': slashed(game.list)}}, READY,
+        put(copy), pack, folder_answer(copies), done, {'picture': 'saved'},
+        put(next_file), pack, folder_answer(game.mod), {'answer': {'button': 'Cancel', **ask}}, done,
+        put(next_file), pack, folder_answer(early), {'answer': {'button': 'OK', **ask}}, done,
+        put(over), pack, {'answer': {'button': 'OK', 'text': 'belongs to the game'}}, folder_answer(stock), done,
+        put(over), {'answer': {'path': slashed(own)}}, {'answer': {'button': 'OK', 'text': 'A backup is written'}}, done,
+    )  # fmt: skip
+    results = [next(folder.glob('first_patched_*/first.rpak')) for folder in (copies, early, stock)]
+    for path in [*results, own]:
+        assert game.held(path) == {**game.assets, **second}, path
+    assert [*desk.folder.glob('own.rpak.bak-*')][0].read_bytes() == game.pack.read_bytes()
+    assert package_save_tests.tree(game.stock) == game.before and not [*game.mod.iterdir()]
+    game.of_a_level()
+    desk.drive({'wait': 1}, READY, put(next_file), pack, folder_answer(game.mod), done, {'picture': 'saved'})
+    patch = game.mod / 'first(01).rpak'
+    joined = Path(game.rut('flatten', patch, '--out', desk.folder / 'joined')['output'])
+    package_save_tests.same(joined, results[0])
+    assert package_save_tests.tree(game.stock) == game.before and (game.mod / 'preload.rson').is_file()
+
+
+@case
+def assets_are_taken_out_of_a_package(desk):
+    """E24"""
+    game = Game(desk)
+    data = saved(game.list)
+    data['files'] = [{**f, '_path': f['_path'].replace('two', 'one').replace('large', 'big').replace('second', 'first')} for f in data['files']]
+    game.list.write_text(json.dumps(data), encoding='utf-8')
+    find = lambda text: {'type': {'into': {'id': '##pk-filter'}, 'text': text}}  # noqa: E731
+    take = [*menu('Package', 'Take the selected out of a package'), {'click': {'label': 'Save patched copy...'}},
+            {'answer': {'path': slashed(game.pack)}}, folder_answer(desk.folder / 'copies')]  # fmt: skip
+    desk.drive(
+        {'keys': 'Ctrl+O'}, {'answer': {'path': slashed(game.list)}}, READY,
+        find('big'), *menu('Select', 'Select all'), take, {'wait': 1}, READY, {'picture': 'taken'},
+    )  # fmt: skip
+    path = next((desk.folder / 'copies').glob('first_patched_*/first.rpak'))
+    left = game.held(path)
+    assert set(game.assets) - set(left) and [game.assets[g] for g in set(game.assets) - set(left)] == ['txtr'], left
+    shutil.rmtree(path.parent)
+    # The image still uses its picture.
+    desk.drive({'wait': 1}, READY, find('texture/one'), *menu('Select', 'Select all'), take,
+               {'wait': 1}, READY, {'picture': 'refused'})  # fmt: skip
+    said = json.dumps(saved(desk.workspace / 'projects/packing-native/session.json'))
+    assert not [*(desk.folder / 'copies').iterdir()], said[:900]
+    assert 'texture/one.rpak is still used by uimg ui/first.rpak' in said, said[:900]
+    assert package_save_tests.tree(game.stock) == game.before
+
+
+@case
+def research_changes_a_package(desk):
+    """E23 E24 in ReSearch: a changed field and changed assets, whole, over the file and as the next patch file."""
+    game = Game(desk)
+    game.of_a_level()
+    kinds = {}
+    for guid, kind in game.assets.items():
+        kinds.setdefault(kind, []).append(guid)
+    table, (used, free) = kinds['dtbl'][0], kinds['txtr']
+    row = lambda guid: {'contains': f'0x{guid:016x}', 'kind': 'widget', 'nth': 0}  # noqa: E731
+    save = lambda how: {'click': {'label': how}}  # noqa: E731
+    copy, next_file, over = 'Save patched copy...', 'Save next patch file...', 'Overwrite original (with backup)...'
+    ended = {'answer': {'button': 'No', 'title': 'Patched RPak saved'}}
+    source = [{'module': 'ReSearch'}, {'keys': 'Ctrl+O'}, {'answer': {'path': slashed(game.pack)}}, {'wait': {'text': '5 assets'}}]
+    # The same package with other pictures.
+    donor = desk.folder / 'donor'
+    shutil.copytree(desk.folder / 'source', donor)
+    shutil.rmtree(donor / 'built')
+    for path in (donor / 'texture').glob('*.dds'):
+        path.write_bytes(path.read_bytes()[:128] + Random(5).randbytes(path.stat().st_size - 128))
+    data = saved(game.list)
+    data['files'] = [{**f, '_path': f['_path'].replace('two', 'one').replace('large', 'big').replace('second', 'first')} for f in data['files']]
+    data.update(name='donor', streamFileMandatory='donor.starpak', streamFileOptional='donor.opt.starpak')
+    (donor / 'build.json').write_text(json.dumps(data), encoding='utf-8')
+    subprocess.run([str(game.packer), str(donor / 'build.json')], check=True, capture_output=True)
+    copies, taken, stock = (desk.folder / n for n in ('copies', 'taken', 'stock'))
+    desk.drive(
+        source, {'click': {'contains': f'0x{table:016X}', 'nth': 0}},
+        {'type': {'into': {'id': 'research.cell.0.0'}, 'text': '7'}},
+        {'click': {'contains': 'Save patched'}}, {'picture': 'menu'}, save(next_file), folder_answer(game.mod), ended,
+        {'close': True}, {'wait': {'closed': True}, 'timeout': 30},
+    )  # fmt: skip
+    patch = game.mod / 'first(01).rpak'
+    fields = json.loads(subprocess.run([str(desk.exe), 'patch', str(patch)], capture_output=True, text=True, check=True).stdout)['fields']
+    assert [f['value'] for f in fields if f['guid'].lower() == f'0x{table:016x}'][0] == '7', fields
+    # Assets, from the menu of the list.
+    desk.drive(
+        source, {'right_click': row(free)}, {'click': 'Replace from a package'}, save(copy),
+        {'answer': {'path': slashed(donor / 'built/donor.rpak')}}, folder_answer(copies), ended,
+        {'right_click': row(free)}, {'click': 'Take out of the package'}, save(over),
+        {'answer': {'button': 'OK', 'text': 'belongs to the game'}}, folder_answer(taken), ended,
+        {'right_click': {'id': 'research.package.first.rpak'}}, {'click': 'Add assets of a package'}, {'picture': 'add'}, save(copy),
+        {'answer': {'path': slashed(game.source / 'second.rpak')}}, folder_answer(stock), ended,
+        {'right_click': row(used)}, {'click': 'Take out of the package'}, save(copy), folder_answer(taken), {'wait': 3}, {'picture': 'refused'},
+    )  # fmt: skip
+    replaced, without, more = (next(folder.glob('first_patched_*/first.rpak')) for folder in (copies, taken, stock))
+    assert game.held(replaced) == game.assets and (replaced.parent / 'donor.starpak').is_file()
+    old, new, other = (package_edit_tests.Package(path).load() for path in (game.pack, replaced, donor / 'built/donor.rpak'))
+    package_edit_tests.same_asset(other, free, new, free)
+    package_edit_tests.same_asset(old, used, new, used)
+    assert game.held(without) == {g: t for g, t in game.assets.items() if g != free}
+    assert game.held(more) == {**game.assets, **game.held(game.source / 'second.rpak')}
+    assert len([*taken.iterdir()]) == 1, 'the refused one left something'
+    assert package_save_tests.tree(game.stock) == game.before
 
 
 def main():

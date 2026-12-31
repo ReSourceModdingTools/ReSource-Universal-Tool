@@ -168,6 +168,9 @@
     "other_pak": {
       "label": "Pak name of another mod"
     },
+    "patch_list": {
+      "label": "Package patches"
+    },
     "engine_slot": {
       "label": "Missing dependency"
     }

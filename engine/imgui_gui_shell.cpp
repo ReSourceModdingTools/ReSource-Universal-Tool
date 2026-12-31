@@ -1331,10 +1331,8 @@ void menu(App &a)
         {
             if (ImGui::MenuItem("Open packages...", rsr::keys::label("research.open").c_str(), false, !a.busy))
                 load(a, pick_files(a.window));
-            if (ImGui::MenuItem("Save patched copy...", rsr::keys::label("research.save").c_str(), false, canSave))
-                save(a, false);
-            if (ImGui::MenuItem("Overwrite original (with backup)...", nullptr, false, canSave))
-                save(a, true);
+            if (const auto how = package_save_items(canSave, rsr::keys::label("research.save").c_str()))
+                save(a, *how);
             ImGui::Separator();
             if (ImGui::MenuItem("Unload selected packages", nullptr, false, !a.busy && !a.selected.empty()))
                 unload(a, false);
@@ -2563,7 +2561,7 @@ void frame(App &a)
             load(a, pick_files(a.window));
         // Every other module saves its own work with this key.
         if (universal_current_module() == int(ui::Module::ReSearch) && rsr::keys::pressed("research.save"))
-            save(a, false);
+            save(a, PackageSave::copy);
         if (rsr::keys::pressed("research.export"))
             export_selection(a);
         if (rsr::keys::pressed("research.search_scripts"))

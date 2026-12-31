@@ -1,5 +1,6 @@
 #include "formats/patch_document.hpp"
 #include "formats/rpak_codec.hpp"
+#include "formats/package_edit.hpp"
 #include "formats/rpak_chain.hpp"
 #include "formats/rpak_legacy.hpp"
 #include "formats/scratch.hpp"
@@ -788,7 +789,7 @@ class Document
         std::replace(normalized.begin(), normalized.end(), '\\', '/');
         auto name = std::filesystem::path(normalized).filename();
         Require(!name.empty() && name != "." && name != "..", "Invalid STARPAK reference");
-        auto path = source.parent_path() / name;
+        auto path = rsr::beside_package(source, name); // a patch in a mod names STARPAKs of the game
         for (size_t i = 0; i < streams.size(); ++i)
         {
             std::error_code ec;
@@ -1932,8 +1933,19 @@ class Document
             throw;
         }
     }
+    rsr::EditedPackage Edited() const
+    {
+        Require(!source.empty() && ChangeCount() > 0, "No pending changes to save");
+        for (size_t i = 0; i < edits.size(); ++i)
+            Require(!Changed(i) || edits[i].stream < 0,
+                    "A next patch file cannot hold changes in a STARPAK. Save a patched copy");
+        VerifySources();
+        return rsr::edited_from(source, SerializeOutput(BuildOutput(BuildStreamPlans())));
+    }
     std::filesystem::path OverwriteOriginal()
     {
+        Require(!rsr::game_package_folder(source.parent_path()),
+                rsr::path_text(source.filename()) + " belongs to the game and is not overwritten. Save a patched copy");
         Require(!source.empty() && ChangeCount() > 0, "No pending changes to overwrite");
         for (size_t i = 0; i < edits.size(); ++i)
             Require(!Changed(i) || edits[i].stream < 0,
@@ -1945,69 +1957,13 @@ class Document
                         std::filesystem::last_write_time(stream.path) == stream.time,
                     "Referenced STARPAK is absent or changed");
         auto output = SerializeOutput(BuildOutput(BuildStreamPlans()));
-        const auto token = std::to_string(std::chrono::system_clock::now().time_since_epoch().count());
-        auto temporary = source;
-        temporary += ".rsr-write-" + token;
-        auto backup = source;
-        backup += ".bak-" + token;
-        Require(!std::filesystem::exists(temporary) && !std::filesystem::exists(backup),
-                "Overwrite staging/backup already exists");
-        bool replacementAttempted = false, temporaryCreated = false;
-        try
-        {
-            {
-                struct Handle
-                {
-                    HANDLE value;
-                    ~Handle()
-                    {
-                        if (value != INVALID_HANDLE_VALUE)
-                            CloseHandle(value);
-                    }
-                } out{CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL,
-                                  nullptr)};
-                Require(out.value != INVALID_HANDLE_VALUE, "Cannot create exclusive temporary RPAK beside original");
-                temporaryCreated = true;
-                DWORD written = 0;
-                for (size_t at = 0; at < output.size();)
-                {
-                    const auto n = static_cast<DWORD>(std::min<size_t>(output.size() - at, 16 * 1024 * 1024));
-                    Require(WriteFile(out.value, output.data() + at, n, &written, nullptr) && written == n,
-                            "Temporary RPAK write failed");
-                    at += n;
-                }
-                Require(FlushFileBuffers(out.value), "Temporary RPAK flush failed");
-            }
-            Require(ReadFile(temporary) == output, "Temporary RPAK readback differs");
+        return rsr::replace_with_backup(source, original, output, [&](const std::filesystem::path &written) {
             Document checked;
-            checked.Open(temporary);
+            checked.Open(written);
             Require(checked.assets.size() == assets.size() && checked.pages.size() == OutputPageCount(output),
                     "Temporary RPAK validation failed");
             VerifySources();
-            replacementAttempted = true;
-            if (!ReplaceFileW(source.c_str(), temporary.c_str(), backup.c_str(), 0, nullptr, nullptr))
-            {
-                const auto error = GetLastError();
-                std::error_code ec;
-                if (!std::filesystem::exists(source) && std::filesystem::exists(backup))
-                    std::filesystem::copy_file(backup, source, std::filesystem::copy_options::none, ec);
-                throw std::runtime_error("Overwrite failed (Windows " + std::to_string(error) +
-                                         "). Recovery files retained: " + backup.string() + " and " +
-                                         temporary.string());
-            }
-            Require(ReadFile(backup) == original && ReadFile(source) == output,
-                    "Overwrite readback differs; keep backup: " + backup.string());
-            return backup;
-        }
-        catch (...)
-        {
-            if (temporaryCreated && !replacementAttempted)
-            {
-                std::error_code ec;
-                std::filesystem::remove(temporary, ec);
-            }
-            throw;
-        }
+        });
     }
 };
 }
@@ -2219,6 +2175,11 @@ fs::path PatchDocument::overwrite_original()
 {
     impl_->require_valid();
     return impl_->document.OverwriteOriginal();
+}
+EditedPackage PatchDocument::edited() const
+{
+    impl_->require_valid();
+    return impl_->document.Edited();
 }
 std::size_t PatchDocument::maximum_text_bytes()
 {

@@ -262,18 +262,6 @@ void verify_pak(const Path &pak, const Members &members)
     }
     check(identities(written) == expected, "The new pak holds more than the files of the VPKs");
 }
-// The packages of preload.rson in their order, with 1 more at the end.
-std::string preload_with(std::string text, const std::string &pak)
-{
-    const auto line = "    \"" + pak + "\"\n";
-    if (text.empty())
-        return "Paks:\n[\n" + line + "]\n";
-    const auto end = text.rfind(']');
-    check(end != text.npos, "preload.rson has no package list");
-    if (text.find('"' + pak + '"') != text.npos)
-        return text;
-    return text.insert(end, (end && text[end - 1] != '\n' ? "\n" : "") + line);
-}
 // A file that takes its place in the mod, with the row the receipt gets for it.
 struct Output
 {

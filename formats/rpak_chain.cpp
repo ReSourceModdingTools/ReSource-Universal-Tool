@@ -9,6 +9,7 @@
 #include "formats/rpak_legacy.hpp"
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -21,11 +22,14 @@
 #include <limits>
 #include <map>
 #include <mutex>
+#include <numeric>
 #include <set>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <tuple>
+#include <unordered_map>
 #include <vector>
 // Patch format research credit to r-ex / RSX contributors.
 // https://github.com/r-ex/rsx/blob/main/LICENSE
@@ -40,7 +44,12 @@ inline void Require(bool good, const char *message)
 }
 struct Result
 {
+    struct Copy
+    {
+        size_t output = 0, source = 0, count = 0;
+    };
     std::vector<std::vector<uint8_t>> pages;
+    std::vector<Copy> copies; // output taken from the source as it is
     size_t sourceConsumed = 0, replacementConsumed = 0, commandBitsConsumed = 0, tableBytesConsumed = 0, operations = 0;
 };
 namespace Detail
@@ -177,7 +186,17 @@ inline Result Decode(std::span<const uint8_t> patchStream, std::span<const uint8
             bytes = bytes.subspan(count);
         }
     };
-    append(sourceConcat.first(initialCopyCount));
+    auto copy = [&](size_t from, size_t count) {
+        if (!count)
+            return;
+        if (!result.copies.empty() && result.copies.back().output + result.copies.back().count == written &&
+            result.copies.back().source + result.copies.back().count == from)
+            result.copies.back().count += count;
+        else
+            result.copies.push_back({written, from, count});
+        append(sourceConcat.subspan(from, count));
+    };
+    copy(0, initialCopyCount);
     source = initialCopyCount;
     while (written < total)
     {
@@ -212,13 +231,13 @@ inline Result Decode(std::span<const uint8_t> patchStream, std::span<const uint8
         const size_t outputNeeded = count + prefix;
         Require(outputNeeded <= total - written, "Patch command has unfinished output beyond final pages");
         if (command.symbol == 0)
-            append(sourceConcat.subspan(source, count));
+            copy(source, count);
         else if (command.symbol == 2 || command.symbol == 3)
             append(literals.subspan(replacement, count));
         else
         {
             append(literals.subspan(replacement, prefix));
-            append(sourceConcat.subspan(source + prefix, count));
+            copy(source + prefix, count);
         }
         source += sourceNeeded;
         replacement += literalNeeded;
@@ -744,6 +763,24 @@ std::uint64_t package_memory_cost(const fs::path &path)
         return package_file_cost(path); // opening it reports what is wrong
     }
 }
+fs::path beside_package(const fs::path &package, const fs::path &name)
+{
+    // The folder as the game names it: paks/<platform>. A STARPAK is found the same way.
+    fs::path inside;
+    for (auto at = package.parent_path(); at.has_relative_path(); at = at.parent_path())
+    {
+        inside = at.filename() / inside;
+        if (!_wcsicmp(at.filename().c_str(), L"paks"))
+            return streaming_companion(package, path_text(inside / name));
+    }
+    return package.parent_path() / name;
+}
+// A name without a folder means the package folder of the game.
+static fs::path stream_file(const fs::path &package, const std::string &name)
+{
+    const auto declared = path_utf8(name);
+    return declared.has_parent_path() ? streaming_companion(package, name) : beside_package(package, declared);
+}
 std::vector<std::uint64_t> patch_asset_guids(const fs::path &path, const Bytes &top)
 {
     using namespace chain_detail;
@@ -762,18 +799,20 @@ std::vector<std::uint64_t> patch_asset_guids(const fs::path &path, const Bytes &
 RpakChain reconstruct_rpak_chain(const fs::path &topPath, Bytes top_bytes)
 {
     using namespace chain_detail;
-    const auto source = std::filesystem::canonical(topPath);
+    // With its bytes given the top file does not have to exist yet.
+    const bool unsaved = !top_bytes.empty() && !fs::exists(topPath);
+    const auto source = unsaved ? fs::weakly_canonical(topPath) : fs::canonical(topPath);
     std::vector<Input> inputs;
     size_t budget = 0;
-    auto load = [cache = active_cache](const std::filesystem::path &path, Bytes bytes) {
-        const auto file = std::filesystem::canonical(path);
+    auto load = [cache = active_cache, &source](const std::filesystem::path &path, Bytes bytes) {
+        const auto file = path == source ? source : fs::canonical(path);
         return cache ? *cache->state().load(file, std::move(bytes)) : LoadInput(file, std::move(bytes));
     };
     auto accept = [&](Input file) {
         for (const auto &old : inputs)
         {
             std::error_code ec;
-            const bool same = std::filesystem::equivalent(old.path, file.path, ec);
+            const bool same = fs::exists(old.path) && fs::equivalent(old.path, file.path, ec);
             Need(!ec, "Cannot verify chain file identity");
             Need(!same, "Patch chain repeats the same physical file");
         }
@@ -802,8 +841,8 @@ RpakChain reconstruct_rpak_chain(const fs::path &topPath, Bytes top_bytes)
         const auto index =
             Get<uint16_t>(*inputs[0].image, top.headerSize + 8 + size_t(top.header.patchCount) * 16 + i * 2);
         Need(index != selected && indices.insert(index).second, "Patch chain contains self or duplicate indices");
-        names.push_back(source.parent_path() /
-                        (index ? std::format(L"{}({:02}).rpak", family, index) : family + L".rpak"));
+        names.push_back(
+            beside_package(source, index ? std::format(L"{}({:02}).rpak", family, index) : family + L".rpak"));
     }
     std::vector<Input> loaded(names.size());
     parallel_for_budgeted(
@@ -924,6 +963,34 @@ RpakChain reconstruct_rpak_chain(const fs::path &topPath, Bytes top_bytes)
     output.operations = decoded.operations;
     output.source_consumed = decoded.sourceConsumed;
     output.replacement_consumed = decoded.replacementConsumed;
+    const size_t lead = std::accumulate(top.sizes.begin(), top.sizes.begin() + top.first % top.sizes.size(), size_t(0));
+    const size_t behind = std::accumulate(top.sizes.begin(), top.sizes.end(), size_t(0)) - lead;
+    for (auto part : decoded.copies)
+        while (part.count)
+        {
+            ChainRange range;
+            size_t left = initial;
+            range.offset = start + part.source;
+            if (part.source >= initial)
+            {
+                size_t at = part.source - initial;
+                for (range.file = 1; at >= inputs[range.file].image->size() - top.headerSize; ++range.file)
+                    at -= inputs[range.file].image->size() - top.headerSize;
+                range.offset = top.headerSize + at;
+                left = inputs[range.file].image->size() - range.offset;
+            }
+            else
+                left -= part.source;
+            if (part.output < behind)
+                left = std::min(left, behind - part.output);
+            range.count = std::min(left, part.count);
+            range.place = part.output < behind ? part.output + lead : part.output - behind;
+            output.ranges.push_back(range);
+            part.output += range.count;
+            part.source += range.count;
+            part.count -= range.count;
+        }
+    std::ranges::sort(output.ranges, {}, &ChainRange::place);
     for (const auto &input : inputs)
     {
         ChainInputIdentity identity;
@@ -940,9 +1007,9 @@ RpakChain reconstruct_rpak_chain(const fs::path &topPath, Bytes top_bytes)
     }
     const auto paths = [&](size_t begin, size_t bytes, bool optional) {
         size_t handle = 0;
-        ForEachStreamPath(*inputs[0].image, begin, bytes, [&](const std::string &name, const fs::path &filename) {
+        ForEachStreamPath(*inputs[0].image, begin, bytes, [&](const std::string &name, const fs::path &) {
             (optional ? output.optional_streams : output.mandatory_streams).push_back(name);
-            output.streams.push_back({name, source.parent_path() / filename, handle++, optional});
+            output.streams.push_back({name, stream_file(source, name), handle++, optional});
         });
         Need(handle <= 4096, "Chain stream handle count exceeds encoded 12-bit namespace");
     };
@@ -960,11 +1027,365 @@ RpakChain reconstruct_rpak_chain(const fs::path &topPath, Bytes top_bytes)
         return output;
     }
     auto digest = std::async(std::launch::async, [&, place = rsr::job_log::here] { const rsr::job_log::Bind bound(place); return sha256_hex(output.image); });
-    verify_rpak_chain_sources(output);
+    verify_rpak_chain_sources(output, unsaved);
     output.normalized_sha256 = digest.get();
     return output;
 }
-void verify_rpak_chain_sources(const RpakChain &chain)
+RpakChain open_rpak_family(const fs::path &path)
+{
+    using namespace chain_detail;
+    const auto source = fs::canonical(path);
+    auto bytes = Read(source);
+    Need(bytes.size() >= 88 && Get<uint32_t>(bytes, 0) == 0x6b615052, "This is not an RPak: " + path_text(source));
+    if (ReadHeader(bytes).patchCount)
+        return reconstruct_rpak_chain(source, std::move(bytes));
+    auto input = LoadInput(source, std::move(bytes));
+    const auto &file = *input.image;
+    const ChainView view(file);
+    RpakChain result;
+    result.image = file;
+    if (view.header.version == 7)
+    {
+        // The header still says how the file was stored; its data is out of that already.
+        Put(result.image, 6, uint16_t(view.header.flags & ~0x8300));
+        Put(result.image, 24, uint64_t(file.size()));
+        result.image = normalize_legacy_rpak(std::move(result.image)).image;
+    }
+    auto header = Get<PakHdr_v8_t>(result.image, 0);
+    header.flags = static_cast<uint16_t>(header.flags & ~PAK_HEADER_FLAGS_COMPRESSED);
+    header.cmpSize = header.dcmpSize = result.image.size();
+    Put(result.image, 0, header);
+    ValidateImage(result.image);
+    result.selected_path = source;
+    result.family = path_text(source.stem());
+    ChainInputIdentity identity;
+    identity.path = source;
+    identity.stored_bytes = input.stored_bytes;
+    identity.expanded_bytes = file.size();
+    identity.sha256 = input.digest;
+    identity.source_header = input.header;
+    result.inputs.push_back(std::move(identity));
+    result.ranges.push_back({0, file.size() - view.metadataEnd, view.metadataEnd, 0});
+    const auto paths = [&](size_t begin, size_t size, bool optional) {
+        size_t handle = 0;
+        ForEachStreamPath(result.image, begin, size, [&](const std::string &name, const fs::path &) {
+            (optional ? result.optional_streams : result.mandatory_streams).push_back(name);
+            result.streams.push_back({name, stream_file(source, name), handle++, optional});
+        });
+    };
+    paths(128, header.streamingFilesBufSize, false);
+    paths(128 + header.streamingFilesBufSize, header.optStreamingFilesBufSize, true);
+    result.normalized_sha256 = sha256_hex(result.image);
+    return result;
+}
+namespace
+{
+// Equal bytes of 2 states of 1 page, in order. A pointer that changed leaves everything behind it in place; data that
+// was taken out moves it up.
+struct Equal
+{
+    std::size_t now = 0, before = 0, count = 0;
+};
+std::vector<Equal> equal_parts(std::span<const std::uint8_t> before, std::span<const std::uint8_t> now)
+{
+    constexpr std::size_t field = 8, block = 32; // a pointer, and what is enough to find a place again
+    std::vector<Equal> result;
+    std::unordered_map<std::string_view, std::vector<std::size_t>> places;
+    const auto text = [&](std::span<const std::uint8_t> bytes, std::size_t at) {
+        return std::string_view(reinterpret_cast<const char *>(bytes.data()) + at, block);
+    };
+    const auto same = [&](std::size_t p, std::size_t q) {
+        return p + block <= now.size() && q + block <= before.size() && !std::memcmp(&now[p], &before[q], block);
+    };
+    std::size_t p = 0, q = 0, used = 0; // used: what of before is behind the last equal part
+    while (p < now.size())
+    {
+        std::size_t count = 0;
+        while (p + count < now.size() && q + count < before.size() && now[p + count] == before[q + count])
+            ++count;
+        if (count)
+            result.push_back({p, q, count});
+        p += count;
+        q += count;
+        if (count)
+            used = q;
+        if (p >= now.size())
+            break;
+        const auto step = std::min(field - p % field, now.size() - p);
+        if (!same(p + step, q + step) && p + block <= now.size())
+        {
+            if (places.empty())
+                for (std::size_t at = 0; at + block <= before.size(); at += field)
+                    places[text(before, at)].push_back(at);
+            if (const auto found = places.find(text(now, p)); found != places.end())
+            {
+                // The nearest one: data that was put in moves what follows it down.
+                const auto &all = found->second;
+                auto next = std::ranges::lower_bound(all, q);
+                if (next != all.begin() && *std::prev(next) >= used && (next == all.end() || q - *std::prev(next) < *next - q))
+                    --next;
+                // Going on in place is better while most of it is equal there: what is passed over cannot be used again.
+                std::size_t there = 0, here = 0;
+                for (; next != all.end() && p + there < now.size() && *next + there < before.size() && now[p + there] == before[*next + there]; ++there)
+                    here += q + there < before.size() && now[p + there] == before[q + there];
+                if (here * 2 < there)
+                {
+                    q = *next;
+                    continue;
+                }
+            }
+        }
+        p += step;
+        q = std::min(q + step, before.size());
+    }
+    return result;
+}
+// The commands of a patch file: copy, skip, insert and replace, with codes of 1 length each.
+class PatchStream
+{
+    Bytes bits, literals;
+    std::uint64_t word = 0;
+    unsigned used = 0;
+    void put(std::uint64_t value, unsigned count)
+    {
+        word |= value << used;
+        for (used += count; used >= 8; used -= 8, word >>= 8)
+            bits.push_back(std::uint8_t(word));
+    }
+    static unsigned reversed(unsigned value, unsigned count)
+    {
+        return chain_decode::Detail::ReverseByte(value << (8 - count));
+    }
+    void command(unsigned kind, std::uint64_t count)
+    {
+        while (count)
+        {
+            const auto symbol = std::min(31U, unsigned(std::bit_width(count)) - 1);
+            const auto part = std::min(count, (std::uint64_t(2) << symbol) - 1);
+            put(reversed(kind, 2), 2);
+            put(reversed(symbol, 5), 5);
+            put(part - (std::uint64_t(1) << symbol), symbol);
+            count -= part;
+        }
+    }
+
+  public:
+    std::uint64_t source = 0;
+    std::uint64_t written() const
+    {
+        return literals.size();
+    }
+    // changed: new bytes in front of the count bytes at from.
+    void add(std::span<const std::uint8_t> changed, std::uint64_t from, std::uint64_t count)
+    {
+        literals.insert(literals.end(), changed.begin(), changed.end());
+        if (!count)
+            from = source;
+        chain_detail::Need(from >= source, "The data of the package is not in the order of its files");
+        const bool inplace = from - source >= changed.size() && count;
+        command(inplace ? 3 : 2, changed.size());
+        if (inplace)
+            source += changed.size();
+        command(1, from - source);
+        command(0, count);
+        source = from + count;
+    }
+    Bytes finish()
+    {
+        if (used)
+            put(0, 8 - used);
+        Bytes result;
+        for (unsigned symbol = 0; symbol < 4; ++symbol)
+            result.push_back(std::uint8_t(symbol << 3 | (2 - 1)));
+        for (unsigned symbol = 0; symbol < 32; ++symbol)
+            result.push_back(std::uint8_t(symbol << 3 | (5 - 1)));
+        const auto offset = 3 + bits.size();
+        chain_detail::Need(offset < 1U << 24, "The package changed in too many places for a patch file. Save the whole package");
+        for (unsigned i = 0; i < 3; ++i)
+            result.push_back(std::uint8_t(offset >> (8 * i)));
+        result.insert(result.end(), bits.begin(), bits.end());
+        result.insert(result.end(), literals.begin(), literals.end());
+        result.resize(std::max(result.size(), std::size_t(4 + 32 + 8))); // the game reads 8 bytes at once
+        return result;
+    }
+};
+}
+NextPatch next_rpak_patch(const RpakChain &base, std::span<const std::uint8_t> image)
+{
+    using namespace chain_detail;
+    ValidateImage(image);
+    const ChainView before(base.image), now(image);
+    NextPatch result;
+    const auto family = package_family(base.selected_path);
+    unsigned long selected = 0;
+    (void)package_family(base.selected_path, &selected);
+    auto newest = base.selected_path;
+    result.number = selected;
+    for (const auto &entry : fs::directory_iterator(base.selected_path.parent_path()))
+    {
+        unsigned long number = 0;
+        if (_wcsicmp(entry.path().extension().c_str(), L".rpak") == 0 && package_family(entry.path(), &number) == family &&
+            number > result.number)
+        {
+            result.number = number;
+            newest = entry.path();
+        }
+    }
+    Need(result.number == selected, "A newer patch exists. Open " + path_text(newest.filename()) + " instead");
+    ++result.number;
+    Need(result.number <= 255, "A package can have at most 255 patch files. Save the whole package");
+    result.name = std::format("{}({:02}).rpak", base.family, result.number);
+
+    // What of the new image lies in which file.
+    struct Piece
+    {
+        size_t target = 0, file = 0;
+        uint64_t offset = 0, count = 0; // in the file, behind its header
+    };
+    std::vector<Piece> pieces;
+    const size_t header_size = View{base.inputs.front().source_header}.u16(4) == 7 ? 88 : 128;
+    uint64_t old_place = 0;
+    size_t new_at = now.metadataEnd, old_at = before.metadataEnd;
+    auto range = base.ranges.begin();
+    for (size_t page = 0; page < now.sizes.size(); ++page)
+    {
+        const auto bytes = image.subspan(new_at, now.sizes[page]);
+        if (page < before.sizes.size())
+        {
+            const auto old = std::span<const uint8_t>(base.image).subspan(old_at, before.sizes[page]);
+            for (const auto &part : equal_parts(old, bytes))
+            {
+                const auto begin = old_place + part.before, end = begin + part.count;
+                while (range != base.ranges.end() && range->place + range->count <= begin)
+                    ++range;
+                for (auto at = range; at != base.ranges.end() && at->place < end; ++at)
+                {
+                    const auto from = std::max(begin, at->place), to = std::min(end, at->place + at->count);
+                    pieces.push_back({new_at + part.now + size_t(from - begin), at->file,
+                                      at->offset - header_size + (from - at->place), to - from});
+                }
+            }
+            old_at += old.size();
+            old_place += old.size();
+        }
+        new_at += bytes.size();
+    }
+    // The game reads the files 1 time, front to back: the first one, then each patch. What lies behind something that is
+    // needed later is written again; the heaviest set of pieces in reading order stays where it is.
+    const auto earlier = [&](size_t a, size_t b) {
+        const auto &x = pieces[a], &y = pieces[b];
+        const auto rank = [&](size_t file) { return (file + base.inputs.size() - 1) % base.inputs.size(); };
+        return std::pair(rank(x.file), x.offset) < std::pair(rank(y.file), y.offset);
+    };
+    {
+        std::vector<size_t> sorted(pieces.size()), place(pieces.size()), previous(pieces.size(), SIZE_MAX);
+        std::iota(sorted.begin(), sorted.end(), size_t(0));
+        std::ranges::sort(sorted, earlier);
+        for (size_t i = 0; i < sorted.size(); ++i)
+            place[sorted[i]] = i + 1;
+        std::vector<uint64_t> weight(pieces.size());
+        std::vector<size_t> best(pieces.size() + 1, SIZE_MAX); // a Fenwick tree of the heaviest set up to a place
+        const auto heavier = [&](size_t a, size_t b) { return b == SIZE_MAX || (a != SIZE_MAX && weight[a] > weight[b]); };
+        size_t last = SIZE_MAX;
+        for (size_t i = 0; i < pieces.size(); ++i)
+        {
+            size_t from = SIZE_MAX;
+            for (auto at = place[i] - 1; at; at &= at - 1)
+                if (heavier(best[at], from))
+                    from = best[at];
+            previous[i] = from;
+            weight[i] = pieces[i].count + (from == SIZE_MAX ? 0 : weight[from]);
+            for (auto at = place[i]; at < best.size(); at += at & (~at + 1))
+                if (heavier(i, best[at]))
+                    best[at] = i;
+            if (heavier(i, last))
+                last = i;
+        }
+        std::vector<Piece> kept;
+        for (; last != SIZE_MAX; last = previous[last])
+            kept.push_back(pieces[last]);
+        std::ranges::reverse(kept);
+        pieces = std::move(kept);
+    }
+    // The files that are still read, in that order.
+    std::vector<size_t> order;
+    for (size_t i = 1; i <= base.inputs.size(); ++i)
+        if (const auto file = i % base.inputs.size();
+            std::ranges::any_of(pieces, [&](const Piece &piece) { return piece.file == file; }))
+            order.push_back(file);
+    if (order.empty())
+        order.push_back(0);
+    // The game keeps 8 files of a package open.
+    Need(order.size() < 8, "The package has too many patch files for 1 more. Save the whole package");
+    std::vector<uint64_t> begins(base.inputs.size());
+    uint64_t begin = 0;
+    for (const auto file : order)
+    {
+        begins[file] = begin;
+        begin += base.inputs[file].expanded_bytes - header_size;
+    }
+    PatchStream stream;
+    size_t pending = now.metadataEnd;
+    for (const auto &piece : pieces)
+    {
+        stream.add(image.subspan(pending, piece.target - pending), begins[piece.file] + piece.offset, piece.count);
+        pending = piece.target + size_t(piece.count);
+    }
+    stream.add(image.subspan(pending), 0, 0);
+    result.written = stream.written();
+    const auto commands = stream.finish();
+    Need(commands.size() <= size_t(std::numeric_limits<int32_t>::max()), "A patch file can hold at most 2 GB of new data");
+
+    // The tables as the whole package has them, with the list of files in front.
+    RpakChain native;
+    native.image.assign(image.begin(), image.end());
+    native.inputs.push_back(base.inputs.front());
+    const auto whole = serialize_flattened_rpak_chain(native);
+    const ChainView tables(whole);
+    Bytes &file = result.file;
+    file.assign(whole.begin(), whole.begin() + header_size);
+    const auto set = [&](uint64_t value, unsigned n) {
+        for (unsigned i = 0; i < n; ++i)
+            file.push_back(uint8_t(value >> (8 * i)));
+    };
+    set(commands.size(), 4);
+    set(now.sizes.size(), 4); // no page lies in the file as it is
+    for (const auto input : order)
+    {
+        set(base.inputs[input].stored_bytes, 8);
+        set(base.inputs[input].expanded_bytes, 8);
+    }
+    for (const auto input : order)
+    {
+        unsigned long number = 0;
+        (void)package_family(base.inputs[input].path, &number);
+        set(number, 2);
+        result.needs.push_back(base.inputs[input].path);
+    }
+    file.insert(file.end(), whole.begin() + header_size, whole.begin() + tables.metadataEnd);
+    file.insert(file.end(), commands.begin(), commands.end());
+    Put(file, header_size == 88 ? 62 : 80, uint16_t(order.size()));
+    Put(file, 24, uint64_t(file.size()));
+    Put(file, header_size == 88 ? 40 : 48, uint64_t(file.size()));
+
+    // Read it back the way the game does.
+    Bytes sources;
+    for (const auto input : order)
+    {
+        const auto loaded = LoadInput(base.inputs[input].path, {});
+        Need(loaded.digest == base.inputs[input].sha256, "A chain source changed since it was opened: " + path_text(loaded.path));
+        sources.insert(sources.end(), loaded.image->begin() + header_size, loaded.image->end());
+    }
+    const auto decoded = chain_decode::Decode(commands, sources, 0, now.sizes, 0);
+    size_t at = now.metadataEnd;
+    for (const auto &page : decoded.pages)
+    {
+        Need(std::equal(page.begin(), page.end(), image.begin() + at), "The patch file does not give the package back");
+        at += page.size();
+    }
+    return result;
+}
+void verify_rpak_chain_sources(const RpakChain &chain, bool unsaved)
 {
     using namespace chain_detail;
     Need(!chain.inputs.empty() && chain.inputs.size() <= 257 && chain.inputs.front().path == chain.selected_path,
@@ -973,6 +1394,8 @@ void verify_rpak_chain_sources(const RpakChain &chain)
         chain.inputs.size(), [&](size_t i) { return std::uint64_t(chain.inputs[i].stored_bytes); },
         parallel_package_budget, [&](size_t i) {
             const auto &input = chain.inputs[i];
+            if (unsaved && !i)
+                return;
             const auto bytes = Read(input.path);
             Need(bytes.size() == input.stored_bytes && sha256_hex(bytes) == input.sha256,
                  "A chain source changed since reconstruction: " + path_text(input.path));
@@ -1029,7 +1452,7 @@ Bytes serialize_flattened_rpak_chain(const RpakChain &chain)
     Need(normalized.image == chain.image, "Native v7 serialization changed normalized content");
     return result;
 }
-fs::path save_flattened_rpak_chain(const RpakChain &chain, const fs::path &outputDirectory)
+fs::path save_flattened_rpak_chain(const RpakChain &chain, const fs::path &outputDirectory, std::string_view word)
 {
     using namespace chain_detail;
     ValidateImage(chain.image);
@@ -1050,8 +1473,9 @@ fs::path save_flattened_rpak_chain(const RpakChain &chain, const fs::path &outpu
     std::vector<size_t> mandatory, optional;
     const ChainView top(chain.image);
     const auto paths = [&](size_t begin, size_t bytes, std::vector<size_t> &refs) {
-        ForEachStreamPath(chain.image, begin, bytes, [&](const std::string &, const fs::path &leaf) {
-            auto path = chain.selected_path.parent_path() / leaf;
+        ForEachStreamPath(chain.image, begin, bytes, [&](const std::string &name, const fs::path &) {
+            const auto stream = std::ranges::find(chain.streams, name, &ChainStreamReference::reference);
+            auto path = stream != chain.streams.end() ? stream->path : stream_file(chain.selected_path, name);
             Need(fs::is_regular_file(path), "Missing referenced STARPAK: " + path_text(path));
             size_t index = 0;
             for (; index < banks.size(); ++index)
@@ -1121,7 +1545,7 @@ fs::path save_flattened_rpak_chain(const RpakChain &chain, const fs::path &outpu
     const auto parent = fs::canonical(outputDirectory);
     const auto token = std::chrono::system_clock::now().time_since_epoch().count();
     const auto stage = parent / (".rsr-flatten-" + std::to_string(token)),
-               destination = parent / path_utf8(chain.family + "_flattened_" + std::to_string(token));
+               destination = parent / path_utf8(chain.family + std::string(word) + std::to_string(token));
     Need(!fs::exists(destination) && fs::create_directory(stage), "Cannot create exclusive flattening directory");
     rsr::own_scratch(stage);
     try

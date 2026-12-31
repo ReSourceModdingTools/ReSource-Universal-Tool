@@ -1109,7 +1109,7 @@ def describe(value):
 
 def build_job(state, request):
     """The job of a manifest editor's worker: a build is one, an edit of the list is not."""
-    if request.get('action') != 'build':
+    if request.get('action') not in ('build', 'change'):
         return contextlib.nullcontext()
     return _build(state)
 

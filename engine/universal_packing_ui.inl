@@ -3,6 +3,7 @@
 }
 }
 #include "engine/ui_thumbnails.hpp"
+#include "engine/package_saving.hpp"
 #include "foundation/runtime_settings.hpp"
 #include "foundation/spawn.hpp"
 #include "engine/ui_job_log.hpp"
@@ -77,10 +78,15 @@ fs::path buildCancelFile()
     return stateFile.parent_path() / "cancel-build";
 }
 bool buildCancelling = false;
+/* Both run the packer, so they are in the job list and can be cancelled. */
+bool pk_packs()
+{
+    return workerAction == "build" || workerAction == "change";
+}
 constexpr char kBuildCancelled[] = "Build cancelled";
 void pk_cancel_build()
 {
-    if (!worker || workerAction != "build" || buildCancelling)
+    if (!worker || !pk_packs() || buildCancelling)
         return;
     write(buildCancelFile(), "");
     buildCancelling = true;
@@ -122,6 +128,7 @@ std::vector<std::string> pendingAdd; /* adds that arrived while the engine was b
 unsigned long long structRev = 1;
 double buildStarted = 0;
 void pk_on_worker_done(bool build, bool passed);
+void pk_on_package_changed(bool passed);
 void pk_sync_session();
 bool pk_is_manifest(const std::string &path);
 bool pk_tutorial_active();
@@ -574,8 +581,16 @@ fs::path packingScript()
 }
 bool pk_tutorial_keep(const char *action, const std::vector<std::string> &paths, const std::string &path);
 bool pk_leave_list(const std::string &action, const std::string &path);
+/* more: puts what only this action needs into the request. */
+bool run_with(const std::function<void(Document &)> &more, const char *action, const std::vector<std::string> &paths,
+              const std::string &path, bool edit, const char *type, int row);
 bool run(const char *action, const std::vector<std::string> &paths = {}, const std::string &path = "",
          bool edit = false, const char *type = nullptr, int row = -1)
+{
+    return run_with({}, action, paths, path, edit, type, row);
+}
+bool run_with(const std::function<void(Document &)> &more, const char *action, const std::vector<std::string> &paths,
+              const std::string &path, bool edit, const char *type, int row)
 {
     if (pk_tutorial_keep(action, paths, path))
         return false;
@@ -601,7 +616,9 @@ bool run(const char *action, const std::vector<std::string> &paths = {}, const s
     request.AddMember("action", Value(action, a), a);
     if (edit)
         request.AddMember("edit", true, a);
-    if (!std::strcmp(action, "build"))
+    if (more)
+        more(request);
+    if (!std::strcmp(action, "build") || !std::strcmp(action, "change"))
     {
         request.AddMember("packer", Value(effective_pack_tool(::rsr::state()).c_str(), a), a);
         std::error_code ec;
@@ -674,9 +691,9 @@ bool run(const char *action, const std::vector<std::string> &paths = {}, const s
         workerAction.clear();
         return false;
     }
-    if (workerAction == "build")
+    if (pk_packs())
         ::rsr::ui::job_log::started(workerId);
-    status = std::string(action) == "build" ? "Building RPAK with RePackage..." : "Updating...";
+    status = workerAction == "change" ? "Saving the changed package..." : std::string(action) == "build" ? "Building RPAK with RePackage..." : "Updating...";
     return true;
 }
 void poll()
@@ -686,8 +703,8 @@ void poll()
         DWORD code = 0;
         GetExitCodeProcess(worker, &code);
         pk_end(worker, workerJob);
-        const bool cancelled = workerAction == "build" && code == ::rsr::ui::job_log::kCancelled;
-        if (workerAction == "build")
+        const bool cancelled = pk_packs() && code == ::rsr::ui::job_log::kCancelled;
+        if (pk_packs())
             ::rsr::ui::job_log::ended(workerId, code);
         if (!code)
             load();
@@ -720,6 +737,8 @@ void poll()
             universal_record_outputs("packing", "build", workerGraphInputs, outputs, passed ? 0 : 2);
             pk_on_worker_done(true, passed);
         }
+        if (workerAction == "change" && !cancelled)
+            pk_on_package_changed(!code && !status.starts_with("Error"));
         const bool finished = !code && !status.starts_with("Error");
         if (workerAction == "build" && !cancelled)
             RSR_TUT_EVENT("repackage.build_finished"); /* passed or failed; the next step explains both */
@@ -2147,6 +2166,47 @@ void pk_on_worker_done(bool build, bool passed)
         clearSelection();
     }
 }
+void pk_on_package_changed(bool passed)
+{
+    if (passed)
+        pui::notify(pui::NotifyKind::Ok, "Package saved", pk_str(state, "changedRpak"), "Show",
+                    [](void *) { pk_reveal(pk_str(state, "changedRpak")); });
+    else
+    {
+        pui::notify(pui::NotifyKind::Err, "The package was not saved", "Properties says why", "Details", [](void *) {
+            pk().rightTab = 0;
+            pk_clear();
+        });
+        pk().rightTab = 0;
+        clearSelection();
+    }
+}
+/* The assets of the list go into a package that exists, or the selected ones are taken out of it. */
+void pk_change_package(bool take, ::rsr::PackageSave how)
+{
+    const auto chosen = pick(false, false, false, L"*.rpak");
+    if (chosen.empty())
+        return;
+    const auto place = ::rsr::ask_package_save(GetActiveWindow(), how, path_utf8(chosen[0]));
+    if (!place)
+        return;
+    const auto more = [&](Document &request) {
+        auto &a = request.GetAllocator();
+        const char *names[] = {"copy", "next_patch", "overwrite"};
+        request.AddMember("how", Value(names[int(place->how)], a), a);
+        request.AddMember("folder", Value(path_text(place->folder, false).c_str(), a), a);
+        request.AddMember("program", Value(path_text(executable(), false).c_str(), a), a);
+        if (!take)
+            return;
+        Value rows(kArrayType);
+        const auto &entries = state["entries"];
+        for (SizeType i = 0; i < entries.Size(); ++i)
+            if (selectedRows.contains(rowId(int(i))))
+                rows.PushBack(i, a);
+        request.AddMember("take", rows, a);
+    };
+    run_with(more, "change", {}, chosen[0], false, nullptr, -1);
+}
 void pk_register_palette()
 {
     auto &u = pk();
@@ -2869,7 +2929,7 @@ void pk_header()
     const auto &m = pui::met();
     pui::Module next = pui::Module::RePackage;
     pui::area_header_begin("repackage-header", pui::Module::RePackage, &next);
-    const bool idle = worker == nullptr, building = !idle && workerAction == "build";
+    const bool idle = worker == nullptr, building = !idle && pk_packs();
     if (pui::header_menu_begin("Package"))
     {
         if (ImGui::IsWindowAppearing())
@@ -2888,6 +2948,15 @@ void pk_header()
             pk_build();
         if (ImGui::MenuItem("Cancel build", nullptr, false, building && !buildCancelling))
             pk_cancel_build();
+        const auto change = [&](const char *label, bool enabled, bool take) {
+            if (!ImGui::BeginMenu(label, idle && u.packerFound && enabled))
+                return;
+            if (const auto how = ::rsr::package_save_items(true))
+                pk_change_package(take, *how);
+            ImGui::EndMenu();
+        };
+        change("Put the list into a package", !u.rows.empty() && (!u.errors || pk_action_failed()), false);
+        change("Take the selected out of a package", !selectedRows.empty(), true);
         if (ImGui::MenuItem("Open output folder"))
             pk_open_output();
         RSR_TUT_TARGET("repackage.menu.open_output");

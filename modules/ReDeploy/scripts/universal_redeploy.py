@@ -42,6 +42,7 @@ import argparse
 import json
 import os
 import re
+import struct
 import sys
 
 HOME = Path(__file__).resolve().parents[3]
@@ -51,6 +52,7 @@ sys.path.append(str(Path(__file__).resolve().parents[3] / 'modules/ReInterface/r
 
 import universal_mod_files as modfiles  # noqa: E402
 import universal_mod_merge as modmerge  # noqa: E402
+import universal_patch_lists as patchlists  # noqa: E402
 import universal_shared_audio as sharedaudio  # noqa: E402
 from universal_rpak_models import models_past_memory  # noqa: E402
 from universal_transactions import Store, inside as _inside, rel as _rel, sha256 as _sha256  # noqa: E402
@@ -73,7 +75,7 @@ def configure(profile=None, use_settings=False):
     """Load the ReDeploy profile: PROFILE_FILE, then settings["redeploy"], then the --profile file."""
     global PROFILE, MODS_DIR, STATUS_LIST, REQUIRED_LIST, SETTINGS_FILE, MAX_MODS_TO_LOAD, HIDDEN_PREFIX
     global REQUIRED_KEYS, ID_KEY, ID_NORMALIZE, STATUS, SETTINGS_LISTS, SCRIPT_ROOT, SCRIPT_LIST, SCRIPT_LIST_KEY
-    global SHARED_AUDIO, SEARCH_PATH_STATES, ORDER_BASIS, PAKS, PAKS_DIR, OVERRIDES, OVERRIDES_DIR, CONFLICT_RULES, MANIFEST
+    global SHARED_AUDIO, PATCH_LISTS, SEARCH_PATH_STATES, ORDER_BASIS, PAKS, PAKS_DIR, OVERRIDES, OVERRIDES_DIR, CONFLICT_RULES, MANIFEST
     global BACKUPS, BACKUP_DIR, INSTALL, GAME, SOUNDS
     data = json.loads(PROFILE_FILE.read_text(encoding='utf-8-sig'))
     if use_settings:
@@ -94,6 +96,7 @@ def configure(profile=None, use_settings=False):
     SEARCH_PATH_STATES, ORDER_BASIS = tuple(ms['search_path_load_states']), ms['order_basis']
     PAKS, OVERRIDES, CONFLICT_RULES, MANIFEST = data['paks'], data['overrides'], data['conflicts'], data['producer_manifest']
     PAKS_DIR, OVERRIDES_DIR, SHARED_AUDIO = PAKS['dir'], OVERRIDES['dir'], data['shared_audio']
+    PATCH_LISTS = data['patch_lists']
     b = data['backups']
     BACKUP_DIR = b['dir']
     BACKUPS = Store(b['dir'], b['prefix'], JOURNAL_SCHEMA, b['journal'], b['before'])
@@ -493,9 +496,18 @@ def _paks(game, root, rel_files):
                         ref.update(resolved_in=where, bytes=target.stat().st_size)
                         break
                 streams[ref['ref'].casefold()] = ref
+        patch_list = None
+        for name in preload if _rule('patch_list') else ():
+            if path := rpaks.get(name.casefold()):
+                try:
+                    patch_list = patch_list or patchlists.read(path)
+                except (OSError, ValueError, struct.error) as exc:
+                    issues.append({'kind': 'unreadable_pak', 'path': _rel(path, root), 'message': str(exc)})
         slots, slots_unread = _engine_slots(rpaks, referenced) if _rule('engine_slot') else ({}, [])
         out[platform] = {
             'preload': preload,
+            'patch_list': patch_list,
+            'patch_files': sorted(p.name for p in rpaks.values() if re.search(r'\(\d+\)$', p.stem)),
             'engine_slots': slots,
             'engine_slots_unread': slots_unread,
             'levels': {lv: rows for lv, rows in level_lists.items()},
@@ -984,6 +996,31 @@ def conflicts(mods, needs=None):
             if len(group) > 1:
                 emit('pak_name', rule, f'{PAKS_DIR}/{platform}/{name}', group,
                      message='Several mods load a pak with this file name (engine behaviour for duplicate names unverified)')
+    if rule := _rule('patch_list'):
+        groups, files = {}, {}
+        for mod in mods:
+            if state(mod) in rule.get('load_states', ('enabled',)):
+                for platform, row in mod['paks'].items():
+                    if row['patch_list']:
+                        groups.setdefault((platform, row['patch_list']['guid']), []).append((mod, row['patch_list']))
+                    for name in row['patch_files']:
+                        files.setdefault((platform, name.casefold()), []).append(mod)
+        for (platform, _), rows in sorted(groups.items()):
+            if len(rows) < 2:
+                continue
+            made = [m for m, _ in rows if m['folder'].casefold() == PATCH_LISTS['folder'].casefold()]
+            winner = next(m for m, row in rows if row is patchlists.used([row for _, row in rows]))
+            merged, others = made[:1] == [winner], [m for m, _ in rows if m not in made]
+            if merged and len(others) < 2:
+                continue
+            emit('patch_list', {**rule, 'severity': 'info'} if merged else rule, f'{PAKS_DIR}/{platform}', others, platform=platform,
+                 message='Several mods patch packages; ReDeploy merged their patch lists' if merged else
+                 f'Each of these mods brings its own patch list and the game uses only the one of {winner["folder"]}, so the patches of the others '
+                 'are not loaded. Turn a mod off and on in ReDeploy to merge the lists')
+        for (platform, name), group in sorted(files.items()):
+            if len(group) > 1:
+                emit('patch_list', {**rule, 'winner': 'first'}, f'{PAKS_DIR}/{platform}/{name}', group, platform=platform,
+                     message='These mods bring the same patch file; the game opens only the first one')
     if rule := _rule('engine_slot'):
         by_folder = {m['folder']: m for m in mods}
         for row in dependencies(mods) if needs is None else needs:
@@ -1134,6 +1171,31 @@ def audio_plan(game, text):
     return value, text
 
 
+def patch_plan(game, text):
+    """The shared patch list for the mods that status list text leaves on, and that text with the mod's own status."""
+    values, mods, unreadable = _status_values(text), [], []
+    for root in _walk(game / MODS_DIR, unreadable)[0]:
+        try:
+            mod_id = _settings(root)[0].get(ID_KEY.casefold()) or ''
+        except (OSError, ValueError, IndexError):
+            continue
+        if root.name.casefold() == PATCH_LISTS['folder'].casefold() or values.get(mod_id.casefold(), PATCH_LISTS['status_values'][0]) not in PATCH_LISTS['status_values']:
+            continue
+        platforms = {}
+        for listing in sorted((root / PAKS_DIR).glob(f'*/{PAKS["preload_list"]}')):
+            try:
+                platforms[listing.parent.name] = _rson_arrays(listing).get(PAKS['preload_key'], [])
+            except (OSError, ValueError):
+                continue  # scan() reports it
+        mods.append({'root': _rel(root, game), 'platforms': platforms})
+    value = patchlists.plan(game, mods, {**PATCH_LISTS, 'mods_dir': MODS_DIR, 'settings_file': SETTINGS_FILE, 'paks_dir': PAKS_DIR,
+                                         'preload_list': PAKS['preload_list'], 'preload_key': PAKS['preload_key']})
+    own = PATCH_LISTS['mod'][ID_KEY]
+    if value['merged'] or own.casefold() in values:
+        text = status_text(text, own, bool(value['merged']))
+    return value, text
+
+
 def _needed(audio):
     """What to say about the banks that are in the shared bank although their mod is off."""
     return [f'The sound bank {bank} stays in the shared bank although its mod is off: {root} asks for {len(events)} of its events, such as {events[0]}'
@@ -1147,6 +1209,8 @@ def _finish(game, txn, raw, text):
         txn.change(route, data)
     audio, text = audio_plan(game, text)
     sharedaudio.write(game, txn, audio)
+    patches, text = patch_plan(game, text)
+    patchlists.write(txn, patches)
     data = _encode_like(raw or b'', text)
     if data != raw:
         txn.change(f'{MODS_DIR}/{STATUS_LIST}', data)
@@ -1161,8 +1225,9 @@ def merge(game, dry_run=False):
     before = _text(path) if raw is not None else None
     value, text = merge_plan(game, before)
     audio, text = audio_plan(game, text)
-    changed = bool(value['writes'] or audio['writes'] or audio['build']) or text != before
-    out = {'ok': True, 'changed': changed, 'merged': value['files'], 'shared_audio': audio['banks'], 'dry_run': dry_run, 'transaction': None,
+    patches, text = patch_plan(game, text)
+    changed = bool(value['writes'] or audio['writes'] or audio['build'] or patches['writes'] or patches['build']) or text != before
+    out = {'ok': True, 'changed': changed, 'merged': value['files'], 'shared_audio': audio['banks'], 'patches': patches['merged'], 'dry_run': dry_run, 'transaction': None,
            'warnings': _needed(audio)}
     if dry_run or not changed:
         return out

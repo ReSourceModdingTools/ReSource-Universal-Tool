@@ -612,7 +612,7 @@ ExportResult export_texture_asset_options(const Package &p, const Asset &a, Text
         auto result = export_texture_dds_options(native.files[0].bytes, native.files[0].path, options);
         if (options.include_metadata || options.format == TextureExportFormat::metadata)
         {
-            if (a.version != 8 || a.header.size < 35)
+            if (a.version != 8 || a.header.size < 48)
                 throw Error("Native texture metadata requires verified TXTRv8 header");
             const auto v = p.view();
             const auto h = a.header.offset;
@@ -637,6 +637,14 @@ ExportResult export_texture_asset_options(const Package &p, const Asset &a, Text
                                                                            : "permanent");
                     }
                     fields += ']';
+                    // 13 bytes the format keeps after the mip counts. RePackage writes them back as they are.
+                    if (const auto kept = v.slice(h + 35, 13).bytes; std::ranges::any_of(kept, [](auto b) { return b != 0; }))
+                    {
+                        fields += R"(,"mipInfo":[)";
+                        for (std::size_t i = 0; i < kept.size(); ++i)
+                            fields += (i ? "," : "") + std::to_string(unsigned(kept[i]));
+                        fields += ']';
+                    }
                     json.insert(end, fields);
                     f.bytes.assign(json.begin(), json.end());
                 }

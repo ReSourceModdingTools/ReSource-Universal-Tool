@@ -32,6 +32,7 @@ struct PatchDraft
     std::optional<PatchValue> value;
     bool valid = false, changed = false;
 };
+struct EditedPackage;
 class PatchDocument
 {
     class Impl;
@@ -56,6 +57,9 @@ class PatchDocument
     bool has_invalid_drafts() const;
     fs::path save_copy(const fs::path &directory);
     fs::path overwrite_original(); // explicit caller action; returns verified backup path
+    // The package with the staged changes, for formats/package_edit: its next patch file holds only what changed.
+    // Changes in a STARPAK are refused, a patch file cannot hold them.
+    EditedPackage edited() const;
     static std::size_t maximum_text_bytes();
 };
 void test_patch_document();

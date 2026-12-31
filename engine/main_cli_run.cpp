@@ -37,6 +37,7 @@
 #include "foundation/guid.hpp"
 #include "formats/rpak_codec.hpp"
 #include "formats/patch_document.hpp"
+#include "engine/package_saving.hpp"
 #include "formats/rpak_chain.hpp"
 #include "formats/scratch.hpp"
 #include "formats/stream_dedup.hpp"
@@ -110,13 +111,13 @@ struct Options
     std::optional<std::size_t> effect_package;
     std::map<std::string, std::string> type_formats;
     bool material_textures = false, rig_sequences = false;
-    std::vector<std::string> inputs, names, types, exact_names, edits, edit_files;
+    std::vector<std::string> inputs, names, types, exact_names, edits, edit_files, puts, takes;
     std::vector<std::string> expand_types; /* locate: follow dependencies of the queried assets and of these types */
     // No default caps: whole maps exceed any fixed size. The --*-limit flags still set an explicit cap.
     std::size_t dependency_asset_limit = SIZE_MAX, dependency_edge_limit = SIZE_MAX,
                 dependency_package_limit = SIZE_MAX;
     std::uint64_t export_byte_limit = UINT64_MAX;
-    bool overwrite = false, auto_dependencies = true;
+    bool overwrite = false, next_patch = false, auto_dependencies = true;
     std::vector<std::string> dependency_roots;
     std::string primary_package;
     std::set<std::uint64_t> guids;
@@ -505,6 +506,12 @@ Options parse(const std::vector<std::string> &args)
             o.edits.push_back(value());
         else if (a == "--set-file")
             o.edit_files.push_back(value());
+        else if (a == "--put")
+            o.puts.push_back(value());
+        else if (a == "--take")
+            o.takes.push_back(value());
+        else if (a == "--next-patch")
+            o.next_patch = true;
         else if (a == "--overwrite")
             o.overwrite = true;
         else if (a == "--audio-codec")
@@ -776,8 +783,9 @@ Options parse(const std::vector<std::string> &args)
                                           {"asqd", {"ASQD"}},
                                           {"anir", {"ANIR"}},
                                           {"txan", {"TXAN"}}});
-    if (o.command != "patch" && (!o.edits.empty() || !o.edit_files.empty() || o.overwrite))
-        throw Error("--set, --set-file and --overwrite require patch command");
+    if (o.command != "patch" && (!o.edits.empty() || !o.edit_files.empty() || !o.puts.empty() || !o.takes.empty() ||
+                                 o.next_patch || o.overwrite))
+        throw Error("--set, --set-file, --put, --take, --next-patch and --overwrite require the patch command");
     if (o.rig_sequences && o.dependencies)
         throw Error("Choose Rig + animations or All referenced assets, not both");
     if (o.model_format != "native" && o.model_format != "smd" && o.model_format != "cast" && o.model_format != "rmax" &&
@@ -930,6 +938,44 @@ std::string csv(std::string_view text)
             out.push_back(c);
     }
     return out + '"';
+}
+// "PACKAGE|GUID[=GUID],...": the assets of the package, each under its own GUID or the one behind "=".
+PackagePut package_put(const std::string &text)
+{
+    const auto bar = text.find('|');
+    PackagePut put{path_utf8(text.substr(0, bar)), {}};
+    for (auto at = bar; at != text.npos;)
+    {
+        const auto end = text.find(',', at + 1);
+        const auto pair = text.substr(at + 1, end == text.npos ? end : end - at - 1);
+        const auto equal = pair.find('=');
+        const auto there = guid(pair.substr(0, equal));
+        put.assets.emplace_back(there, equal == pair.npos ? there : guid(pair.substr(equal + 1)));
+        at = end;
+    }
+    return put;
+}
+void run_package_edit_cli(const Options &o)
+{
+    PackageChange change{path_utf8(o.inputs.front()), {}, {}};
+    for (const auto &put : o.puts)
+        change.put.push_back(package_put(put));
+    for (const auto &take : o.takes)
+        change.take.push_back(guid(take));
+    const auto edited = edit_package(change);
+    if (o.overwrite)
+        std::cout << "{\"passed\":true,\"backup\":" << json_string(path_text(overwrite_package(edited))) << "}\n";
+    else if (!o.next_patch)
+        std::cout << "{\"passed\":true,\"output\":"
+                  << json_string(path_text(save_package_copy(edited, path_utf8(o.output)))) << "}\n";
+    else
+    {
+        const auto saved = save_next_patch(edited, path_utf8(o.output));
+        std::cout << "{\"passed\":true,\"output\":" << json_string(path_text(saved.file))
+                  << ",\"catalogue\":" << json_string(path_text(saved.catalogue)) << ",\"loads_after_mods\":"
+                  << (loads_after_mods(change.package, path_utf8(o.output)) ? "true" : "false")
+                  << ",\"note\":" << json_string(join_patch_lists(saved.file)) << "}\n";
+    }
 }
 void text_file(const fs::path &path, std::string_view text)
 {
@@ -1241,6 +1287,8 @@ int run(Options o)
                    "mods into RPAKs; needs the RPAK-Only Maps plugin)\n"
                "  patch PACKAGE [--guid HEX] [--set INDEX=VALUE | --set-file INDEX=FILE] [--out DIRECTORY | "
                "--overwrite]\n"
+               "  patch PACKAGE [--put PACKAGE[|GUID[=GUID],...]]... [--take GUID]... [--next-patch] --out DIRECTORY | "
+               "--overwrite (assets of any type)\n"
                "  flatten PACKAGE --out NEW_DIRECTORY\n"
                "  dedupe-streams PACKAGE...\n"
                "  wrap-pak FOLDER --out NEW_FILE.rpak\n"
@@ -1640,6 +1688,15 @@ int run(Options o)
             throw Error("patch requires exactly one package");
         if (o.overwrite && !o.output.empty())
             throw Error("Choose --overwrite or --out, not both");
+        if (!o.puts.empty() || !o.takes.empty())
+        {
+            if (!o.edits.empty() || !o.edit_files.empty())
+                throw Error("Change fields and assets in 2 steps");
+            if (o.overwrite == !o.output.empty() || (o.overwrite && o.next_patch))
+                throw Error("Changed assets require --out DIRECTORY, --next-patch --out DIRECTORY or --overwrite");
+            run_package_edit_cli(o);
+            return 0;
+        }
         PatchDocument document;
         document.open(path_utf8(o.inputs.front()));
         auto assign = [&](const std::string &assignment, bool from_file) {
@@ -1670,12 +1727,17 @@ int run(Options o)
         const bool changed = !o.edits.empty() || !o.edit_files.empty();
         if (changed && o.output.empty() && !o.overwrite)
             throw Error("Edits require --out DIRECTORY or --overwrite");
-        std::cout << "{\"passed\":true,\"changes\":" << document.change_count();
+        // Printed before the save, a failed one would leave half a line in front of its error.
+        const auto changes = document.change_count();
+        std::ostringstream saved;
         if (changed)
         {
-            const auto output = o.overwrite ? document.overwrite_original() : document.save_copy(path_utf8(o.output));
-            std::cout << (o.overwrite ? ",\"backup\":" : ",\"output\":") << json_string(path_text(output));
+            const auto output = o.next_patch  ? save_edited_package(document.edited(), {PackageSave::next_patch, path_utf8(o.output)}).file
+                                : o.overwrite ? document.overwrite_original()
+                                              : document.save_copy(path_utf8(o.output));
+            saved << (o.overwrite ? ",\"backup\":" : ",\"output\":") << json_string(path_text(output));
         }
+        std::cout << "{\"passed\":true,\"changes\":" << changes << saved.str();
         std::cout << ",\"fields\":[";
         bool comma = false;
         for (std::size_t i = 0; i < document.fields().size(); ++i)

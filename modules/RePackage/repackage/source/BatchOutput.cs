@@ -250,7 +250,7 @@ internal static class BatchOutput
             File.Move(inputs[0], output);
             return false;
         }
-        using var shared = new FileStream(output, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+        using var shared = new OutputFile(output);
         using var writer = new BinaryWriter(shared, Encoding.UTF8, leaveOpen: true);
         var newEntries = new List<Entry>();
         byte[] buffer = new byte[128 * 1024];
@@ -389,9 +389,13 @@ internal static class BatchOutput
             }
             // Recover reads this when the build is stopped before the last move.
             string journal = Path.Combine(staging, Journal);
-            File.WriteAllLines(journal + ".new", files.Select(file =>
-                $"new\t{Path.GetRelativePath(staging, file.Source)}\t{Path.GetFileName(file.Destination)}")
-                .Concat(replacing.Select(file => $"old\t{Path.GetFileName(file.Backup)}\t{Path.GetFileName(file.Destination)}")));
+            using (var journalWriter = new StreamWriter(new OutputFile(journal + ".new")))
+            {
+                foreach (var file in files)
+                    journalWriter.WriteLine($"new\t{Path.GetRelativePath(staging, file.Source)}\t{Path.GetFileName(file.Destination)}");
+                foreach (var file in replacing)
+                    journalWriter.WriteLine($"old\t{Path.GetFileName(file.Backup)}\t{Path.GetFileName(file.Destination)}");
+            }
             File.Move(journal + ".new", journal);
             foreach (var file in replacing)
             {

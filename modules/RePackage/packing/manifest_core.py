@@ -5,7 +5,7 @@ This module writes build maps, never rewrites imported assets.
 """
 
 from pathlib import Path
-import copy, hashlib, json, re, stat, struct, sys, subprocess, datetime, os, threading, time
+import copy, hashlib, json, re, shutil, stat, struct, sys, subprocess, datetime, os, tempfile, threading, time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402,F401  (finds every scripts folder)
@@ -454,6 +454,8 @@ def _font_fields(state, f):
     atlas = f.parent / str(metadata.get('atlasFile') or '')
     if not metadata.get('atlasFile') or not atlas.is_file():
         raise ValueError('Missing font atlas DDS for ' + str(f))
+    if not asset_inspection._is_guid(metadata.get('atlas')):
+        raise ValueError(f"'atlas' is no GUID: {metadata.get('atlas')}" if 'atlas' in metadata else "'atlas' is missing")
     return {'atlas': {'_path': logical(atlas, state['assetsDir'], 'txtr'), '$guid': metadata['atlas']}}
 
 
@@ -965,9 +967,11 @@ def problems(state, *, map_io=map, view=None):
         if not lp or ':' in norm or norm.startswith('/') or '..' in Path(norm).parts:
             errors.append(tag + 'The asset path must be a path inside the asset folder')
             return key, errors
+        in_list = bool(rule(e['_type'], 'fields_are_data')) and not paths.is_file(Path(e['source']))
+        read = (lambda _: {'_type': e['_type'], **e['fields']}) if in_list else paths.read_json
         try:
             e['inspection'] = asset_inspection.inspect(
-                e['source'], state.get('version', RPAK['default_version']), read=paths.read_json
+                e['source'], state.get('version', RPAK['default_version']), read=read
             )
         except (OSError, ValueError) as ex:
             e['inspection'] = {
@@ -995,7 +999,7 @@ def problems(state, *, map_io=map, view=None):
         if not info['verified']:
             errors.append(
                 tag + 'This file was not recognised: ' + info.get('error', 'unknown format')
-                if paths.is_file(Path(e['source']))
+                if in_list or paths.is_file(Path(e['source']))
                 else tag + 'The file is not there'
             )
             return key, errors
@@ -1023,7 +1027,7 @@ def problems(state, *, map_io=map, view=None):
         except ValueError as ex:
             errors.append(tag + str(ex))
             return key, errors
-        if not paths.is_file(expected):
+        if not in_list and not paths.is_file(expected):
             errors.append(tag + 'The file was not found: ' + str(expected))
             return key, errors
         if expected != paths.resolve(e['source']):
@@ -1174,7 +1178,7 @@ def open_manifest(state, path, *, map_io=map, view=None):
     return fresh
 
 
-def _pack(exe, buildfile, out, log, cancel=None, timeout=None):
+def _pack(exe, buildfile, out, log, cancel=None, timeout=None, scratch=None):
     """Run the packer and return its exit code. cancel: the file whose appearance stops the build.
 
     A stopped build leaves the output folder as it was and ends this process with the exit code of a cancelled job.
@@ -1205,8 +1209,90 @@ def _pack(exe, buildfile, out, log, cancel=None, timeout=None):
             raise ValueError(f'The build was stopped, but the files before it could not be put back in {out}')
         if late:
             raise ValueError(f'The package was not ready after {timeout} seconds')
+        if scratch:
+            shutil.rmtree(scratch, ignore_errors=True)  # Nothing after the exit would do it.
         log.flush()
         os._exit(CANCELLED)  # Without an end in the job log, as for every job the window stops.
+
+
+def _build(state, request, data, scratch=None):
+    """Run the packer on a manifest. Returns the package. scratch: a folder that a stopped build takes with it."""
+    exe = resolve_repackage(state, request.get('packer', ''))
+    run = rut_job_log.folder() / 'packing' / datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')
+    run.mkdir(parents=True)
+    buildfile = run / 'build.json'
+    buildfile.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8')
+    out = Path(data['outputDir'])
+    out.mkdir(parents=True, exist_ok=True)
+    # RePackage puts all outputs in place at the end, in 1 step. Until then, and when it fails, the old ones stay.
+    with (run / 'build.log').open('wb') as log:
+        exitcode = _pack(exe, buildfile, out, log, request.get('cancel'), state.get('buildTimeoutSeconds'), scratch)
+    log = (run / 'build.log').read_text(errors='replace')
+    state['buildPacker'] = str(exe)
+    state['buildLog'] = log
+    state['buildLogPath'] = str(run / 'build.log')
+    state['buildExitCode'] = exitcode
+    package = out / (data['name'] + RPAK['package_extension'])
+    state['builtRpak'] = str(package)
+    if exitcode or not package.is_file():
+        said = [line.strip() for line in log.splitlines() if line.strip()]
+        raise ValueError('The package could not be built. ' + (said[-1] if said else 'RePackage ended by itself.'))
+    state['messages'] += [line[len(NOTE) :] for line in log.splitlines() if line.startswith(NOTE)]
+    starmaps = [
+        out / Path(data[k].replace('\\', '/')).with_suffix('.starmap').name for k in RPAK['stream_files'] if data.get(k)
+    ][:1]  # RePackage names it after the first STARPAK.
+    notes = rut_streams.deduplicate([package], starmaps)
+    with (run / 'build.log').open('a', encoding='utf-8') as extra:
+        extra.writelines(note + '\n' for note in notes)
+    state['buildLog'] = '\n'.join([log.rstrip(), *notes]) + '\n'
+    state['status'] = 'Built ' + str(package)
+    return package
+
+
+def _entry_guid(entry):
+    return _guid_value(entry['fields'].get('$guid')) or string_to_guid(entry['_path'])
+
+
+def _change_package(state, request, *, map_io=map):
+    """The assets of the list go into a finished package, or the assets of some rows are taken out of it. RUT's patch
+    command does it; the list is packed for that into a folder that is gone afterwards."""
+    target = Path(request['path'])
+    with target.open('rb') as f:
+        head = f.read(6)
+    if len(head) < 6 or head[:4] != b'RPak':
+        raise ValueError(f'{target.name} is not an RPAK')
+    version = struct.unpack_from('<H', head, 4)[0]
+    command = [request['program'], 'patch', str(target)]
+    with tempfile.TemporaryDirectory(prefix='rut-change-') as scratch:
+        if 'take' in request:
+            for row in request['take']:
+                command += ['--take', f'0x{_entry_guid(state["entries"][row]):016x}']
+        else:
+            if version != int(state['version']):
+                raise ValueError(f'{target.name} is an RPAK of version {version} and this list is for version {state["version"]}')
+            data = {**manifest(state, map_io=map_io), 'outputDir': scratch}
+            built = copy.deepcopy(state)
+            command += ['--put', str(_build(built, request, data, scratch))]
+            state.update({k: built[k] for k in ('messages', 'buildLog', 'buildLogPath', 'buildPacker', 'buildExitCode')})
+        how = request['how']
+        command += ['--overwrite'] if how == 'overwrite' else ['--out', request['folder']]
+        command += ['--next-patch'] if how == 'next_patch' else []
+        done = subprocess.run(command, capture_output=True, text=True, encoding='utf-8', errors='replace',
+                              creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    said = [line for line in (done.stdout + done.stderr).splitlines() if line.strip()]
+    if done.returncode:
+        reason = said[-1] if said else 'RUT ended by itself.'
+        try:
+            reason = json.loads(reason)['error']
+        except (KeyError, TypeError, ValueError):
+            pass  # not RUT's own answer, shown as it is
+        paths = {_entry_guid(e): e['_path'] for e in state['entries']}
+        named = re.sub('0x[0-9A-Fa-f]{16}', lambda found: paths.get(int(found[0], 16), found[0]), reason)
+        raise ValueError(f'{target.name} was not changed. {named}')
+    result = json.loads(done.stdout.splitlines()[-1])
+    state['changedRpak'] = result.get('output') or str(target)
+    state['messages'] += [text for text in [result.get('note'), result.get('backup') and 'Backup: ' + result['backup']] if text]
+    state['status'] = 'Saved ' + state['changedRpak']
 
 
 def run(state, request, *, map_io=map):
@@ -1259,37 +1345,10 @@ def run(state, request, *, map_io=map):
             if not e['_path']
         ]
     elif action == 'build':
-        data = manifest(state, map_io=map_io)
+        _build(state, request, manifest(state, map_io=map_io))
         errors = []
-        exe = resolve_repackage(state, request.get('packer', ''))
-        run = rut_job_log.folder() / 'packing' / datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')
-        run.mkdir(parents=True)
-        buildfile = run / 'build.json'
-        buildfile.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8')
-        out = Path(data['outputDir'])
-        out.mkdir(parents=True, exist_ok=True)
-        # RePackage puts all outputs in place at the end, in 1 step. Until then, and when it fails, the old ones stay.
-        with (run / 'build.log').open('wb') as log:
-            exitcode = _pack(exe, buildfile, out, log, request.get('cancel'), state.get('buildTimeoutSeconds'))
-        log = (run / 'build.log').read_text(errors='replace')
-        state['buildPacker'] = str(exe)
-        state['buildLog'] = log
-        state['buildLogPath'] = str(run / 'build.log')
-        state['buildExitCode'] = exitcode
-        package = out / (data['name'] + RPAK['package_extension'])
-        state['builtRpak'] = str(package)
-        if exitcode or not package.is_file():
-            said = [line.strip() for line in log.splitlines() if line.strip()]
-            raise ValueError('The package could not be built. ' + (said[-1] if said else 'RePackage ended by itself.'))
-        state['messages'] += [line[len(NOTE) :] for line in log.splitlines() if line.startswith(NOTE)]
-        starmaps = [
-            out / Path(data[k].replace('\\', '/')).with_suffix('.starmap').name for k in RPAK['stream_files'] if data.get(k)
-        ][:1]  # RePackage names it after the first STARPAK.
-        notes = rut_streams.deduplicate([package], starmaps)
-        with (run / 'build.log').open('a', encoding='utf-8') as extra:
-            extra.writelines(note + '\n' for note in notes)
-        state['buildLog'] = '\n'.join([log.rstrip(), *notes]) + '\n'
-        state['status'] = 'Built ' + str(package)
+    elif action == 'change':
+        _change_package(state, request, map_io=map_io)
     # Validate once; the preview reuses that result instead of re-inspecting every asset.
     state['errors'] = errors if errors is not None else problems(state, map_io=map_io)
     if state['errors']:

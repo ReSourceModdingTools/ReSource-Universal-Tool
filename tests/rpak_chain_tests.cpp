@@ -2,8 +2,10 @@
 #include <bit>
 #include <atomic>
 #include <chrono>
+#include <format>
 #include <fstream>
 #include <map>
+#include <random>
 #include <thread>
 
 namespace rsr
@@ -187,9 +189,117 @@ Bytes encoded_literal(const Bytes &raw)
     std::copy(raw.begin() + 128, raw.end(), result.begin() + 142);
     return result;
 }
+// A normalized package with 1 asset on its first page and the given pages of data.
+Bytes package(const std::vector<Bytes> &pages, uint64_t created)
+{
+    Bytes b(128 + 16 + 12 * pages.size() + 80, 0);
+    put(b, 0, 0x6b615052);
+    put(b, 4, 8, 2);
+    put(b, 16, created, 8);
+    put(b, 76, 1, 2);
+    put(b, 78, pages.size(), 2);
+    put(b, 88, 1);
+    size_t size = 0;
+    for (size_t i = 0; i < pages.size(); ++i)
+    {
+        size = (size + 7) / 8 * 8 + pages[i].size();
+        put(b, 144 + 12 * i + 4, 8);
+        put(b, 144 + 12 * i + 8, pages[i].size());
+    }
+    put(b, 128, 1);
+    put(b, 132, 8);
+    put(b, 136, size, 8);
+    const auto a = 144 + 12 * pages.size();
+    put(b, a, 0xabc, 8);
+    put(b, a + 24, UINT32_MAX);
+    put(b, a + 32, UINT64_MAX, 8);
+    put(b, a + 40, UINT64_MAX, 8);
+    put(b, a + 48, pages.size(), 2);
+    put(b, a + 50, 1, 2);
+    put(b, a + 68, 8);
+    put(b, a + 72, 1);
+    put(b, a + 76, 0x74736574);
+    for (const auto &page : pages)
+        b.insert(b.end(), page.begin(), page.end());
+    put(b, 24, b.size(), 8);
+    put(b, 48, b.size(), 8);
+    return b;
+}
+// Patch after patch on 1 package: each file gives back the whole package and holds only what is new.
+void test_next_patch(const fs::path &folder, unsigned version)
+{
+    fs::create_directory(folder);
+    std::mt19937 random(version);
+    const auto noise = [&](size_t count) {
+        Bytes bytes(count);
+        for (auto &byte : bytes)
+            byte = uint8_t(random());
+        return bytes;
+    };
+    std::vector<Bytes> pages{noise(40000), noise(70000), noise(5), noise(30000)};
+    RpakChain first;
+    first.image = package(pages, 1);
+    ChainInputIdentity identity;
+    identity.source_header[4] = uint8_t(version);
+    first.inputs.push_back(identity);
+    auto latest = folder / "chain.rpak";
+    write(latest, serialize_flattened_rpak_chain(first));
+    std::map<fs::path, Bytes> before{{latest, read_file(latest)}};
+    size_t added = 0; // with all patches so far
+    for (unsigned number = 1; number <= 24; ++number)
+    {
+        const auto base = open_rpak_family(latest);
+        auto &page = pages[random() % pages.size()];
+        switch (number % 6)
+        {
+        case 0: // a page that was not there
+            pages.push_back(noise(900));
+            added += 900;
+            break;
+        case 1: // data taken out of the middle
+            page.erase(page.begin() + page.size() / 16 * 8, page.begin() + page.size() / 8 * 8);
+            break;
+        case 2: // and put in
+        {
+            const auto fresh = noise(800);
+            added += 800;
+            page.insert(page.begin() + page.size() / 16 * 8, fresh.begin(), fresh.end());
+            break;
+        }
+        case 3: // a page that is empty now
+            pages[2].clear();
+            break;
+        case 4: // nothing
+            break;
+        default:
+            for (unsigned i = 0; i < 40 && page.size() > 8; ++i, added += 8)
+                put(page, random() % (page.size() / 8) * 8, random(), 8);
+        }
+        const auto image = package(pages, number + 1);
+        const auto next = next_rpak_patch(base, image);
+        check(next.number == number && next.name == std::format("chain({:02}).rpak", number), "patch file name");
+        check(View{next.file}.u16(4) == version, "patch file version");
+        // The first file is never written again; what earlier patches brought may be, where the game reads it too late.
+        check(next.written <= added + number * 64, std::format("patch {} holds {} bytes for {} new ones", number, next.written, added));
+        latest = folder / next.name;
+        write(latest, next.file);
+        for (const auto &[path, bytes] : before)
+            check(read_file(path) == bytes, "a file of the chain was changed");
+        before.emplace(latest, next.file);
+        const auto read = open_rpak_family(latest);
+        check(read.image == image, "the patch file does not give the package back");
+        check(read.inputs.size() <= 8, "more files than the game opens");
+        rejects([&] { next_rpak_patch(base, image); }, "a patch beside a newer one");
+    }
+}
 }
 void test_rpak_chain()
 {
+    {
+        Temp chains;
+        test_next_patch(chains.path / "8", 8);
+        test_next_patch(chains.path / "7", 7);
+    }
     Temp temp;
     const auto base_path = temp.path / "chain.rpak", top_path = temp.path / "chain(01).rpak";
     const auto [base, top] = fixture();

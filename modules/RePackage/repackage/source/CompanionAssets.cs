@@ -150,7 +150,9 @@ internal static class CompanionAssets
         int versionsOffset = count * 8;
         var uniqueNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int index = 0;
-        foreach (JsonElement row in rows.EnumerateArray())
+        // The game looks a package up by halving the list, in the order of lower-case names.
+        foreach (JsonElement row in rows.EnumerateArray().OrderBy(row => row.ValueKind == JsonValueKind.Object
+                     ? row.OptionalString("name")?.ToLowerInvariant() : null, StringComparer.Ordinal))
         {
             if (row.ValueKind != JsonValueKind.Object)
                 throw new InvalidDataException("Each patch catalogue entry requires a package name and a version.");

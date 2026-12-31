@@ -50,6 +50,13 @@ internal static class Program
                 return SortClips(args) ? 0 : 1;
             else if (args[0] == "-bind-physics")
                 BindPhysics(args);
+            else if (args[0] == "-assets")
+            {
+                using var package = new FinishedPackage(args[1]);
+                package.Describe(Console.Out);
+            }
+            else if (args[0] == "-edit")
+                EditPackage(args);
             else if (args[0] == "-name-skins")
                 return NameSkins(args) ? 0 : 1;
             else if (args[0] == "-identities")
@@ -84,6 +91,8 @@ internal static class Program
         Console.WriteLine("RePackage.exe -recover DIRECTORY");
         Console.WriteLine("RePackage.exe -sort-clips PACKAGE [--output FILE] [--names PACKAGE]...");
         Console.WriteLine("RePackage.exe -bind-physics PACKAGE PHY... --output FILE");
+        Console.WriteLine("RePackage.exe -assets PACKAGE");
+        Console.WriteLine("RePackage.exe -edit PACKAGE [--put PACKAGE [GUID[=GUID]]...]... [--take GUID...] [--streams COUNT] --output FILE | @ARGUMENTS");
         Console.WriteLine("RePackage.exe -name-skins PACKAGE [--output FILE]");
         Console.WriteLine("RePackage.exe --version");
     }
@@ -177,6 +186,65 @@ internal static class Program
         if (files.Count < 2 || output is null)
             throw new ArgumentException("-bind-physics requires a package, its PHY files and --output.");
         PackagePhysics.Bind(files[0], files.Skip(1).ToArray(), output, Console.Out);
+    }
+
+    // --put without a GUID puts in every asset of that package. GUID=GUID: the asset gets the second GUID.
+    // @FILE stands for the lines of a file: a command line has no room for thousands of GUIDs.
+    private static void EditPackage(string[] args)
+    {
+        static ulong Guid(string text) => text.StartsWith("0x", StringComparison.OrdinalIgnoreCase) &&
+            ulong.TryParse(text.AsSpan(2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out ulong guid)
+            ? guid : throw new ArgumentException($"'{text}' is not a GUID. Write it as 0x and 16 digits.");
+        var puts = new List<(string Package, List<string> Guids)>();
+        var takes = new List<ulong>();
+        string? output = null;
+        int streams = 4;
+        args = args.SelectMany(text => text.StartsWith('@') ? File.ReadAllLines(text[1..]) : [text]).ToArray();
+        if (args.Length < 2)
+            throw new ArgumentException("-edit requires a package.");
+        for (int index = 2; index < args.Length;)
+        {
+            string option = args[index++];
+            var values = new List<string>();
+            for (; index < args.Length && !args[index].StartsWith("--", StringComparison.Ordinal); ++index)
+                values.Add(args[index]);
+            if (option == "--put" && values.Count > 0)
+                puts.Add((values[0], values[1..]));
+            else if (option == "--take" && values.Count > 0)
+                takes.AddRange(values.Select(Guid));
+            else if (option == "--output" && values.Count == 1)
+                output = values[0];
+            else if (option == "--streams" && values.Count == 1)
+                streams = int.Parse(values[0], CultureInfo.InvariantCulture);
+            else
+                throw new ArgumentException($"Unexpected argument '{option}'. Use --help for usage.");
+        }
+        if (output is null)
+            throw new ArgumentException("-edit requires --output.");
+        using var package = new FinishedPackage(args[1]);
+        var sources = new List<FinishedPackage>();
+        try
+        {
+            var incoming = new List<FinishedPackage.Incoming>();
+            foreach (var put in puts)
+            {
+                var source = new FinishedPackage(put.Package);
+                sources.Add(source);
+                if (put.Guids.Count == 0)
+                    incoming.AddRange(source.Assets.Select(asset => new FinishedPackage.Incoming(source, asset.Guid, asset.Guid)));
+                foreach (string pair in put.Guids)
+                {
+                    string[] sides = pair.Split('=', 2);
+                    incoming.Add(new(source, Guid(sides[0]), Guid(sides[^1])));
+                }
+            }
+            package.Change(output, incoming, takes, streams);
+            Console.WriteLine(Path.GetFullPath(output));
+        }
+        finally
+        {
+            sources.ForEach(source => source.Dispose());
+        }
     }
 
     // Without --output it only checks. False: a model has skins without names and nothing was written.

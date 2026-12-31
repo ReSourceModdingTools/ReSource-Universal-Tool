@@ -269,12 +269,13 @@ void read_texts(Screen &screen)
     if (!data)
         return;
     const Letters letters(*g.IO.Fonts);
-    std::unordered_map<std::string_view, const ImGuiWindow *> owners;
+    // By list and not by _OwnerName: that points to freed memory once a window with "###" in its name was renamed.
+    std::unordered_map<const ImDrawList *, const ImGuiWindow *> owners;
     for (const auto *w : g.Windows)
-        owners[w->Name] = w;
+        owners[w->DrawList] = w;
     for (const ImDrawList *list : data->CmdLists)
     {
-        const auto owner = owners.find(list->_OwnerName ? list->_OwnerName : "");
+        const auto owner = owners.find(list);
         const ImGuiWindow *window = owner == owners.end() ? nullptr : owner->second;
         Text run;
         float pen = 0, line = 0, em = 0;

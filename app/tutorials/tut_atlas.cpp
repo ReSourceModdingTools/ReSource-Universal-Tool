@@ -12,7 +12,7 @@ constexpr const char *kInCanvas = "The atlas canvas is in the middle of the Shee
 constexpr const char *kInPreview = "The preview pane is beside or below the atlas canvas.";
 constexpr const char *kInFrameTab = "This is on the Frame tab on the right side. Select a frame to see it.";
 constexpr const char *kInSheetTab = "This is on the Sheet tab on the right side. Scroll down if you cannot see it.";
-constexpr const char *kInExportTab = "This is on the Export tab on the right side. Scroll down if you cannot see it.";
+constexpr const char *kInExportTab = "This is on the Save tab on the right side. Scroll down if you cannot see it.";
 constexpr const char *kInPanel = "The command panel opens at the top of the right side of the Sheets tab.";
 constexpr const char *kNeedIcons = "This step needs the example icons.";
 constexpr const char *kNeedIconsBuilt = "This step needs the example icons and a built preview.";
@@ -82,7 +82,8 @@ RSR_TUTORIAL("atlas.start", "atlas", "Start here: the Sheets tab of ReDesign", "
         .missing("The tabs are on the right side of the Sheets tab.");
 
     t.step("The Sheet tab",
-           "A sheet is the atlas you are working on. The \"Sheet\" tab holds its name, purpose, size and other settings.")
+           "A sheet is the atlas you are working on. The \"Sheet\" tab holds its name, texture profile, size and "
+           "other settings.")
         .target("atlas.tabs")
         .focus("atlas.properties")
         .action("Click the second icon in the strip. Its tooltip says Sheet.")
@@ -91,12 +92,12 @@ RSR_TUTORIAL("atlas.start", "atlas", "Start here: the Sheets tab of ReDesign", "
         .wait_state("atlas.idle")
         .request("atlas.show", "sheet");
 
-    t.step("The Export tab",
-           "This is the last step. It writes the finished atlas to a folder. Nothing is written until you click an "
-           "export button.")
+    t.step("The Save tab",
+           "This is the last step. It writes the finished atlas to a folder. Nothing is written until you click Save "
+           "sheet.")
         .target("atlas.tabs")
         .focus("atlas.properties")
-        .action("Click the third icon in the strip. Its tooltip says Export.")
+        .action("Click the third icon in the strip. Its tooltip says Save.")
         .missing("The tabs are on the right side of the Sheets tab.")
         .on_state("atlas.export_tab_open")
         .wait_state("atlas.idle")
@@ -152,8 +153,8 @@ RSR_TUTORIAL("atlas.start", "atlas", "Start here: the Sheets tab of ReDesign", "
         .request("atlas.show", "none");
 
     t.step("The usual order",
-           "Add images, choose the purpose, build the preview, check it, then export. The next tutorials cover these "
-           "steps 1 at a time.")
+           "Add images, choose the texture profile, build the preview, check it, then save the sheet. The next "
+           "tutorials cover these steps 1 at a time.")
         .target("atlas.toolbar")
         .missing(kInBar)
         .sharp();
@@ -248,7 +249,7 @@ RSR_TUTORIAL("atlas.add", "atlas", "Add and remove images", "Which files work, h
 }
 
 RSR_TUTORIAL("atlas.first", "atlas", "Your first icon atlas", "Turn 6 separate pictures into a checked atlas, ready to "
-                                                              "export.")
+                                                              "save.")
 {
     t.examples("atlas");
 
@@ -264,8 +265,8 @@ RSR_TUTORIAL("atlas.first", "atlas", "Your first icon atlas", "Turn 6 separate p
         .request("atlas.load", "atlas/icons");
 
     t.step("Name the sheet",
-           "\"Export name\", under \"SHEET\", becomes the name of the files you export. Use only letters, numbers, "
-           "underscores and hyphens, up to 64 characters. Spaces are not allowed.")
+           "\"Name\", under \"SHEET\", becomes the name of the files that are saved. It can have up to 64 letters, "
+           "numbers, underscores and hyphens. A space becomes an underscore.")
         .open("atlas.show", "sheet")
         .target("atlas.sheet.name")
         .focus("atlas.properties")
@@ -274,9 +275,9 @@ RSR_TUTORIAL("atlas.first", "atlas", "Your first icon atlas", "Turn 6 separate p
         .on_edit()
         .type("atlas.sheet.name", "my_icons");
 
-    t.step("Choose the purpose",
-           "\"Purpose\" decides which game files are written on export. \"UI images\" is right for icons and menu "
-           "pictures, and a new sheet starts with it.")
+    t.step("Choose the texture profile",
+           "\"Texture profile\" decides which game files are written when you save. \"UI images\" is right for icons "
+           "and menu pictures, and a new sheet starts with it.")
         .open("atlas.show", "sheet")
         .target("kit.segmented.purpose")
         .focus("atlas.properties")
@@ -314,7 +315,7 @@ RSR_TUTORIAL("atlas.first", "atlas", "Your first icon atlas", "Turn 6 separate p
         .missing(kInCanvas);
 
     t.step("Check the names",
-           "\"Image identity\" is the name the game uses to find this image, so choose it with care. It starts as the "
+           "\"Image name\" is the name the game uses to find this image, so choose it with care. It starts as the "
            "file name without its extension.")
         .need("atlas.has_icons", kNeedIcons)
         .open("atlas.show", "frame")
@@ -334,7 +335,7 @@ RSR_TUTORIAL("atlas.first", "atlas", "Your first icon atlas", "Turn 6 separate p
 
     t.step("Changed means build again",
            "After a change, the status says \"Changed\" and the canvas is marked \"Settings changed\". The canvas "
-           "still shows the last build, and export stays locked until you build again.")
+           "still shows the last build, and saving stays locked until you build again.")
         .need("atlas.has_icons", kNeedIcons)
         .target("atlas.build")
         .focus("atlas.status")
@@ -342,9 +343,9 @@ RSR_TUTORIAL("atlas.first", "atlas", "Your first icon atlas", "Turn 6 separate p
         .missing(kInBar)
         .on_state("atlas.built");
 
-    t.step("Ready to export",
-           "The status says \"Atlas ready\" and this button now says \"Export atlas\". It asks for a folder and then "
-           "writes files, so leave it for now. The export tutorial shows what it writes.")
+    t.step("Ready to save",
+           "The status says \"Ready\" and this button now says \"Save sheet\". It asks for a folder and then writes "
+           "files, so leave it for now. A later tutorial shows what it writes.")
         .need("atlas.icons_ready", kNeedIconsBuilt)
         .target("kit.header.primary")
         .focus("atlas.status")
@@ -419,7 +420,7 @@ RSR_TUTORIAL("atlas.canvas", "atlas", "Move around the atlas canvas", "Select, z
 
     t.step("Checkerboard",
            "\"Checkerboard\" draws a dark pattern behind the sheet, so you can see which parts are transparent. It "
-           "only affects the view and is never exported.")
+           "only affects the view and is never saved.")
         .target("kit.icon_toggle.checker")
         .focus("atlas.canvas")
         .action("Click the grid button to turn the pattern off.")
@@ -607,7 +608,7 @@ RSR_TUTORIAL("atlas.organise", "atlas", "Name, group and tag many images", "Use 
         .press("atlas.frame.folder");
 
     t.step("Tags",
-           "A tag is a coloured mark for your own use, for example red for frames that need work. It is not exported.")
+           "A tag is a coloured mark for your own use, for example red for frames that need work. It is not saved.")
         .need("atlas.has_icons", kNeedIcons)
         .open("atlas.show", "frame")
         .target("atlas.frame.tag")
@@ -822,9 +823,9 @@ RSR_TUTORIAL("atlas.edges", "atlas", "Padding, extrude and sRGB", "Keep neighbou
         .missing(kInSecondBar);
 
     t.step("sRGB",
-           "\"sRGB\" marks the texture as colours stored for a screen, which are converted to linear values when the "
-           "texture is read. Keep it on for pictures and icons. Turn it off, which means linear, for textures that "
-           "hold data instead of colours, such as masks.")
+           "\"Uncompressed (sRGB)\" marks the texture as colours stored for a screen, which are converted to linear "
+           "values when the texture is read. Keep it on for pictures and icons. Turn it off, which means linear, for "
+           "textures that hold data instead of colours, such as masks.")
         .target("atlas.srgb")
         .missing(kInSecondBar);
 }
@@ -880,14 +881,14 @@ RSR_TUTORIAL("atlas.size", "atlas", "Sheet size and efficiency", "Use automatic,
         .open("atlas.show", "sheet")
         .target("atlas.sheet.custom")
         .focus("atlas.properties")
-        .action("Tick \"Custom rectangular dimensions\".")
+        .action("Tick \"Custom width and height\".")
         .missing(kInSheetTab)
         .on_state("atlas.custom_on")
         .set_bool("atlas.sheet.custom", true);
 
     t.step("Type width and height", "\"Width, height\" takes 2 numbers in pixels. 256 x 128 is half the area of the "
                                     "previous sheet.")
-        .need("atlas.custom_on", "Tick \"Custom rectangular dimensions\" on the \"Sheet\" tab first.")
+        .need("atlas.custom_on", "Tick \"Custom width and height\" on the \"Sheet\" tab first.")
         .open("atlas.show", "sheet")
         .target("atlas.sheet.custom_size")
         .focus("atlas.properties")
@@ -917,7 +918,7 @@ RSR_TUTORIAL("atlas.size", "atlas", "Sheet size and efficiency", "Use automatic,
         .open("atlas.show", "sheet")
         .target("atlas.sheet.custom")
         .focus("atlas.properties")
-        .action("Untick \"Custom rectangular dimensions\".")
+        .action("Untick \"Custom width and height\".")
         .missing(kInSheetTab)
         .on_state("atlas.custom_off")
         .set_bool("atlas.sheet.custom", false);
@@ -945,20 +946,20 @@ RSR_TUTORIAL("atlas.flipbook", "atlas", "Make a particle flipbook", "Turn 8 pict
         .wait_state("atlas.idle")
         .request("atlas.load", "atlas/spark");
 
-    t.step("Open the purpose", "The purpose tells the module what kind of atlas to make.")
+    t.step("Open the texture profile", "The texture profile tells the module what kind of atlas to make.")
         .open("atlas.show", "none")
         .target("atlas.button.purpose")
         .focus("atlas.properties")
-        .action("Click the purpose button.")
+        .action("Click the texture profile button.")
         .missing(kInBar)
         .on_state("atlas.purpose_open")
         .press("atlas.button.purpose");
 
-    t.step("Choose Particle flipbook", "This choice adds settings for time and looping.")
+    t.step("Choose Flipbook", "This choice adds settings for time and looping.")
         .open("atlas.show", "purpose")
         .target("atlas.purpose.flipbook")
         .focus("atlas.panel")
-        .action("Click \"Particle flipbook\".")
+        .action("Click \"Flipbook\".")
         .missing(kInPanel)
         .on_state("atlas.is_flipbook")
         .press("atlas.purpose.flipbook");
@@ -1023,7 +1024,7 @@ RSR_TUTORIAL("atlas.flipbook", "atlas", "Make a particle flipbook", "Turn 8 pict
         .request("atlas.loop");
 
     t.step("No build needed", "Changes to time and looping do not need a new build. They are used the next time you "
-                              "export.")
+                              "save.")
         .target("atlas.status")
         .missing(kInBar);
 
@@ -1163,23 +1164,23 @@ RSR_TUTORIAL("atlas.registry", "atlas", "The UI image limit", "How many UI image
     t.examples("atlas");
 
     t.step("A shared limit",
-           "The game keeps a list, called the registry, of every UI image that is loaded. In Season 3 it has room for "
-           "8192 entries, shared by all atlases loaded at the same time.")
+           "The game keeps a list of every UI image that is loaded. In Season 3 it has room for 8192 entries, shared "
+           "by all atlases loaded at the same time.")
         .open("atlas.show", "all sheet flipbook")
         .target("atlas.sheet.registry")
         .focus("atlas.properties")
-        .missing("\"Registry\" is on the Sheet tab. It is only shown for the purpose UI images.");
+        .missing("\"UI image limit\" is on the Sheet tab. It is only shown for the texture profile UI images.");
 
-    t.step("Open Registry", "Most small projects never need to change these settings.")
+    t.step("Open UI image limit", "Most small projects never need to change these settings.")
         .open("atlas.show", "sheet")
         .target("atlas.sheet.registry")
         .focus("atlas.properties")
-        .action("Click \"Registry\".")
-        .missing("\"Registry\" is on the Sheet tab. It is only shown for the purpose UI images.")
+        .action("Click \"UI image limit\".")
+        .missing("\"UI image limit\" is on the Sheet tab. It is only shown for the texture profile UI images.")
         .on_state("atlas.registry_open")
         .press("atlas.sheet.registry");
 
-    t.step("Other loaded UI images",
+    t.step("Used by other sheets",
            "Enter how many UI images other atlases already use. The build then stops if yours would not fit.")
         .open("atlas.show", "sheet registry")
         .target("atlas.sheet.registry_used")
@@ -1189,17 +1190,17 @@ RSR_TUTORIAL("atlas.registry", "atlas", "The UI image limit", "How many UI image
         .on_edit()
         .set_int("atlas.sheet.registry_used", 100);
 
-    t.step("The expanded registry",
-           "\"Target expanded registry (requires DLL)\" raises the limit to 32768. A DLL is an extra program file that "
-           "the game must load. Tick this only if everyone who uses your mod also has that plugin.")
+    t.step("A higher limit",
+           "\"Limit raised by a plugin\" allows 32768 UI images. The plugin is part of the mod Asset Limit "
+           "Expansion. Tick this only if everyone who uses your mod also has that plugin.")
         .open("atlas.show", "sheet registry")
         .target("atlas.sheet.registry_expanded")
         .focus("atlas.properties")
         .missing(kInSheetTab);
 
     t.step("Development mode",
-           "The line \"Development mode: required\" is a reminder, not a switch. The atlas only works while the game "
-           "runs in development mode.")
+           "The line \"Works in development mode only\" is a reminder, not a switch. The atlas only works while the "
+           "game runs in development mode.")
         .open("atlas.show", "sheet registry")
         .target("atlas.sheet.registry_mode")
         .focus("atlas.properties")
@@ -1294,7 +1295,7 @@ RSR_TUTORIAL("atlas.sheets", "atlas", "Work on several sheets", "Keep icons and 
         .wait_state("atlas.idle")
         .request("atlas.show", "none");
 
-    t.step("Sheets are not saved", "Sheets exist only while the program is open. Export any sheet you want to keep.")
+    t.step("Sheets are not saved", "Sheets exist only while the program is open. Save every sheet you want to keep.")
         .open("atlas.show", "sheet")
         .target("atlas.sheet.list")
         .focus("atlas.properties")
@@ -1342,8 +1343,8 @@ RSR_TUTORIAL("atlas.fix", "atlas", "When a build fails", "Make a build fail on p
         .press("atlas.status");
 
     t.step("The reason",
-           "The message says \"duplicate/colliding image identity\" and names the image. The game finds images by name, "
-           "so 2 images cannot share 1 name.")
+           "The message says \"2 images have the name\" and names the image. The game finds images by name, so 2 "
+           "images cannot share 1 name.")
         .open("atlas.show", "log")
         .target("atlas.panel")
         .missing(kInPanel);
@@ -1369,7 +1370,7 @@ RSR_TUTORIAL("atlas.fix", "atlas", "When a build fails", "Make a build fail on p
         .type("atlas.frame.identity", "icon_star_b");
 
     t.step("Build again", "Every name is now used only once.")
-        .need("atlas.names_unique", "2 frames still have the same name. Change 1 of them in \"Image identity\".")
+        .need("atlas.names_unique", "2 frames still have the same name. Change 1 of them in \"Image name\".")
         .target("atlas.build")
         .focus("atlas.canvas")
         .action("Click \"Build preview\".")
@@ -1393,7 +1394,7 @@ RSR_TUTORIAL("atlas.fix", "atlas", "When a build fails", "Make a build fail on p
         .missing(kInBar)
         .on_state("atlas.build_failed");
 
-    t.step("Give it room", "The log says \"images do not fit\". The automatic size solves this.")
+    t.step("Give it room", "The log says \"the images do not fit\". The automatic size solves this.")
         .open("atlas.show", "size")
         .target("atlas.size.Automatic")
         .focus("atlas.panel")
@@ -1422,7 +1423,7 @@ RSR_TUTORIAL("atlas.fix", "atlas", "When a build fails", "Make a build fail on p
         .request("atlas.load", "atlas/spark")
         .request("atlas.load", "atlas/odd/spark_big.png");
 
-    t.step("Build the mixed frames", "The message will say that the frames \"must have identical dimensions\".")
+    t.step("Build the mixed frames", "The message will say that the frames \"must have the same size\".")
         .need("atlas.has_odd_frame", "This step needs the sheet from the step before. Go back and choose \"Do it for me\".")
         .target("atlas.build")
         .focus("atlas.status")
@@ -1449,27 +1450,28 @@ RSR_TUTORIAL("atlas.fix", "atlas", "When a build fails", "Make a build fail on p
         .on_state("atlas.built");
 
     t.step("Files that change",
-           "The module checks your image files when you build and again when you export. If you edit an image in "
-           "between, the export stops and asks for a new build, so an outdated picture never ends up in your export.")
+           "The module checks your image files when you build and again when you save. If you edit an image in "
+           "between, saving stops and asks for a new build, so an outdated picture never ends up in your sheet.")
         .target("atlas.status")
         .missing(kInBar);
 }
 
-RSR_TUTORIAL("atlas.export", "atlas", "Export the finished atlas", "Choose a folder, understand every file and write the atlas.")
+RSR_TUTORIAL("atlas.export", "atlas", "Save the finished sheet", "Choose a folder, understand every file and save "
+                                                                   "the sheet.")
 {
     t.examples("atlas");
 
-    t.step("Before you export",
-           "Export uses the last preview, so it must be up to date. If you see \"Settings changed: rebuild the "
-           "preview\", click the \"Build preview\" button below it.")
+    t.step("Before you save",
+           "The preview is what is saved, so it must be up to date. If you see \"The sheet changed. Build the "
+           "preview, then save\", click the \"Build preview\" button below it.")
         .open("atlas.show", "all export flipbook")
         .need("atlas.icons_ready", kNeedIconsBuilt)
         .target("atlas.properties")
         .missing(kInExportTab);
 
     t.step("Pick a folder",
-           "\"New output folder\", under \"EXPORT\", sets where the files go. Type a path, or use the button beside it "
-           "to choose a parent folder. This tutorial uses a folder made for examples.")
+           "\"Folder\", under \"SAVE\", sets where the files go. Type a path, or use the button beside it to choose "
+           "a parent folder. This tutorial uses a folder made for examples.")
         .open("atlas.show", "export")
         .target("atlas.export.folder")
         .focus("atlas.properties")
@@ -1479,17 +1481,17 @@ RSR_TUTORIAL("atlas.export", "atlas", "Export the finished atlas", "Choose a fol
         .wait_state("atlas.idle")
         .request("atlas.output");
 
-    t.step("Use a new folder every time",
-           "Files with the same name in that folder are replaced, and a second export into the same folder also ends "
-           "with an error. Give every export its own new folder.")
+    t.step("Each sheet has its own folder",
+           "When you save the same sheet again, the files in its folder are brought up to date. A folder of anything "
+           "else is never changed: the sheet then goes into a new folder with a number at the end.")
         .open("atlas.show", "export")
         .target("atlas.export.folder")
         .focus("atlas.properties")
         .missing(kInExportTab);
 
     t.step("Files for you",
-           "The list under \"WRITES\" shows what will be written. The PNG file is the sheet as a normal picture. The file ending in "
-           ".atlas.json lists every rectangle in readable text.")
+           "The list under \"FILES\" shows what will be written. The PNG file is the sheet as a normal picture. The "
+           "file ending in .atlas.json lists every rectangle in readable text.")
         .open("atlas.show", "export")
         .target("atlas.export.writes")
         .focus("atlas.properties")
@@ -1513,43 +1515,42 @@ RSR_TUTORIAL("atlas.export", "atlas", "Export the finished atlas", "Choose a fol
         .focus("atlas.properties")
         .missing(kInExportTab);
 
-    t.step("Export",
+    t.step("Save",
            "This button writes the files. The tutorial never clicks it for you, and you can skip this step.")
         .need("atlas.export_ready", "This step needs a built preview and the tutorial folder as output.")
         .open("atlas.show", "export")
-        .target("kit.button.Export atlas + packing manifest")
+        .target("kit.button.Save sheet##export")
         .focus("atlas.export.folder")
-        .action("Check the folder, then click \"Export atlas + packing manifest\".")
+        .action("Check the folder, then click \"Save sheet\".")
         .missing(kInExportTab)
         .on_state("atlas.exported");
 
     t.step("The result",
-           "The card at the top of this tab shows how the last job went. \"Atlas exported\" means that the files were "
-           "written and your source images were checked once more.")
+           "The card at the top of this tab shows how the last job went. \"The sheet is saved\" means that the files "
+           "were written and your source images were checked once more.")
         .open("atlas.show", "export")
         .target("atlas.export.job")
         .focus("atlas.properties")
-        .missing("The card is at the top of the Export tab. It appears after a build or an export.");
+        .missing("The card is at the top of the Save tab. It appears after a build or a save.");
 
-    t.step("Find the last export",
-           "\"LAST EXPORT\" at the bottom of this tab shows the folder of your last export. Use it to find the files "
+    t.step("Find the last saved sheet",
+           "\"LAST SAVED\" at the bottom of this tab shows the folder of the last save. Use it to find the files "
            "again.")
-        .need("atlas.exported", "This part appears after an export. You can skip it.")
+        .need("atlas.exported", "This part appears after a save. You can skip it.")
         .open("atlas.show", "export")
         .target("atlas.export.last")
         .focus("atlas.properties")
-        .missing("\"LAST EXPORT\" is at the bottom of the Export tab. It appears after an export.");
+        .missing("\"LAST SAVED\" is at the bottom of the Save tab. It appears after a save.");
 
     t.step("The quick way",
-           "\"Export atlas\" at the top does the same in 1 step. It asks for a parent folder and immediately writes to "
-           "a new folder named after the sheet.")
+           "\"Save sheet\" at the top does the same in 1 step. A new sheet asks where to save and gets a folder with "
+           "its name. A sheet that has a folder is saved there.")
         .target("kit.header.primary")
         .missing(kInBar);
 
     t.step("What comes next",
-           "The game loads its content from RPAK files, which are packages of many assets. Open the exported "
-           "build.json in RePackage to turn your atlas into an RPAK. To see it in the game, you also need the game "
-           "itself.")
+           "The game loads its content from RPAK files, which are packages of many assets. Open the saved build.json "
+           "in RePackage to turn your atlas into an RPAK. To see it in the game, you also need the game itself.")
         .target("shell.ribbon.repackage")
         .missing("RePackage is in the row of modules at the top of the window.");
 }
@@ -1559,8 +1560,8 @@ RSR_TUTORIAL("atlas.menus", "atlas", "Command panels and shortcuts", "Find every
     t.examples("atlas");
 
     t.step("Pack",
-           "\"Pack\" groups the packing commands: \"Build preview\", the purpose, \"sRGB texture\" and \"Sheet "
-           "settings...\". For a flipbook it also has \"Loop sequence\".")
+           "\"Pack\" groups the packing commands: \"Build preview\", the texture profile, \"Uncompressed (sRGB)\" "
+           "and \"Sheet settings...\". For a flipbook it also has \"Loop\".")
         .open("atlas.show", "all frame flipbook")
         .target("atlas.button.pack")
         .focus("atlas.properties")
@@ -1616,14 +1617,15 @@ RSR_TUTORIAL("atlas.menus", "atlas", "Command panels and shortcuts", "Find every
         .focus("atlas.properties")
         .missing("This is under \"More options\" on the Frame tab on the right side.");
 
-    t.step("Registry",
-           "\"Registry\" shows which image limit this sheet is made for. \"Stock registry\" is the unmodified game. "
-           "\"Expanded registry (DLL)\" needs the extra plugin. You change it on the \"Sheet\" tab.")
+    t.step("UI image limit",
+           "\"UI image limit\" shows which limit this sheet is made for: \"Limit of the game\", or \"Raised by a "
+           "plugin\". You change it on the \"Sheet\" tab.")
         .need("atlas.has_icons", kNeedIcons)
         .open("atlas.show", "frame more")
         .target("atlas.frame.registry")
         .focus("atlas.properties")
-        .missing("This is under \"More options\" on the Frame tab. It is only shown for the purpose UI images.");
+        .missing("This is under \"More options\" on the Frame tab. It is only shown for the texture profile UI "
+                 "images.");
 
     t.step("Shortcuts",
            "F2 renames and Delete removes the selected frames. Shift+Space plays the flipbook. Ctrl+Space gives the "
@@ -1704,11 +1706,11 @@ RSR_TUTORIAL_LESSON("atlas.spark_ready", "Load and build the example flipbook")
         .wait_state("atlas.idle")
         .request("atlas.load", "atlas/spark");
 
-    t.step("Choose the flipbook purpose", "A flipbook plays its frames one after another.")
+    t.step("Choose the flipbook profile", "A flipbook plays its frames one after another.")
         .open("atlas.show", "purpose")
         .target("atlas.purpose.flipbook")
         .focus("atlas.panel")
-        .action("Click \"Particle flipbook\".")
+        .action("Click \"Flipbook\".")
         .missing(kInPanel)
         .on_state("atlas.is_flipbook")
         .press("atlas.purpose.flipbook");
@@ -1734,9 +1736,9 @@ RSR_TUTORIAL_LESSON("atlas.has_icons_and_spark", "Load both example sets")
         .request("atlas.load", "atlas/spark");
 }
 
-RSR_TUTORIAL_LESSON("atlas.export_ready", "Prepare the export")
+RSR_TUTORIAL_LESSON("atlas.export_ready", "Prepare the sheet")
 {
-    t.step("Load the example icons", "The export needs a finished sheet. Start with the 6 example icons.")
+    t.step("Load the example icons", "Saving needs a finished sheet. Start with the 6 example icons.")
         .open("atlas.show", "all")
         .target("atlas.frames.add")
         .focus("atlas.frames")
@@ -1747,7 +1749,7 @@ RSR_TUTORIAL_LESSON("atlas.export_ready", "Prepare the export")
         .wait_state("atlas.idle")
         .request("atlas.load", "atlas/icons");
 
-    t.step("Build the preview", "Only a sheet with an up to date preview can be exported.")
+    t.step("Build the preview", "Only a sheet with an up to date preview can be saved.")
         .target("atlas.build")
         .focus("atlas.canvas")
         .action("Click \"Build preview\".")

@@ -107,7 +107,7 @@ AtlasImage wic_image(std::span<const std::uint8_t> data, const fs::path &path, s
     hr(factory->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnLoad, &decoder), "image decode");
     UINT count = 0;
     hr(decoder->GetFrameCount(&count), "frame count");
-    need(count == 1, "animated/multipage raster input must be exported as individual frames first");
+    need(count == 1, path_text(path.filename()) + " holds several pictures. Save each one as its own file first");
     ComPtr<IWICBitmapFrameDecode> frame;
     hr(decoder->GetFrame(0, &frame), "image frame");
     AtlasImage out;
@@ -129,10 +129,10 @@ AtlasImage tga_image(std::span<const std::uint8_t> data, const fs::path &path, s
 {
     View v{data};
     v.require(0, 18);
-    need(v.u8(1) == 0, "TGA color maps are not supported");
-    need((v.u8(17) & 0xc0) == 0, "interleaved TGA is unsupported");
+    need(v.u8(1) == 0, path_text(path.filename()) + " is a TGA with a color map. Save it as PNG or as a 24 or 32 bit TGA");
+    need((v.u8(17) & 0xc0) == 0, path_text(path.filename()) + " is an interleaved TGA. Save it as PNG or as a plain TGA");
     const auto type = v.u8(2), bits = v.u8(16);
-    need((type == 2 || type == 10) && (bits == 24 || bits == 32), "TGA requires true-color 24/32-bit (raw or RLE)");
+    need((type == 2 || type == 10) && (bits == 24 || bits == 32), path_text(path.filename()) + " is not a 24 or 32 bit TGA. Save it as PNG or as such a TGA");
     AtlasImage out;
     out.source = path;
     out.name = std::move(name);
@@ -310,7 +310,7 @@ std::vector<AtlasImage> load_atlas_images(const std::vector<fs::path> &paths, At
         for (auto &image : images)
         {
             aggregate += image.rgba.size();
-            need(aggregate <= pixel_budget(), "combined source pixels exceed available memory; split the job");
+            need(aggregate <= pixel_budget(), "the images need more memory than is free. Use fewer images on 1 sheet");
             result.push_back(std::move(image));
         }
     }
@@ -320,13 +320,14 @@ std::vector<AtlasImage> load_atlas_images(const std::vector<fs::path> &paths, At
 }
 AtlasResult create_atlas(std::vector<AtlasImage> images, AtlasOptions options)
 {
-    need(!images.empty(), "add images before building");
-    need(images.size() <= 65535, "UIMG count must fit the header field");
+    need(!images.empty(), "add images first");
+    need(images.size() <= 65535, "1 sheet holds at most 65535 images");
     need(options.maximum <= D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION && std::has_single_bit(options.maximum),
-         "atlas maximum must be a power of two within the D3D11 texture dimension limit");
-    need(options.extrusion <= options.padding, "edge extrusion must fit inside padding");
+         "the maximum size must be a power of 2 and no larger than " +
+             std::to_string(D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION));
+    need(options.extrusion <= options.padding, "extrude cannot be larger than the padding");
     need(!options.size || (std::has_single_bit(options.size) && options.size <= options.maximum),
-         "fixed atlas size must be power-of-two within the selected maximum");
+         "the sheet size must be a power of 2 and no larger than the maximum");
     std::set<std::uint32_t> hashes;
     std::uint64_t stringBytes = 0, area = 0, pixels = 0;
     for (auto &image : images)
@@ -335,30 +336,35 @@ AtlasResult create_atlas(std::vector<AtlasImage> images, AtlasOptions options)
              "invalid source RGBA extent");
         need(image.width + 2 * options.padding <= options.maximum &&
                  image.height + 2 * options.padding <= options.maximum,
-             "source does not fit within atlas maximum including padding");
+             image.name + " is " + std::to_string(image.width) + " x " + std::to_string(image.height) +
+                 " and does not fit with its padding. The largest sheet allowed is " + std::to_string(options.maximum));
         checked_relative(image.name);
-        need(hashes.insert(image_hash(image.name)).second, "duplicate/colliding image identity: " + image.name);
+        need(hashes.insert(image_hash(image.name)).second, "2 images have the name " + image.name + ". Give 1 of them another name");
         stringBytes += image.name.size() + 1;
         area += std::uint64_t(image.width) * image.height;
         pixels += image.rgba.size();
-        need(pixels <= pixel_budget(), "combined input pixels exceed available memory");
+        need(pixels <= pixel_budget(), "the images need more memory than is free. Use fewer images on 1 sheet");
     }
     if (options.mode == AtlasMode::ui)
     {
         const unsigned capacity = atlas_ui_capacity(options.expanded_ui_registry);
         need(options.existing_ui_entries <= capacity && images.size() <= capacity - options.existing_ui_entries,
-             "UI atlas exceeds remaining shared S3 registry slots; reserve room for all other loaded atlases");
+             "there is room for " + std::to_string(capacity - std::min(capacity, options.existing_ui_entries)) +
+                 " more UI images and this sheet has " + std::to_string(images.size()) +
+                 ". Use fewer images, or raise the UI image limit with the plugin of Asset Limit Expansion");
         need(stringBytes < 65535,
-             "development-mode UIMG names exceed RePak's 16-bit string pool; split or shorten image names");
+             "the image names are too long together. Shorten them or split the sheet");
     }
     else
     {
-        need(images.size() <= 256, "S3 TXAN slot indices are bytes: at most 256 distinct frames per sequence");
+        need(images.size() <= 256, "a flipbook holds at most 256 frames");
         need(std::isfinite(options.duration) && options.duration > 0,
-             "particle sequence duration must be positive and finite");
+             "the duration of the flipbook must be more than 0");
         for (auto &image : images)
             need(image.width == images[0].width && image.height == images[0].height,
-                 "particle array frames must have identical dimensions; pad them to a common canvas first");
+                 "all frames of a flipbook must have the same size. " + image.name + " is " + std::to_string(image.width) +
+                     " x " + std::to_string(image.height) + ", the first frame is " +
+                     std::to_string(images[0].width) + " x " + std::to_string(images[0].height));
     }
     AtlasResult result;
     result.options = options;
@@ -367,12 +373,12 @@ AtlasResult create_atlas(std::vector<AtlasImage> images, AtlasOptions options)
     bool custom = options.custom_width || options.custom_height;
     need(!custom || (options.custom_width && options.custom_height && options.custom_width <= options.maximum &&
                      options.custom_height <= options.maximum),
-         "custom width and height must both be positive and fit the maximum");
+         "width and height must be more than 0 and no larger than the maximum");
     unsigned width = custom ? options.custom_width : size, height = custom ? options.custom_height : size;
     while (!pack(result.images, width, height, options.padding, result.rects))
     {
         need(!custom && !options.size && size < options.maximum,
-             "images do not fit; increase atlas size or split the job");
+             "the images do not fit. Choose Automatic or a larger size, or use fewer images");
         size *= 2;
         width = height = size;
     }
@@ -476,7 +482,7 @@ void export_atlas(const AtlasResult &atlas, const fs::path &destination, std::st
                              return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' ||
                                     c == '-';
                          }),
-         "output name must contain only letters, numbers, underscores and hyphens");
+         "the name of the sheet needs 1 to 64 letters, numbers, underscores or hyphens");
     const std::string stem(name), texture = "texture/atlases/" + stem + ".rpak",
                                   ui = "ui_image/atlases/" + stem + ".rpak",
                                   animation = "texture_anim/" + stem + ".rpak";

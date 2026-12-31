@@ -95,8 +95,8 @@ void inline_panel(Ui &s)
         return;
     }
     ImGui::SameLine();
-    static const char *const titles[] = {"",           "Images",    "Pack",   "View",  "Sheets", "Purpose",
-                                         "Sheet size", "Atlas log", "Rename", "Group", "Confirm"};
+    static const char *const titles[] = {"",           "Images", "Pack",   "View",  "Sheets", "Texture profile",
+                                         "Sheet size", "Log",    "Rename", "Group", "Confirm"};
     ImGui::TextUnformatted(titles[int(s.panel)]);
     ImGui::PushID("atlas-commands");
     ImGui::PushTextWrapPos(0);
@@ -168,7 +168,7 @@ void inline_panel(Ui &s)
         const bool del = s.sheets.size() > 1;
         ImGui::Text(del ? "Delete sheet %s and its %d frames?" : "Remove all frames from %s (%d)?", s.name.c_str(),
                     int(s.sources.size()));
-        ImGui::TextDisabled("Source images on disk are not touched.");
+        ImGui::TextDisabled("Your image files stay on the disk. This cannot be undone.");
         if (!b && kit::primary_button(del ? "Delete sheet" : "Clear", kit::Icon::Trash))
         {
             if (del)
@@ -210,17 +210,17 @@ void inline_panel(Ui &s)
             s.options.mode = AtlasMode::ui;
             mark(s);
         }
-        if (ImGui::MenuItem("Particle flipbook", nullptr, particles(s), !b))
+        if (ImGui::MenuItem("Flipbook", nullptr, particles(s), !b))
         {
             s.options.mode = AtlasMode::particles;
             mark(s);
         }
-        if (ImGui::MenuItem("sRGB texture", nullptr, s.options.srgb, !b))
+        if (ImGui::MenuItem("Uncompressed (sRGB)", nullptr, s.options.srgb, !b))
         {
             s.options.srgb = !s.options.srgb;
             mark(s);
         }
-        if (particles(s) && ImGui::MenuItem("Loop sequence", nullptr, s.options.loop))
+        if (particles(s) && ImGui::MenuItem("Loop", nullptr, s.options.loop))
             set_loop(s, !s.options.loop);
         if (ImGui::MenuItem("Sheet settings..."))
         {
@@ -236,7 +236,7 @@ void inline_panel(Ui &s)
         ImGui::MenuItem("Padding and extrude overlay", nullptr, &s.padOverlay);
         if (ImGui::MenuItem("Flipbook", nullptr, s.previewMode == 0))
             s.previewMode = 0;
-        if (ImGui::MenuItem("Texture inspector", nullptr, s.previewMode == 1))
+        if (ImGui::MenuItem("Inspector", nullptr, s.previewMode == 1))
             s.previewMode = 1;
         if (ImGui::MenuItem("Zoom to fit"))
         {
@@ -260,12 +260,12 @@ void inline_panel(Ui &s)
     }
     if (s.panel == Panel::Purpose)
     {
-        if (ImGui::MenuItem("UI images / icons", nullptr, !particles(s), !b))
+        if (ImGui::MenuItem("UI images", nullptr, !particles(s), !b))
         {
             s.options.mode = AtlasMode::ui;
             mark(s);
         }
-        if (ImGui::MenuItem("Particle flipbook", nullptr, particles(s), !b))
+        if (ImGui::MenuItem("Flipbook", nullptr, particles(s), !b))
         {
             s.options.mode = AtlasMode::particles;
             mark(s);
@@ -303,12 +303,12 @@ void inline_panel(Ui &s)
         }
         if (!s.error.empty())
             ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kit::tok().err), "%s", s.error.c_str());
-        ImGui::TextUnformatted(s.status.empty() ? "Add images to begin" : s.status.c_str());
+        ImGui::TextUnformatted(s.status.empty() ? "Add images to start" : s.status.c_str());
 
         if (!s.lastExport.empty())
-            ImGui::TextDisabled("Last export: %s", s.lastExport.c_str());
+            ImGui::TextDisabled("Last saved in %s", s.lastExport.c_str());
         if (!s.error.empty() && [&] {
-                const bool hit = ImGui::MenuItem("Dismiss error");
+                const bool hit = ImGui::MenuItem("Clear the message");
                 RSR_TUT_CONTROL("atlas.log.dismiss");
                 return hit;
             }())

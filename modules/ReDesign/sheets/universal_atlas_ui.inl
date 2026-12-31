@@ -24,13 +24,13 @@ SourceStamp fingerprint_source(const fs::path &input)
 {
     const auto path = fs::canonical(input);
     if (!fs::is_regular_file(path))
-        throw Error("Atlas source is not a regular file");
+        throw Error("This image is not a file: " + path_text(input));
     const auto size = fs::file_size(path);
     const auto modified = fs::last_write_time(path);
     auto bytes = read_file(path);
     if (bytes.size() != size || fs::file_size(path) != size || fs::last_write_time(path) != modified ||
         fs::canonical(input) != path)
-        throw Error("Atlas source changed while fingerprinting: " + path_text(input));
+        throw Error("An image changed while it was read: " + path_text(input) + ". Try again");
     return {path, size, modified, sha256_hex(bytes)};
 }
 // Sources are read and hashed in parallel. Results keep input order and the first failing input (by order) is
@@ -82,21 +82,8 @@ void write_source_evidence(const fs::path &output, const std::vector<SourceStamp
         inputs.PushBack(input, allocator);
     }
     evidence.AddMember("inputs", inputs, allocator);
-    const auto text = json(evidence);
-    if (text.size() > MAXDWORD)
-        throw Error("Atlas source evidence exceeds a single WriteFile call");
-    const auto path = output / ".atlas-source-evidence.json";
-    const auto file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE)
-        throw Error("Cannot create fresh atlas source evidence");
-    DWORD wrote = 0;
-    const bool passed = WriteFile(file, text.data(), DWORD(text.size()), &wrote, nullptr) && wrote == text.size();
-    CloseHandle(file);
-    if (!passed)
-    {
-        DeleteFileW(path.c_str());
-        throw Error("Cannot write complete atlas source evidence");
-    }
+    // A sheet that is saved again into its own folder replaces its files, this one too.
+    write(output / ".atlas-source-evidence.json", json(evidence));
 }
 namespace kit = rsr::ui;
 /* ui3 M6 Atlas (design 4.8, mockup atlas_d): frames panel with auto-grouped folders and real thumbnails, atlas canvas
@@ -426,7 +413,7 @@ void build()
             return rsr::job_log::run("atlas", "preview of " + name, nullptr, [&] {
             {
                 std::scoped_lock lock(progress->mutex);
-                progress->label = "Checking source image hashes";
+                progress->label = "Checking the images";
             }
             rsr::job_log::step("Check images");
             auto stamps = fingerprint_sources(paths);
@@ -443,7 +430,7 @@ void build()
                 });
             }
             if (fingerprint_sources(paths) != stamps)
-                throw Error("Atlas source images changed while decoding; rebuild the preview");
+                throw Error("An image changed while it was read. Build the sheet again");
             // Single-plane images have editable logical identities. Expanded DDS/VTF planes retain unique suffixes.
             std::map<std::wstring, std::size_t> sourceIndex;
             for (std::size_t i = 0; i < paths.size(); ++i)
@@ -461,7 +448,7 @@ void build()
                 }
             {
                 std::scoped_lock lock(progress->mutex);
-                progress->label = "Packing and extruding edges";
+                progress->label = "Packing the sheet";
             }
             rsr::job_log::step("Pack");
             return rsr::job_log::item("atlas", name, [&] {
@@ -470,6 +457,23 @@ void build()
             });
         });
 }
+/* The folder this sheet was saved to or opened from, empty when it has none. A sheet with another name is another
+   sheet. */
+std::string own_folder(const Ui &s)
+{
+    std::error_code ec;
+    return !s.lastExport.empty() && fs::is_regular_file(path_utf8(s.lastExport) / path_utf8(s.name + ".atlas.json"), ec)
+               ? s.lastExport
+               : std::string();
+}
+/* Where a save into `folder` goes: the own folder of the sheet is brought up to date, any other folder that exists stays
+   as it is and the next free number is used. */
+std::string save_folder(const Ui &s, const fs::path &folder)
+{
+    const auto own = own_folder(s);
+    std::error_code ec;
+    return !own.empty() && fs::equivalent(folder, path_utf8(own), ec) ? own : redesign_free_folder(folder);
+}
 void start_export()
 {
     auto &s = ui();
@@ -477,7 +481,9 @@ void start_export()
         return;
     auto out = path_utf8(s.output);
     if (out.empty())
-        throw Error("Choose a new output folder");
+        throw Error("Choose a folder for the sheet");
+    s.output = save_folder(s, out);
+    out = path_utf8(s.output);
     auto result = *s.result;
     auto name = s.name;
     s.exporting = {s.sources, s.names, s.options, s.name};
@@ -485,7 +491,7 @@ void start_export()
     s.exportOutputs.clear();
     s.exportStamps = s.sourceStamps;
     if (s.exportStamps.empty())
-        throw Error("Build a source-verified atlas preview before exporting");
+        throw Error("Build the sheet before you save it");
     s.exportSourcePaths = s.sources;
     for (const auto &source : s.exportStamps)
         s.exportInputs.push_back(path_text(source.path, false));
@@ -501,12 +507,11 @@ void start_export()
         rsr::job_log::run("atlas", "export " + name, nullptr, [&] {
         rsr::job_log::step("Check images");
         if (fingerprint_sources(paths) != expected)
-            throw Error("Atlas sources changed since the preview; rebuild before exporting");
+            throw Error("An image changed after the sheet was built. Build it again, then save");
         rsr::job_log::step("Write", 1);
         rsr::job_log::item("atlas", name, [&] { export_atlas(result, out, name); });
         if (fingerprint_sources(paths) != expected)
-            throw Error(
-                "Atlas sources changed during export; files were not added to the project. Rebuild the preview");
+            throw Error("An image changed while the sheet was saved. Build the sheet again, then save");
         write_source_evidence(out, expected);
         });
     });
@@ -525,12 +530,12 @@ void finish_export(bool passed)
     }
     else
     {
-        s.status = "Export complete: " + s.output;
+        s.status = "Saved in " + s.output;
         s.lastExport = s.output;
         s.exported = std::move(s.exporting);
         if (!tutorial_sheet(s))
             remember_sheet(s.output);
-        kit::notify(kit::NotifyKind::Ok, "Atlas exported", s.name.c_str());
+        kit::notify(kit::NotifyKind::Ok, "The sheet is saved", s.name.c_str());
     }
     universal_record_outputs("atlas", "export", s.exportInputs, passed ? s.exportOutputs : std::vector<std::string>{},
                              passed ? 0 : 2);
@@ -563,7 +568,7 @@ void collect_exports()
         try
         {
             if (s.exportVerifier.get() != s.exportStamps)
-                throw Error("Atlas sources changed before project publication; rebuild the preview");
+                throw Error("An image changed while the sheet was saved. Build the sheet again, then save");
             passed = true;
         }
         catch (const std::exception &e)
@@ -590,7 +595,7 @@ void collect(ID3D11Device *device)
             s.pendingNames.clear();
             s.result->options.duration = s.options.duration;
             s.result->options.loop = s.options.loop;
-            s.status = s.dirty ? "Sources changed during packing" : "Atlas ready";
+            s.status = s.dirty ? "Changed while it was packed" : "Ready";
             s.frame = 0;
             s.clock = 0;
             ++s.buildRev;
@@ -981,23 +986,22 @@ void add_folder_dialog()
     if (!folder.empty())
         add({path_utf8(folder)});
 }
+void export_now();
 void export_dialog()
 {
     auto &s = ui();
     if (busy() || !s.result || s.dirty)
         return;
-    auto parent = pick(true);
+    const auto parent = pick(true);
     if (parent.empty())
         return;
-    s.output = path_text(path_utf8(parent) / path_utf8(s.name));
-    try
-    {
-        start_export();
-    }
-    catch (const std::exception &e)
-    {
-        s.error = e.what();
-    }
+    // The folder of the sheet itself is taken as it is; in any other folder the sheet gets one of its own.
+    std::error_code ec;
+    const auto own = own_folder(s);
+    s.output = !own.empty() && fs::equivalent(path_utf8(parent), path_utf8(own), ec)
+                   ? own
+                   : path_text(path_utf8(parent) / path_utf8(s.name), false);
+    export_now();
 }
 void export_now()
 {
@@ -1008,8 +1012,35 @@ void export_now()
     }
     catch (const std::exception &e)
     {
-        s.error = e.what();
+        s.error = s.lastJobText = e.what();
+        s.lastJob = 4;
     }
+}
+constexpr const char *kSaveTip =
+    "Saves into the folder of this sheet. A new sheet asks where to save and gets a folder of its own";
+/* Saves into the folder the sheet has already, else asks for one. */
+void save_sheet()
+{
+    auto &s = ui();
+    if (busy() || !s.result || s.dirty)
+        return;
+    if (const auto own = own_folder(s); !own.empty())
+    {
+        s.output = own;
+        export_now();
+    }
+    else
+        export_dialog();
+}
+/* The files of a sheet carry its name, so what a file of the game cannot be called becomes an underscore. */
+bool sheet_name_field(const char *id, Ui &s)
+{
+    return ImGui::InputText(id, &s.name, ImGuiInputTextFlags_CallbackCharFilter, [](ImGuiInputTextCallbackData *d) {
+        const auto c = d->EventChar;
+        if (!(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9') && c != '-')
+            d->EventChar = '_';
+        return 0;
+    });
 }
 /* Saves the sheet for closing RUT: packs it first when it changed, and asks for a folder when it has none yet. */
 void save_for_closing()
@@ -1022,11 +1053,7 @@ void save_for_closing()
     s.saveRequest = false;
     if (s.dirty || !s.result)
         return; // the page shows why it could not be packed
-    std::error_code ec;
-    if (s.output.empty() || fs::exists(path_utf8(s.output), ec))
-        export_dialog();
-    else
-        export_now();
+    save_sheet();
 }
 /* Duration and loop only reach the TXAN at export, so they apply to the built result without a rebuild. */
 void set_duration(Ui &s, float seconds)
@@ -1531,8 +1558,8 @@ void frames_panel(Ui &s, ImVec2 size)
                     }
                 d->AddCircleFilled({p.x + width - cw - m.space_m, cy}, 3.5f * m.scale, built ? t.ok : t.warn);
                 if (hov && !frame_dragging())
-                    ImGui::SetTooltip(built ? "Built into the current preview"
-                                            : "Not in the current preview yet; Build preview");
+                    ImGui::SetTooltip(built ? "In the current preview"
+                                            : "Not in the preview yet. Click Build preview");
                 ImGui::PopID();
             }
             else
@@ -1544,12 +1571,12 @@ void frames_panel(Ui &s, ImVec2 size)
         if (s.sources.empty())
         {
             ImGui::SetCursorScreenPos({origin.x, origin.y + m.space_s});
-            ImGui::TextDisabled("No frames yet");
+            ImGui::TextDisabled("No frames yet. Drop images here");
         }
         else if (s.rows.empty())
         {
             ImGui::SetCursorScreenPos({origin.x, origin.y + m.space_s});
-            ImGui::TextDisabled("No frames match the filter");
+            ImGui::TextDisabled("No frame matches the filter. Clear it to see all");
         }
     }
     ImGui::EndChild();
@@ -1594,7 +1621,7 @@ void canvas_panel(Ui &s, ImVec2 size)
     ImGui::PopStyleColor();
     if (s.details)
     {
-        kit::chip("Atlas canvas", kit::Tone::Dim);
+        kit::chip("Sheet", kit::Tone::Dim);
         ImGui::SameLine(0, m.space_xs);
         kit::chip("Drag frames to reorder", kit::Tone::Dim);
     }
@@ -1872,7 +1899,7 @@ void flipbook(Ui &s, ImVec2 size)
     else
         ImGui::SameLine(0, m.space_s);
     if (kit::chip("Loop", s.options.loop ? kit::Tone::Accent : kit::Tone::Dim, false,
-                  "Loop the sequence (exported to the TXAN)"))
+                  "Start again after the last frame"))
         set_loop(s, !s.options.loop);
     RSR_TUT_TARGET("atlas.flipbook.loop");
     ImGui::SameLine(0, m.space_xs);
@@ -1971,7 +1998,7 @@ void frame_tab(Ui &s)
     if (s.pickedCount > 1 && ImGui::IsItemHovered())
         ImGui::SetTooltip("%d selected", s.pickedCount);
     ImGui::Dummy({0, m.space_xs});
-    kit::prop_label("Image identity");
+    kit::prop_label("Image name");
     ImGui::SetNextItemWidth(-1);
     bool identityEdited = ImGui::InputText("##identity", &s.names[i]);
     if (tutorial_sheet(s))
@@ -2104,7 +2131,7 @@ void frame_tab(Ui &s)
     RSR_TUT_STATE("atlas.more_open", more);
     if (!more)
     {
-        const char *detail = particles(s) ? "" : "Registry";
+        const char *detail = particles(s) ? "" : "UI image limit";
         if (w > ImGui::CalcTextSize("More options").x + ImGui::CalcTextSize(detail).x + m.space_xl)
             ImGui::SameLine();
         ImGui::TextDisabled("%s", detail);
@@ -2153,8 +2180,8 @@ void frame_tab(Ui &s)
         if (!particles(s))
         {
             const ImVec2 registryMin = ImGui::GetCursorScreenPos();
-            kit::prop_label("Registry");
-            ImGui::TextDisabled(s.options.expanded_ui_registry ? "Expanded registry (DLL)" : "Stock registry");
+            kit::prop_label("UI image limit");
+            ImGui::TextDisabled(s.options.expanded_ui_registry ? "Raised by a plugin" : "Limit of the game");
             RSR_TUT_TARGET_RECT("atlas.frame.registry", registryMin,
                                 (ImVec2{registryMin.x + w, ImGui::GetCursorScreenPos().y}));
         }
@@ -2232,12 +2259,12 @@ void sheet_tab(Ui &s)
     const auto &m = kit::met();
     ImGui::BeginDisabled(busy());
     kit::section_title("SHEET");
-    kit::prop_label("Export name");
+    kit::prop_label("Name");
     ImGui::SetNextItemWidth(-1);
-    ImGui::InputText("##export-name", &s.name);
+    sheet_name_field("##export-name", s);
     if (tutorial_sheet(s))
         (void)RSR_TUT_STRING("atlas.sheet.name", &s.name);
-    kit::prop_label("Purpose");
+    kit::prop_label("Texture profile");
     if (ImGui::GetContentRegionAvail().x < 190 * m.scale)
         ImGui::NewLine();
     {
@@ -2253,12 +2280,12 @@ void sheet_tab(Ui &s)
     size_field(s, false);
     kit::prop_label("Maximum");
     size_field(s, true);
-    tip(("By default the sheet grows as far as the frames need, up to the " + std::to_string(sheetSizeLimit) +
-         " GPU texture limit. Real S3 atlases also use non-square and non-power-of-two sheets.")
+    tip(("The largest size Automatic may use. A texture can be at most " + std::to_string(sheetSizeLimit) +
+         " pixels wide or high")
             .c_str());
     {
         bool custom = s.options.custom_width || s.options.custom_height;
-        bool customEdited = ImGui::Checkbox("Custom rectangular dimensions", &custom);
+        bool customEdited = ImGui::Checkbox("Custom width and height", &custom);
         if (tutorial_sheet(s))
             customEdited |= RSR_TUT_BOOL("atlas.sheet.custom", &custom);
         if (customEdited)
@@ -2281,7 +2308,7 @@ void sheet_tab(Ui &s)
             RSR_TUT_TARGET("atlas.sheet.custom_size");
         }
     }
-    if (ImGui::Checkbox("sRGB texture", &s.options.srgb))
+    if (ImGui::Checkbox("Uncompressed (sRGB)", &s.options.srgb))
         mark(s);
     if (particles(s))
     {
@@ -2293,22 +2320,26 @@ void sheet_tab(Ui &s)
             set_duration(s, dur);
         RSR_TUT_TARGET("atlas.sheet.duration");
         bool loop = s.options.loop;
-        if (ImGui::Checkbox("Loop sequence", &loop))
+        if (ImGui::Checkbox("Loop", &loop))
             set_loop(s, loop);
-        rsr::ui::hint("Up to 256 frames in list order");
+        rsr::ui::hint("Up to 256 frames, in the order of the list");
     }
     else if ([&] {
                  tutorial_disclose(tutorial().registry, ImGui::GetID("registry"));
-                 const bool open = kit::more_options("registry", -1, "Registry");
+                 const bool open = kit::more_options("registry", -1, "UI image limit");
                  RSR_TUT_CONTROL("atlas.sheet.registry");
                  RSR_TUT_STATE("atlas.registry_open", open);
                  return open;
              }())
     {
-        if (ImGui::Checkbox("Target expanded registry (requires DLL)", &s.options.expanded_ui_registry))
+        if (ImGui::Checkbox("Limit raised by a plugin", &s.options.expanded_ui_registry))
             mark(s);
         RSR_TUT_TARGET("atlas.sheet.registry_expanded");
-        kit::prop_label("Other loaded UI images");
+        tip(("The game holds " + std::to_string(atlas_ui_capacity(false)) +
+             " UI images, with the plugin of Asset Limit Expansion " + std::to_string(atlas_ui_capacity(true)) +
+             ". Everyone who uses the mod needs that plugin")
+                .c_str());
+        kit::prop_label("Used by other sheets");
         ImGui::SetNextItemWidth(-1);
         int used = int(s.options.existing_ui_entries);
         bool usedEdited = ImGui::InputInt("##existing-ui-images", &used);
@@ -2320,9 +2351,8 @@ void sheet_tab(Ui &s)
             s.options.existing_ui_entries = unsigned(std::max(used, 0));
             mark(s);
         }
-        tip("This is a shared engine budget. Count images in the stock/custom atlases loaded at the same time. "
-            "The DLL profile permits 32768 entries; stock permits 8192.");
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kit::tok().ok), "Development mode: required");
+        tip("All UI images that are loaded at the same time share this limit, those of the game too");
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kit::tok().ok), "Works in development mode only");
         RSR_TUT_TARGET("atlas.sheet.registry_mode");
     }
     ImGui::EndDisabled();
@@ -2361,13 +2391,13 @@ void sheet_tab(Ui &s)
 bool job_view(Ui &s, const char *&title, char *detail, int size, float &fraction)
 {
     fraction = -1;
-    title = "Exporting";
-    std::snprintf(detail, size_t(size), "Writing atlas files");
+    title = "Saving";
+    std::snprintf(detail, size_t(size), "Writing the files of the sheet");
     if (s.testJob > -2)
     {
         title = "Packing";
         fraction = s.testJob;
-        std::snprintf(detail, size_t(size), "Extruding edges");
+        std::snprintf(detail, size_t(size), "Packing the sheet");
         return true;
     }
     if (s.worker.valid() && s.progress)
@@ -2380,8 +2410,8 @@ bool job_view(Ui &s, const char *&title, char *detail, int size, float &fraction
     }
     if (s.exportVerifier.valid())
     {
-        title = "Verifying";
-        std::snprintf(detail, size_t(size), "Checking exported source lineage");
+        title = "Saving";
+        std::snprintf(detail, size_t(size), "Checking the images once more");
         return true;
     }
     return s.exporter.valid();
@@ -2414,8 +2444,8 @@ void export_tab(Ui &s)
         }
         else if (s.lastJob)
         {
-            static const char *const titles[] = {"", "Preview packed", "Packing failed", "Atlas exported",
-                                                 "Export failed"};
+            static const char *const titles[] = {"", "The preview is ready", "The sheet was not built",
+                                                 "The sheet is saved", "The sheet was not saved"};
             kit::JobCard card;
             card.title = titles[s.lastJob];
             card.subtitle = s.lastJobText.c_str();
@@ -2431,24 +2461,25 @@ void export_tab(Ui &s)
             ImGui::Dummy({0, m.space_s});
         }
     }
-    kit::section_title("EXPORT");
-    kit::prop_label("New output folder");
+    kit::section_title("SAVE");
+    kit::prop_label("Folder");
     ImGui::SetNextItemWidth(-1 - kit::met().icon_button - m.space_xs);
     ImGui::InputText("##output", &s.output);
     RSR_TUT_TARGET("atlas.export.folder");
     ImGui::SameLine(0, m.space_xs);
-    if (rsr::browse_icon(true, "atlas-output", "Choose parent folder for atlas output"))
+    if (rsr::browse_icon(true, "atlas-output", "Choose the folder that gets the folder of the sheet"))
     {
         auto p = pick(true);
         if (!p.empty())
-            s.output = path_text(path_utf8(p) / path_utf8(s.name));
+            s.output = path_text(path_utf8(p) / path_utf8(s.name), false);
     }
     const bool ready = s.result && !s.dirty && !busy();
-    if (kit::primary_button("Export atlas + packing manifest", kit::Icon::Upload, {-1, 0}, ready && !s.output.empty()))
+    if (kit::primary_button("Save sheet##export", kit::Icon::Upload, {-1, 0}, ready && !s.output.empty()))
         export_now();
+    redesign_tip(!ready || !s.output.empty(), "Choose a folder first");
     if (s.dirty && s.result)
     {
-        kit::hint_box("Settings changed: rebuild the preview");
+        kit::hint_box("The sheet changed. Build the preview, then save");
         if (kit::secondary_button("Build preview", kit::Icon::Play, {0, 0}, !busy()))
             build();
     }
@@ -2456,7 +2487,7 @@ void export_tab(Ui &s)
         kit::hint_box("Build the preview first", kit::Tone::Neutral, kit::Icon::Info);
     const ImVec2 writesMin = ImGui::GetCursorScreenPos();
     const float writesW = ImGui::GetContentRegionAvail().x;
-    kit::section_title("WRITES");
+    kit::section_title("FILES");
     ImGui::PushTextWrapPos(0);
     {
         // Same list and order as start_export, without truncating long sheet names.
@@ -2476,7 +2507,7 @@ void export_tab(Ui &s)
     {
         const ImVec2 lastMin = ImGui::GetCursorScreenPos();
         const float lastW = ImGui::GetContentRegionAvail().x;
-        kit::section_title("LAST EXPORT");
+        kit::section_title("LAST SAVED");
         ImGui::PushTextWrapPos(0);
         ImGui::TextDisabled("%s", s.lastExport.c_str());
         ImGui::PopTextWrapPos();
@@ -2513,7 +2544,7 @@ void register_palette()
     add("atlas.add_images", "Add images", kit::Icon::Image, [] { add_images_dialog(); }, "import files frames png dds");
     add("atlas.add_folder", "Add folder", kit::Icon::Folder, [] { add_folder_dialog(); }, "import directory frames");
     add("atlas.build", "Build preview", kit::Icon::Play, [] { build(); }, "pack sheet rebuild");
-    add("atlas.export", "Export atlas", kit::Icon::Upload, [] { export_dialog(); }, "save write txan dds build.json");
+    add("atlas.export", "Save sheet", kit::Icon::Upload, [] { save_sheet(); }, "export atlas write txan dds build.json");
     add("atlas.clear", "Clear sheet", kit::Icon::Trash, [] { ui().openClear = true; }, "remove all frames");
     add("atlas.new_sheet", "New sheet", kit::Icon::Plus, [] { new_sheet(ui()); }, "atlas sheet add");
     add("atlas.rename", "Rename selected frames", kit::Icon::Edit, [] { ui().openRename = true; }, "batch rename F2");
@@ -2557,8 +2588,9 @@ void register_palette()
         },
         "view extrude");
     add("atlas.tab_frame", "Frame properties", kit::Icon::Image, [] { show_tab(0); }, "tab");
-    add("atlas.tab_sheet", "Sheet settings", kit::Icon::Grid, [] { show_tab(1); }, "tab purpose size padding");
-    add("atlas.tab_export", "Export settings", kit::Icon::Upload, [] { show_tab(2); }, "tab output folder");
+    add("atlas.tab_sheet", "Sheet settings", kit::Icon::Grid, [] { show_tab(1); },
+        "tab purpose texture profile size padding");
+    add("atlas.tab_export", "Save settings", kit::Icon::Upload, [] { show_tab(2); }, "tab export output folder");
 }
 /* Rows of the header of the full workspace: what does not fit in the first row gets rows of its own. */
 bool header_compact(float width)
@@ -2603,12 +2635,12 @@ void header(Ui &s)
     }
     else if (s.exportVerifier.valid())
     {
-        std::snprintf(status, sizeof status, "Verifying");
+        std::snprintf(status, sizeof status, "Saving");
         tone = kit::Tone::Accent;
     }
     else if (s.exporter.valid())
     {
-        std::snprintf(status, sizeof status, "Exporting");
+        std::snprintf(status, sizeof status, "Saving");
         tone = kit::Tone::Accent;
     }
     else if (!s.error.empty())
@@ -2623,13 +2655,13 @@ void header(Ui &s)
     }
     else if (s.result)
     {
-        std::snprintf(status, sizeof status, "Atlas ready");
+        std::snprintf(status, sizeof status, "Ready");
         tone = kit::Tone::Ok;
     }
     else
         std::snprintf(status, sizeof status, s.sources.empty() ? "No frames" : "Not built");
     const bool exportReady = s.result && !s.dirty;
-    const char *primary = exportReady ? "Export atlas" : "Build first";
+    const char *primary = exportReady ? "Save sheet" : "Build first";
     {
         const float fs = ImGui::GetFontSize();
         const float logW =
@@ -2643,7 +2675,7 @@ void header(Ui &s)
         if (right > window->DC.CursorPos.x)
             window->DC.CursorPos.x = right;
     }
-    if (kit::chip(status, tone, true, "Open the atlas log"))
+    if (kit::chip(status, tone, true, "Open the log of the sheet"))
         toggle_panel(s, Panel::Log);
     RSR_TUT_CONTROL("atlas.status");
     if (kit::secondary_button("Build preview", kit::Icon::Play, {0, 0}, !b && !s.sources.empty()))
@@ -2653,14 +2685,15 @@ void header(Ui &s)
     tail.primary_label = primary;
     tail.primary_icon = exportReady ? kit::Icon::Upload : kit::Icon::Play;
     tail.primary_enabled = !b && !s.sources.empty();
-    tail.primary_tooltip = exportReady
-                               ? "Choose a parent folder; the atlas is written to a new folder named after the sheet"
-                               : "Build the preview; exports use the verified preview";
+    tail.primary_tooltip = s.sources.empty() ? "Add images first"
+                           : b               ? "The sheet is being built or saved"
+                           : exportReady     ? kSaveTip
+                                             : "Only a sheet that is built can be saved";
     const int r = kit::area_header_end(tail);
     if (r & kit::HeaderPrimaryClicked)
     {
         if (exportReady)
-            export_dialog();
+            save_sheet();
         else
             build();
     }
@@ -2706,17 +2739,19 @@ void header(Ui &s)
             s.options.extrusion = unsigned(std::clamp(extrusion, 0, int(s.options.padding)));
             mark(s);
         }
-        tip("Duplicate border pixels into padding to prevent neighbouring images bleeding into filtered samples.");
+        tip("Repeats the edge pixels of each image in the padding, so the colours of its neighbours do not show at the "
+            "edge");
     }
     if (kit::chip("sRGB", s.options.srgb ? kit::Tone::Accent : kit::Tone::Dim, false,
-                  "sRGB texture (off means linear)"))
+                  "Uncompressed (sRGB), for colours. Off for data such as masks"))
     {
         s.options.srgb = !s.options.srgb;
         mark(s);
     }
     RSR_TUT_TARGET("atlas.srgb");
     ImGui::EndDisabled();
-    if (particles(s) && kit::chip("Loop", s.options.loop ? kit::Tone::Accent : kit::Tone::Dim, false, "Loop sequence"))
+    if (particles(s) && kit::chip("Loop", s.options.loop ? kit::Tone::Accent : kit::Tone::Dim, false,
+                                   "Start again after the last frame"))
         set_loop(s, !s.options.loop);
     if (narrow)
     {
@@ -3248,12 +3283,7 @@ void tutorial_requests(Ui &s, bool &maximized)
     if (const char *arg = RSR_TUT_REQUEST("atlas.output"); on_sheet(arg))
     {
         /* a new folder every time, always inside the tutorial workspace; nothing is written here */
-        const auto parent = rsr::ui::tutorial::workspace() / "atlas" / "out";
-        auto folder = parent / path_utf8(s.name);
-        std::error_code ec;
-        for (unsigned n = 2; fs::exists(folder, ec); ++n)
-            folder = parent / path_utf8(s.name + "_" + std::to_string(n));
-        s.output = path_text(folder);
+        s.output = redesign_free_folder(rsr::ui::tutorial::workspace() / "atlas" / "out" / path_utf8(s.name));
     }
 }
 void tutorial_states(const Ui &s, bool maximized)
@@ -3467,9 +3497,9 @@ void draw(ID3D11Device *device)
         ImGui::PopStyleColor();
         static const char *const buttons[] = {"Add images", "Add folder"};
         const int r = kit::empty_state(
-            "atlas-empty-state", kit::Icon::Atlas, "Pack a texture atlas",
-            "UI image atlases and particle flipbooks for Apex Legends Season 3. Sources stay untouched; "
-            "every export goes to a new folder ready for RePackage.",
+            "atlas-empty-state", kit::Icon::Atlas, "Put images on 1 sheet",
+            "UI images for menus and icons, or the frames of a flipbook for particles. "
+            "Your image files stay as they are.",
             buttons, 2, "Drop images or folders here");
         if (r == 0)
             add_images_dialog();
@@ -3494,7 +3524,7 @@ void draw(ID3D11Device *device)
         ImGui::SetCursorScreenPos({work.x + centreW, sideY});
         {
             static const kit::PropTab tabs[] = {
-                {kit::Icon::Image, "Frame"}, {kit::Icon::Grid, "Sheet"}, {kit::Icon::Upload, "Export"}};
+                {kit::Icon::Image, "Frame"}, {kit::Icon::Grid, "Sheet"}, {kit::Icon::Upload, "Save"}};
             const int previous = s.propTab;
             kit::properties_column_begin("atlas-props", tabs, 3, &s.propTab, {rightW, sideH});
             if (previous != s.propTab)
@@ -3618,7 +3648,7 @@ void prepare_demo(int variant, ID3D11Device *device)
         s.result = create_atlas(images, s.options);
         s.cache = s.result->images;
         s.dirty = false;
-        s.status = "Atlas ready";
+        s.status = "Ready";
         if (device)
             s.texture = upload_dds(device, atlas_dds(s.result->width, s.result->height, s.result->rgba, false));
         else

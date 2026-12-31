@@ -44,7 +44,8 @@ void open_sheet(Ui &s, const fs::path &file)
     s.sourceStamps.clear();
     s.result.reset();
     s.error.clear();
-    s.lastExport = path_text(file.parent_path(), false);
+    s.lastExport = s.output = path_text(file.parent_path(), false);
+    s.lastJob = 0;
     s.layoutDirty = true;
     mark(s);
     sync_meta(s);
@@ -82,7 +83,7 @@ void open_last_sheet(Ui &s)
             open_sheet_or_say(s, it->path());
             return;
         }
-    kit::notify(kit::NotifyKind::Err, "The last sheet is gone", path_text(folder, false).c_str());
+    kit::notify(kit::NotifyKind::Err, "The last sheet is not in its folder any more", path_text(folder, false).c_str());
 }
 void open_sheet_dialog(Ui &s)
 {
@@ -131,7 +132,7 @@ std::string simple_status(Ui &s, kit::Tone &tone)
         return fraction >= 0 ? std::string(title) + " " + std::to_string(int(fraction * 100 + .5f)) + "%" : title;
     tone = kit::Tone::Err;
     if (!s.error.empty())
-        return "Not built";
+        return s.lastJob == 4 ? "Not saved" : "Not built";
     tone = kit::Tone::Dim;
     if (s.sources.empty())
         return "Ready. Add images to start";
@@ -160,7 +161,10 @@ void simple_header(Ui &s)
             open_sheet_dialog(s);
         if (ImGui::MenuItem("Open last sheet", nullptr, false, !b && !last_sheet_folder(s).empty()))
             open_last_sheet(s);
-        if (ImGui::MenuItem("Save sheet...", nullptr, false, !b && s.result && !s.dirty))
+        const bool ready = !b && s.result && !s.dirty;
+        if (ImGui::MenuItem("Save sheet", nullptr, false, ready))
+            save_sheet();
+        if (ImGui::MenuItem("Save sheet in another folder...", nullptr, false, ready))
             export_dialog();
         ImGui::Separator();
         if (ImGui::MenuItem("Add images...", nullptr, false, !b))
@@ -191,16 +195,20 @@ void simple_header(Ui &s)
         kit::header_menu_end();
     }
     ImGui::SetNextItemWidth(std::clamp(ImGui::CalcTextSize(s.name.c_str()).x + 2 * m.space_m, 120 * m.scale, 260 * m.scale));
-    ImGui::InputText("##sheet-name", &s.name);
-    tip("The name of the sheet");
+    sheet_name_field("##sheet-name", s);
+    tip("The name of the sheet and of its files");
     redesign_tabs(kit::Module::Atlas, next);
     kit::HeaderTail tail;
     tail.primary_label = "Save sheet";
     tail.primary_icon = kit::Icon::Upload;
     tail.primary_enabled = !b && s.result && !s.dirty;
-    tail.primary_tooltip = "Choose a folder. The sheet goes into a new folder in it, ready to pack into RPAKs";
+    tail.primary_tooltip = s.sources.empty()    ? "Add images first"
+                           : b                  ? "The sheet is being built or saved"
+                           : !s.error.empty()   ? "The sheet was not built. The reason is at the right"
+                           : tail.primary_enabled ? kSaveTip
+                                                  : "The sheet is not built yet";
     if (kit::area_header_end(tail) & kit::HeaderPrimaryClicked)
-        export_dialog();
+        save_sheet();
     if (next != kit::Module::Atlas)
         switch_module(state(), next);
 }
@@ -223,7 +231,8 @@ void simple_list(Ui &s, ImVec2 size)
     const float foot = frames && !shown.empty() ? ImGui::GetTextLineHeightWithSpacing() : 0;
     ImGui::BeginChild("rows", {0, std::max(1.f, ImGui::GetContentRegionAvail().y - foot)});
     if (shown.empty())
-        ImGui::TextUnformatted(s.sources.empty() ? "Drop images here" : "No image has this name");
+        ImGui::TextUnformatted(s.sources.empty() ? "Drop images here"
+                                                   : "No image has this name. Clear the search to see all");
     const float gap = 8 * m.scale;
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {gap, gap});
     ImGuiListClipper clip;
@@ -443,6 +452,7 @@ void simple_settings(Ui &s, ImVec2 size)
         ImGui::SameLine();
         if (kit::secondary_button("Replace", kit::Icon::None, {w, 0}, !several))
             replace_selected(s);
+        redesign_tip(!several, "Select 1 image to replace it", "Choose another file. The name and the place stay");
         ImGui::SameLine();
         if (kit::secondary_button("Remove", kit::Icon::None, {w, 0}))
             remove_picked(s);
@@ -492,7 +502,7 @@ void simple_settings(Ui &s, ImVec2 size)
     ImGui::EndDisabled();
     if (!s.error.empty())
     {
-        look::heading("The sheet was not built");
+        look::heading(s.lastJob == 4 ? "The sheet was not saved" : "The sheet was not built");
         ImGui::PushTextWrapPos(0);
         ImGui::TextUnformatted(s.error.c_str());
         ImGui::PopTextWrapPos();
@@ -506,6 +516,7 @@ void simple_settings(Ui &s, ImVec2 size)
     const float w = look::share(2);
     if (kit::secondary_button("Open last sheet", kit::Icon::Folder, {w, 0}, !b && !last_sheet_folder(s).empty()))
         open_last_sheet(s);
+    redesign_tip(!last_sheet_folder(s).empty(), "No sheet was saved yet");
     ImGui::SameLine();
     if (kit::secondary_button("More settings", kit::Icon::None, {w, 0}))
         s.details = true;

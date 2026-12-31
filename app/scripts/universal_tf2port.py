@@ -298,7 +298,7 @@ class Source:
         self.loose = is_loose(self.data, self.root)
         self._cache = self._models = None
         self._surfaces, self._making_surfaces = {}, threading.Lock()
-        self._holders, self._contents, self._loose = {}, {}, None
+        self._holders, self._contents, self._loose, self._newest = {}, {}, None, {}
         self._reading = threading.Lock()
         self._skins, self._reading_skins = None, threading.Lock()
         self._cockpits, self._reading_cockpits = None, threading.Lock()
@@ -332,6 +332,28 @@ class Source:
             found = self.tools.locate(self._index(), guids=lacking)
             self._holders.update({g: sorted({str(c['package']) for c in rows}) for g, rows in found.items()})
         return {g: self._holders[g] for g in guids}
+
+    def superseded(self, package):
+        """Whether a later revision of the package lies beside it. The game loads only the last one."""
+        folder = Path(package).parent
+        with self._reading:
+            if folder not in self._newest:
+                newest = self._newest[folder] = {}
+                for path in folder.glob('*' + Path(package).suffix):
+                    name, number = self.revision(path)
+                    newest[name] = max(number, newest.get(name, 0))
+        name, number = self.revision(package)
+        return number < self._newest[folder].get(name, 0)
+
+    def revision(self, package):
+        """(name without the revision, revision) of a package file. The first one has no number."""
+        stem = Path(package).stem
+        found = re.search(self.data['patch_suffix'], stem)
+        return (stem[: found.start()].casefold(), int(found[1])) if found else (stem.casefold(), 0)
+
+    def loaded(self, guids):
+        """holders, without the superseded packages where the game has a later one with the asset."""
+        return {g: [p for p in found if not self.superseded(p)] or found for g, found in self.holders(guids).items()}
 
     def packages_with(self, names):
         """{material name: [package]} by GUID, which is the hash of the name."""
@@ -703,8 +725,7 @@ class Port:
         self.runs, self.change, self.whole, self.checked = 0, change, whole, False
         self.cache = self.work / 'cache'  # what a run converted, for the runs that take its place when it cannot be used
         self.archives = {}  # model file: the archive it came from
-        patch = re.compile(source.data['patch_suffix'])
-        self.rank = lambda p: (int(m[1]) if (m := patch.search(Path(p).stem)) else 0, str(p).casefold())
+        self.rank = lambda p: (source.revision(p)[1], str(p).casefold())
 
     def prepare(self, units):
         """Find every source file. Returns (ready units, blocked units with a reason)."""
@@ -795,8 +816,11 @@ class Port:
         absent = set(unit.get('absent', ()))
         packages = self.recorded(unit, named, absent)
         if packages is None:
-            absent = set()
-            packages = choose_packages(named, self.source.holders, self.source.contents, self.rank, absent)
+            for holders in (self.source.loaded, self.source.holders):
+                absent = set()
+                packages = choose_packages(named, holders, self.source.contents, self.rank, absent)
+                if packages is not None:
+                    break
         if packages is None:
             gone = [g for g, where in self.source.holders(named).items() if not where]
             label = self.source.data['label']
@@ -806,7 +830,7 @@ class Port:
     def recorded(self, unit, named, absent):
         """The packages the author's PC used, when this install has them and they still answer. Needs no index."""
         paths = [self.source.root / p for p in unit.get('packages', ())]
-        if not all(p.is_file() and inside(p, self.source.root) for p in paths) or (named and not paths):
+        if not all(p.is_file() and inside(p, self.source.root) and not self.source.superseded(p) for p in paths) or (named and not paths):
             return None
         tables = self.source.contents(list(map(str, paths)))
         if any(sum(g in t for t in tables.values()) != 1 for g in named):

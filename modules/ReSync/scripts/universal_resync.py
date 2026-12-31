@@ -512,7 +512,7 @@ def run(args):
         if problem := modfiles.mod_id_error(args.id):
             raise ValueError(problem)
         if Path(args.output).exists():
-            raise ValueError(f'{args.output} already exists')
+            raise ValueError(f'{args.output} already exists. Choose another file name or delete it first.')
         Path(args.output).write_bytes((json.dumps(example(args.id), indent=2) + '\n').encode())
         return {'written': [str(Path(args.output).resolve())]}
     if args.command == 'scan':

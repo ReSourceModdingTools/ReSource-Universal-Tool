@@ -129,6 +129,7 @@ struct Ui
     std::future<Registry> registryJob;
     std::future<Check> checkJob;
     std::future<Run> newJob;
+    std::string newFrom; /* the open scene when newJob started */
     J validation, preview;
     bool hasValidation = false, hasPreview = false, checkedFull = false;
     std::string checkError;

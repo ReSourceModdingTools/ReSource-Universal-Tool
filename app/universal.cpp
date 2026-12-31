@@ -3436,34 +3436,44 @@ bool universal_internal::sequence_confirm_close(HWND owner)
         return true;
     const int answer = rsr::dialogs::message(owner, L"The scene has unsaved changes. Save them before closing?",
                                    L"ReDirect", MB_YESNOCANCEL | MB_ICONQUESTION);
-    if (answer == IDCANCEL)
-        return false;
     if (answer == IDNO)
         return true;
-    return skit::save(u, false) && !u.dirty;
+    if (answer == IDYES && skit::save(u, false) && !u.dirty)
+        return true;
+    state().page = ReDirectPage;
+    state().workspace = true;
+    return false;
 }
 static CloseQuestions closeQuestions;
 static HWND closeOwner = nullptr;
 constexpr UINT_PTR closeTimer = 0x52534545; // answers also arrive while the window is minimized and draws nothing
 bool universal_internal::close_later(HWND owner, std::function<CloseAnswer()> poll)
 {
+    if (IsIconic(owner))
+        ShowWindow(owner, SW_RESTORE); // the page starts the save, and may need a file name
     closeOwner = owner;
     SetTimer(owner, closeTimer, 100, nullptr);
     return closeQuestions.later(std::move(poll));
 }
+bool universal_close_later(HWND owner, std::function<CloseAnswer()> poll)
+{
+    return close_later(owner, std::move(poll));
+}
 bool universal_internal::close_when_saved(HWND owner, std::function<CloseAnswer()> poll)
 {
-    if (IsIconic(owner))
-        ShowWindow(owner, SW_RESTORE); // the page starts the save, and may need a file name
     return close_later(owner, [poll = std::move(poll), page = state().page] {
         return state().workspace && state().page == page ? poll() : CloseAnswer::Stopped;
     });
 }
 static void poll_closing()
 {
-    if (!closeOwner)
+    static bool polling = false; // an answer can open a file dialog, which runs the timer
+    if (!closeOwner || polling)
         return;
-    if (closeQuestions.settled())
+    polling = true;
+    const bool goOn = closeQuestions.settled();
+    polling = false;
+    if (goOn)
         PostMessageW(closeOwner, WM_CLOSE, 0, 0);
     if (!closeQuestions.waiting())
     {

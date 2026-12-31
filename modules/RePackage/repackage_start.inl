@@ -521,7 +521,8 @@ void pk_start(ImVec2 a, ImVec2 b)
     for (const auto &line :
          plate::wrap(lead,
                      "RePackage follows the links between your assets, checks each one and builds an RPAK with its "
-                     "texture streams, for Apex Season 3 or TF|2. Your source files are never changed.",
+                     "texture streams, for Apex Season 3 or TF|2. It also puts your assets into an RPAK you already "
+                     "have. Your source files are never changed.",
                      right - tx))
     {
         plate::text(lead, {tx, y}, 28 * s, plate::rgb(0xf3f4f4), line);

@@ -502,7 +502,7 @@ RSR_TUTORIAL("repackage.list", "repackage", "Find, select and remove assets",
 
     t.step("Remove an asset",
            "The row tutorial_spare is selected. Removing it only takes it out of the list. The file on your PC is not "
-           "deleted.")
+           "deleted. \"Bring back removed assets\" in the \"Assets\" menu puts it back.")
         .target("repackage.asset.tutorial_spare")
         .focus("repackage.panel.list")
         .action("Press Del, or choose \"Remove selected\" in the \"Assets\" menu.")
@@ -1117,8 +1117,8 @@ RSR_TUTORIAL("repackage.save", "repackage", "Save and open lists",
         .on_state("repackage.saved");
 
     t.step("Start a new list",
-           "\"New list\" clears the current list at once without asking, so save your list before you use it. Here it "
-           "only clears the example list. Your own list is kept aside.")
+           "\"New list\" clears the current list. RePackage asks first when the list has unsaved changes. Here it only "
+           "clears the example list. Your own list is kept aside.")
         .target("kit.header_menu.Package")
         .focus("repackage.menu.new")
         .focus("repackage.header")
@@ -1151,6 +1151,41 @@ RSR_TUTORIAL("repackage.save", "repackage", "Save and open lists",
         .focus("repackage.panel.right")
         .missing("The package settings are in Properties, under Package.")
         .open(RUN, LIST ";tab=properties;select=none");
+}
+
+// ================================================================================================ 11b. Change an RPAK
+RSR_TUTORIAL("repackage.change", "repackage", "Change an RPAK you already have",
+             "Put assets into a finished RPAK or take them out, and choose how to save it.")
+{
+    t.examples("repackage");
+    t.unsaved("repackage.unsaved");
+
+    t.step("No need to build everything again",
+           "RePackage can put the assets of your list into an RPAK that is already built, or take assets out of it. An "
+           "asset with the same path is replaced. Everything else in the RPAK stays.")
+        .target("kit.header_menu.Change an RPAK")
+        .focus("repackage.header")
+        .missing("Change an RPAK is in the bar at the top of the page, beside Assets.")
+        .open(RUN, LIST);
+
+    t.step("Put the list in, or take the selected out",
+           "\"Put the list into an RPAK\" uses the whole list. \"Take the selected out of an RPAK\" uses only the "
+           "assets you selected. Point at a grey line to read what it still needs.")
+        .target("kit.header_menu.Change an RPAK")
+        .focus("repackage.header")
+        .missing("Change an RPAK is in the bar at the top of the page, beside Assets.")
+        .open(RUN, LIST);
+
+    t.step("Which way to save",
+           "\"Save patched copy...\" is the safe choice. It writes the whole package into a folder you choose and "
+           "leaves the original alone. \"Save next patch file...\" writes only what changed, as a small numbered file "
+           "that the game loads on top of the original. Use it for the package folder of a mod. \"Overwrite original "
+           "(with backup)...\" changes the file itself and keeps a backup beside it. Packages of the game are never "
+           "overwritten.")
+        .target("kit.header_menu.Change an RPAK")
+        .focus("repackage.header")
+        .missing("The 3 ways are behind both lines of the menu Change an RPAK.")
+        .open(RUN, LIST);
 }
 
 // ================================================================================================ 12. Build

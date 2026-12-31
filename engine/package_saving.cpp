@@ -13,14 +13,22 @@ fs::path pack_tool()
 std::optional<PackageSave> package_save_items(bool enabled, const char *copy_keys)
 {
     std::optional<PackageSave> chosen;
+    const auto about = [](const char *text) {
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("%s", text);
+    };
     if (ImGui::MenuItem("Save patched copy...", copy_keys, false, enabled))
         chosen = PackageSave::copy;
+    about("The safe choice. Writes the whole package with your changes into a folder you choose.\n"
+          "The original stays as it is.");
     if (ImGui::MenuItem("Save next patch file...", nullptr, false, enabled))
         chosen = PackageSave::next_patch;
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip("Only what changed, as the next numbered file of the package. For the package folder of a mod.");
+    about("The small choice for a mod. Writes only what changed, as the next numbered file of the package,\n"
+          "for example common(05).rpak. Choose the package folder of your mod. The game loads it on top of the original.");
     if (ImGui::MenuItem("Overwrite original (with backup)...", nullptr, false, enabled))
         chosen = PackageSave::overwrite;
+    about("Changes the file itself. A backup is saved beside it first.\n"
+          "Packages of the game are never overwritten, RUT offers a copy instead.");
     return chosen;
 }
 std::optional<PackageSavePlace> ask_package_save(HWND owner, PackageSave how, const fs::path &package,
@@ -38,7 +46,7 @@ std::optional<PackageSavePlace> ask_package_save(HWND owner, PackageSave how, co
         }
         else if (dialogs::message(owner,
                                   (L"Overwrite this package?\n    " + package.wstring() +
-                                   L"\n\nA backup is written beside it first (<file>.bak-<number>).")
+                                   L"\n\nA backup is written beside it first. Its name ends in .bak and a number.")
                                       .c_str(),
                                   L"Overwrite original RPak", MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) != IDOK)
             return {};
@@ -102,7 +110,7 @@ std::string join_patch_lists(const fs::path &patch)
     {
         reason = e.what();
     }
-    return "The patch lists of the installed mods were not joined" + (reason.empty() ? "" : ": " + reason) +
-           ". Use ReDeploy to do it before you play";
+    return "The patch is saved, but the game does not know it yet, because the patch lists of your mods could not be joined" + (reason.empty() ? "" : ": " + reason) +
+           ". Open ReDeploy and rebuild the shared files before you play";
 }
 }

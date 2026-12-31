@@ -1112,7 +1112,7 @@ def a_list_goes_into_a_package(desk):
     """E23"""
     game = Game(desk)
     second = game.held(game.source / 'second.rpak')
-    put = lambda how: [*menu('Package', 'Put the list into a package'), {'click': {'label': how}}]  # noqa: E731
+    put = lambda how: [*menu('Change an RPAK', 'Put the list into an RPAK'), {'click': {'label': how}}]  # noqa: E731
     copy, next_file, over = 'Save patched copy...', 'Save next patch file...', 'Overwrite original (with backup)...'
     done = [{'wait': 1}, READY]
     copies, early, stock = (desk.folder / n for n in ('copies', 'early', 'stock'))
@@ -1151,7 +1151,7 @@ def assets_are_taken_out_of_a_package(desk):
     data['files'] = [{**f, '_path': f['_path'].replace('two', 'one').replace('large', 'big').replace('second', 'first')} for f in data['files']]
     game.list.write_text(json.dumps(data), encoding='utf-8')
     find = lambda text: {'type': {'into': {'id': '##pk-filter'}, 'text': text}}  # noqa: E731
-    take = [*menu('Package', 'Take the selected out of a package'), {'click': {'label': 'Save patched copy...'}},
+    take = [*menu('Change an RPAK', 'Take the selected out of an RPAK'), {'click': {'label': 'Save patched copy...'}},
             {'answer': {'path': slashed(game.pack)}}, folder_answer(desk.folder / 'copies')]  # fmt: skip
     desk.drive(
         {'keys': 'Ctrl+O'}, {'answer': {'path': slashed(game.list)}}, READY,

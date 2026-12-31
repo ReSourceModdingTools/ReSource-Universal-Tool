@@ -73,12 +73,18 @@ class TaggedFolders(unittest.TestCase):
                     file.write_bytes(bytes(100))
                     os.utime(file, (1000 - age, 1000 - age))
             (root / 'pictures' / cleanup.CACHE_TAG).write_text(cleanup.CACHE_TAG_TEXT)
-            self.assertEqual(cleanup.trim_tagged(root, 250), 200)
+            self.assertEqual(cleanup.trim_tagged(root, lambda folder, held: 250), 200)
             self.assertEqual(sorted(p.name for p in (root / 'pictures').glob('*.png')), ['0.png', '1.png'])
             self.assertTrue((root / 'pictures/inner/kept').exists())
             self.assertEqual(len(list((root / 'other').glob('*.png'))), 4)
-            self.assertEqual(cleanup.trim_tagged(root, 250), 0)
-            self.assertEqual(cleanup.trim_tagged(root / 'missing', 250), 0)
+            self.assertEqual(cleanup.trim_tagged(root, lambda folder, held: 250), 0)
+            self.assertEqual(cleanup.trim_tagged(root / 'missing', lambda folder, held: 250), 0)
+
+    def test_a_cache_may_fill_the_disk_up_to_the_space_that_stays_free(self):
+        disk = mock.Mock(free=30 * 1024**3)
+        with mock.patch.object(cleanup.shutil, 'disk_usage', return_value=disk):
+            self.assertEqual(cleanup.cache_limit({'cache_gib': None, 'min_free_gib': 20}, '.', 5 * 1024**3), 15 * 1024**3)
+            self.assertEqual(cleanup.cache_limit({'cache_gib': 1, 'min_free_gib': 20}, '.', 5 * 1024**3), 1024**3)
 
 
 class FileLock(unittest.TestCase):

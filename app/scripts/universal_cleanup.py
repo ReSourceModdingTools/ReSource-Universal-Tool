@@ -17,7 +17,7 @@ import rut_scratch
 from pathlib import Path
 from contextlib import contextmanager
 from contextvars import ContextVar
-from functools import wraps
+from functools import partial, wraps
 import argparse, json, os, shutil, sqlite3, stat, sys, tempfile, time, uuid
 
 HOME = Path(__file__).resolve().parents[2]
@@ -33,7 +33,7 @@ DEFAULTS = {
     'keep_builds': 2,
     'keep_failed': 1,
     'failed_hours': 24,
-    'cache_gib': 2,
+    'cache_gib': 2,  # None: all that leaves min_free_gib of the disk free
     'min_free_gib': 20,
     'interval_seconds': 60,
 }
@@ -53,9 +53,17 @@ def config():
     value['keep_builds'] = max(1, min(20, int(value['keep_builds'])))
     value['keep_failed'] = max(0, min(20, int(value['keep_failed'])))
     value['failed_hours'] = max(0, min(720, float(value['failed_hours'])))
-    value['cache_gib'] = max(0.001, min(1024, float(value['cache_gib'])))
+    if value['cache_gib'] is not None:
+        value['cache_gib'] = max(0.001, min(1024, float(value['cache_gib'])))
     value['min_free_gib'] = max(0, min(1024, float(value['min_free_gib'])))
     return value
+
+
+def cache_limit(cfg, folder, held):
+    """Bytes that a cache folder may hold, of which it holds `held` now."""
+    if cfg['cache_gib'] is not None:
+        return int(cfg['cache_gib'] * 1024**3)
+    return held + shutil.disk_usage(folder).free - int(cfg['min_free_gib'] * 1024**3)
 
 
 def identity(pid):
@@ -493,7 +501,7 @@ def prune(*, force=False):
                     result['removed_outputs'] += 1
                 except (OSError, ValueError):
                     result['blocked_outputs'] += 1
-        result['reclaimed_cache_bytes'] = trim_tagged(rut_paths.WORKSPACE / 'cache', int(cfg['cache_gib'] * 1024**3))
+        result['reclaimed_cache_bytes'] = trim_tagged(rut_paths.WORKSPACE / 'cache', partial(cache_limit, cfg))
         atomic(previous, result)
         return result
     finally:
@@ -672,7 +680,7 @@ def trim_cache(root):
                             continue
                         total += candidate[1]
                         entries.append(candidate)
-            limit = int(config()['cache_gib'] * 1024**3)
+            limit = cache_limit(config(), root, total)
             if total > limit:
                 entries.sort()
             for candidate in entries:
@@ -697,8 +705,8 @@ def trim_cache(root):
         c.close()
 
 
-def trim_tagged(root, limit):
-    """Bring each tagged folder directly in a cache root down to the limit, oldest files first; returns the bytes freed.
+def trim_tagged(root, allowed):
+    """Bring each tagged folder directly in a cache root down to what `allowed` says for it and its size, oldest files first; returns the bytes freed.
 
     The tag says that every file directly in the folder can be made again. Folders inside it are left alone.
     """
@@ -715,6 +723,7 @@ def trim_tagged(root, limit):
         except (OSError, ValueError):
             continue
         total = sum(info.st_size for info, _ in files)
+        limit = allowed(folder, total)
         for info, path in sorted(files, key=lambda entry: (entry[0].st_mtime, entry[1])):
             if total <= limit:
                 break

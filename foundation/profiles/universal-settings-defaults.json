@@ -22,6 +22,14 @@
       "default": 2048,
       "meaning": "MB for the logs of all finished jobs together, the oldest go first; null sets no limit"
     },
+    "liveEventsMegabytes": {
+      "default": 32,
+      "meaning": "MB for the recorded events of a test game, the oldest go first; 0 records nothing"
+    },
+    "liveEventsTextBytes": {
+      "default": 256,
+      "meaning": "Longest text of a recorded event, in bytes; longer ones are cut"
+    },
     "gameLaunchOptions": {
       "default": "-dev -devsdk -novid +sv_cheats 1 +cl_showpos 1 +cl_showfps 1",
       "meaning": "Added to every game start RUT makes; a switch or command the launch already sets is left as it is"

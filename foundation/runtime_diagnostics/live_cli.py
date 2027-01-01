@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import nullcontext
+from datetime import datetime, timedelta
 import json
 import os
 from pathlib import Path
@@ -11,7 +12,7 @@ import re
 import sys
 import time
 
-from . import live_check, live_console, live_expect, live_game, live_hang, live_hold, live_look, live_notice, live_stack, live_state, live_steps
+from . import live_check, live_console, live_events, live_expect, live_game, live_hang, live_hold, live_look, live_notice, live_stack, live_state, live_steps
 from .live_log import (
     ALL_KINDS, SCRIPT_ERROR, SIDE_NAMES, Filter, JobReader, Reader, Repeats, count_errors, crash, missed, open_log, unexpected, wait, want,
 )  # fmt: skip
@@ -215,6 +216,8 @@ def start_and_follow(args, begun, checked=None):
     about = begun.result
     out(dict(started=about), f"{about['map']}: the game has started, process {about['pid']}. Script errors, levels and your marks are told here as they come. "
         'Use it with separate commands such as send and script, and close it with stop' + (f', each with --holder {args.holder}' if args.holder else ''))  # fmt: skip
+    for problem in about['notRecorded']:
+        out(dict(notRecorded=problem), f'Not recorded: {problem}')
     if checked:
         out(dict(scriptCheck=checked), live_check.text(checked))
     timeout, args.timeout = args.timeout, None
@@ -684,6 +687,79 @@ class Step(argparse.Action):
         return next(key for key, value in step.items() if value is None)
 
 
+def moment(text):
+    """A time of the computer, as the answers show it, in ms; or seconds of today's date in full (2027-01-31T12:00:00)."""
+    for form in ('%H:%M:%S.%f', '%H:%M:%S', '%H:%M'):
+        try:
+            at = datetime.strptime(text, form)
+        except ValueError:
+            continue
+        at = datetime.combine(datetime.now().date(), at.time())
+        # A time that is still to come was yesterday.
+        return (at - timedelta(days=at > datetime.now() + timedelta(minutes=1))).timestamp() * 1000
+    try:
+        return datetime.fromisoformat(text).timestamp() * 1000
+    except ValueError:
+        raise argparse.ArgumentTypeError(f'{text} is no time. Write it like 12:30:05 or 12:30:05.250') from None
+
+
+def events(args):
+    game = live_game.find(args.game_root)
+    if args.record or args.record_not or args.list:
+        for names, on in ((args.record_not or (), False), (args.record or (), True)):
+            with live_events.Ring(game) as ring:
+                known = [one['name'] for one in ring.plan['sources']]
+            for pattern in names:
+                one = live_events.chosen(known, [pattern])
+                if not one:
+                    raise ValueError(f'No event is called {pattern}. events --list shows them')
+                field, _, value = (args.only or '').partition('=')
+                console_of(args).ask([dict(do='events', source=name, on=on, field=field if on else '', wanted=value) for name in one])
+        with live_events.Ring(game) as ring:
+            time.sleep(0.05 if args.record or args.record_not else 0)
+            kinds = args.kind or [*(args.record or ()), *(args.record_not or ())]
+            found = [one for one in ring.sources() if live_events.chosen([one['event']], kinds)]
+        return show(args, found, live_events.sources_text(found))
+    end = args.to
+    begin = args.since if args.since is not None else None if args.all else (end or time.time() * 1000) - args.seconds * 1000
+    found, bad = live_events.find(game, begin, end, args.kind or (), args.entity, args.mod, args.text or ())
+    counts = live_events.counted(found)
+    rows = live_events.together(found)
+    left = max(0, len(rows) - args.last) if args.last else 0
+    rows = rows[left:]
+    text = [f'{left} earlier ones are left out: --last gives more'] if left else []
+    text += map(live_events.event_text, rows)
+    if counts:
+        text.append('Counted: ' + ', '.join(f'{name} {times}' for name, times in counts.items()))
+    else:
+        text.append('No such event in this time')
+    text += [f'Not read: {one}' for one in bad]
+    return show(args, dict(counts=counts, leftOut=left, events=rows, notRead=bad), '\n'.join(text))
+
+
+def now(args):
+    """What is going on. The parts do not need each other: a game that hangs still tells its last seconds."""
+    game = live_game.find(args.game_root)
+    running = live_game.running_in(game)
+    found = live_events.now(game, args.seconds, args.lines)
+    text = [next((f"{g['folder']}: map {g['map']}, {g['state']}, process {g['pid']}" for g in live_game.games() if Path(g['folder']) == game), None)
+            if running else 'The game is not running any more. This is its last time']  # fmt: skip
+    found['running'] = bool(running)
+    if running:
+        try:
+            values, forms = live_state.state(live_console.Console(game, args.timeout))
+            found['state'] = values['groups']
+            found['problems'] += [f"{one.get('group', '')} {one['why']}".strip() for one in values['notRead']]
+            for name, group in values['groups'].items():
+                text += group_lines(name, forms.get(name), group)
+        except (RuntimeError, ValueError, OSError) as error:
+            found['problems'].append(f'The game does not answer: {error}')
+    elif crashed := crash(game):
+        found['crash'] = crashed
+        text += ['The game crashed:', *(f'    {line}' for line in crashed['cause'])]
+    return show(args, found, '\n'.join([*filter(None, text), live_events.now_text(found)]))
+
+
 def add_commands(commands_parser, number, at_least, take_pictures, compare):
     def command(name, handler, about, timeout=None, meaning='Give up after this long'):
         p = commands_parser.add_parser(name, help=about, description=about)
@@ -833,6 +909,26 @@ def add_commands(commands_parser, number, at_least, take_pictures, compare):
     owning(p)
     p.add_argument('--thread', action='append', type=at_least(1), metavar='ID', help='Only this thread')
     p.add_argument('--frames', type=at_least(1), metavar='COUNT', help='Only the innermost ones of each thread')
+
+    p = command('now', now, 'What is going on in the running game: state, the last events, and what it was doing when it hangs or has crashed', 5.0, 'Give up on an answer of the game after this long; the recorded events come all the same')
+    p.add_argument('--seconds', type=number, default=5.0, metavar='SECONDS', help='How far back')
+    p.add_argument('--lines', type=at_least(1), default=12, metavar='COUNT', help='How many of the last events to show')
+
+    p = command('events', events, 'What happened in the running game or its last start: damage, deaths, entities, weapons, script threads, signals, RPAKs, script errors and what plugins report', 30.0)
+    owning(p)
+    p.add_argument('--list', action='store_true', help='The kinds of events with what they tell, how often they came and what recording them costs')
+    p.add_argument('--kind', action='append', metavar='EVENT', help='Only these: a name like damage.dealt, its first part, or a text with *; can be given several times')
+    p.add_argument('--seconds', type=number, default=10.0, metavar='SECONDS', help='How far back')
+    p.add_argument('--since', type=moment, metavar='TIME', help='From this time on, as the answers show it: 12:30:05.250')
+    p.add_argument('--to', type=moment, metavar='TIME', help='Up to this time')
+    p.add_argument('--all', action='store_true', help='Everything that is still there')
+    p.add_argument('--entity', metavar='WHO', help='Only events with this entity: its number, or its class or name, where * stands for any text')
+    p.add_argument('--mod', metavar='ID', help='Only events of script from this mod')
+    p.add_argument('--text', action='append', metavar='TEXT', help='Only events with this text in a value; several have to be there together')
+    p.add_argument('--last', type=at_least(0), default=40, metavar='COUNT', help='Only the last ones; 0 gives all')
+    p.add_argument('--record', action='append', metavar='EVENT', help='Record this kind again')
+    p.add_argument('--record-not', action='append', metavar='EVENT', help='Stop recording this kind')
+    p.add_argument('--only', metavar='VALUE=TEXT', help='With --record: only when this value fits the text, for example --only "thread.function=Spawn*"')
 
     command('state', state, 'Map, mode, game state and every player with position, view, health and weapon', 30.0)
 

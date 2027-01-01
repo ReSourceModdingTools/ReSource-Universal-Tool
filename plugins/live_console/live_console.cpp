@@ -3,12 +3,14 @@
 //   live.jsonl            every line of this start of the game, 1 JSON object per line
 //   requests/<id>.json    what a tool asks for; this plugin deletes the file when it takes it
 //   requests/<id>.answer  what came back; the tool deletes it
+//   events.bin            what happened in the game, see recorder.hpp
 //   frames.bin            when the main thread and the server began their last frame, so a tool sees a game that hangs
 // The tool side is foundation/runtime_diagnostics/live_console.py.
 #include "../console_filter/sdk.hpp"
 
 #include "../console_filter/plugin.hpp"
 #include "../console_filter/sink.hpp"
+#include "recorder.hpp"
 #include "engine/cmd.h"
 #include "vscript/languages/squirrel_re/include/sqarray.h"
 #include "vscript/languages/squirrel_re/include/sqtable.h"
@@ -695,6 +697,37 @@ void sides_item(Running& run)
     run.out.EndObject();
 }
 
+// What is written down of the game, and switching it on and off.
+void events_item(Running& run, const rapidjson::Value& item)
+{
+    if (item.HasMember("source"))
+    {
+        run.out.Key("known");
+        run.out.Bool(recorder::set(text_of(item, "source"), item.HasMember("on") && item["on"].IsTrue(),
+                                   text_of(item, "field"), text_of(item, "wanted")));
+    }
+    run.out.Key("sources");
+    run.out.StartArray();
+    for (const recorder::Source& one : recorder::sources())
+    {
+        run.out.StartObject();
+        put(run.out, "name", one.name);
+        put(run.out, "problem", one.problem);
+        run.out.EndObject();
+    }
+    run.out.EndArray();
+}
+
+// The side of a script machine.
+int side_of(const void* vm)
+{
+    const CSquirrelVM* const script = vm ? static_cast<const SQVM*>(vm)->_sharedstate->_scriptvm : nullptr;
+    for (std::size_t context = 0; context < kContexts; ++context)
+        if (script && g_vms[context] == script)
+            return static_cast<int>(context);
+    return -1;
+}
+
 void convar_item(Running& run, const rapidjson::Value& item)
 {
     ConCommandBase* const base = g_pCVar->FindCommandBase(text_of(item, "name"));
@@ -775,6 +808,8 @@ void work()
             list_item(run);
         else if (what == "sides")
             sides_item(run);
+        else if (what == "events")
+            events_item(run, item);
         else
         {
             run.out.Key("unknownItem");
@@ -813,7 +848,10 @@ void on_execute()
 {
     static bool inside = false;
     if (ThreadInMainThread())
+    {
         beat(Part::main);
+        recorder::frame();
+    }
     if (!inside && plugin::active() && ThreadInMainThread() && (g_running || g_waiting))
     {
         inside = true;
@@ -869,6 +907,8 @@ bool find_engine()
     return g_add_text && g_execute && g_dispatch && g_shutdown;
 }
 
+std::string g_no_events; // why
+
 bool open_files()
 {
     std::wstring game(32768, L'\0'); // the longest path Windows has
@@ -903,6 +943,11 @@ bool open_files()
     buffer.Put('\n');
     if (!open_beats(started))
         plugin::warn("The frames are not written down, Windows error %lu", GetLastError());
+    if (!recorder::open(g_folder, plugin::host().game, started, &side_of, g_no_events))
+        plugin::warn("The events of the game are not written down: %s", g_no_events.c_str());
+    for (const recorder::Source& one : recorder::sources())
+        if (!one.problem.empty())
+            plugin::warn("The events %s are not written down: %s", one.name.c_str(), one.problem.c_str());
     DWORD written = 0;
     return WriteFile(g_live, buffer.GetString(), static_cast<DWORD>(buffer.GetSize()), &written, nullptr) != 0;
 }

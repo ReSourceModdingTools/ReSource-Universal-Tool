@@ -85,7 +85,7 @@ try {
     $shared += @($buildProfile.compileOptions | Where-Object { $_ })
     $shared += & $under $folder $buildProfile.includes | ForEach-Object { "/I$_" }
     if ($Tests) {
-        # A test needs no SDK. The program gets its "fixture", a small DLL, or an empty "folder".
+        # A test needs no SDK, except for what its "sdkIncludes" and "sdkLibraries" name. The program gets its "fixture", a small DLL, or an empty "folder".
         if (-not $buildProfile.tests) { throw "$Plugin has no tests in its build-profile.json." }
         foreach ($test in $buildProfile.tests) {
             $given = @()
@@ -99,7 +99,10 @@ try {
             }
             $program = Join-Path $work "$($test.name).exe"
             $includes = @(& $under $folder $test.includes | ForEach-Object { "/I$_" })
-            Invoke-Compiler $program ($shared + $includes + @(& $under $folder $test.sources)) $test.libraries
+            if ($test.sdkIncludes -and -not $SdkRoot) { throw "$($test.name) needs the SDK source. Pass -SdkRoot or set RUT_SDK_ROOT." }
+            $includes += @(& $under $SdkRoot $test.sdkIncludes | ForEach-Object { "/external:I$_" }) + '/external:W0'
+            $libraries = @(& $under $SdkRoot $test.sdkLibraries) + @($test.libraries)
+            Invoke-Compiler $program ($shared + $includes + @(& $under $folder $test.sources)) $libraries
             & $program @given @TestArguments | Out-Host
             if ($LASTEXITCODE -ne 0) { throw "$($test.name) failed with code $LASTEXITCODE." }
         }

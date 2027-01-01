@@ -12,6 +12,7 @@ from import_spline_vmt import original_texture, vtf_to_dds
 from material_creator import OPAQUE_PASS_FIELDS, save_project
 from particle_atlas_sheet import has_sheet, shader_preamble, sheet_frames
 from particle_vmt import base_texture_reference, read_particle_vmt
+from shader_identity import shader_identity
 from windows_shader_compiler import compile_hlsl
 
 SHADERS = Path(__file__).resolve().parent
@@ -222,7 +223,7 @@ def refract_shaderset(folder, *, normal_decode, blur=False, vertex_modulation=Tr
     ).encode()
     pixel = compile_hlsl(SHADERS / "particle-refract-ps.hlsl", "ps_5_0", preamble=preamble)
     vertex = compile_hlsl(SHADERS / ("spline-card-vertex.hlsl" if spline else "particle-refract-vs.hlsl"), "vs_5_0", preamble=preamble)
-    identity = sha256(pixel + vertex).hexdigest()
+    identity = shader_identity(pixel, vertex)
     wrapper_guid, ps_guid, vs_guid = (
         int.from_bytes(sha256(f"resource-converter:{'ptcs' if spline else 'ptcu'}:refract:{identity}:{stage}".encode()).digest()[:8], "little")
         for stage in ("set", "pixel", "vertex")

@@ -9,6 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[5] / 'foundation/scripts'))
 import rut_job_log  # noqa: E402
 
+from shader_identity import shader_identity
 from sknp_instancing import depth_stages
 
 
@@ -27,7 +28,7 @@ def write_shaderset(
     if instanced_vertex is not None:
         if depth_inputs is None:
             raise ValueError("An instanced vertex shader requires depth input flags.")
-        identity += ":instance:" + sha256(instanced_vertex).hexdigest()
+        identity += ":instance:" + shader_identity(instanced_vertex)
     guids = [
         int.from_bytes(sha256(f"resource-converter:v2:{identity}:{stage}".encode()).digest()[:8], "little")
         for stage in ("shaderset", "pixel", "vertex")

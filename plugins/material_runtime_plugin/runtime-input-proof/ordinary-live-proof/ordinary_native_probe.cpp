@@ -3,10 +3,10 @@
 #include "ordinary_queue_ownership.h"
 #include "material_contract_packets.h"
 #include "material_contracts.h"
+#include "../../../../foundation/pause_threads.hpp"
 
 #include <detours.h>
 #include <intrin.h>
-#include <TlHelp32.h>
 #include <algorithm>
 #include <atomic>
 #include <cstring>
@@ -210,33 +210,6 @@ thread_local FastReplay *fastReplay;
 thread_local FastDraw *fastDraw;
 thread_local resource_heat::RowBindingCache sonarBindingCache;
 thread_local std::uint64_t sonarCacheSession;
-
-class Handles
-{
-  public:
-    Handles() = default;
-    Handles(const Handles &) = delete;
-    Handles &operator=(const Handles &) = delete;
-    ~Handles()
-    {
-        for (auto handle : values)
-            CloseHandle(handle);
-    }
-    // Takes ownership even when storing the handle fails.
-    void Adopt(HANDLE handle)
-    {
-        try
-        {
-            values.push_back(handle);
-        }
-        catch (...)
-        {
-            CloseHandle(handle);
-            throw;
-        }
-    }
-    std::vector<HANDLE> values;
-};
 
 template <typename T> T Read(const void *address, std::size_t offset = 0) noexcept
 {
@@ -1250,47 +1223,6 @@ template <typename T> bool Attach(T &target, T hook) noexcept
     return DetourAttach(reinterpret_cast<void **>(&target), reinterpret_cast<void *>(hook)) == NO_ERROR;
 }
 
-bool CollectThreads(Handles &threads)
-{
-    const auto snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
-    if (snapshot == INVALID_HANDLE_VALUE)
-        return false;
-    threads.Adopt(snapshot);
-    const auto process = GetCurrentProcessId();
-    const auto current = GetCurrentThreadId();
-    THREADENTRY32 entry{sizeof(entry)};
-    if (!Thread32First(snapshot, &entry))
-        return false;
-    do
-    {
-        if (entry.th32OwnerProcessID != process || entry.th32ThreadID == current)
-            continue;
-        auto handle =
-            OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_SET_CONTEXT | THREAD_QUERY_INFORMATION,
-                       FALSE, entry.th32ThreadID);
-        if (!handle)
-        {
-            if (GetLastError() == ERROR_INVALID_PARAMETER)
-                continue;
-            return false;
-        }
-        threads.Adopt(handle);
-    } while (Thread32Next(snapshot, &entry));
-    return GetLastError() == ERROR_NO_MORE_FILES;
-}
-
-bool EnlistThreads(const Handles &threads) noexcept
-{
-    if (DetourUpdateThread(GetCurrentThread()) != NO_ERROR)
-        return false;
-    for (std::size_t index = 1; index < threads.values.size(); ++index)
-    {
-        if (DetourUpdateThread(threads.values[index]) != NO_ERROR)
-            return false;
-    }
-    return true;
-}
-
 template <typename T> T CodeAt(std::uint32_t rva) noexcept
 {
     const auto code = reinterpret_cast<void *>(imageBase + rva);
@@ -1358,30 +1290,26 @@ bool StartOrdinaryObservation(const Config &offered) noexcept
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
                             reinterpret_cast<LPCWSTR>(&Replay), &self))
         return false;
-    Handles threads;
     try
     {
-        if (!CollectThreads(threads))
+        const std::string failed = resource::change_with_threads_paused([&] {
+            config = offered;
+            return Attach(stockModel, ObserveModel) && Attach(stockStudio, ObserveStudio) && Attach(stockAdd, ObserveAdd) &&
+                   Attach(stockAdvance, ObserveAdvance) && Attach(stockSetup, ObserveSetup) &&
+                   Attach(stockDrawIndexed, ObserveDrawIndexed) && Attach(stockDraw, ObserveDraw) &&
+                   Attach(stockFastExecutor, ReplayFast) && Attach(stockFastModels, ObserveFastModels) &&
+                   Attach(stockDrawIndexedInstanced, ObserveDrawIndexedInstanced);
+        });
+        if (!failed.empty())
+        {
+            OutputDebugStringA(("[ResourceMaterial] hooks not installed: " + failed + "\n").c_str());
             return false;
+        }
     }
     catch (...)
     {
         return false;
     }
-    if (DetourTransactionBegin() != NO_ERROR)
-        return false;
-    if (!Attach(stockModel, ObserveModel) || !Attach(stockStudio, ObserveStudio) || !Attach(stockAdd, ObserveAdd) ||
-        !Attach(stockAdvance, ObserveAdvance) || !Attach(stockSetup, ObserveSetup) ||
-        !Attach(stockDrawIndexed, ObserveDrawIndexed) || !Attach(stockDraw, ObserveDraw) ||
-        !Attach(stockFastExecutor, ReplayFast) || !Attach(stockFastModels, ObserveFastModels) ||
-        !Attach(stockDrawIndexedInstanced, ObserveDrawIndexedInstanced) || !EnlistThreads(threads))
-    {
-        DetourTransactionAbort();
-        return false;
-    }
-    config = offered;
-    if (DetourTransactionCommit() != NO_ERROR)
-        return false;
     started.store(true, std::memory_order_release);
     return true;
 }

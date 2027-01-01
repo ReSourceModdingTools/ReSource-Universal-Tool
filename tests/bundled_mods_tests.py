@@ -297,6 +297,33 @@ class Catalog(unittest.TestCase):
         self.assertEqual([row['id'] for row in value['installed']], ['first', 'second'])
         self.assertEqual(sum('Waiting until the game is closed' in text for text in told), 1)
 
+    def test_a_mod_that_is_made_already_is_not_built_again(self):
+        self.add('First')
+        kept = self.top / 'kept/first'
+        kept.mkdir(parents=True)
+        mods, _ = bundled.catalog()
+        bundled.make(mods['first'], self.game, {}, kept, lambda text: None)
+        before = sorted(p.relative_to(kept) for p in kept.rglob('*'))
+        with mock.patch.object(bundled, 'make', side_effect=AssertionError('built again')):
+            value = bundled.install(self.game, ['first'], kept=kept.parent)
+        self.assertEqual([row['id'] for row in value['installed']], ['first'])
+        self.assertEqual(sorted(p.relative_to(kept) for p in kept.rglob('*')), before)
+
+    def test_a_game_started_again_before_the_change_is_waited_for_again(self):
+        from universal_map_delivery_run import GameRunning
+
+        self.add('First')
+        answers, told = [False, True, True, False], []  # the wait, the check of the change, the 2nd wait, its end
+
+        def closed(game):
+            if answers and answers.pop(0):
+                raise GameRunning('The game is running')
+
+        with mock.patch.object(redeploy, '_game_closed', closed), mock.patch.object(redeploy.time, 'sleep'):
+            value = bundled.install(self.game, ['first'], report=told.append)
+        self.assertEqual([row['id'] for row in value['installed']], ['first'])
+        self.assertIn('The game was started again', told)
+
     @keeping(True)
     def test_a_rollback_takes_the_list_of_installed_mods_along(self):
         def files():

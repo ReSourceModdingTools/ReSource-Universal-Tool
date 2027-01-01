@@ -6,6 +6,7 @@
 #include <dxgi.h>
 #include <wrl/client.h>
 #include <tlhelp32.h>
+#include "../../foundation/pause_threads.hpp"
 #include <detours.h>
 #include <filesystem>
 #include <fstream>
@@ -763,34 +764,8 @@ DWORD WINAPI Start(void *)
         originalHS = reinterpret_cast<decltype(originalHS)>(dv[16]);
         originalDS = reinterpret_cast<decltype(originalDS)>(dv[17]);
         originalCS = reinterpret_cast<decltype(originalCS)>(dv[18]);
-        bool ok = DetourTransactionBegin() == NO_ERROR;
-        ok = ok && DetourUpdateThread(GetCurrentThread()) == NO_ERROR;
-        std::vector<HANDLE> threads;
-        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
-        THREADENTRY32 e{sizeof(e)};
-        if (snap != INVALID_HANDLE_VALUE)
-        {
-            if (Thread32First(snap, &e))
-                do
-                {
-                    if (e.th32OwnerProcessID == GetCurrentProcessId() && e.th32ThreadID != GetCurrentThreadId())
-                    {
-                        HANDLE h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_SET_CONTEXT |
-                                                  THREAD_QUERY_INFORMATION,
-                                              FALSE, e.th32ThreadID);
-                        if (h)
-                        {
-                            threads.push_back(h);
-                            ok = ok && DetourUpdateThread(h) == NO_ERROR;
-                        }
-                        else
-                            ok = false;
-                    }
-                } while (Thread32Next(snap, &e));
-            CloseHandle(snap);
-        }
-        else
-            ok = false;
+        const std::string failed = resource::change_with_threads_paused([&] {
+            bool ok = true;
 #define HOOK(VAR, FN) ok = ok && Attach(VAR, FN)
         HOOK(originalPresent, Present);
         HOOK(originalDI, DI);
@@ -820,17 +795,13 @@ DWORD WINAPI Start(void *)
         HOOK(originalDS, DS);
         HOOK(originalCS, CS);
 #undef HOOK
-        if (ok)
-            ok = DetourTransactionCommit() == NO_ERROR;
-        else
-            DetourTransactionAbort();
-        for (auto h : threads)
-            CloseHandle(h);
+            return ok;
+        });
         ic.Reset();
         dev.Reset();
         sc.Reset();
         DestroyWindow(hidden);
-        Log(ok ? "Hooks installed; waiting for game Present" : "Hook transaction failed");
+        Log(failed.empty() ? "Hooks installed; waiting for game Present" : "Hooks not installed: " + failed);
     }
     catch (...)
     {

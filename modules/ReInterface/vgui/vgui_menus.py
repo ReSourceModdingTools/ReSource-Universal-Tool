@@ -251,14 +251,13 @@ class MenuConverter(Converter):
             if frame is None:
                 raise ValueError('it has no frame')
             inner = [n for n in frame.children if n.value is None]
-            rows = [Entry('ControlName', 'Frame')]
+            rows = [Entry('ControlName', 'Frame')]  # the engine opens the menu around this frame and leaves the frame as the layout has it
             for node in frame.children:
                 key = node.key.casefold()
-                if node.value is None or key in ('controlname', 'visible', 'modal') or not self.known(key):
+                if node.value is None or key in ('controlname', 'modal') or not self.known(key):
                     continue
                 value = scaled(node.value, self.factor) if key in MENUS['size_keys'] else node.value
                 rows.append(Entry(node.key, ' '.join(map(str, self.color(value))) if key.endswith('color_override') else value))
-            rows.append(Entry('visible', '0'))  # the script opens it
             target = self.route(route)
             self.open.append(route.casefold())
             rows += self.elements(inner, route, ())

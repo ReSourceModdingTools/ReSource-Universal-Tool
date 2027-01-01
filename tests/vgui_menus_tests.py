@@ -115,6 +115,18 @@ class Layouts(unittest.TestCase):
         self.assertIn('"vgui/white"', self.text)
         self.assertNotIn('vgui/old/white', self.made.result.images)
 
+    def test_a_font_has_its_own_name_with_its_effects(self):
+        fonts = 'Plain { "1" { "name" "My Font" "tall" "10" } } Glow { "1" { "name" "My Font" "tall" "10" "shadowglow" "1.5" "dropshadow" "1" } }'
+        made = vgui_menus.MenuConverter(Files().text, SCHEME.replace('Fonts {', 'Fonts { ' + fonts), KEYS, 'old', 480)
+        height = int(10 * made.factor)
+        self.assertEqual(made.face('Plain', ''), ('old_My Font', height))
+        self.assertEqual(made.face('Glow', ''), ('old_My Font_glow1.5', height))  # a glow is the shadow already
+        self.assertEqual(made.looks, {'old_My Font': {'typeface': 'My Font'}, 'old_My Font_glow1.5': {'typeface': 'My Font', 'glow': 1.5 * made.factor}})
+
+    def test_the_frame_of_a_menu_is_as_visible_as_in_its_source(self):
+        frame = vgui_menus.parse(self.text)[0].children[0]
+        self.assertEqual(frame.get('visible'), '1')
+
     def test_a_menu_that_fails_leaves_the_others(self):
         self.assertIsNone(self.made.menu('Gone', 'resource/gone.menu'))
         self.assertIn('Any', self.made.made)

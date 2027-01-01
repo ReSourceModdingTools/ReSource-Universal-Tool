@@ -1290,13 +1290,13 @@ def recolor_version():
     return code_version([(__file__, 'recolor_material')], used)
 
 
-def recolor_kept(version, cache, root, rules, variant, name, triangles, output, suffix):
-    """recolor_material, or what it made before from the same textures, rules, UVs and code (the work cache of the porter)."""
-    rule = {**rules['materials'][name], **rules['variants'][variant].get('materials', {}).get(name, {})}
-    if rule.get('use'):
-        return recolor_material(root, rules, variant, name, triangles, output, suffix)
+def recolor_source(root, rules, variant, name, triangles, suffix):
+    """(everything that recolor_material reads for a look, the digest of it for the names of what it makes)."""
     from private_names import digest
 
+    rule = {**rules['materials'][name], **rules['variants'][variant].get('materials', {}).get(name, {})}
+    if rule.get('use'):  # another material stands in for it, nothing is made
+        return {}, None
     store = shader_module('batch_work_cache')
     files, originals = {}, {}  # what the cache goes by, and the same without how an exporter writes its files
 
@@ -1327,12 +1327,23 @@ def recolor_kept(version, cache, root, rules, variant, name, triangles, output, 
     marks = {i['mark']: rules['marks'][i['mark']] for i in [*rule.get('marks', []), *look.get('marks', {}).get(name, [])]}
     for mark in marks.values():
         read(mark['texture'])
-    bound = dict(version=version, name=name, suffix=suffix, rule=rule, look=look, swatches=swatches, marks=marks,
+    bound = dict(name=name, suffix=suffix, rule=rule, look=look, swatches=swatches, marks=marks,
                  kits=rules.get('kits'), files=files, uvs=hashlib.sha256(array('d', chain.from_iterable(chain.from_iterable(triangles)))).hexdigest())
 
     # What the pictures are made from, for their names. The code that makes them is not part of it.
-    made_from = digest('recolor', {key: value for key, value in bound.items() if key != 'version'} | {
+    made_from = digest('recolor', bound | {
         'files': originals, 'look': look | {'palette': {part: choice for part, choice in look['palette'].items() if choice}}})
+    return bound, made_from
+
+
+def recolor_kept(version, cache, root, rules, variant, name, triangles, output, suffix):
+    """recolor_material, or what it made before from the same textures, rules, UVs and code (the work cache of the porter)."""
+    rule = {**rules['materials'][name], **rules['variants'][variant].get('materials', {}).get(name, {})}
+    if rule.get('use'):
+        return recolor_material(root, rules, variant, name, triangles, output, suffix)
+    store = shader_module('batch_work_cache')
+    bound, made_from = recolor_source(root, rules, variant, name, triangles, suffix)
+    bound['version'] = version
 
     def make():
         made = recolor_material(root, rules, variant, name, triangles, output, suffix)
@@ -1447,10 +1458,22 @@ def write_models(root, output, models, skins):
             shutil.copyfile(path, target.with_name(path.name))
 
 
+def _made_files(skins, output):
+    """{file of a look: what it is made from}, for the names that a port gives it."""
+    made = {}
+    for row, source in (pair for skin in skins for pair in zip(skin['rows'], skin.pop('sources')) if pair[0]['written']):
+        made |= {output / item['file']: ('look', source, item['slot']) for item in row['files']}
+        for path in (output / 'materials' / (row['result'] + '.vmt'), output / 'material' / (row['result'] + '.json')):
+            made[path] = 'look', source
+    return made
+
+
 def recolor(root, rules, variants, output, only=(), workers=None):
     """Write the textures and materials of the looks, and the models with them as extra skins.
 
     Skin 0 of the models stays as it is; the looks follow in the order of the rules file, or in the given order."""
+    from resource_model.source_identity import record_all
+
     rules = json.loads(Path(rules).read_text(encoding='utf-8')) if not isinstance(rules, dict) else rules
     _check(rules.get('schema') == SCHEMA, 'Unsupported recolor rules.')
     variants = [variants] if isinstance(variants, str) else list(variants or rules['variants'])
@@ -1470,11 +1493,15 @@ def recolor(root, rules, variants, output, only=(), workers=None):
                 pool.submit(recolor_material, root, rules, variant, n, triangles.get(n, []), output, suffix)
                 for n in names
             ]
+            sources = [pool.submit(recolor_source, root, rules, variant, n, triangles.get(n, []), suffix) for n in names]
             skin = look.get('skin', variant)
-            skins.append({'index': index, 'name': skin, 'title': look.get('title', skin), 'rows': jobs})
+            skins.append({'index': index, 'name': skin, 'title': look.get('title', skin), 'rows': jobs, 'sources': sources})
         for skin in skins:
             skin['rows'] = [job.result() for job in skin['rows']]
+            skin['sources'] = [job.result()[1] for job in skin['sources']]
+    made = _made_files(skins, output)
     textures = share(output, skins)
+    record_all(output, {path: parts for path, parts in made.items() if path.is_file()})
     write_models(root, output, rules['models'], skins)
     base = rules.get('base_skin', {'name': 'default', 'title': 'Default'})
     result = {

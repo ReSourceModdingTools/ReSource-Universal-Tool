@@ -1,0 +1,21 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "Titanfall 1 Weapons",
+  "about": "The weapons of Titanfall 1 with their models, animations, numbers, mods and the way they shoot, next to those of Titanfall 2 and Season 3. Sounds and particle effects are those of Titanfall 2 for now. All of it is converted from your Titanfall 1 and Titanfall 2. The server and every player need it.",
+  "category": "titanfall2",
+  "order": 97,
+  "needs": [
+    "asset-limits",
+    "core-script-overrides",
+    "vmt-materials"
+  ],
+  "sources": [
+    "tf1",
+    "tf2"
+  ],
+  "mods": [
+    "TitanfallOneWeapons"
+  ],
+  "payload": "payload",
+  "recipe": "recipe.py"
+}

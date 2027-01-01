@@ -1,0 +1,272 @@
+untyped
+
+// The arc cannon and the vortex shield of Titanfall 1. Season 3 still has the scripts of both; here are the callbacks of the weapons.
+
+global function ResourceTF1_RegisterArcVortex
+global function ResourceTF1_FireArcCannon
+global function ResourceTF1_NpcFireArcCannon
+global function ResourceTF1_ActivateArcCannon
+global function ResourceTF1_DeactivateArcCannon
+global function ResourceTF1_ReloadArcCannon
+global function ResourceTF1_ArcCannonOwnerChanged
+global function ResourceTF1_ArcCannonChargeBegin
+global function ResourceTF1_ArcCannonChargeEnd
+global function ResourceTF1_ActivateVortex
+global function ResourceTF1_StopVortex
+global function ResourceTF1_StartVortex
+global function ResourceTF1_FireVortex
+global function ResourceTF1_NpcFireVortex
+global function ResourceTF1_VortexHitBullet
+global function ResourceTF1_VortexHitProjectile
+
+void function ResourceTF1_RegisterArcVortex()
+{
+	RegisterSignal( "DisableAmpedVortex" )
+	RegisterSignal( "FireAmpedVortexBullet" )
+	foreach ( asset effect in [
+		$"wpn_arc_cannon_electricity_fp", $"wpn_arc_cannon_electricity", $"wpn_muzzleflash_arc_cannon_fp", $"wpn_muzzleflash_arc_cannon",
+		$"wpn_vortex_chargingCP_titan_FP", $"wpn_vortex_chargingCP_titan_FP_replay", $"wpn_vortex_chargingCP_titan", $"wpn_vortex_shield_impact_titan",
+		$"wpn_vortex_chargingCP_mod_FP", $"wpn_vortex_chargingCP_mod_FP_replay", $"wpn_vortex_chargingCP_mod", $"wpn_vortex_shield_impact_mod",
+		$"P_impact_exp_emp_med_air" ] )
+		PrecacheParticleSystem( effect )
+}
+
+// ---- Arc cannon
+
+void function ResourceTF1_ActivateArcCannon( entity weapon )
+{
+	thread StartArcCannonNextFrame( weapon )
+}
+
+void function StartArcCannonNextFrame( entity weapon )
+{
+	weapon.EndSignal( "WeaponDeactivateEvent" )
+	weapon.EndSignal( "OnDestroy" )
+	WaitFrame()
+	entity owner = weapon.GetWeaponOwner()
+	if ( IsValid( owner ) && owner.GetActiveWeapon( eActiveInventorySlot.mainHand ) == weapon )
+		ArcCannon_Start( weapon )
+}
+
+void function ResourceTF1_DeactivateArcCannon( entity weapon )
+{
+	weapon.Signal( "WeaponDeactivateEvent" )
+	ArcCannon_ChargeEnd( weapon )
+	ArcCannon_Stop( weapon )
+}
+
+void function ResourceTF1_ReloadArcCannon( entity weapon, int milestone )
+{
+	thread ArcCannon_HideIdleEffect( weapon, weapon.GetWeaponSettingFloat( eWeaponVar.reload_time ) )
+}
+
+void function ResourceTF1_ArcCannonOwnerChanged( entity weapon, WeaponOwnerChangedParams changeParams )
+{
+	#if CLIENT
+		entity local = GetLocalViewPlayer()
+		if ( changeParams.oldOwner != local && changeParams.newOwner != local )
+			return
+	#endif
+	if ( IsValid( changeParams.oldOwner ) )
+	{
+		ArcCannon_ChargeEnd( weapon, changeParams.oldOwner )
+		ArcCannon_Stop( weapon, changeParams.oldOwner )
+	}
+	if ( IsValid( changeParams.newOwner ) )
+		thread ArcCannon_HideIdleEffect( weapon, 0.25 )
+}
+
+bool function ResourceTF1_ArcCannonChargeBegin( entity weapon )
+{
+	ArcCannon_ChargeBegin( weapon )
+	return true
+}
+
+void function ResourceTF1_ArcCannonChargeEnd( entity weapon )
+{
+	ArcCannon_ChargeEnd( weapon )
+}
+
+var function ResourceTF1_FireArcCannon( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+	if ( weapon.HasMod( "capacitor" ) && weapon.GetWeaponChargeFraction() < GetArcCannonChargeFraction( weapon ) )
+		return 0
+	if ( !attackParams.firstTimePredicted )
+		return 1
+	thread ArcCannon_HideIdleEffect( weapon, 1.0 / max( weapon.GetWeaponSettingFloat( eWeaponVar.fire_rate ), 0.01 ) )
+	return FireArcCannon( weapon, attackParams )
+}
+
+var function ResourceTF1_NpcFireArcCannon( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+	thread ArcCannon_HideIdleEffect( weapon, weapon.GetWeaponSettingFloat( eWeaponVar.fire_rate ) )
+	return FireArcCannon( weapon, attackParams )
+}
+
+// ---- Vortex shield
+
+void function SetUpVortex( entity weapon )
+{
+	if ( "initialized" in weapon.s )
+		return
+	weapon.s.initialized <- true
+	weapon.s.fxChargingFPControlPoint <- $"wpn_vortex_chargingCP_titan_FP"
+	weapon.s.fxChargingFPControlPointReplay <- $"wpn_vortex_chargingCP_titan_FP_replay"
+	weapon.s.fxChargingControlPoint <- $"wpn_vortex_chargingCP_titan"
+	weapon.s.fxBulletHit <- $"wpn_vortex_shield_impact_titan"
+	weapon.s.fxChargingFPControlPointBurn <- $"wpn_vortex_chargingCP_mod_FP"
+	weapon.s.fxChargingFPControlPointReplayBurn <- $"wpn_vortex_chargingCP_mod_FP_replay"
+	weapon.s.fxChargingControlPointBurn <- $"wpn_vortex_chargingCP_mod"
+	weapon.s.fxBulletHitBurn <- $"wpn_vortex_shield_impact_mod"
+	weapon.s.fxElectricalExplosion <- $"P_impact_exp_emp_med_air"
+	weapon.s.lastFireTime <- 0
+	weapon.s.hadChargeWhenFired <- false
+	weapon.s.shotgunPelletsToIgnore <- 0
+	weapon.s.lastUseTime <- 0
+}
+
+bool function IsAmped( entity weapon )
+{
+	return weapon.HasMod( "burn_mod_titan_vortex_shield" )
+}
+
+void function ResourceTF1_ActivateVortex( entity weapon )
+{
+	SetUpVortex( weapon )
+	// An NPC has no charge event.
+	if ( !weapon.GetWeaponOwner().IsPlayer() )
+		StartVortex( weapon )
+	#if SERVER
+		if ( IsAmped( weapon ) )
+			thread FireAmpedVortexBack( weapon )
+	#endif
+}
+
+void function ResourceTF1_StopVortex( entity weapon )
+{
+	SetUpVortex( weapon )
+	weapon.s.lastUseTime = Time()
+	weapon.StopWeaponSound( ResourceTF1_Text( weapon, "resource_shield_loop_sound_1p" ) )
+	weapon.StopWeaponSound( ResourceTF1_Text( weapon, "resource_shield_loop_sound_3p" ) )
+	DestroyVortexSphereFromVortexWeapon( weapon )
+	weapon.Signal( "DisableAmpedVortex" )
+}
+
+bool function ResourceTF1_StartVortex( entity weapon )
+{
+	SetUpVortex( weapon )
+	if ( weapon.GetWeaponOwner().IsPlayer() )
+		StartVortex( weapon )
+	return true
+}
+
+void function StartVortex( entity weapon )
+{
+	entity owner = weapon.GetWeaponOwner()
+	#if CLIENT
+		if ( owner != GetLocalViewPlayer() )
+			return
+	#endif
+	if ( !IsAlive( owner ) )
+		return
+	weapon.s.shotgunPelletsToIgnore = 0
+	Vortex_SetBulletCollectionOffset( weapon, <110, -28, -22> )
+
+	float used = weapon.GetWeaponChargeFraction() + ResourceTF1_Number( weapon, "resource_shield_start_cost" )
+	if ( used >= 1.0 )
+		weapon.ForceRelease()
+	weapon.SetWeaponChargeFraction( min( used, 1.0 ) )
+
+	bool charged = used < 1.0
+	weapon.s.hadChargeWhenFired = charged
+	if ( charged )
+	{
+		CreateVortexSphere( weapon, false, false, int( ResourceTF1_Number( weapon, "resource_shield_radius" ) ), int( ResourceTF1_Number( weapon, "resource_shield_fov" ) ) )
+		EnableVortexSphere( weapon )
+	}
+	ResourceTF1_PlayShotSound( weapon, charged ? "resource_shield_loop_sound" : "resource_shield_empty_sound" )
+	#if SERVER
+		thread ReleaseOnEject( weapon, owner )
+	#endif
+	weapon.s.lastUseTime = Time()
+}
+
+#if SERVER
+void function ReleaseOnEject( entity weapon, entity owner )
+{
+	weapon.EndSignal( "VortexFired" )
+	weapon.EndSignal( "OnDestroy" )
+	owner.EndSignal( "OnDeath" )
+	owner.WaitSignal( "TitanEjectionStarted" )
+	weapon.ForceRelease()
+}
+
+void function FireAmpedVortexBack( entity weapon )
+{
+	entity owner = weapon.GetWeaponOwner()
+	weapon.EndSignal( "DisableAmpedVortex" )
+	weapon.EndSignal( "OnDestroy" )
+	owner.EndSignal( "OnDestroy" )
+	while ( true )
+	{
+		weapon.WaitSignal( "FireAmpedVortexBullet" )
+		if ( !( "ampedBulletCount" in weapon.s ) )
+			continue
+		FireHitscanShotgunBlast( weapon, owner.EyePosition(), owner.GetPlayerOrNPCViewVector(), expect int( weapon.s.ampedBulletCount ), damageTypes.shotgun | DF_VORTEX_REFIRE )
+		weapon.s.ampedBulletCount = 0
+	}
+}
+#endif
+
+var function ResourceTF1_FireVortex( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+	SetUpVortex( weapon )
+	int fired = IsAmped( weapon ) ? 1 : VortexPrimaryAttack( weapon, attackParams )
+	if ( weapon.s.hadChargeWhenFired )
+	{
+		if ( fired > 0 )
+			weapon.s.lastFireTime = Time()
+		ResourceTF1_PlayShotSound( weapon, fired > 0 ? "resource_shield_throw_sound" : "resource_shield_end_sound" )
+	}
+	// The sphere holds the networked count of bullets, so it goes after the shot.
+	DestroyVortexSphereFromVortexWeapon( weapon )
+	FadeOutSoundOnEntity( weapon, ResourceTF1_Text( weapon, "resource_shield_start_sound_1p" ), 0.15 )
+	FadeOutSoundOnEntity( weapon, ResourceTF1_Text( weapon, "resource_shield_start_sound_3p" ), 0.15 )
+	return fired
+}
+
+var function ResourceTF1_NpcFireVortex( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+	SetUpVortex( weapon )
+	int fired = VortexPrimaryAttack( weapon, attackParams )
+	DestroyVortexSphereFromVortexWeapon( weapon )
+	return fired
+}
+
+bool function ResourceTF1_VortexHitBullet( entity weapon, entity vortexSphere, var damageInfo )
+{
+	#if CLIENT
+		return true
+	#else
+		if ( !ValidateVortexImpact( vortexSphere ) )
+			return false
+		entity attackerWeapon = DamageInfo_GetWeapon( damageInfo )
+		if ( !IsValid( attackerWeapon ) )
+			return true
+		return TryVortexAbsorb( vortexSphere, DamageInfo_GetAttacker( damageInfo ), DamageInfo_GetDamagePosition( damageInfo ),
+			DamageInfo_GetDamageSourceIdentifier( damageInfo ), attackerWeapon, attackerWeapon.GetWeaponClassName(), "hitscan", null,
+			DamageInfo_GetCustomDamageType( damageInfo ), IsAmped( weapon ) )
+	#endif
+}
+
+bool function ResourceTF1_VortexHitProjectile( entity weapon, entity vortexSphere, entity attacker, entity projectile, vector contactPos )
+{
+	#if CLIENT
+		return true
+	#else
+		if ( !ValidateVortexImpact( vortexSphere, projectile ) )
+			return false
+		return TryVortexAbsorb( vortexSphere, attacker, contactPos, projectile.ProjectileGetDamageSourceID(), projectile,
+			projectile.ProjectileGetWeaponClassName(), "projectile", projectile, null, IsAmped( weapon ) )
+	#endif
+}

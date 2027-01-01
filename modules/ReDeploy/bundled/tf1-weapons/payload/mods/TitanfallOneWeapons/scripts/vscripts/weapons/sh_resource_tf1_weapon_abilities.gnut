@@ -1,0 +1,134 @@
+untyped
+
+// The abilities of Titanfall 1 that are no shot: sonar, electric smoke and the particle wall. Their numbers stand in the weapon file.
+
+global function ResourceTF1_RegisterAbilities
+global function ResourceTF1_Sonar
+global function ResourceTF1_Smoke
+global function ResourceTF1_ParticleWall
+
+void function ResourceTF1_RegisterAbilities()
+{
+	// Season 3 never starts its electric smoke.
+	PrecacheParticleSystem( $"P_wpn_smk_electric" )
+	PrecacheParticleSystem( $"P_wpn_smk_electric_burn_mod" )
+}
+
+int function UsedAmmo( entity weapon )
+{
+	return weapon.GetWeaponSettingInt( eWeaponVar.ammo_per_shot )
+}
+
+// ---- Sonar: enemies around the player are marked, once for each pulse
+
+var function ResourceTF1_Sonar( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+	entity owner = weapon.GetWeaponOwner()
+	if ( !IsValid( owner ) || !owner.IsPlayer() )
+		return 0
+	PlayerUsedOffhand( owner, weapon )
+	ResourceTF1_PlayShotSound( weapon, "resource_sonar_sound" )
+	#if SERVER
+		thread SendSonarPulses( owner, weapon.GetWeaponSettingFloat( eWeaponVar.fire_duration ), ResourceTF1_Number( weapon, "resource_sonar_pulse" ),
+			ResourceTF1_Number( weapon, "resource_sonar_range" ), ResourceTF1_Text( weapon, "resource_sonar_ping_sound" ) )
+	#endif
+	return UsedAmmo( weapon )
+}
+
+#if SERVER
+void function SendSonarPulses( entity owner, float duration, float pulse, float range, string ping )
+{
+	owner.EndSignal( "OnDeath" )
+	owner.EndSignal( "OnDestroy" )
+	float end = Time() + duration
+	while ( Time() < end )
+	{
+		array<entity> enemies = GetPlayerArrayEx( "any", TEAM_ANY, owner.GetTeam(), owner.GetOrigin(), range )
+		enemies.extend( GetNPCArrayEx( "any", TEAM_ANY, owner.GetTeam(), owner.GetOrigin(), range ) )
+		foreach ( entity enemy in enemies )
+		{
+			StatusEffect_AddTimed( enemy, eStatusEffect.sonar_detected, 1.0, pulse, 0.0 )
+			thread MarkEnemy( enemy, pulse )
+			if ( ping != "" && enemy.IsPlayer() )
+				EmitSoundOnEntityOnlyToPlayer( owner, enemy, ping )
+		}
+		wait pulse
+	}
+}
+
+void function MarkEnemy( entity enemy, float duration )
+{
+	enemy.EndSignal( "OnDestroy" )
+	Highlight_SetEnemyHighlight( enemy, "enemy_sonar" )
+	enemy.s.resourceSonarEnd <- Time() + duration
+	wait duration + 0.1
+	if ( Time() > expect float( enemy.s.resourceSonarEnd ) )
+		Highlight_ClearEnemyHighlight( enemy )
+}
+#endif
+
+// ---- Electric smoke
+
+var function ResourceTF1_Smoke( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+	entity owner = weapon.GetWeaponOwner()
+	if ( !IsAlive( owner ) )
+		return 0
+	weapon.EmitWeaponNpcSound( LOUD_WEAPON_AI_SOUND_RADIUS_MP, 0.2 )
+	#if SERVER
+		bool burn = weapon.HasMod( "burn_mod_titan_smoke" )
+		vector flat = <0, owner.GetAngles().y, 0>
+		vector origin = owner.GetOrigin() + <0, 0, 20>
+		vector ahead = origin + AnglesToForward( flat ) * ResourceTF1_Number( weapon, "resource_smoke_ahead" )
+		if ( TraceLineSimple( owner.EyePosition(), ahead, owner ) == 1.0 )
+			origin = ahead
+
+		SmokescreenStruct smoke
+		smoke.smokescreenFX = burn ? $"P_wpn_smk_electric_burn_mod" : $"P_wpn_smk_electric"
+		smoke.origin = origin
+		smoke.angles = flat
+		smoke.lifetime = ResourceTF1_Number( weapon, "resource_smoke_lifetime" )
+		smoke.ownerTeam = owner.GetTeam()
+		smoke.damageSource = weapon.GetDamageSourceID()
+		smoke.isElectric = true
+		smoke.attacker = owner
+		smoke.inflictor = owner
+		smoke.weaponOrProjectile = weapon
+		smoke.dpsPilot = int( ResourceTF1_Number( weapon, "resource_smoke_damage_human" ) )
+		smoke.dpsTitan = int( ResourceTF1_Number( weapon, "resource_smoke_damage_titan" ) )
+		Smokescreen( smoke, owner )
+	#endif
+	return UsedAmmo( weapon )
+}
+
+// ---- Particle wall
+
+var function ResourceTF1_ParticleWall( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+	entity owner = weapon.GetWeaponOwner()
+	if ( !IsAlive( owner ) )
+		return 0
+	if ( owner.IsPlayer() )
+		PlayerUsedOffhand( owner, weapon )
+	ResourceTF1_PlayShotSound( weapon, "resource_wall_sound" )
+	#if SERVER
+		vector angles
+		vector origin = owner.GetOrigin()
+		if ( owner.IsNPC() )
+		{
+			angles = VectorToAngles( attackParams.dir )
+			origin += attackParams.dir * 100
+		}
+		else
+		{
+			angles = <0, owner.CameraAngles().y, 0>
+		}
+		int radius = int( ResourceTF1_Number( weapon, "resource_wall_radius" ) )
+		float duration = ResourceTF1_Number( weapon, "resource_wall_duration" )
+		entity wall = CreateShieldWithSettings( origin + <0, 0, -64>, angles, radius, radius * 2, int( ResourceTF1_Number( weapon, "resource_wall_fov" ) ),
+			duration, int( ResourceTF1_Number( weapon, "resource_wall_health" ) ), SHIELD_WALL_FX )
+		SetTeam( wall, owner.GetTeam() )
+		thread DrainHealthOverTime( wall, wall.e.shieldWallFX, duration )
+	#endif
+	return UsedAmmo( weapon )
+}

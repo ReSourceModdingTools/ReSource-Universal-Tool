@@ -65,6 +65,7 @@
       "folder": "ReSourceMergedOverrides",
       "base_roots": ["platform"],
       "keyvalues": [".txt", ".res", ".vdf", ".kv"],
+      "scripts": [".nut", ".gnut"],
       "mod": {
         "id": "ReSource.MergedOverrides",
         "name": "ReSource Merged Overrides",

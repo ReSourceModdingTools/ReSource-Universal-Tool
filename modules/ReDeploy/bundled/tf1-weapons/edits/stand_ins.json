@@ -1,0 +1,781 @@
+{
+ "source": "tf1",
+ "other": "tf2",
+ "owner": "resource_tf1_weapons",
+ "tag": "tf1",
+ "counterparts": {
+  "mp_titanweapon_40mm": "mp_titanweapon_sticky_40mm",
+  "mp_titanweapon_arc_cannon": "mp_weapon_arc_launcher",
+  "mp_titanweapon_rocket_launcher": "mp_titanweapon_rocketeer_rocketstream",
+  "mp_titanweapon_triple_threat": "mp_weapon_mgl",
+  "mp_turretweapon_rockets": "mp_titanweapon_rocketeer_rocketstream",
+  "mp_weapon_pss": "mp_weapon_sniper",
+  "mp_titanability_bubble_shield": "mp_titanability_particle_wall",
+  "mp_titanability_fusion_core": "mp_titancore_amp_core",
+  "mp_ability_sonar": "mp_titanability_sonar_pulse",
+  "mp_weapon_proximity_mine": "mp_weapon_satchel",
+  "mp_weapon_mega1": "mp_weapon_smart_pistol",
+  "mp_weapon_mega2": "mp_titanweapon_sticky_40mm",
+  "mp_weapon_mega3": "mp_weapon_arc_launcher",
+  "mp_weapon_mega4": "mp_weapon_mega_turret",
+  "mp_weapon_mega5": "mp_titanweapon_leadwall",
+  "mp_weapon_mega6": "mp_titanweapon_sniper",
+  "mp_weapon_mega7": "mp_weapon_mgl",
+  "mp_weapon_mega8": "mp_titanweapon_xo16",
+  "mp_weapon_mega9": "mp_weapon_rspn101",
+  "mp_weapon_mega10": "mp_titanweapon_vortex_shield",
+  "mp_weapon_yh803_bullet": "mp_weapon_yh803"
+ },
+ "keep_of": [
+  "fire_sound_*",
+  "burst_or_looping_*",
+  "looping_sounds",
+  "burst_fire_sound_*",
+  "sound_zoom_in*",
+  "sound_zoom_out*",
+  "low_ammo_*",
+  "menu_icon",
+  "hud_icon"
+ ],
+ "instead_of": {
+  "CrosshairData": "RUI_CrosshairData"
+ },
+ "sounds": {
+  "ChargeRifle_FastIdle_MechFwdBack": "Weapon_ChargeRifle_FastIdle_MechFwdBack_1P",
+  "ChargeRifle_FastIdle_MechFwdBack_3p": "Weapon_ChargeRifle_FastIdle_MechFwdBack_3P",
+  "ChargeRifle_Idle_MechBack": "Weapon_ChargeRifle_Idle_MechBack_1P",
+  "ChargeRifle_Idle_MechBack_3p": "Weapon_ChargeRifle_Idle_MechBack_3P",
+  "ChargeRifle_Idle_MechFwd": "Weapon_ChargeRifle_Idle_MechFwd_1P",
+  "ChargeRifle_Idle_MechFwd_3p": "Weapon_ChargeRifle_Idle_MechFwd_3P",
+  "ChargeRifle_TriggerOff": "Weapon_ChargeRifle_TriggerOff",
+  "ChargeRifle_TriggerOn": "Weapon_ChargeRifle_TriggerOn",
+  "Player_R1Shotgun_Reload_HandGrab": "Weapon_EVA8_Reload_HandGrab",
+  "Player_R1Shotgun_Reload_New_Clip": "Weapon_EVA8_Reload_InsertClip",
+  "Player_R1Shotgun_Reload_Pull_Clip": "Weapon_EVA8_Reload_PullClip",
+  "Player_R1Shotgun_Reload_Pump_In": "Weapon_EVA8_Reload_PumpIn",
+  "Player_R1Shotgun_Reload_Pump_Out": "Weapon_EVA8_Reload_PumpOut",
+  "Weapon.r1SMG.unfold": "Weapon_Car_Equip",
+  "Weapon.r1SMG.weapondown": "Weapon_R101_UnEquip",
+  "Weapon.r1SMG.weaponup": "Weapon_R101_Equip",
+  "Weapon_ARL.Draw": "Weapon_Sidewinder_Equip",
+  "Weapon_ARL.DrawFirst": "Weapon_Sidewinder_DrawFirst",
+  "Weapon_ARL.Holster": "Weapon_Sidewinder_UnEquip",
+  "Weapon_ARL.Reload_Beeps": "Weapon_Sidewinder_Reload_Beeps_1P",
+  "Weapon_ARL.ShortReload_1": "Weapon_Sidewinder_Reload_1_1P",
+  "Weapon_ARL.ShortReload_2": "Weapon_Sidewinder_Reload_2_1P",
+  "Weapon_ARL.ShortReload_3": "Weapon_Sidewinder_Reload_3_1P",
+  "Weapon_ARL.ShortReload_4": "Weapon_Sidewinder_Reload_4_1P",
+  "Weapon_ARL.ShortReload_5": "Weapon_Sidewinder_Reload_5_1P",
+  "Weapon_ARL.SprintDraw": "Weapon_Sidewinder_Equip",
+  "Weapon_ARL.SprintHolster": "Weapon_Sidewinder_UnEquip",
+  "Weapon_ARL.SprintRaise": "weapon_sidewinder_raise",
+  "Weapon_ARL.WeaponLower": "Weapon_Sidewinder_UnEquip",
+  "Weapon_ARL.WeaponRaise": "Weapon_Sidewinder_Equip",
+  "Weapon_Archer.ADS_Seeking": "Weapon_Archer_Seeking",
+  "Weapon_Archer.ADS_Tone": "Weapon_Archer_LockOn",
+  "Weapon_Archer.Lower": "Weapon_Archer_UnEquip",
+  "Weapon_Archer.Raise": "Weapon_Archer_Equip",
+  "Weapon_Archer.Reload_Canister_In": "Weapon_Archer_Reload_CanisterIn_1P",
+  "Weapon_Archer.Reload_Canister_Locked": "Weapon_Archer_Reload_CanisterLock_1P",
+  "Weapon_Archer.Reload_Canister_Out": "Weapon_Archer_Reload_CanisterOut_1P",
+  "Weapon_B3.Draw": "Weapon_Wingman_Equip",
+  "Weapon_B3.Holster": "Weapon_Wingman_UnEquip",
+  "Weapon_EVA8.Draw": "Weapon_EVA8_Equip",
+  "Weapon_EVA8.Holster": "Weapon_EVA8_UnEquip",
+  "Weapon_G2A4.Draw": "Weapon_G2A4_Equip",
+  "Weapon_G2A4.Holster": "Weapon_G2A4_UnEquip",
+  "Weapon_P2011.Draw": "Weapon_P2011_Equip",
+  "Weapon_P2011.Holster": "Weapon_P2011_UnEquip",
+  "Weapon_R101_DMR.Draw": "Weapon_DMR_Equip",
+  "Weapon_R101_DMR.Holster": "Weapon_DMR_UnEquip",
+  "Weapon_R1SMG1.magin": "Weapon_R101_Reload_MagInsert",
+  "Weapon_R1SMG1.magout": "Weapon_R101_Reload_MagPull",
+  "Weapon_R1SMG1.slideback": "Weapon_R101_EmptyReload_BoltBack",
+  "Weapon_R1SMG1.slidefront": "Weapon_R101_EmptyReload_BoltForward",
+  "Weapon_R1_MGL_PullOut": "Weapon_MGL_Equip",
+  "Weapon_R1_MGL_PutAway": "Weapon_MGL_UnEquip",
+  "Weapon_R1_MGL_Reload_1": "Weapon_MGLv2_Reload_1_1P",
+  "Weapon_R1_MGL_Reload_2": "Weapon_MGLv2_Reload_2_1P",
+  "Weapon_R1_MGL_Reload_3": "Weapon_MGLv2_Reload_3_1P",
+  "Weapon_R1_MGL_Reload_4": "Weapon_MGLv2_Reload_4_1P",
+  "Weapon_R1_MGL_Reload_5": "Weapon_MGLv2_Reload_5_1P",
+  "Weapon_R1_MGL_Reload_Empty_1": "Weapon_MGLv2_Reload_1_1P",
+  "Weapon_R1_MGL_Reload_Empty_2": "Weapon_MGLv2_Reload_2_1P",
+  "Weapon_R1_MGL_Reload_Empty_3": "Weapon_MGLv2_Reload_3_1P",
+  "Weapon_R1_MGL_Reload_Empty_4": "Weapon_MGLv2_Reload_4_1P",
+  "Weapon_R1_MGL_Reload_Empty_5": "Weapon_MGLv2_Reload_5_1P",
+  "Weapon_R97.Draw": "Weapon_R97_Equip",
+  "Weapon_R97.Holster": "Weapon_R97_UnEquip",
+  "Weapon_RE45Auto.Draw": "Weapon_RE45Auto_Equip",
+  "Weapon_RE45Auto.Holster": "Weapon_RE45Auto_UnEquip",
+  "Weapon_Rangemaster.magin": "Weapon_Kraber_Reload_MagIn",
+  "Weapon_Rangemaster.magout": "Weapon_Kraber_Reload_MagOut",
+  "Weapon_Rangemaster.slideback": "Weapon_Kraber_Reload_Slideback",
+  "Weapon_Rangemaster.slidefront": "Weapon_Kraber_Reload_SlideFront",
+  "Weapon_Rangemaster_Kraber.Draw": "Weapon_Kraber_Equip",
+  "Weapon_Rangemaster_Kraber.Holster": "Weapon_Kraber_UnEquip",
+  "Weapon_SmartAmmo.PilotLocked": "Weapon_SmartPistol_PilotLocked",
+  "Weapon_SmartAmmo_TargetLockingLoop": "Weapon_SmartPistol_TargetLockingLoop",
+  "Weapon_SmartPistol.Lower": "Weapon_SmartPistol_UnEquip",
+  "Weapon_SmartPistol.Raise": "Weapon_SmartPistol_Equip",
+  "Weapon_hemlok.Trigger": "Weapon_Hemlok_Trigger",
+  "Weapon_hemlok.weapondown": "Weapon_Hemlok_UnEquip",
+  "Weapon_hemlok.weaponup": "Weapon_Hemlok_Equip",
+  "Weapon_r1pistol.magin": "Weapon_P2011_Reload_MagIn",
+  "Weapon_r1pistol.magout": "Weapon_P2011_Reload_MagOut",
+  "Weapon_r1pistol.slidefront": "Weapon_P2011_Reload_SlideFront",
+  "titan_shotgun_cannister_drop_01": "Wpn_TripleThreat_1p_Reload_Pt2",
+  "titan_shotgun_cannister_load_02": "Wpn_TripleThreat_1p_Reload_Pt4",
+  "titan_shotgun_cannister_spin_03": "Wpn_TripleThreat_1p_Reload_Pt7",
+  "titan_shotgun_lower": "titan_weapon_lower_short_1P",
+  "titan_shotgun_raise": "titan_weapon_raise_short_1P",
+  "titan_weapon_lower": "titan_weapon_lower_short_1P",
+  "Default.Explo_SatchelCharge_1P_vs_3P": "Explo_Satchel_Impact_3P",
+  "Default.Explo_SatchelCharge_3P_vs_3P": "Explo_Satchel_Impact_3P",
+  "Weapon_R1_MGL_Grenade_Emitter": "Weapon_MGL_Grenade_Emitter"
+ },
+ "effects": {
+  "wpn_muzzleflash_xo_sniper": "P_wpn_xo_sniper_muzzleflash",
+  "wpn_muzzleflash_xo_sniper_FP": "P_wpn_xo_sniper_muzzleflash_FP",
+  "weapon_tracers_pistol": "P_wpn_tracer_pistol",
+  "weapon_tracers_sniper": "P_wpn_tracer"
+ },
+ "silent": {
+  "titan_shotgun_revolve": "Titanfall 2 has no sound of this kind",
+  "titan_sniper_revolve": "Titanfall 2 has no sound of this kind",
+  "Weapon_R1_Clacker.Raise": "Titanfall 2 has no sound of this kind",
+  "Weapon_R1_Clacker.TriggerPull": "Titanfall 2 has no sound of this kind",
+  "Weapon_R1_Satchel.Throw": "Titanfall 2 has no sound of this kind",
+  "Weapon_bulletCasings.Bounce": "Titanfall 2 has no sound of this kind",
+  "Weapon_R1_MGL_Reload_Beeps": "Titanfall 2 has no sound of this kind",
+  "titan_missle_lock_tone": "Titanfall 2 has no sound of this kind",
+  "Weapon_RE45Auto_FirstShot": "Titanfall 2 has no sound of this kind",
+  "Weapon_ARL.Projectile": "Titanfall 2 has no sound of this kind"
+ },
+ "behaviours": {
+  "mp_weapon_rspn101": {
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_Fire",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire"
+   },
+   "set": {
+    "damage_flags": "DF_BULLET",
+    "resource_shot": "bullet"
+   }
+  },
+  "mp_weapon_car": {
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_Fire",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire"
+   },
+   "set": {
+    "damage_flags": "DF_BULLET",
+    "resource_shot": "bullet"
+   }
+  },
+  "mp_weapon_semipistol": {
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_Fire",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire"
+   },
+   "set": {
+    "damage_flags": "DF_BULLET",
+    "resource_shot": "bullet"
+   }
+  },
+  "mp_weapon_autopistol": {
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_Fire",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire"
+   },
+   "set": {
+    "damage_flags": "DF_BULLET",
+    "resource_shot": "bullet"
+   }
+  },
+  "mp_weapon_r97": {
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_Fire",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire"
+   },
+   "set": {
+    "damage_flags": "DF_BULLET",
+    "resource_shot": "bullet"
+   }
+  },
+  "mp_weapon_g2": {
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_Fire",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire"
+   },
+   "set": {
+    "damage_flags": "DF_BULLET",
+    "resource_shot": "bullet"
+   }
+  },
+  "mp_weapon_lmg": {
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_Fire",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire"
+   },
+   "set": {
+    "damage_flags": "DF_BULLET",
+    "resource_shot": "bullet"
+   }
+  },
+  "mp_weapon_pss": {
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_Fire",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire"
+   },
+   "set": {
+    "damage_flags": "DF_BULLET",
+    "resource_shot": "bullet"
+   }
+  },
+  "mp_weapon_hemlok": {
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_Fire",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire"
+   },
+   "set": {
+    "damage_flags": "DF_BULLET | DF_INSTANT",
+    "resource_shot": "bullet"
+   }
+  },
+  "mp_weapon_dmr": {
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_Fire",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire"
+   },
+   "set": {
+    "damage_flags": "DF_BULLET | DF_KNOCK_BACK",
+    "resource_shot": "bullet"
+   },
+   "counterpart": [
+    "OnWeaponActivate",
+    "OnWeaponDeactivate"
+   ]
+  },
+  "mp_weapon_wingman": {
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_Fire",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire"
+   },
+   "set": {
+    "damage_flags": "DF_BULLET | DF_KNOCK_BACK",
+    "resource_shot": "bullet"
+   }
+  },
+  "mp_titanweapon_xo16": {
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_Fire",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire"
+   },
+   "set": {
+    "damage_flags": "DF_BULLET | DF_KNOCK_BACK | DF_STOPS_TITAN_REGEN",
+    "resource_shot": "bullet"
+   }
+  },
+  "mp_weapon_shotgun": {
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_Fire",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire"
+   },
+   "set": {
+    "damage_flags": "DF_BULLET | DF_KNOCK_BACK | DF_SHOTGUN",
+    "resource_shot": "pellets",
+    "resource_shot_count": "8",
+    "resource_shot_ammo__twin_slug": "2",
+    "resource_shot__plasma_rifle": "bolt",
+    "resource_shot_ammo__plasma_rifle": "1",
+    "projectile_launch_speed": "2500",
+    "projectile_gravity_scale": "0.01"
+   }
+  },
+  "mp_weapon_defender": {
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_Fire",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire"
+   },
+   "set": {
+    "damage_flags": "DF_GIB | DF_EXPLOSION",
+    "resource_shot": "bullet",
+    "resource_shot_full_charge": "1"
+   }
+  },
+  "mp_weapon_mgl": {
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_Fire",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire"
+   },
+   "set": {
+    "damage_flags": "DF_RAGDOLL | DF_EXPLOSION",
+    "resource_shot": "grenade",
+    "projectile_launch_speed": "1800",
+    "grenade_fuse_time": "2.5",
+    "resource_shot_magnetic": "1600",
+    "resource_shot_magnetic_sound": "Explo_MGL_MagneticAttract",
+    "resource_shot_pitch": "-2",
+    "resource_shot_pitch_random": "1",
+    "resource_shot_loop_sound": "Weapon_R1_MGL_Grenade_Emitter"
+   },
+   "counterpart": [
+    "OnProjectileCollision"
+   ],
+   "mods": {
+    "long_fuse": {
+     "grenade_fuse_time": "*2.0"
+    }
+   }
+  },
+  "mp_weapon_smr": {
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_Fire",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire"
+   },
+   "set": {
+    "damage_flags": "DF_RAGDOLL | DF_EXPLOSION",
+    "resource_shot": "missile",
+    "resource_shot_drift": "1",
+    "projectile_launch_speed": "2800",
+    "resource_shot_speed_scale__npc": "0.714286"
+   },
+   "mods": {
+    "tank_buster": {
+     "projectile_launch_speed": "*0.7"
+    }
+   }
+  },
+  "mp_weapon_sniper": {
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_Fire",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire"
+   },
+   "set": {
+    "damage_flags": "DF_BULLET | DF_GIB",
+    "resource_shot": "bolt",
+    "projectile_launch_speed": "10000",
+    "projectile_gravity_scale": "0.001"
+   }
+  },
+  "mp_titanweapon_40mm": {
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_Fire",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire",
+    "OnProjectileCollision": "ResourceTF1_TankBusterCollision"
+   },
+   "set": {
+    "damage_flags": "DF_BULLET | DF_GIB | DF_EXPLOSION",
+    "resource_shot": "bolt",
+    "projectile_launch_speed": "8000",
+    "projectile_gravity_scale": "0.05",
+    "resource_shot__tank_buster": "grenade",
+    "resource_shot_sticks__tank_buster": "1"
+   },
+   "mods": {
+    "mortar_shots": {
+     "projectile_launch_speed": "*0.6",
+     "projectile_gravity_scale": "4.0",
+     "projectile_lifetime": "10"
+    },
+    "tank_buster": {
+     "grenade_fuse_time": "5"
+    }
+   }
+  },
+  "mp_titanweapon_sniper": {
+   "counterpart": [
+    "OnWeaponActivate",
+    "OnWeaponPrimaryAttack",
+    "OnWeaponNpcPrimaryAttack",
+    "OnWeaponChargeLevelIncreased",
+    "OnWeaponStartZoomIn",
+    "OnWeaponStartZoomOut",
+    "OnWeaponOwnerChanged"
+   ],
+   "set": {
+    "projectilemodel": "models/weapons/bullets/projectile_40mm.mdl",
+    "resource_hit": "titan_sniper"
+   }
+  },
+  "mp_titanweapon_triple_threat": {
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_Fire",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire",
+    "OnProjectileCollision": "ResourceTF1_TripleThreatCollision"
+   },
+   "set": {
+    "damage_flags": "DF_RAGDOLL | DF_EXPLOSION",
+    "resource_shot": "spread_grenades",
+    "resource_shot_count": "3",
+    "resource_shot_pitch": "-5",
+    "resource_shot_yaw": "2.5",
+    "resource_shot_yaw_scale__spread_increase_ttt": "1.5",
+    "resource_shot_yaw_scale__spread_decrease_ttt": "0.5",
+    "resource_shot_charge_speed__hydraulic_launcher": "1",
+    "resource_shot_mines__mine_field": "9",
+    "resource_shot_mine_delay": "1.15",
+    "resource_shot_mine_range": "200",
+    "resource_shot_rise": "25",
+    "resource_shot_rise_before": "0.2",
+    "projectile_launch_speed": "1100",
+    "grenade_fuse_time": "2.3",
+    "resource_shot_fuse_more": "0.2",
+    "resource_shot_fuse_more__rolling_rounds": "0.5",
+    "resource_shot_fuse_more__mine_field": "0.6",
+    "resource_shot_rise_more": "15",
+    "resource_shot_rise_before_more": "0.1",
+    "resource_shot_rise_sound": "Triple_Threat_Grenade_Charge",
+    "resource_shot_sound_1p": "Weapon_TripleThreat_Fire_1P",
+    "resource_shot_sound_3p": "Weapon_TripleThreat_Fire_3P"
+   },
+   "mods": {
+    "rolling_rounds": {
+     "grenade_fuse_time": "3.2"
+    },
+    "mine_field": {
+     "grenade_fuse_time": "8.2"
+    }
+   }
+  },
+  "mp_titanweapon_rocket_launcher": {
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_Fire",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire",
+    "OnProjectileCollision": "ResourceTF1_RocketCollision"
+   },
+   "set": {
+    "damage_flags": "DF_GIB | DF_EXPLOSION",
+    "resource_shot": "spiral",
+    "resource_shot_count": "4",
+    "resource_shot_down": "20",
+    "resource_shot_count__burn_mod_titan_rocket_launcher": "2",
+    "resource_shot_afterburn__afterburners": "1",
+    "resource_shot_ring": "10",
+    "projectile_launch_speed": "2300",
+    "resource_shot_missile_lifetime": "8",
+    "resource_shot__rapid_fire_missiles": "ring_missile",
+    "resource_shot_loop_sound": "Weapon_ARL.Projectile",
+    "resource_shot_sound_1p": "Weapon_Titan_Rocket_Launcher_Fire_1P",
+    "resource_shot_sound_3p": "Weapon_Titan_Rocket_Launcher_Fire_3P",
+    "resource_shot_aimed_sound_1p": "Weapon_Titan_Rocket_Launcher_Fire_1P",
+    "resource_shot_aimed_sound_3p": "Weapon_Titan_Rocket_Launcher_Fire_3P",
+    "resource_shot_boost_sound_1p": "Weapon_Titan_Rocket_Launcher_AfterburnFire_1P",
+    "resource_shot_boost_sound_3p": "Weapon_Titan_Rocket_Launcher_AfterburnFire_3P",
+    "resource_shot_sound_1p__rapid_fire_missiles": "Weapon_Titan_Rocket_Launcher_RapidFire_1P",
+    "resource_shot_sound_3p__rapid_fire_missiles": "Weapon_Titan_Rocket_Launcher_RapidFire_3P",
+    "resource_shot_sound_1p__burn_mod_titan_rocket_launcher": "Weapon_Titan_Rocket_Launcher_Amped_Fire_1P",
+    "resource_shot_sound_3p__burn_mod_titan_rocket_launcher": "Weapon_Titan_Rocket_Launcher_Amped_Fire_3P",
+    "resource_shot_aimed_sound_1p__burn_mod_titan_rocket_launcher": "Weapon_Titan_Rocket_Launcher_Amped_AltFire_1P",
+    "resource_shot_aimed_sound_3p__burn_mod_titan_rocket_launcher": "Weapon_Titan_Rocket_Launcher_Amped_Fire_3P"
+   }
+  },
+  "mp_titanweapon_dumbfire_rockets": {
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_Fire",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire",
+    "OnProjectileCollision": "ResourceTF1_ClusterCollision"
+   },
+   "set": {
+    "damage_flags": "DF_GIB | DF_EXPLOSION",
+    "resource_shot": "missile",
+    "resource_shot_drift": "1",
+    "projectile_launch_speed": "2500",
+    "resource_shot_sound_1p": "ShoulderRocket_Cluster_Fire_1P",
+    "resource_shot_sound_3p": "ShoulderRocket_Cluster_Fire_3P"
+   }
+  },
+  "mp_titanweapon_salvo_rockets": {
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_Fire",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire"
+   },
+   "set": {
+    "damage_flags": "DF_GIB | DF_EXPLOSION",
+    "resource_shot": "expand",
+    "resource_shot_count": "1",
+    "resource_shot_out": "7",
+    "resource_shot_out_time": "0.2",
+    "resource_shot_lerp": "0.2",
+    "resource_shot_in": "-10",
+    "resource_shot_in_time": "0.1",
+    "resource_shot_straight": "0.1",
+    "projectile_launch_speed": "1800",
+    "resource_shot_missile_lifetime": "10",
+    "resource_shot_sound_1p": "ShoulderRocket_Salvo_Fire_1P",
+    "resource_shot_sound_3p": "ShoulderRocket_Salvo_Fire_3P"
+   }
+  },
+  "mp_titanweapon_homing_rockets": {
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_Fire",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire",
+    "OnWeaponActivate": "ResourceTF1_SmartSetup"
+   },
+   "set": {
+    "damage_flags": "DF_GIB | DF_EXPLOSION",
+    "resource_shot": "smart",
+    "resource_shot_count": "3",
+    "resource_shot_homing": "500",
+    "resource_shot_out": "17",
+    "resource_shot_out_time": "0.15",
+    "resource_shot_lerp": "0.2",
+    "resource_shot_in": "-12",
+    "resource_shot_in_time": "0.1",
+    "resource_shot_straight": "0.1",
+    "projectile_launch_speed": "1250",
+    "resource_shot_sound_1p": "ShoulderRocket_Homing_Fire_1P",
+    "resource_shot_sound_3p": "ShoulderRocket_Homing_Fire_3P"
+   }
+  },
+  "mp_titanweapon_shoulder_rockets": {
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_Fire",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire",
+    "OnWeaponActivate": "ResourceTF1_SmartSetup"
+   },
+   "set": {
+    "damage_flags": "DF_GIB | DF_EXPLOSION",
+    "resource_shot": "smart",
+    "resource_shot_count": "1",
+    "resource_shot_homing": "500",
+    "resource_shot_out": "15",
+    "resource_shot_out_time": "0.2",
+    "resource_shot_lerp": "0.2",
+    "resource_shot_in": "-10",
+    "resource_shot_in_time": "0.1",
+    "resource_shot_straight": "0.1",
+    "resource_shot_charged": "1",
+    "projectile_launch_speed": "1200",
+    "resource_shot_sound_1p": "ShoulderRocket_Paint_Fire_1P",
+    "resource_shot_sound_3p": "ShoulderRocket_Paint_Fire_3P"
+   }
+  },
+  "mp_titanweapon_arc_cannon": {
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_FireArcCannon",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFireArcCannon",
+    "OnWeaponActivate": "ResourceTF1_ActivateArcCannon",
+    "OnWeaponDeactivate": "ResourceTF1_DeactivateArcCannon",
+    "OnWeaponReload": "ResourceTF1_ReloadArcCannon",
+    "OnWeaponOwnerChanged": "ResourceTF1_ArcCannonOwnerChanged",
+    "OnWeaponChargeBegin": "ResourceTF1_ArcCannonChargeBegin",
+    "OnWeaponChargeEnd": "ResourceTF1_ArcCannonChargeEnd"
+   },
+   "set": {
+    "damage_flags": "DF_DISSOLVE | DF_GIB | DF_ELECTRICAL"
+   }
+  },
+  "mp_titanweapon_vortex_shield": {
+   "callbacks": {
+    "OnWeaponActivate": "ResourceTF1_ActivateVortex",
+    "OnWeaponDeactivate": "ResourceTF1_StopVortex",
+    "OnWeaponPrimaryAttack": "ResourceTF1_FireVortex",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFireVortex",
+    "OnWeaponChargeBegin": "ResourceTF1_StartVortex",
+    "OnWeaponVortexHitBullet": "ResourceTF1_VortexHitBullet",
+    "OnWeaponVortexHitProjectile": "ResourceTF1_VortexHitProjectile"
+   },
+   "set": {
+    "damage_flags": "DF_BULLET | DF_KNOCK_BACK",
+    "resource_shield_start_cost": "0.1",
+    "resource_shield_start_cost__vortex_extended_effect_and_no_use_penalty": "0",
+    "resource_shield_radius": "150",
+    "resource_shield_fov": "120",
+    "resource_shield_loop_sound_1p": "vortex_shield_loop_1P",
+    "resource_shield_loop_sound_3p": "vortex_shield_loop_3P",
+    "resource_shield_empty_sound_1p": "vortex_shield_empty_1P",
+    "resource_shield_empty_sound_3p": "vortex_shield_empty_3P",
+    "resource_shield_throw_sound_1p": "vortex_shield_throw_1P",
+    "resource_shield_throw_sound_3p": "vortex_shield_throw_3P",
+    "resource_shield_throw_sound_1p__burn_mod_titan_vortex_shield": "Vortex_Shield_Deflect_Amped",
+    "resource_shield_throw_sound_3p__burn_mod_titan_vortex_shield": "Vortex_Shield_Deflect_Amped",
+    "resource_shield_end_sound_1p": "vortex_shield_end_1P",
+    "resource_shield_end_sound_3p": "vortex_shield_end_3P",
+    "resource_shield_start_sound_1p": "vortex_shield_start_1P",
+    "resource_shield_start_sound_3p": "vortex_shield_start_3P",
+    "resource_shield_start_sound_1p__burn_mod_titan_vortex_shield": "vortex_shield_start_amped_1P",
+    "resource_shield_start_sound_3p__burn_mod_titan_vortex_shield": "vortex_shield_start_amped_3P"
+   }
+  },
+  "mp_titanweapon_shotgun": {
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_Fire",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire"
+   },
+   "set": {
+    "damage_flags": "DF_BULLET | DF_GIB | DF_SHOTGUN",
+    "resource_shot": "pellets",
+    "resource_shot_count": "11",
+    "resource_shot_count_per_ammo__npc": "3",
+    "resource_shot_sound_1p": "Weapon_LeadWall_Fire_1P",
+    "resource_shot_sound_3p": "Weapon_LeadWall_Fire_3P"
+   }
+  },
+  "mp_titanweapon_smart_cannon": {
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_Fire",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire",
+    "OnWeaponActivate": "ResourceTF1_SmartSetup"
+   },
+   "set": {
+    "damage_flags": "DF_BULLET",
+    "resource_shot": "smart",
+    "resource_shot_unlocked": "1"
+   }
+  },
+  "mp_weapon_mega4": {
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_Fire",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire"
+   },
+   "set": {
+    "damage_flags": "DF_BULLET | DF_KNOCK_BACK",
+    "resource_shot": "bullet",
+    "resource_shot__npc": "missile",
+    "projectile_launch_speed": "2200",
+    "resource_shot_barrel_up": "20",
+    "resource_shot_barrel_right": "60",
+    "resource_shot_sound_3p": "megaturret_fire"
+   }
+  },
+  "mp_weapon_yh803": {
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_Fire",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire"
+   },
+   "set": {
+    "damage_flags": "DF_BULLET",
+    "resource_shot": "bullet",
+    "resource_shot__npc": "missile",
+    "projectile_launch_speed": "1800"
+   }
+  },
+  "mp_weapon_yh803_bullet": {
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_Fire",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire"
+   },
+   "set": {
+    "damage_flags": "DF_BULLET",
+    "resource_shot": "bullet"
+   }
+  },
+  "mp_ability_cloak": {
+   "counterpart": [
+    "OnWeaponPrimaryAttack"
+   ]
+  },
+  "mp_ability_heal": {
+   "counterpart": [
+    "OnWeaponPrimaryAttack"
+   ]
+  },
+  "mp_ability_sonar": {
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_Sonar"
+   },
+   "set": {
+    "resource_sonar_pulse": "0.75",
+    "resource_sonar_range": "2000",
+    "resource_sonar_sound_1p": "radarpulse_on",
+    "resource_sonar_sound_3p": "radarpulse_on",
+    "resource_sonar_ping_sound": "radarpulse_ping"
+   }
+  },
+  "mp_titanability_smoke": {
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_Smoke",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_Smoke"
+   },
+   "set": {
+    "damage_flags": "DF_ELECTRICAL",
+    "resource_smoke_ahead": "138",
+    "resource_smoke_lifetime": "7.0",
+    "resource_smoke_lifetime__burn_mod_titan_smoke": "12.0",
+    "resource_smoke_damage_human": "150",
+    "resource_smoke_damage_titan": "2000"
+   }
+  },
+  "mp_titanability_bubble_shield": {
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_ParticleWall",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_ParticleWall"
+   },
+   "set": {
+    "resource_wall_health": "200",
+    "resource_wall_duration": "8.0",
+    "resource_wall_radius": "180",
+    "resource_wall_fov": "120",
+    "resource_wall_sound_1p": "ShieldWall_Deploy",
+    "resource_wall_sound_3p": "ShieldWall_Deploy"
+   }
+  },
+  "mp_weapon_frag_grenade": {
+   "counterpart": [
+    "OnWeaponTossCancel",
+    "OnWeaponTossReleaseAnimEvent",
+    "OnWeaponTossPrep",
+    "OnWeaponDeactivate"
+   ]
+  },
+  "mp_weapon_grenade_emp": {
+   "counterpart": [
+    "OnWeaponTossReleaseAnimEvent",
+    "OnWeaponTossPrep",
+    "OnWeaponDeactivate",
+    "OnProjectileCollision"
+   ]
+  },
+  "mp_weapon_proximity_mine": {
+   "callbacks": {
+    "OnWeaponTossReleaseAnimEvent": "OnWeaponTossReleaseAnimEvent_weapon_proximity_mine",
+    "OnProjectileCollision": "OnProjectileCollision_weapon_proximity_mine"
+   }
+  },
+  "mp_weapon_satchel": {
+   "counterpart": [
+    "OnWeaponActivate",
+    "OnWeaponDeactivate",
+    "OnWeaponPrimaryAttackAnimEvent",
+    "OnWeaponTossReleaseAnimEvent",
+    "OnProjectileCollision"
+   ]
+  },
+  "mp_weapon_rocket_launcher": {
+   "counterpart": [
+    "OnWeaponActivate",
+    "OnWeaponDeactivate",
+    "OnWeaponPrimaryAttack",
+    "OnWeaponNpcPrimaryAttack",
+    "OnWeaponOwnerChanged"
+   ]
+  },
+  "mp_weapon_smart_pistol": {
+   "counterpart": [
+    "OnWeaponActivate",
+    "OnWeaponDeactivate",
+    "OnWeaponPrimaryAttack",
+    "OnWeaponBulletHit",
+    "OnWeaponStartZoomIn",
+    "OnWeaponStartZoomOut"
+   ]
+  }
+ },
+ "weapons": {},
+ "tables": {
+  "40mm_tank_buster": "40mm_bullet",
+  "exp_arc_cannon_whiz_by": "exp_arc_cannon",
+  "exp_large": "exp_xlarge",
+  "exp_medium": "exp_small",
+  "exp_rocket_archer_burn": "exp_rocket_archer",
+  "exp_rocket_dropship_turret": "exp_rocket_dumbfire",
+  "exp_wingman_explosive_rounds": "exp_small",
+  "grenade_frag": "exp_frag_grenade",
+  "melee_titan_big_punch": "melee_titan"
+ },
+ "leave_out": {
+  "mp_titanability_fusion_core": "the Titan core belongs to the Titans: the mod Titanfall 1 Titans has it"
+ }
+}

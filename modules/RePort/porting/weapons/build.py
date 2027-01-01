@@ -6,6 +6,7 @@ Models with their sequences, materials and textures, effects, widgets, images an
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from functools import cached_property
 import json
 import os
@@ -34,6 +35,7 @@ from pilot_menu.catalog import TargetWeapons, weapon_classes  # noqa: E402
 from pilot_menu.game import Game as Tables  # noqa: E402
 from pilots import config_edits, effects, script_edits  # noqa: E402
 import port_sounds  # noqa: E402
+import source_folders  # noqa: E402
 from resource_model.panels import panel_names  # noqa: E402
 from rui_fonts import face_slots  # noqa: E402
 from rui_retail_bridge import mesh_widgets  # noqa: E402
@@ -63,14 +65,28 @@ class ContractTools(tf2port.Tools):
         return super().porter([*args, '--runtime-proxy-contract', self.contract] if args[0] == 'port' else args)
 
 
+@dataclass
+class Added:
+    """Weapons of another game, made ready by stand_ins.prepare. Their files are read in front of those of the source game."""
+
+    id: str  # the game they are from
+    folder: Path
+    weapons: list
+
+
 class Games:
     """Both games, with the lists that every weapon mod needs. Each list is made 1 time."""
 
-    def __init__(self, game, source_id, root, work, report=print):
+    def __init__(self, game, source_id, root, work, report=print, added=None):
         self.game, self.source_id, self.work, self.report = Path(game), source_id, Path(work), report
         self.profile, self.tools = tf2port.load_profile(), tf2port.Tools()
+        self.added, self.sound_root = added, root
+        if added:
+            root = source_folders.GameFolder(added.folder, *source_folders.folders(root))
         self.source = tf2port.Source(self.tools, self.profile, source_id, root)
         self.root = self.source.paths
+        # The models of added weapons are of their own game: it says what the numbers of their surfaces mean.
+        self.model_source = tf2port.Source(self.tools, self.profile, added.id, added.folder) if added else self.source
         self.files = SourceFiles(self.tools, self.source, self.work / 'files')
         self.platforms = [p for p in self.profile['port']['platforms'] if (self.game / 'paks' / p / 'common.rpak').is_file()]
         if CLIENT not in self.platforms:
@@ -127,12 +143,15 @@ class Games:
     @cached_property
     def own_springs(self):
         """{view kick spring of the source game that is another one in the target game: its name there}."""
-        return springs.renamed(self.source_springs, springs.table(self.own_text(springs.FILE)[0]), self.source_id)
+        return springs.renamed(self.source_springs, springs.table(self.own_text(springs.FILE)[0]), self.model_source.id)
 
     def class_guns(self, kind):
-        """{weapon: its class in the target game}. kind: pilot, or what weaponClass of the source game says, such as titan. Those keep their name."""
+        """{weapon: its class in the target game}. kind: pilot, or what weaponClass of the source game says, such as titan. Those keep their name.
+        added: the weapons of another game, which have names of their own."""
         if kind == 'pilot':
             return self.pilot_guns
+        if kind == 'added':
+            return {name: name for name in self.added.weapons}
         out = {}
         for route in sorted(r for r in map(str.casefold, self.files.names) if r.startswith('scripts/weapons/') and r.endswith('.txt')):
             if re.search(r'\bWeaponData\b', self.files.text(route), re.I):
@@ -322,22 +341,23 @@ class Mod:
         self.unresolved_effects |= {n for n in unresolved if n.casefold() not in self.games.stock_effects}
         return changed
 
-    def lost_screens(self, model, package, route):
+    def lost_screens(self, model, package, route, source):
         """The panels of a source model that its port lacks. The game draws nothing for a screen on a panel that is not there."""
         games = self.games
-        (found,) = games.source.named_models([model])
-        ((path, _),) = games.source.files([found[:2]])
+        (found,) = source.named_models([model])
+        ((path, _),) = source.files([found[:2]])
         made = games.tools.extract(package, route, self.work / 'made' / Path(package).stem)
         return panel_names(Path(path).read_bytes()) - panel_names(Path(made).read_bytes())
 
-    def models(self, names, pack, tools):
-        """The paks with these models. A model an installed mod has under the route the porter would give it is made from the same
-        source, but maybe by an older porter that left parts out. Such a model is made again."""
+    def models(self, names, pack, tools, source=None):
+        """The paks with these models of source, the source game when it is left out. A model an installed mod has under the route the
+        porter would give it is made from the same source, but maybe by an older porter that left parts out. Such a model is made again."""
         games, names = self.games, sorted(names)
+        source = source or games.source
         if self.reuse:
-            there = {n: hits[0] for n, found in zip(names, games.source.named_models(names))
-                     if found and (hits := tf2port.ported_routes(games.profile, games.installed_models, n, found[2]))}
-            for name in [n for n, route in there.items() if self.lost_screens(n, games.installed_models[route], route)]:
+            there = {n: hits[0] for n, found in zip(names, source.named_models(names))
+                     if found and (hits := tf2port.ported_routes(games.profile, games.installed_models, n, tf2port.model_identity(*found)))}
+            for name in [n for n, route in there.items() if self.lost_screens(n, games.installed_models[route], route, source)]:
                 pak = games.installed_models[there.pop(name)]
                 games.report(f'{Path(pak).name} has {name} without its screens, so it is converted again')
             self.routes.update(there)
@@ -345,8 +365,8 @@ class Mod:
             names = [n for n in names if n not in there]
             if not names:
                 return []
-        routes = tf2port.port_models(names, self.work / pack, pack, game=games.game, source_root=games.root, source_id=games.source_id,
-                                     work=self.work / (pack + '_work'), change=self.link_events, tools=tools, source=games.source,
+        routes = tf2port.port_models(names, self.work / pack, pack, game=games.game, source_root=source.paths, source_id=source.id,
+                                     work=self.work / (pack + '_work'), change=self.link_events, tools=tools, source=source,
                                      report=games.report)
         self.routes.update(routes)
         pak = self.work / pack / 'paks' / CLIENT / (pack + '.rpak')
@@ -446,7 +466,7 @@ class Mod:
         with ThreadPoolExecutor(3) as pool:
             widgets = pool.submit(self.convert_widgets)
             images = pool.submit(lambda: assets.image_paks(names.images, games.images, self.work / 'images', name) if names.images else [])
-            own_models = pool.submit(lambda: self.models(names.models.values(), name + '_models', tools) if names.models else [])
+            own_models = pool.submit(lambda: self.models(names.models.values(), name + '_models', tools, games.model_source) if names.models else [])
             named.result()
             material_paks, more_models, effect_paks = self.convert_effects(tf2port.Tools(), own_models)
             model_paks = own_models.result() + more_models
@@ -575,7 +595,7 @@ def sounds_ahead(games, mods, name):
             path = folder / mod.folder.name / place
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
-    return mod_banks.bank_ahead(games.game, games.work / 'sounds', name, sources=[games.root], scripts=[folder / m.folder.name for m in mods],
+    return mod_banks.bank_ahead(games.game, games.work / 'sounds', name, sources=[games.sound_root], scripts=[folder / m.folder.name for m in mods],
                                 events=sorted({n for m in mods for n in (*m.sounds, *m.spec.get('sounds', {}).get('also', ()))}))
 
 
@@ -606,7 +626,7 @@ def add_sounds(games, mods, output, name, ahead=None):
     owner, name = bank_owner(mods, name)
     games.report('Bringing the sounds')
     report = mod_banks.add_bank(
-        games.game, owner.folder, output, games.work / 'sounds', name, sources=[games.root],
+        games.game, owner.folder, output, games.work / 'sounds', name, sources=[games.sound_root],
         events=sorted({n for m in mods for n in m.spec.get('sounds', {}).get('also', ())}),
         packages=sorted(p for m in mods for p in (m.folder / 'paks').glob('*/*.rpak')), scripts=[m.folder for m in mods], ahead=ahead)
     for _, text in port_sounds.messages(report):
@@ -615,10 +635,11 @@ def add_sounds(games, mods, output, name, ahead=None):
     return report
 
 
-def build(job, bundle, folders, name):
-    """The mods of a bundled mod: 1 file with operations for each folder. bundle holds specs/ and edits/, job is a recipe's job."""
+def build(job, bundle, folders, name, added=None):
+    """The mods of a bundled mod: 1 file with operations for each folder. bundle holds specs/ and edits/, job is a recipe's job.
+    added: an Added, for the weapons of another game."""
     read = lambda place: json.loads((bundle / place).read_text(encoding='utf-8'))  # noqa: E731
-    games = Games(job.game, 'tf2', job.sources['tf2'], job.work, job.report)
+    games = Games(job.game, 'tf2', job.sources['tf2'], job.work, job.report, added)
     specs = {folder: read(f'specs/{folder}.json') for folder in folders}
     taken = {gun for spec in specs.values() for gun in spec.get('classes', {}).get('guns', ())}
     mods = [Mod(games, spec, job.output / 'mods' / folder, lambda n: read('edits/' + n), taken) for folder, spec in specs.items()]

@@ -19,6 +19,7 @@ for _entry in (str(ROOT / 'foundation/scripts'), str(Path(__file__).resolve().pa
 import ai_data  # noqa: E402
 from ai_data import kv  # noqa: E402
 from line_text import LineText  # noqa: E402
+from script_text import globals_first  # noqa: E402
 
 MARK = re.compile(r'@(models/[^@\s"]+\.mdl)@')
 TEXTS = {'.txt', '.nut', '.gnut', '.rson', '.res', '.vdf', '.json'}
@@ -686,7 +687,7 @@ def statements(text, call):
 
 
 def edit_script(text, edits, folder=None, source=None):
-    """Apply edits to a script and keep everything else byte for byte.
+    """Apply edits to a script and keep everything else byte for byte. Added global declarations come above the first function.
 
     {"in": function or "" for the whole file, "at": regex of 1 line, "to": regex of the last line (replace only),
      "do": "before", "after" or "replace", "text": our lines, a file beside the edits or what to take from the source game, "done": regex of a line that
@@ -725,7 +726,7 @@ def edit_script(text, edits, folder=None, source=None):
                 raise ValueError(f'does not have line "{edit["to"]}" in {edit.get("in") or "the file"}')
         start, stop = {'before': (at, at), 'after': (at + 1, at + 1), 'replace': (at, end + 1)}[edit['do']]
         lines[start:stop] = body
-    return newline.join(lines)
+    return globals_first(newline.join(lines), text)
 
 
 def edit_scripts(game, folder, edits_file, source=None):

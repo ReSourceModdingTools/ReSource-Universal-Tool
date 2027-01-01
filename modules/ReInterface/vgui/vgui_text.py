@@ -21,10 +21,7 @@ for folder in ('modules/ReInterface/rui', 'app/scripts'):
 
 import rut_job_log  # noqa: E402
 import rui_universal_port as rui  # noqa: E402
-from rui_adapter import write_adapter  # noqa: E402
-from rui_consolidate import consolidate_packages  # noqa: E402
-from rui_pack import recompile_project  # noqa: E402
-from rui_retail_bridge import adapter_widget, install_program  # noqa: E402
+from rui_copies import write_copies  # noqa: E402
 
 WIDGET = 'drawtext_vgui_simple'
 CANVAS_HEIGHT = 1080  # of that widget
@@ -71,11 +68,9 @@ def restyle(project, look):
 def build_text_widgets(looks, target, work, paks, name):
     """Write <name>_widgets.rpak and .dll into the folder paks. looks: {name of the widget: look}, a look has the face (place in the
     font table) and glow, outline, shadow and vertical. target: the ui package of the game. Gives {name of the widget: its route}."""
-    work, paks = Path(work), Path(paks)
-    program = install_program(Path(target).with_suffix('.dll'), paks)
-    (_, made), = rui.retail_projects(Path(target), [WIDGET], work / 'projects', rut_paths.ROOT / 'build/resource_universal.exe')
+    (_, made), = rui.retail_projects(Path(target), [WIDGET], Path(work) / 'projects', rut_paths.HOST)
     source = Path(made['project'])
-    packages, rows = [], []
+    copies = []
     for title, look in looks.items():
         project = json.loads(source.read_text(encoding='utf-8'))
         place, fixed = restyle(project, look)
@@ -84,15 +79,5 @@ def build_text_widgets(looks, target, work, paks, name):
             struct.pack_into('<f', defaults, PLACE, place)
             struct.pack_into('<I', defaults, FACE, look['face'])
         project['section_edits'] = {'defaults': defaults.hex()}
-        control = source.with_name(title + '.json')
-        control.write_text(json.dumps(project), encoding='utf-8')
-        package = work / (title + '.rpak')
-        recompile_project(control, package, private_name=title, with_module=True)
-        jobs = project['render_jobs']
-        offsets = [job['offset'] for job in jobs['jobs']] + [jobs['bytes_consumed']]
-        project.update(name=title, retail_conversion={'source_name': WIDGET, 'job_offsets': [(at, at) for at in offsets]})
-        packages.append(package)
-        rows.append(adapter_widget(project, program, source_profile='classic-s3-v39', scalar_overrides=fixed))
-    consolidate_packages(packages, paks / f'{name}_widgets.rpak')
-    write_adapter(paks / f'{name}_widgets.dll', rows)
-    return {title: f'ui/{title}.rpak' for title in looks}
+        copies.append((title, source, project, fixed))
+    return write_copies(copies, target, work, paks, name)

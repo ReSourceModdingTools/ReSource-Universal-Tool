@@ -24,6 +24,26 @@ def values(text):
     return walk(parse_keyvalues(text).nodes)
 
 
+class Scripts(unittest.TestCase):
+    def test_declarations_of_all_mods_come_before_all_functions(self):
+        base = 'global function Init\r\n\r\nstruct\r\n{\r\n\tint a\r\n} file\r\n\r\n// Starts it.\r\nvoid function Init()\r\n{\r\n}\r\n'
+        block = 'global function {0}\r\nvoid function {0}()\r\n{{\r\n\tprintt( "global }} {{" )\r\n}}\r\n'
+        one = base.replace('} file\r\n', '} file\r\n' + block.format('One'))
+        two = base + block.format('Two') + '#if CLIENT\r\nglobal enum eTwo\r\n{\r\n\tA,\r\n}\r\n#endif\r\n'
+        three = base.replace('// Starts', block.format('Three') + '// Starts')
+        data, clashes = modmerge.merge_files(base.encode(), [(n, t.encode()) for n, t in (('1', one), ('2', two), ('3', three))], False, True)
+        text = data.decode()
+        self.assertEqual(clashes, [])
+        last = max(text.rindex('global function'), text.index('global enum'))
+        self.assertLess(last, text.index('void function'))
+        self.assertIn('#if CLIENT\r\nglobal enum eTwo\r\n{\r\n\tA,\r\n}\r\n#endif\r\n', text)
+        self.assertEqual(sorted(text.replace('#if CLIENT\r\n#endif\r\n', '').split('\r\n')),
+                         sorted((base + block.format('One') + block.format('Two') + block.format('Three')
+                                 + '#if CLIENT\r\nglobal enum eTwo\r\n{\r\n\tA,\r\n}\r\n#endif\r\n').split('\r\n')))
+        self.assertEqual(modmerge.globals_first(text, base), text)
+        self.assertEqual(modmerge.globals_first(one, one), one)  # what the game's file has stays
+
+
 class KeyValues(unittest.TestCase):
     def test_unchanged_side_gives_the_other(self):
         other = WEAPON.replace('"10"', '"20"').replace('\t"old" "1"\n', '')

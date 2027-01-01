@@ -99,6 +99,11 @@ def _sound_event(name, number):
     return next((kind for kind in ('named', 'by_type', 'footstep') if name in _format()[kind] or (not name and number in _format()[kind].values())), None)
 
 
+def names_sound(name, number):
+    """Whether an event of a sequence plays the sound that its text names."""
+    return _sound_event(name, number) == 'named'
+
+
 def model_sounds(data):
     """The sounds that the sequences of a source model name."""
     from resource_model.animations import model_sequence_events

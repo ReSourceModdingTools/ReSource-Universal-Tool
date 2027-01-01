@@ -65,7 +65,9 @@ TABLE = {53: (296, 32), 54: (300, 28)}
 
 def panel_names(data):
     """The panels of a model file of either game. A panel is a surface that shows a RUI, and the engine finds it by its name."""
-    header, text = TABLE[unpack(data, 'i', 4)[0]]
+    if (version := unpack(data, 'i', 4)[0]) < min(TABLE):  # older than RUI
+        return set()
+    header, text = TABLE[version]
     count, offset = unpack(data, '2i', header)
     starts = [at + unpack(data, 'i', at + 4)[0] + text for at in span(data, offset, count, 8)]
     return {data[at : data.index(b'\0', at)].decode('utf-8', 'surrogateescape') for at in starts}

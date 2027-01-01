@@ -23,7 +23,7 @@ def converted_models(job, tools, profile, source, names, mod):
     for name, found in zip(names, source.named_models(names)):
         if not found:
             continue
-        places = tf2port.ported_routes(profile, content, found[1], found[2])
+        places = tf2port.ported_routes(profile, content, found[1], tf2port.model_identity(*found))
         if len(places) != 1:
             raise ValueError(f'{mod} has {len(places)} models for {name}. Install it again.')
         routes[name] = places[0]

@@ -123,7 +123,9 @@ def adapt_s3_fire_modes(text: str) -> str:
         for node in nodes:
             if node.value is not None and node.key.value.casefold() == 'fire_mode':
                 original = node.value.value.casefold()
-                if original in aliases:
+                if not original:  # as if the file had no such row: the engine takes its own default
+                    edits.append((node.key.start, node.value.end, ''))
+                elif original in aliases:
                     edits.append((node.value.start, node.value.end, '"' + aliases[original] + '"'))
                     semi = semi or original == 'semi-auto'
                 elif original not in native:
@@ -262,8 +264,8 @@ def adapt_s3_shot_type(text: str) -> str:
     projectile, and a weapon without a projectile model then stops the match with a script error.
     """
     document = parse_weapon_config(text)
-    settings = {k.casefold() for k in scalar_settings(text)}
-    if settings & {'ballistic_type', 'projectilemodel'} or re.search(r'(?im)^\s*"?#base\b', text[: document.weapon.key.start]):
+    settings = {k.casefold(): value for k, value in scalar_settings(text).items()}
+    if 'ballistic_type' in settings or settings.get('projectilemodel') or re.search(r'(?im)^\s*"?#base\b', text[: document.weapon.key.start]):
         return text
     return rewrite_weapon_config(text, settings={'ballistic_type': 'hitscan'})
 

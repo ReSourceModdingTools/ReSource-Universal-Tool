@@ -1,0 +1,33 @@
+untyped
+
+#if SERVER
+global function CodeCallback_TitanfallOneWeapons_ModInit
+void function CodeCallback_TitanfallOneWeapons_ModInit()
+#else
+global function ClientCodeCallback_TitanfallOneWeapons_ModInit
+void function ClientCodeCallback_TitanfallOneWeapons_ModInit()
+#endif
+{
+	#if SERVER
+		foreach ( asset model in TitanfallOneWeapons_GetModels() )
+			PrecacheModel( model )
+	#endif
+	foreach ( asset effect in TitanfallOneWeapons_GetEffects() )
+		PrecacheParticleSystem( effect )
+	ResourceTF1_RegisterShots()
+	ResourceTF1_RegisterArcVortex()
+	ResourceTF1_RegisterAbilities()
+	// Scripts of other mods find the ported weapons in the root table, whichever mods are there.
+	if ( !( "resourcePortedWeapons" in getroottable() ) )
+		getroottable().resourcePortedWeapons <- []
+	int count = 0
+	foreach ( string weaponClass in TitanfallOneWeapons_GetWeapons() )
+	{
+		// The number of its damage, on both sides and before the weapon is used.
+		RegisterCustomWeaponDamageDef( weaponClass, weaponClass )
+		PrecacheWeapon( weaponClass )
+		getroottable().resourcePortedWeapons.append( weaponClass )
+		count++
+	}
+	printt( "[Titanfall 1 Weapons] ready:", count, "weapons,", TitanfallOneWeapons_GetModels().len(), "models,", TitanfallOneWeapons_GetEffects().len(), "effects" )
+}

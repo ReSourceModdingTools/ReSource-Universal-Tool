@@ -15,18 +15,20 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402
 
-for folder in ('modules/ReInterface/rui', 'modules/ReInterface/vgui', 'modules/ReInterface', 'modules/RePort/porting', 'modules/RePort/porting/pilots', 'modules/ReDeploy/scripts', 'app/scripts'):
+for folder in ('modules/ReInterface/rui', 'modules/ReInterface/vgui', 'modules/ReInterface', 'modules/RePort/porting', 'modules/RePort/porting/pilots', 'modules/RePort/porting/shader_tool/converter-prototype', 'modules/ReDeploy/scripts', 'app/scripts'):
     if (place := str(rut_paths.ROOT / folder)) not in sys.path:
         sys.path.append(place)
 
 import config_edits  # noqa: E402
 import rui_fonts  # noqa: E402
+import rui_universal_port  # noqa: E402
 import rut_job_log  # noqa: E402
 import universal_mod_files as mod_files  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
 import vgui_fonts  # noqa: E402
 import vgui_text  # noqa: E402
 from pilot_menu.kv import parse  # noqa: E402
+from import_spline_vmt import vtf_to_dds  # noqa: E402
 from vfont import Face  # noqa: E402
 from vgui_hud import SCREENS, Converter, SourceScheme, known_to, on_this_pc, screens_of  # noqa: E402
 
@@ -134,6 +136,19 @@ def stage_pictures(images, files):
         shutil.copyfile(path, target)
         ready.append(target)
     return ready, missing
+
+
+def stage_sprites(names, prefix, files, name, work):
+    """([pak], [(picture, why it is missing)]). Pictures for the RUI system, which draws over the screens: textures below materials/vgui,
+    each as <prefix>/<its name>."""
+    sheets, missing = {}, []
+    for sprite in names:
+        route = f'materials/vgui/{sprite}.vtf'.casefold()
+        try:
+            sheets[f'{prefix}/{sprite}'.casefold()] = vtf_to_dds(files.unpack([route])[route].read_bytes(), name=sprite)
+        except (ValueError, OSError, KeyError) as error:
+            missing.append((sprite, str(error)))
+    return rui_universal_port.pack_sheets(sheets, work, name) if sheets else [], missing
 
 
 def port_pictures(tools, materials, target, name, work):
@@ -292,8 +307,8 @@ def port_hud(tools, files, data, game, work, mod, function, used=(), report=prin
 
     files: SourceFiles of the source game, used: keys of texts that the scripts of the mod show.
     data: prefix, scheme, texts (see write_texts), screens {name: {layout, size}} beside those in the source's own list, and
-    places {name: where a screen stands, '*' for all others}, pictures [names] and tables {name: {name: picture}} that scripts
-    ask for by name, and sets (see set_calls)."""
+    places {name: where a screen stands, '*' for all others}, pictures [names] tables {name: {name: picture}} that scripts
+    ask for by name, sprites [textures that are drawn over the screens, see stage_sprites], and sets (see set_calls)."""
     started, game, work, mod = time.perf_counter(), Path(game), Path(work), Path(mod)
     prefix, scheme_text = data['prefix'], files.text(data['scheme'])
     layouts = screens_of(files.text(SCREENS)) if SCREENS in files.names else {}
@@ -318,9 +333,10 @@ def port_hud(tools, files, data, game, work, mod, function, used=(), report=prin
     report(f'Converting {len(result.images)} pictures')
     materials, missing = stage_pictures(result.images, files)
     pak, failed = port_pictures(tools, materials, game / PAKS / 'common_early.rpak', f'{mod.name.casefold()}_pictures', work / 'pictures')
-    for what, why in [*missing, *failed]:
+    sprites, unmade = stage_sprites(data.get('sprites', ()), prefix, files, f'{mod.name.casefold()}_sprites', work / 'sprites')
+    for what, why in [*missing, *failed, *unmade]:
         result.problem(f'A picture is left out: {why}', Path(what).name)
-    paks = [pak] if pak else []
+    paks = [*([pak] if pak else []), *sprites]
 
     report('Converting the fonts')
     widgets = {}

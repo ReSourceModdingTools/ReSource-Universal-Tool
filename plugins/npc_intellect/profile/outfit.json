@@ -287,9 +287,9 @@
   },
   {
    "id": "tf1_militia_grunt",
-   "models": ["mdl/ports/mcor_grunt_battle_rifle_3bab3d9d/mcor_grunt_battle_rifle.rmdl",
-              "mdl/ports/mcor_grunt_captain_df31284e/mcor_grunt_captain.rmdl",
-              "mdl/ports/mcor_grunt_anti_titan_37c47137/mcor_grunt_anti_titan.rmdl"],
+   "models": ["mdl/ports/mcor_grunt_battle_rifle_e526772f/mcor_grunt_battle_rifle.rmdl",
+              "mdl/ports/mcor_grunt_captain_5f916b66/mcor_grunt_captain.rmdl",
+              "mdl/ports/mcor_grunt_anti_titan_2e908648/mcor_grunt_anti_titan.rmdl"],
    "shares": { "": 1, "imc_field": 0, "imc_urban": 0, "imc_dark": 0 }
   },
   {

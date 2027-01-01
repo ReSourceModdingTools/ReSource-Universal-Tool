@@ -1,0 +1,9 @@
+When: "SERVER || CLIENT"
+Scripts:
+[
+	weapons/sh_resource_tf1_weapon_fire.gnut
+	weapons/sh_resource_tf1_weapon_arc_vortex.gnut
+	weapons/sh_resource_tf1_weapon_abilities.gnut
+	sh_TitanfallOneWeapons_assets.gnut
+	sh_TitanfallOneWeapons.gnut
+]

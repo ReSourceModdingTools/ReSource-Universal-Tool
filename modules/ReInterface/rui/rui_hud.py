@@ -110,7 +110,7 @@ def key_caps(game, images, work):
     pak = game / PAKS / 'ui.rpak'
     program = install_program(pak.with_suffix('.dll'), work / PAKS)
     rows = []
-    for widget, project in rui.retail_projects(pak, list(KEYCAPS), work / 'projects', rui.HOME / 'build/resource_universal.exe'):
+    for widget, project in rui.retail_projects(pak, list(KEYCAPS), work / 'projects', rut_paths.HOST):
         control = Path(project['project'])
         name = f'{NAME}_{widget}'
         recompile_project(control, work / (name + '.rpak'), private_name=name, with_module=True)
@@ -136,7 +136,7 @@ def key_caps(game, images, work):
 
 def own_images(game, images, text_names, work):
     """[UIMG recipe] of the images that widgets of Season 3 still ask for and Season 3 no longer has, under their own names."""
-    host = rui.HOME / 'build/resource_universal.exe'
+    host = rut_paths.HOST
     paks = [pak for stem in ('ui', 'common', 'startup') for pak in sorted((game / PAKS).glob(stem + '*.rpak'))]
     there = {name for pak in paks for atlas in atlas_names.atlases(pak, host) for name in atlas['names']}
     sheets = {}
@@ -165,7 +165,7 @@ def convert(job):
 
     job.report('Reading the HUD of Titanfall 2')
     ui, *resources = map(source.package, LIST['packages'])
-    names = [row['name'] for row in rui.list_native_widgets(ui, rui.HOME / 'build/resource_universal.exe')]
+    names = [row['name'] for row in rui.list_native_widgets(ui, rut_paths.HOST)]
     selected = sorted(name for name in names if name in WIDGETS or name.startswith(WIDGET_GROUPS))
     images = atlas_catalog([ui, *resources], job.work / 'images')
     weapons = source_folder(tools, source, 'scripts/weapons/', job.work / 'weapons')

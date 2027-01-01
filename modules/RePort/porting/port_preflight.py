@@ -267,13 +267,15 @@ class _Proof:
     def source_digest(self, path, root, *options):
         """What a material is made from: every file it names with its content, what is missing by its name, and the options."""
         from port_materials import shown_vmt, vmt_material_references, vmt_references
+        from resource_model.source_identity import identities
 
+        identity = identities(root)
         files, missing, waiting = {}, set(), [path]
         for file in waiting:
             route = file.relative_to(root).as_posix().casefold()
             if route in files:
                 continue
-            files[route] = self.digest(file)
+            files[route] = identity(file, self.digest(file))
             if file.suffix.casefold() == '.vmt':
                 text = file.read_text(encoding='utf-8-sig')
                 named = [('texture', ref) for ref in vmt_references(text)] + [('material', ref) for ref in vmt_material_references(text)]

@@ -1,0 +1,18 @@
+{
+ "name": "resource_tf1_weapons",
+ "namespace": "resource_tf1_weapons",
+ "images": "own",
+ "asset_script": {
+  "file": "scripts/vscripts/sh_TitanfallOneWeapons_assets.gnut",
+  "prefix": "TitanfallOneWeapons",
+  "constants": {}
+ },
+ "sounds": {
+  "bank": true,
+  "also": []
+ },
+ "classes": {
+  "of": "added",
+  "impacts": "own"
+ }
+}

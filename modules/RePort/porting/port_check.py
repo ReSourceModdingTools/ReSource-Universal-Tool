@@ -46,13 +46,27 @@ class Finding(dict):
 # ---------------------------------------------------------------- what is installed
 
 
-class Installed:
-    """The enabled mods of a game folder and the assets of the paks they load."""
+def mod_homes(folder, name):
+    """The folders at or below this one that hold a mods folder of this name, without those inside a mods folder."""
+    if (folder / name).is_dir():
+        return [folder]
+    return [home for child in sorted(folder.iterdir()) if child.is_dir() for home in mod_homes(child, name)]
 
-    def __init__(self, tools, game):
+
+class Installed:
+    """The enabled mods of a game folder, or those of built, and the assets of the paks they load.
+
+    built: folders with mods that are not installed. Each has the mods folder of a game in it, at any depth."""
+
+    def __init__(self, tools, game, built=()):
         self.game = Path(game)
-        self.scan = tf2port.redeploy.scan(self.game, files=True)
-        self.mods = [m for m in self.scan['mods'] if m['load_state'] == 'enabled']
+        name = tf2port.redeploy.MODS_DIR
+        homes = [home for folder in built for home in mod_homes(Path(folder), name)] if built else [self.game]
+        if built and not homes:
+            raise ValueError(f'No {name} folder in ' + ', '.join(map(str, built)))
+        scans = [tf2port.redeploy.scan(home, files=True) for home in homes]
+        self.scan = scans[0]
+        self.mods = [m for scan in scans for m in scan['mods'] if m['load_state'] == 'enabled']
         self.paks = {}  # pak file: mod id
         for mod in self.mods:
             data = mod['paks'].get(PLATFORM)

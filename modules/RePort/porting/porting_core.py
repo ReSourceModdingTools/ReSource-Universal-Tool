@@ -1377,6 +1377,8 @@ def material_texture(row, reference, roots):
 def prepare_model_dependencies(rows, run, target, dependencies, options, emit, cancel, reads, refusals):
     """Unify selected loose exports, then batch-fetch only absent dependencies."""
     import port_models, port_materials, port_resolution, port_packages
+    from resource_model import source_identity
+
     models = [r for r in rows if r['action'] == 'Convert model']
     materials = [
         r
@@ -1445,6 +1447,7 @@ def prepare_model_dependencies(rows, run, target, dependencies, options, emit, c
         owner = row.get('_origin_ids') or [row['id']]
         for file in local['files']:
             copy(file, row['_root'], owner)
+    source_identity.carry((source, staged) for source, (staged, _) in copied.items())
     texture_roots = tuple(dict.fromkeys(Path(r['_root']) for r in rows))
     texture_providers = {}
     if len(texture_roots) > 1 and any(Path(r['path']).suffix.lower() == '.vmt' for r in materials):
@@ -1553,6 +1556,7 @@ def leave_for_merge(run, active):
     """Delete what a finished run made on the way. The merge and what changes the project before it use the project itself
     and the source models, and another run can take the animations of a converted model."""
     from resource_model.companions import companion_files
+    from resource_model.source_identity import FILE
 
     run, sources = Path(run), Path(run) / 'source_inputs'
     made = [*(run / f'job_{index:04d}' for index, row in enumerate(active) if row['action'] != 'Convert model'),
@@ -1563,7 +1567,7 @@ def leave_for_merge(run, active):
     files = [path for path in sources.rglob('*') if path.is_file()]
     models = {path for model in files if model.suffix.lower() == '.mdl' for path in (model, *companion_files(model))}
     for path in files:
-        if path not in models and path.parent.name != '.port-reports':
+        if path not in models and path.name != FILE and path.parent.name != '.port-reports':
             rut_scratch.delete(path)
 
 

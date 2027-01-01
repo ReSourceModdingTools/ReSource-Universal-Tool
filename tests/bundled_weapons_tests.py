@@ -26,7 +26,7 @@ from weapon_config import parse_weapon_config  # noqa: E402
 from resource_model import panels  # noqa: E402
 import rui_fonts  # noqa: E402
 from rui_engine_slots import provided_fonts  # noqa: E402
-from weapons import assets, attachments, build, configs, damage_numbers, keep, lacking, material_twins, screens, sequence_effects, springs, status_effects  # noqa: E402
+from weapons import assets, attachments, build, configs, damage_numbers, keep, lacking, material_twins, screens, sequence_effects, springs, stand_ins, status_effects  # noqa: E402
 
 PLUGIN = ROOT / 'plugins/npc_intellect'
 BUNDLED = ROOT / 'modules/ReDeploy/bundled'
@@ -783,7 +783,7 @@ class Classes(unittest.TestCase):
         mod = self.made_mod('TFWeapons', {})
         mod.games.profile = build.tf2port.load_profile()
         mod.reuse, route = True, 'mdl/ports/w_gun_abcdef01/w_gun.rmdl'
-        mod.games.source = types.SimpleNamespace(named_models=lambda names: [('pak', n, 'abcdef0123') for n in names])
+        mod.games.source = types.SimpleNamespace(id='tf2', paths=None, named_models=lambda names: [('pak', n, 'abcdef0123') for n in names])
         mod.games.installed_models = {route: Path('there.rpak')}
         with tempfile.TemporaryDirectory() as folder:
             source, ours = Path(folder, 'source.mdl'), Path(folder, 'ours.rmdl')
@@ -796,7 +796,7 @@ class Classes(unittest.TestCase):
             # An older porter left the screens out: the model is made again.
             ours.write_bytes(model(54, []))
             said, mod.routes, mod.packages = [], {}, {}
-            mod.games.report, mod.games.game, mod.games.root, mod.games.source_id = said.append, None, None, None
+            mod.games.report, mod.games.game = said.append, None
             with mock.patch.object(build.tf2port, 'port_models', lambda names, *_, **__: dict.fromkeys(names, 'made again')), \
                     mock.patch.object(build.Mod, 'link_events', None):
                 mod.models(['models/gun/w_gun.mdl'], 'pack', None)
@@ -1174,7 +1174,61 @@ class LackingRuleTests(unittest.TestCase):
         self.assertEqual(['asset rui/new (Mod/overrides/scripts/vscripts/a.nut)'], errors)
 
 
+class StandInTests(unittest.TestCase):
+    """What takes the place of the sounds and effects of a game that has none."""
+
+    PLAN = json.loads((BUNDLED / 'tf1-weapons/edits/stand_ins.json').read_text(encoding='utf-8'))
+
+    def setUp(self):
+        other = types.SimpleNamespace(sounds={'gun_fire', 'same'}, effects={'flash': 'flash', 'p_same': 'P_same'},
+                                      source=types.SimpleNamespace(data={'label': 'Titanfall 2'}), weapon=lambda name: {
+            'fire_sound_1': ['fire_sound_1', 'Gun.Fire'], 'sound_lost': ['sound_lost', 'Nowhere'], 'sound_count': ['sound_count', '1']})
+        self.plan = {'sounds': {'Old_Fire': 'Gun_Fire'}, 'effects': {'old_flash': 'flash'}, 'keep_of': ['*sound*']}
+        self.stand_ins = stand_ins.StandIns(self.plan, other)
+        self.reports = []
+        self.weapon = stand_ins.Weapon('mp_weapon_gun', {}, self.plan, self.stand_ins, {}, {'Fire'}, self.reports.append)
+
+    def test_the_same_name_comes_before_a_row_and_nothing_is_guessed(self):
+        self.assertEqual([self.stand_ins.sound(n) for n in ('Same', 'Old_Fire', 'Unknown')], ['Same', 'Gun_Fire', ''])
+        self.assertEqual([self.stand_ins.effect(n) for n in ('P_same', 'old_flash', 'unknown')], ['P_same', 'flash', ''])
+        self.assertEqual(self.stand_ins.used['sounds', 'Unknown'], '')
+
+    def test_a_row_must_name_something_that_is_there(self):
+        with self.assertRaisesRegex(ValueError, 'Nowhere'):
+            stand_ins.StandIns({'sounds': {'Old': 'Nowhere'}}, self.stand_ins.other)
+
+    def test_sounds_of_the_counterpart_that_its_game_lacks_are_left_empty(self):
+        made = self.weapon._block({}, self.weapon.other)
+        self.assertEqual({k: v for k, (_, v) in made.items()}, {'fire_sound_1': 'Gun.Fire', 'sound_lost': '', 'sound_count': '1'})
+
+    def test_every_class_has_a_name_of_its_own(self):
+        self.assertEqual(stand_ins.own_name('mp_weapon_car', 'tf1'), 'mp_weapon_tf1_car')
+        self.assertEqual(stand_ins.own_name('mp_titanweapon_40mm', 'tf1'), 'mp_titanweapon_tf1_40mm')
+
+    def test_the_mod_holds_no_private_name(self):
+        """The build makes them, so the files of the mod may not say one."""
+        for path in (p for p in (BUNDLED / 'tf1-weapons').rglob('*') if p.suffix in ('.json', '.gnut', '.txt')):
+            self.assertIsNone(re.search(r'ports/|_[0-9a-f]{8}\b(?<=[0-9a-f])(?=["/.])', path.read_text(encoding='utf-8')), path.name)
+
+    def test_the_mod_starts_functions_that_its_scripts_have(self):
+        scripts = BUNDLED / 'tf1-weapons/payload/mods/TitanfallOneWeapons/scripts/vscripts'
+        have = stand_ins.script_functions([scripts])
+        for name, row in self.PLAN['behaviours'].items():
+            for value in row.get('callbacks', {}).values():
+                if value.startswith('ResourceTF1_'):
+                    self.assertIn(value, have, name)
+
+
 class FireModeTests(unittest.TestCase):
+    def test_an_empty_mode_is_no_mode(self):
+        text = weapon_config.adapt_s3_fire_modes('WeaponData\n{\n\t"fire_mode" ""\n\t"damage" "1"\n}\n')
+        self.assertEqual(weapon_config.scalar_settings(text), {'damage': '1'})
+
+    def test_an_empty_projectile_model_means_bullets(self):
+        shot = lambda value: weapon_config.scalar_settings(  # noqa: E731
+            weapon_config.adapt_s3_shot_type(f'WeaponData\n{{\n\t"projectilemodel" "{value}"\n}}\n')).get('ballistic_type')
+        self.assertEqual((shot(''), shot('models/a.mdl')), ('hitscan', None))
+
     def modes(self, name):
         return weapon_config.adapt_s3_fire_modes('WeaponData\n{\n"fire_mode" "%s"\nMods\n{\na\n{\n"fire_mode" "%s"\n}\n}\n}\n' % (name, name))
 

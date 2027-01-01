@@ -19,15 +19,19 @@
 #include <vector>
 
 // A material of a package has no proxies: its functions for them are empty. A live material gets a copy of its function table
-// in which those go to a companion, a material that the engine makes from the text. The engine asks for the proxies before it
-// queues a draw, so each thing that is drawn has its own values.
+// in which those go to a companion, a material that the engine makes from the text. A package's material exists twice: the record
+// that is loaded, and the slot that it is bound to, which is what models and panels point to and what gets the function table.
+// A model with such a material takes the engine's path for single models, which asks for the proxies before it queues a draw, so
+// each thing that is drawn has its own values. The path for many models at once never asks; the engine chooses by HasProxy when
+// it loads the model.
 namespace resource::materials::native
 {
 namespace
 {
 using Microsoft::WRL::ComPtr;
 
-constexpr std::uintptr_t LoadRva = 0x3b49e0, UnloadRva = 0x3b4c30, UploadRva = 0x3b46a0;
+constexpr std::uintptr_t LoadRva = 0x3b49e0, UnloadRva = 0x3b4c30, BindRva = 0x3b4d40, UploadRva = 0x3b46a0;
+constexpr std::uintptr_t ParseValueRva = 0x3dc470;
 constexpr std::uintptr_t MaterialSystemRva = 0x235a6540, CreateMaterialRva = 0x3bf040;
 constexpr std::uintptr_t KeyValuesSystemRva = 0x1f105c0, LoadKeyValuesRva = 0x4763c0;
 constexpr std::uintptr_t FrameMemoryRva = 0xc1df350;
@@ -45,6 +49,7 @@ enum ParameterKind : unsigned char
     Float = 1,
     Vector3 = 3,
     Vector4 = 4,
+    Transform = 5, // 2 rows of 3; the engine gives it out as a matrix too
     Matrix = 6
 };
 
@@ -89,18 +94,33 @@ struct Live
 struct Loaded
 {
     Live *live;
+    void *constants;
+};
+
+struct Bound
+{
+    Live *live;
     void *constants, **table;
 };
 
 using Load = void (*)(char *material, const Shader *shader);
 using Unload = void (*)(char *material);
+using Bind = std::uintptr_t (*)(char *slot, char *fresh, char *old);
+using ParseValue = std::size_t (*)(void *owner, char *parameter, void *value, const char *text, void *list);
 Load engineLoad{};
 Unload engineUnload{};
+Bind engineBind{};
+ParseValue engineParseValue{};
 std::recursive_mutex lock;
 std::unordered_map<std::uint64_t, std::unique_ptr<Live>> known; // for as long as the plugin: a draw in flight can use them
-std::unordered_map<void *, Loaded> loaded;
+std::unordered_map<void *, Loaded> loaded; // by record
+std::unordered_map<void *, Bound> bound;   // by slot
 std::atomic_bool running{true}, started{false};
-plugin_output::Counter uploads("live_material_uploads");
+// One for each step from the package to the screen, so a break in the chain shows where it is.
+plugin_output::Counter binds("live_material_binds"), proxyQuestions("live_material_proxy_questions"),
+    proxyCalls("live_material_proxy_calls"), strangers("live_material_not_bound"), unready("live_material_without_companion"),
+    withoutMemory("live_material_without_frame_memory"), uploads("live_material_uploads"),
+    matrices("material_matrix_sizes_corrected");
 
 char *Image()
 {
@@ -197,7 +217,7 @@ bool MakeCompanion(Live &live)
         }
         sink.type = At<unsigned char>(At<void *>(made, Parameters), sink.parameter * ParameterBytes + ParameterType);
         const bool number = sink.type == Integer || sink.type == Float;
-        if (sink.kind == "matrix" ? sink.type != Matrix
+        if (sink.kind == "matrix" ? sink.type != Matrix && sink.type != Transform
                                   : !number && !(sink.kind == "vector" && (sink.type == Vector3 || sink.type == Vector4)))
         {
             missing += " " + sink.variable + " (type " + std::to_string(sink.type) + ")";
@@ -245,12 +265,13 @@ void ReadValues(const Live &live, char *out)
 
 Live *Find(void *material)
 {
-    const auto found = loaded.find(material);
-    return found == loaded.end() ? nullptr : found->second.live;
+    const auto found = bound.find(material);
+    return found == bound.end() ? nullptr : found->second.live;
 }
 
 bool LiveHasProxy(void *)
 {
+    proxyQuestions.hit();
     return true;
 }
 
@@ -265,14 +286,26 @@ void LiveCallProxy(void *material, void *renderable)
 {
     std::lock_guard guard(lock);
     Live *const live = Find(material);
-    if (!live || !MakeCompanion(*live))
+    proxyCalls.hit();
+    if (!live)
+    {
+        strangers.hit();
         return;
+    }
+    if (!MakeCompanion(*live))
+    {
+        unready.hit();
+        return;
+    }
     if (running.load(std::memory_order_relaxed))
         Call<void>(live->companion, CallProxy, renderable);
     using Allocate = char *(*)(std::uint32_t, unsigned char);
     char *const block = At<Allocate>(Image(), FrameMemoryRva)(static_cast<std::uint32_t>(live->rest.size()), FrameMemoryKind);
     if (!block)
+    {
+        withoutMemory.hit();
         return;
+    }
     ReadValues(*live, block);
     using Upload = void (*)(void *, const void *, std::size_t);
     Engine<Upload>(UploadRva)(live->upload.data(), block, live->rest.size());
@@ -319,18 +352,8 @@ void LiveLoad(char *material, const Shader *shader)
         Live *const live = shader ? Prepare(material, *shader) : nullptr;
         if (!live)
             return;
-        auto **const table = At<void **>(material, 0);
-        if (live->table.empty())
-        {
-            // With the type information that stands before the functions.
-            live->table.assign(table - 1, table + TableBytes / sizeof(void *));
-            live->table[1 + HasProxy / sizeof(void *)] = reinterpret_cast<void *>(&LiveHasProxy);
-            live->table[1 + ProxyNeedsEntity / sizeof(void *)] = reinterpret_cast<void *>(&LiveNeedsEntity);
-            live->table[1 + CallProxy / sizeof(void *)] = reinterpret_cast<void *>(&LiveCallProxy);
-        }
-        loaded[material] = {live, At<void *>(material, Constants), table};
-        At<void *>(material, Constants) = live->buffer.Get();
-        At<void *>(material, 0) = live->table.data() + 1;
+        loaded[material] = {live, At<void *>(material, Constants)};
+        At<void *>(material, Constants) = live->buffer.Get(); // the engine copies it into the slot
         plugin_output::detail("live material %s is loaded", live->name.c_str());
     }
     catch (const std::exception &error)
@@ -339,10 +362,10 @@ void LiveLoad(char *material, const Shader *shader)
     }
 }
 
-void GiveBack(void *material, const Loaded &entry)
+void GiveBack(void *slot, const Bound &entry)
 {
-    At<void *>(material, Constants) = entry.constants;
-    At<void *>(material, 0) = entry.table;
+    At<void *>(slot, Constants) = entry.constants;
+    At<void *>(slot, 0) = entry.table;
 }
 
 void LiveUnload(char *material)
@@ -351,11 +374,63 @@ void LiveUnload(char *material)
         std::lock_guard guard(lock);
         if (const auto found = loaded.find(material); found != loaded.end())
         {
-            GiveBack(material, found->second);
+            At<void *>(material, Constants) = found->second.constants;
             loaded.erase(found);
         }
     }
     engineUnload(material);
+}
+
+// The engine gives a slot its function table and the contents of the record. Without a fresh record the slot is given up.
+std::uintptr_t LiveBind(char *slot, char *fresh, char *old)
+{
+    {
+        std::lock_guard guard(lock);
+        if (const auto found = bound.find(slot); found != bound.end())
+        {
+            GiveBack(slot, found->second);
+            bound.erase(found);
+        }
+    }
+    const auto result = engineBind(slot, fresh, old);
+    std::lock_guard guard(lock);
+    try
+    {
+        const auto found = fresh ? loaded.find(fresh) : loaded.end();
+        if (found == loaded.end())
+            return result;
+        Live *const live = found->second.live;
+        auto **const table = At<void **>(slot, 0);
+        if (live->table.empty())
+        {
+            // With the type information that stands before the functions.
+            live->table.assign(table - 1, table + TableBytes / sizeof(void *));
+            live->table[1 + HasProxy / sizeof(void *)] = reinterpret_cast<void *>(&LiveHasProxy);
+            live->table[1 + ProxyNeedsEntity / sizeof(void *)] = reinterpret_cast<void *>(&LiveNeedsEntity);
+            live->table[1 + CallProxy / sizeof(void *)] = reinterpret_cast<void *>(&LiveCallProxy);
+        }
+        bound[slot] = {live, found->second.constants, table};
+        At<void *>(slot, 0) = live->table.data() + 1;
+        binds.hit();
+    }
+    catch (const std::exception &error)
+    {
+        plugin_output::event("live_material_failed", {}, error.what());
+    }
+    return result;
+}
+
+// The engine reads the value of a material variable and answers with its size in bytes, which is the room that the variable
+// gets. For a matrix written as numbers it answers 1, so a matrix that the shader doesn't declare itself got 1 byte, and the
+// first proxy that set it wrote over the memory behind the material's values.
+std::size_t LiveParseValue(void *owner, char *parameter, void *value, const char *text, void *list)
+{
+    const std::size_t size = engineParseValue(owner, parameter, value, text, list);
+    const auto type = static_cast<unsigned char>(parameter[ParameterType]);
+    if (size != 1 || (type != Transform && type != Matrix))
+        return size;
+    matrices.hit();
+    return (type == Transform ? 6 : 16) * sizeof(float);
 }
 
 // Each live material that was drawn: how often, and the values that it got last.
@@ -363,7 +438,7 @@ std::string State()
 {
     std::lock_guard guard(lock);
     std::ostringstream text;
-    for (const auto &[material, entry] : loaded)
+    for (const auto &[slot, entry] : bound)
     {
         const Live &live = *entry.live;
         if (!live.calls)
@@ -387,7 +462,9 @@ bool Attach(bool on)
     DetourUpdateThread(GetCurrentThread());
     const auto change = [on](void **engine, void *own) { return on ? DetourAttach(engine, own) : DetourDetach(engine, own); };
     const bool set = change(reinterpret_cast<void **>(&engineLoad), reinterpret_cast<void *>(&LiveLoad)) == NO_ERROR &&
-                     change(reinterpret_cast<void **>(&engineUnload), reinterpret_cast<void *>(&LiveUnload)) == NO_ERROR;
+                     change(reinterpret_cast<void **>(&engineUnload), reinterpret_cast<void *>(&LiveUnload)) == NO_ERROR &&
+                     change(reinterpret_cast<void **>(&engineBind), reinterpret_cast<void *>(&LiveBind)) == NO_ERROR &&
+                     change(reinterpret_cast<void **>(&engineParseValue), reinterpret_cast<void *>(&LiveParseValue)) == NO_ERROR;
     if (!set)
     {
         DetourTransactionAbort();
@@ -402,12 +479,18 @@ try
 {
     if (started.load())
         return true;
-    const void *const load = Image() + LoadRva, *const unload = Image() + UnloadRva;
+    const void *const load = Image() + LoadRva, *const unload = Image() + UnloadRva,
+               *const bind = Image() + BindRva, *const parse = Image() + ParseValueRva;
     if (!plugin_output::matches("live_material_load", load, {0x48, 0x89, 0x6c, 0x24, 0x20, 0x57}, "hook") ||
-        !plugin_output::matches("live_material_unload", unload, {0x48, 0x89, 0x5c, 0x24, 0x08, 0x57}, "hook"))
+        !plugin_output::matches("live_material_unload", unload, {0x48, 0x89, 0x5c, 0x24, 0x08, 0x57}, "hook") ||
+        !plugin_output::matches("live_material_bind", bind, {0x40, 0x55, 0x53, 0x57, 0x41, 0x54, 0x41, 0x55, 0x48}, "hook") ||
+        !plugin_output::matches("material_matrix_size", parse,
+                                {0x48, 0x89, 0x74, 0x24, 0x10, 0x48, 0x89, 0x7c, 0x24, 0x18, 0x4c, 0x89, 0x74, 0x24, 0x20}, "hook"))
         return false;
     engineLoad = Engine<Load>(LoadRva);
     engineUnload = Engine<Unload>(UnloadRva);
+    engineBind = Engine<Bind>(BindRva);
+    engineParseValue = Engine<ParseValue>(ParseValueRva);
     if (!Attach(true))
     {
         plugin_output::hook_failed("live_material_load", load, "Detours could not set it");
@@ -416,9 +499,15 @@ try
     started = true;
     plugin_output::hook_set("live_material_load", load);
     plugin_output::hook_set("live_material_unload", unload);
+    plugin_output::hook_set("live_material_bind", bind);
+    plugin_output::hook_set("material_matrix_size", parse);
     plugin_output::value("live_materials_loaded", [] {
         std::lock_guard guard(lock);
         return std::to_string(loaded.size());
+    });
+    plugin_output::value("live_materials_bound", [] {
+        std::lock_guard guard(lock);
+        return std::to_string(bound.size());
     });
     plugin_output::value("live_materials_on", [] { return std::string(running.load() ? "1" : "0"); });
     plugin_output::value("live_material_values", State);
@@ -441,11 +530,16 @@ void StopLiveMaterials() noexcept
         return;
     Attach(false);
     std::lock_guard guard(lock);
+    for (const auto &[slot, entry] : bound)
+        GiveBack(slot, entry);
     for (const auto &[material, entry] : loaded)
-        GiveBack(material, entry);
+        At<void *>(material, Constants) = entry.constants;
+    bound.clear();
     loaded.clear();
     plugin_output::hook_removed("live_material_load");
     plugin_output::hook_removed("live_material_unload");
+    plugin_output::hook_removed("live_material_bind");
+    plugin_output::hook_removed("material_matrix_size");
 }
 
 }

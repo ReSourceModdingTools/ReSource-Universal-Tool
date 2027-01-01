@@ -746,10 +746,10 @@ function SourceUI_List( name )
 				local sorted = []
 				for ( local i = 0; i < table_.len(); i++ )
 				{
-					foreach ( name in list.names )
+					foreach ( entry in list.names )
 					{
-						if ( table_[ name ] == i )
-							sorted.append( name )
+						if ( table_[ entry ] == i )
+							sorted.append( entry )
 					}
 				}
 				list.names = sorted

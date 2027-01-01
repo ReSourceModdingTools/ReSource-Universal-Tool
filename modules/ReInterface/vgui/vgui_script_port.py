@@ -147,6 +147,28 @@ def weapon_rows(read, names, code):
     return out
 
 
+def translated(units, rules, natives, prefix, converter):
+    """Every script, translated. A function that the source makes only for its server or its client is none for the menus: the scripts that name it are read again without it."""
+    while True:
+        translator, good, problems = Translator(units, rules, set(ENGINE['values']), natives, prefix), [], []
+        for unit in units:
+            unit.code.clear()
+            unit.uses.clear()
+            try:
+                translator.read(unit)
+                good.append(unit)
+            except (ScriptError, IndexError) as error:  # IndexError: the script ends in the middle of something
+                unit.code.clear()
+                problems.append((f'A script could not be translated: {error}', unit.route))
+        elsewhere = {unit: unit.functions - set(unit.code) for unit in good}
+        if not any(elsewhere.values()):
+            for problem in problems:
+                converter.result.problem(*problem)
+            return translator, good
+        for unit, names in elsewhere.items():
+            unit.functions -= names
+
+
 def port_scripts(files, data, converter, menus, mod, report=print):
     """Write the scripts of the menus into a mod. Gives what was found, for the report.
 
@@ -157,15 +179,7 @@ def port_scripts(files, data, converter, menus, mod, report=print):
     natives = {name: (row[0], row[1:]) for name, row in ENGINE['functions'].items()}
     rules = {**RULES, 'also_called': [*RULES['also_called'], *data['on_level'], *(e['call'] for e in data['entries'] if e['call']), data['show'], data['close_all']]}
     units, absent = units_of(files.text, data['scripts_first'], rules)
-    translator = Translator(units, rules, set(ENGINE['values']), natives, code_prefix)
-    good = []
-    for unit in units:
-        try:
-            translator.read(unit)
-            good.append(unit)
-        except (ScriptError, IndexError) as error:  # IndexError: the script ends in the middle of something
-            unit.code.clear()
-            converter.result.problem(f'A script could not be translated: {error}', unit.route)
+    translator, good = translated(units, rules, natives, code_prefix, converter)
     for route in absent:
         converter.result.problem('The source game has no such script. The ones that ask for it go on without it', route)
     first = [u for u in good if u.route in rules['before'] or u.route == data['scripts_first'] or u.route in rules['also_files']]
@@ -253,10 +267,13 @@ def port_scripts(files, data, converter, menus, mod, report=print):
     return counted
 
 
-def write_engine_functions(table, scripts):
-    """Make engine_functions.json new: from the table of engine functions in The Book and the scripts of Season 3."""
-    functions = {name: [returns, *types] for name, (returns, types) in sorted(vgui_scripts.natives_of(table).items())}
+def write_engine_functions(table, bindings, scripts, there):
+    """Make engine_functions.json new: from the tables of engine functions in The Book and the scripts of Season 3.
+
+    there: the names that the menus can use. Ask the running game on its menu side with compilestring( "return " + name ): a name that
+    only the server or the players' side has does not compile there."""
+    functions = {name: [returns, *types] for name, (returns, types) in sorted(vgui_scripts.natives_of(table, bindings, there).items())}
     rows = {'about': 'Functions of the engine of Season 3 with the type of the result and of each value, and the names of its values. Made by vgui_script_port.py.'}
-    text = json.dumps({**rows, 'values': sorted(vgui_scripts.engine_values(scripts))}, indent=1)[:-2] + ',\n "functions": {\n'
+    text = json.dumps({**rows, 'values': sorted(vgui_scripts.engine_values(scripts) & set(there))}, indent=1)[:-2] + ',\n "functions": {\n'
     text += ',\n'.join(f'  {json.dumps(k)}: {json.dumps(v)}' for k, v in functions.items()) + '\n }\n}\n'
     (HERE / 'engine_functions.json').write_text(text, encoding='utf-8', newline='\n')

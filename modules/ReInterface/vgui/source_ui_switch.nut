@@ -151,7 +151,7 @@ void function SourceUI_Enter( entry )
 	if ( GetActiveMenu() != file.host )
 		AdvanceMenu( file.host )
 
-	string now = IsConnected() ? GetMapName() : ""
+	string now = IsConnected() ? uiGlobal.loadedLevel : ""
 	if ( now != file.levelName )
 	{
 		file.levelName = now

@@ -18,18 +18,28 @@ TOKEN = re.compile(
     r'|(?P<sign>\.\.\.|<=>|>>>|::|<-|<<|>>|==|!=|<=|>=|&&|\|\||\+\+|--|\+=|-=|\*=|/=|%=|[-+*/%<>=!&|^~?:;,.(){}\[\]@$#])',
     re.S,
 )
+ASSIGNS = {'=', '<-', '+=', '-=', '*=', '/=', '%='}
+ALONE = {'&&', '||', '?', ':', '=', '<-'}  # what stands left of them is no part of a comparison
+FIXED = re.compile(r'"(?:\\.|[^"\\])*"|\d[\w.]*')
 BINARY = {'+', '-', '*', '/', '%', '<', '>', '<=', '>=', '==', '!=', '&&', '||', '&', '|', '^', '<<', '>>', '>>>', '=', '<-', '+=', '-=', '*=', '/=', '%=', 'in', 'instanceof', '?', ':'}
 PREFIX = {'-', '!', '~', '++', '--', 'typeof', 'clone', 'delete', 'thread', 'waitthread', 'resume'}
 STATEMENTS = set('if else while do for foreach switch case default return break continue function local const enum class try catch throw wait yield'.split())
-# Words that Season 3's language keeps for itself and the older one does not.
+# Words that Season 3's language keeps for itself (The Book, F05-8.5), so a slot of a table with such a name is written in brackets.
 RESERVED = set(
     'var vector entity string int float bool void array table asset struct global typedef expect ornull untyped functionref unsigned globalize_all_functions'
-    ' new default case class function local const enum switch static extends constructor this null true false delegate base from'.split()
+    ' new default case class function local const enum switch static extends constructor this null true false delegate base from'
+    ' delete if else while break for do foreach in throw return typeof continue try catch parent instanceof vargc vargv thread waitthread waitthreadsolo'
+    ' wait delaythread kv nv ui unreachable Assert Vector Normalize Norm Dot DotProduct DotProduct2D Cross CrossProduct CrossProduct2D Length LengthSqr'
+    ' Length2D Length2DSqr Distance DistanceSqr Distance2D Distance2DSqr'.split()
 )
 
 
 class ScriptError(ValueError):
     pass
+
+
+def slot(name):
+    return f'["{name}"]' if name in RESERVED else f'.{name}'
 
 
 def tokens(text, where):
@@ -103,9 +113,9 @@ class Translator:
             self.used.add((owner, name))
             return self.function_name(owner, name)
         if not unit.root and name in unit.slots | {'file'}:
-            return f'{self.table}.{unit.key}_file.{name}' if name != 'file' else f'{self.table}.{unit.key}_file'
+            return f'{self.table}.{unit.key}_file{slot(name)}' if name != 'file' else f'{self.table}.{unit.key}_file'
         if name in self.root_values:
-            return f'{self.table}.{name}'
+            return self.table + slot(name)
         if name in self.data['same']:
             return name
         if name in self.data['includes'] and self.tokens[self.at + 1][0] == 'text':
@@ -121,7 +131,7 @@ class Translator:
         if name in self.known:
             return name
         self.unknown[name] += 1
-        return f'{self.table}.{name}'
+        return self.table + slot(name)
 
     def values_ahead(self):
         """How many values the call gives that starts here."""
@@ -148,6 +158,8 @@ class Translator:
         new, count = f'l_{name}', 2
         while new in taken:
             new, count = f'l_{name}{count}', count + 1
+        if name in self.scopes[-1]:  # a second value of 1 name, as in function( _, _ ): the first keeps its name taken
+            self.scopes[-1][(name, new)] = self.scopes[-1][name]
         self.scopes[-1][name] = new
         return new
 
@@ -185,12 +197,19 @@ class Translator:
                 parts.append(', ' + self.operand())
                 continue
             if word not in BINARY or (word == ':' and not asked):
+                self.parts = parts
                 return ''.join(parts)
             if self.fresh and word in ('-',):  # the next line starts with a negative value
                 return ''.join(parts)
             asked += (word == '?') - (word == ':')
             self.take()
-            parts.append(f' {word} {self.operand()}')
+            right = self.operand()
+            if word in ('==', '!=') and right == 'null' and FIXED.fullmatch(parts[-1].split(' ', 2)[-1]) and (parts[-1][0] != ' ' or parts[-1].split(' ')[1] in ALONE):
+                # A fixed text or number is never null. The source compares some, and the compiler refuses to.
+                head = parts[-1][:-len(parts[-1].split(' ', 2)[-1])] if parts[-1][0] == ' ' else ''
+                parts[-1] = head + ('true' if word == '!=' else 'false')
+                continue
+            parts.append(f' {word} {right}')
 
     def operand(self):
         word = self.word
@@ -227,7 +246,7 @@ class Translator:
                 else:
                     if self.word == '(':
                         self.methods[name] += 1
-                    code += f'["{name}"]' if name in RESERVED else f'.{name}'
+                    code += slot(name)
                     instead = self.data.get('stands_for', {}).get(code.removeprefix(f'{self.table}.'))
                     if instead and self.word not in ('<-', '='):  # a table that the source hides behind functions of its own
                         code = f'{self.table}.{instead}'
@@ -252,6 +271,9 @@ class Translator:
         if kind == 'char':
             return str(ord(word[1:-1].encode().decode('unicode_escape')))
         if kind == 'number':
+            if word[:2] in ('0x', '0X') and (bits := int(word, 16)) > 0x7fffffff:
+                # The top bit is the sign of a whole number of 32 bits. The compiler takes neither such a number nor the lowest one as it is.
+                return f'( {(bits & 0xffffffff) - 0x80000000 - 0x7fffffff} - 1 )'
             return '0' + word if word[0] == '.' else word + '0' if word[-1] == '.' else word
         if word == '(':
             inner = self.expression()
@@ -341,7 +363,7 @@ class Translator:
             names = []
             while not self.maybe(')'):
                 name = self.take()
-                names.append(next((s[name] for s in reversed(self.scopes) if name in s), f'l_{name}'))
+                names.extend(next(([s[name]] for s in reversed(self.scopes) if name in s), []))  # a slot of the file is found without being handed over
                 self.maybe(',')
             caught = f' : ( {", ".join(names)} )' if names else ''
         body = self.block(first)
@@ -436,8 +458,16 @@ class Translator:
         if word == 'delaythread':
             self.take()
             return f'delaythread( {self.condition()} ) {self.statement()}'
-        code = self.expression(stop_at_comma=False)
+        self.expression(stop_at_comma=False)
         self.maybe(';')
+        code = ''.join('\n' + part[2:] if part.startswith(', ') else part for part in self.parts)  # Season 3 has a comma between statements only in for
+        signs = [part.split(' ')[1] if part[0] == ' ' else '' for part in self.parts]
+        if signs.count('?') == 1 and not ASSIGNS & set(signs):  # Season 3 takes no choice whose value is not used
+            first, second = signs.index('?'), signs.index(':')
+            does = [''.join(self.parts[a:b])[3:] for a, b in ((first, second), (second, None))]
+            return f'if ( {"".join(self.parts[:first])} )\n\t{does[0]}\nelse\n\t{does[1]}'
+        if {'==', '!=', '<', '>', '<=', '>='} & set(signs) and '?' not in signs and not ASSIGNS & set(signs) and '(' not in code:
+            return f'// {code}'  # a comparison whose result goes nowhere: it did nothing, and Season 3 refuses it
         return code
 
     def do_if(self):
@@ -445,6 +475,13 @@ class Translator:
         if fixed is None:
             code = f'if ( {self.condition()} )\n{self.inner()}'
             if self.maybe('else'):
+                if self.word == 'if':  # a chain stays flat: Season 3 takes 32 scopes inside each other
+                    self.scopes.append({})
+                    chained = self.statement()
+                    self.scopes.pop()
+                    if chained.startswith('if '):
+                        return f'{code}\nelse {chained}'
+                    return code + (f'\nelse\n{{\n{indent(chained)}\n}}' if chained else '')
                 code += f'\nelse\n{self.inner()}'
             return code
         kept = []
@@ -511,9 +548,11 @@ class Translator:
             if self.maybe('case'):
                 code.append(f'\tcase {self.expression()}:')
                 self.take(':')
+                self.scopes[-1] = {}  # the local values of a case end with it in Season 3
             elif self.maybe('default'):
                 self.take(':')
                 code.append('\tdefault:')
+                self.scopes[-1] = {}
             elif row := self.statement():
                 code.append(indent(indent(row)))
         self.scopes.pop()
@@ -562,7 +601,10 @@ class Translator:
         while True:
             name = self.take()
             value = self.expression() if self.maybe('=') else 'null'
-            rows.append(f'local {self.declare(name)} = {value}')
+            if name in self.scopes[-1]:  # made a second time in 1 block: the older language takes the last one
+                rows.append(f'{self.scopes[-1][name]} = {value}')
+            else:
+                rows.append(f'local {self.declare(name)} = {value}')
             if not self.maybe(','):
                 break
         if end:
@@ -573,7 +615,7 @@ class Translator:
     def do_const(self):
         name = self.take()
         self.take('=')
-        code = f'{self.table}.{name} <- {self.expression()}'
+        code = f'{self.table}{slot(name)} <- {self.expression()}'
         self.maybe(';')
         return code
 
@@ -586,11 +628,11 @@ class Translator:
             count = int(value, 0) + 1 if re.fullmatch(r'-?(0x)?[0-9a-fA-F]+', value) else count + 1
             rows.append(f'{key} = {value}')
             self.maybe(',')
-        return f'{self.table}.{name} <- {{ {", ".join(rows)} }}'
+        return f'{self.table}{slot(name)} <- {{ {", ".join(rows)} }}'
 
     def do_class(self):
         name = self.take()
-        return f'{self.table}.{name} <- {self.class_body()}'
+        return f'{self.table}{slot(name)} <- {self.class_body()}'
 
     def do_function(self):
         name, outer = self.take(), self.used
@@ -667,13 +709,26 @@ def units_of(read, first, data):
     return out, missing
 
 
-def natives_of(path):
-    """{name: (type of the result, [types])} of the engine functions of Season 3, from the table of The Book."""
-    out = {}
+def natives_of(path, bindings, there):
+    """{name: (type of the result, [types])} of the functions the engine of Season 3 has for its menus, from the tables of The Book.
+
+    The server, the players' side and the menus can each have a function of 1 name with other values. bindings: which side a function
+    belongs to, where that is known. there: the names that scripts of the menus can use, as the running game says."""
+    side_of = {}
+    with open(bindings, encoding='utf-8', newline='') as file:
+        for row in csv.DictReader(file):
+            side_of[row['name'], row['callback_va'].lower()] = row['vm_association'].casefold()
+    rows = {}
     with open(path, encoding='utf-8', newline='') as file:
         for row in csv.DictReader(file):
-            types = [p.strip().split(' ')[0] for p in row['parameters'].split(',')] if row['parameters'] else []
-            out[row['name']] = row['returns'], types
+            if row['name'] in there:
+                side = side_of.get((row['name'], row['source_va'].lower()), '')
+                place = 0 if re.search(r'\bui\b', side) else 3 if 'server' in side else 2 if 'client' in side else 1
+                rows.setdefault(row['name'], []).append((place, row))
+    out = {}
+    for name, found in rows.items():
+        row = min(found, key=lambda r: r[0])[1]
+        out[name] = row['returns'], [p.strip().split(' ')[0] for p in row['parameters'].split(',')] if row['parameters'] else []
     return out
 
 

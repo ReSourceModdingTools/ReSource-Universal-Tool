@@ -1,0 +1,608 @@
+"""The commands of runtime-diagnostics that work with a running game: from games and start to run and replay."""
+
+from __future__ import annotations
+
+import argparse
+from contextlib import nullcontext
+import json
+from pathlib import Path
+import re
+import sys
+import time
+
+from . import live_console, live_expect, live_game, live_look, live_state, live_steps
+from .live_log import ALL_KINDS, SCRIPT_ERROR, SIDE_NAMES, Filter, JobReader, Reader, count_errors, crash, wait
+import rut_job_log
+
+
+# Seconds send goes on reading when nobody says how long: several server frames, so an error right after it shows.
+FOLLOW = 0.1
+
+
+class NotDone(RuntimeError):
+    """The answer is printed; the command still counts as failed."""
+
+
+def show(args, value, text):
+    print(json.dumps(value, indent=2, ensure_ascii=False) if args.json else text, flush=True)
+    return value
+
+
+def line_text(one):
+    return f"{one['time'][11:]} {one['side']:<6} {one['kind']:<14} {one['text']}"
+
+
+def errors_text(errors):
+    out = [f"Script errors: {errors['count']}, different ones: {len(errors['different'])}"]
+    for one in errors['different']:
+        out.append(f"{one['times']} x {one['side']}: {one['message']}")
+        out += [f"    {one['code']}"] if one['code'] else []
+        out += [f"    {s['file']} line {s['line']}, {s['function']}".rstrip(', ') for s in one['stack']]
+    return '\n'.join(out)
+
+
+def games(args):
+    found = live_game.games()
+    line = '{folder}: map {map}, {state}, process {pid}, started by RUT: {ours}, Live Console: {live}'
+    text = '\n'.join(
+        line.format(**g, ours='yes' if g['startedByRut'] else 'no', live='yes' if g['liveConsole'] else 'no') for g in found
+    )
+    return show(args, found, text or 'No game is running')
+
+
+def start(args):
+    done = live_game.start(
+        args.game_root, args.map, args.arguments, args.mod, args.without_mod, args.timeout,
+        narrate=lambda text: print(text, file=sys.stderr, flush=True),
+    )  # fmt: skip
+    text = f"{done['map']} can be played after {done['seconds']} s, process {done['pid']}"
+    if not done['playable']:
+        text = '\n'.join([f"{done['map']} is not ready: {done['why']}", *ending_text(done)])
+    show(args, done, text + f"\nScript errors so far: {done['scriptErrors']}")
+    if not done['playable']:
+        raise NotDone
+
+
+def stop(args):
+    done = live_game.stop(args.game_root, args.timeout)
+    return show(args, done, f"{done['folder']}: {done['ended']}, files put back: {len(done['restoredFiles'])}")
+
+
+def read(args):
+    game = None if args.job else live_game.find(args.game_root)
+    since = args.since or ('start' if args.reader or not (args.follow or args.wait or args.wait_pattern) else 'now')
+    reader = JobReader(args.job, since, args.reader) if args.job else Reader(game, since, args.reader)
+    if args.tag:
+        args.contains = [*(args.contains or ()), args.tag]
+    keep = Filter(args.contains, args.pattern, args.without, args.kind, args.side, args.log)
+    alive = reader.running if args.job else lambda: live_game.running_in(game) is not None
+    if args.follow:
+        limit = time.monotonic() + args.timeout if args.timeout else None
+        while True:
+            running = alive()
+            for one in filter(keep, reader.new()):
+                print(json.dumps(one, ensure_ascii=False) if args.json else line_text(one), flush=True)
+            reader.keep()
+            if not running or limit and time.monotonic() > limit:
+                print(f'Cursor: {reader.cursor}', file=sys.stderr)
+                return
+            time.sleep(0.05)
+    found = None
+    if args.wait or args.wait_pattern:
+        match = Filter(args.wait, args.wait_pattern)
+        # Kinds and sides narrow what is waited for as well.
+        rows, found, why = wait(reader, lambda one: match(one) and keep(one), args.timeout or 60, alive)
+    else:
+        rows, why = reader.new(), None
+    reader.keep()
+    if why and reader.log.immediate and not args.job:
+        steps = [dict(do='wait', text=t) for t in args.wait or ()] + [dict(do='wait', pattern=p) for p in args.wait_pattern or ()]
+        # Several texts mean any of them, which 1 saved step does not say.
+        if len(steps) == 1:
+            result = dict(status='ok' if found else 'not found')
+            live_steps.note(live_console.Console(game), steps[0] | dict(seconds=args.timeout or 60), result)
+    errors = count_errors(rows)
+    rows = [one for one in rows if keep(one) or one is found or args.tag and one['kind'] == SCRIPT_ERROR]
+    if args.tag:
+        rows = [one | dict(values=live_expect.fields(one['text'])) for one in rows]
+    result = dict(cursor=reader.cursor, immediate=reader.log.immediate, running=alive())
+    if reader.restarted:
+        result['restarted'] = True
+    if reader.problems:
+        result['notRead'] = reader.problems
+    if args.job:
+        result['job'] = reader.status()
+    elif not result['running'] and (crashed := crash(game)):
+        result['crash'] = crashed
+    if args.last is not None and len(rows) > args.last:
+        result['leftOut'] = len(rows) - args.last
+        rows = rows[len(rows) - args.last :]
+    text = [line_text(one) for one in rows]
+    if why:
+        result |= dict(found=found is not None, line=found)
+        if not found:
+            result['why'] = why
+            text.append(why)
+    if args.errors:
+        result['scriptErrors'] = errors
+        text = [errors_text(errors)]
+    else:
+        result |= dict(scriptErrors=errors['count'], lines=rows)
+    if args.job:
+        text.append(rut_job_log.describe(result['job']))
+    if crashed := result.get('crash'):
+        text += ['The game crashed:', *(f'    {line}' for line in crashed['cause'] + crashed['callStack']), f"    {crashed['file']}"]
+    text += [f'Not read: {problem}' for problem in reader.problems]
+    if reader.restarted:
+        text.insert(0, 'The game was started again since this cursor. These are the lines from its start')
+    if result.get('leftOut'):
+        text.insert(0, f"{result['leftOut']} earlier lines are left out")
+    show(args, result, '\n'.join([*text, f'Cursor: {reader.cursor}']))
+    if why and not found:
+        raise NotDone
+
+
+def console_of(args):
+    return live_console.Console(live_game.find(args.game_root), args.timeout, getattr(args, 'server_wait', 5))
+
+
+def looking(game, args):
+    """The pictures around what is sent, only when they are asked for."""
+    if args.pictures is None:
+        return nullcontext()
+    order = dict(count=args.pictures, before=args.before, delay=args.delay, still=args.still, slow=args.slow, area=args.area,
+                 output=args.output, tile_width=args.tile_width)  # fmt: skip
+    return live_look.Look(game, order, args.take_pictures, args.compare)
+
+
+def listen(game, args, done, known, look=None):
+    """Add to an answer what the game printed after it, the values in it and whether they are as expected."""
+    texts, patterns = [*(args.until or ()), *([args.tag] if args.tag else ())], args.until_pattern
+    wanted = Filter(texts, patterns) if texts or patterns else None
+    # After a script error the line of the same code may never come, so an error ends the waiting too.
+    until = wanted and (lambda one: one['kind'] == SCRIPT_ERROR or wanted(one))
+    own = done['commands'] if 'commands' in done else [done]
+    printed = [dict(text=text) for one in own for text in one.get('output', ())]
+    # An answer that holds the line already ends the waiting.
+    here = wanted and (any(one.get('scriptErrors') for one in own) or any(until(one | dict(kind='')) for one in printed))
+    seconds = args.listen if args.listen is not None else 60 if until and not here else FOLLOW
+    if look and not (until or here):
+        seconds = max(seconds, args.delay)
+    game.followed(done, known, seconds, None if here else until)
+    if wanted:
+        line = next((one['text'] for one in printed + done['followed'] if wanted(one)), None)
+        done |= dict(found=line is not None, line=line)
+        if line is None:
+            error, ended = done['scriptErrors']['count'], 'ended' in done
+            done['missing'] = ('The game ended before such a line' if ended else 'A script error came instead of such a line' if error
+                               else f'No such line came in {seconds:g} s')  # fmt: skip
+    if look:
+        look.after(done, own[-1]['at'])
+    rows = printed + done['followed']
+    if args.tag:
+        tagged = lambda text: args.tag.casefold() in text.casefold()
+        rows = [one for one in rows if tagged(one['text'])]
+        done['followed'] = [one for one in done['followed'] if tagged(one['text']) or one['kind'] == SCRIPT_ERROR]
+        done['tagged'] = [dict(text=one['text'], values=live_expect.fields(one['text'])) for one in rows]
+        done['warnings'] = [text for text in done['warnings'] if tagged(text)]
+    if args.expect:
+        values = live_expect.known_values(rows, done.get('value'))
+
+        def convar(name):
+            return None if 'ended' in done else game.convars([name])['convars'][0].get('value')
+
+        done['expected'] = live_expect.check(args.expect, rows, values, convar)
+    failed = done['scriptErrors']['count'] or 'ended' in done or 'missing' in done or 'failed' in done.get('pictures', ())
+    return failed or any(not one['met'] for one in done.get('expected', ()))
+
+
+def ending_text(ended):
+    """How a game ended by itself."""
+    text = []
+    if crash := ended['crash']:
+        text += ['It crashed:', *(f'    {line}' for line in crash['cause'] + crash['callStack']), f"    {crash['file']}"]
+    return [*text, 'The last lines of the game:', *(f'    {line}' for line in ended['lastLines'])]
+
+
+def told(handler):
+    """A game that ends during a command gives a full answer as well."""
+
+    def run(args):
+        try:
+            return handler(args)
+        except live_game.Ended as ended:
+            show(args, dict(error=str(ended), ended=ended.about), '\n'.join([str(ended), *ending_text(ended.about)]))
+            raise NotDone from None
+
+    return run
+
+
+def after_text(done):
+    text = []
+    if done['followed']:
+        text += ['Printed after it:', *map(line_text, done['followed'])]
+    if 'missing' in done:
+        text.append(done['missing'])
+    text += [f'Not read: {why}' for why in done.get('notRead', ())]
+    if done['scriptErrors']['count']:
+        text.append(errors_text(done['scriptErrors']))
+    for one in done.get('expected', ()):
+        real = json.dumps(one['real'], ensure_ascii=False)
+        text.append(f"{'Met' if one['met'] else 'NOT met'}: {one['expect']}, real: {real}" + (f". {one['why']}" if 'why' in one else ''))
+    if 'pictures' in done:
+        text += live_look.text(done['pictures'])
+    if 'ended' in done:
+        text += ['The game has ended', *ending_text(done['ended'])]
+    return [*text, f"{done['milliseconds']:g} ms. Cursor: {done['cursor']}"]
+
+
+def answers_text(done):
+    """What came back for commands, the way the console shows it."""
+    text = []
+    for one in done['commands']:
+        text.append(f"> {one['command']}")
+        text += one.get('output', [])
+        if 'value' in one:
+            text.append(f"{one['before']} -> {one['value']}" if 'before' in one else one['value'])
+        if one['status'] != 'ok':
+            text.append(f"[{one['status']}] {one['why']}")
+    return [*text, *after_text(done)]
+
+
+def send(args):
+    lines = args.commands
+    if lines == ['-']:
+        lines = [line.strip() for line in sys.stdin if line.strip()]
+    game = console_of(args)
+    # Each command of a line with several gets its own answer, and the length the game allows counts for each.
+    lines = [part for line in lines for part in live_console.parts_of(line)]
+    with looking(game, args) as look:
+        done, known = game.run(lines)
+        failed = listen(game, args, done, known, look)
+    for one in done['commands']:
+        live_steps.note(game, dict(do='command', text=one['command']), one)
+    show(args, done, '\n'.join(answers_text(done)))
+    if failed or any(one['status'] in ('unknown', 'blocked', 'not run', 'not sent') for one in done['commands']):
+        raise NotDone
+
+
+def reload(args):
+    done = live_game.reload(console_of(args), args.what, args.timeout)
+    text = f"{done['reloaded']}: loaded again after {done['seconds']} s" if done['done'] else done['why']
+    show(args, done, '\n'.join([text, errors_text(done['scriptErrors']), f"Cursor: {done['cursor']}"]))
+    if not done['done'] or done['scriptErrors']['count']:
+        raise NotDone
+
+
+def commands(args):
+    found = console_of(args).list(args.text, args.kind, args.flag or (), args.changed)
+    text = []
+    for one in found:
+        value = f" = {one['value']} (default {one['default']})" if one['kind'] == 'convar' else ''
+        text.append(f"{one['name']}{value} [{' '.join(one.get('flags', ()))}] {one.get('help', '')}".rstrip())
+    return show(args, dict(count=len(found), commands=found), '\n'.join([*text, f'{len(found)} found']))
+
+
+def convar(args):
+    console = console_of(args)
+    if args.restore:
+        if args.set:
+            raise ValueError('--restore and --set do not go together')
+        done = console.restore(args.names)
+        live_steps.note(console, dict(do='restore', names=args.names), dict(status='ok'))
+    elif args.set:
+        pairs = [text.partition('=') for text in args.set]
+        if args.names or any(not equals for _, equals, _ in pairs):
+            raise ValueError('Set console variables with --set NAME=VALUE')
+        done = console.convars([name for name, _, _ in pairs], [value for _, _, value in pairs])
+        for (name, _, value), one in zip(pairs, done['convars']):
+            live_steps.note(console, dict(do='set', name=name, value=value), one)
+    elif args.names:
+        done = console.convars(args.names)
+    else:
+        changed = console.changed()
+        done = console.convars(list(changed)) if changed else dict(convars=[])
+        for one in done['convars']:
+            one['before'] = changed[one['name']]
+    text = []
+    for one in done['convars']:
+        before = f"{one['before']} -> " if 'before' in one else ''
+        text.append(f"{one['name']} {before}{one.get('value', '')} {one.get('why', '')}".rstrip())
+    show(args, done, '\n'.join(text) or 'No console variable was changed by RUT in this game')
+    if any(one['status'] in ('unknown', 'command', 'not set') for one in done['convars']):
+        raise NotDone
+
+
+def script(args):
+    if (args.code is None) == (args.file is None):
+        raise ValueError('Give the code or a file with --file')
+    code = args.code if args.file is None else Path(args.file).read_text(encoding='utf-8-sig')
+    code = sys.stdin.read() if code == '-' else code
+    game, mode = console_of(args), {'auto': None, 'value': True, 'body': 'body', 'plain': False}[args.mode]
+    with looking(game, args) as look:
+        done, known = game.script_and_lines(code, args.side, mode)
+        failed = listen(game, args, done, known, look)
+    live_steps.note(game, dict(do='script', side=args.side, code=code, value=mode), done)
+    text = list(done['output'])
+    if 'value' in done:
+        text.append(json.dumps(done['value'], ensure_ascii=False))
+    if done['status'] == 'not run':
+        text.append(done['why'])
+    show(args, done, '\n'.join([*text, *after_text(done)]))
+    if failed or done['status'] != 'ok':
+        raise NotDone
+
+
+def numbers(values):
+    return ' '.join(f'{round(v, 3) + 0:g}' for v in values)
+
+
+class Words(dict):
+    """Values for a text line: vectors short, unknown names shown as such."""
+
+    def __missing__(self, key):
+        return '?'
+
+
+def group_lines(name, form, values):
+    for one in values if isinstance(values, list) else [values]:
+        words = {k: numbers(v) if isinstance(v, list) and all(isinstance(n, (int, float)) for n in v) else v for k, v in one.items()}
+        # Fields a mod has added are not in the text of the group.
+        rest = [k for k in words if not form or not re.search(r'\{%s\b' % re.escape(k), form)]
+        text = [form.format_map(Words(words))] if form else [f'{name}:']
+        rest = ', '.join(f'{k} {words[k]}' for k in rest)
+        yield f'{text[0]}, {rest}' if form and rest else f'{text[0]} {rest}'.rstrip()
+
+
+def state(args):
+    done, forms = live_state.state(console_of(args))
+    text = [line for name, values in done['groups'].items() if values is not None for line in group_lines(name, forms[name], values)]
+    for one in done['notRead']:
+        text.append('Not read: ' + (f"{one['group']}.{one['field']} of {one['from']}: " if 'field' in one else '') + one['why'])
+    return show(args, done, '\n'.join(text))
+
+
+def entities(args):
+    near = args.near
+    if near is not None:
+        if len(near) not in (1, 3):
+            raise ValueError('--near takes a position of 3 numbers or the index of 1 entity')
+        near = int(near[0]) if len(near) == 1 else near
+    elif args.radius is not None:
+        raise ValueError('--radius needs --near')
+    keys = None if args.keys else args.key or ()
+    found, bad = live_state.entities(
+        console_of(args), args.class_name, args.name, args.script_name, args.index, near, args.radius, keys
+    )
+    left_out = 0
+    if args.first is not None:
+        found, left_out = found[: args.first], max(0, len(found) - args.first)
+    text = []
+    for e in found:
+        names = ' '.join(filter(None, [e['name'], e['scriptName'] and f"script_name {e['scriptName']}", e['model']]))
+        away = f", {e['distance']:g} away" if 'distance' in e else ''
+        text.append(f"{e['index']} {e['className']} {names} at {numbers(e['origin'])}{away}")
+        text += [f'    {key} {value}' for key, value in sorted(e.get('keys', {}).items())]
+    if left_out:
+        text.append(f'{left_out} more are left out')
+    return show(args, dict(count=len(found), leftOut=left_out, entities=found, notRead=bad), '\n'.join([*text, f'{len(found)} entities']))
+
+
+def step_text(step):
+    """1 step on 1 line."""
+    rest = ' '.join(str(v).strip().splitlines()[0] if str(v).strip() else '' for k, v in step.items() if k != 'do' and v is not None)
+    return f"{step['do']} {rest}".strip()
+
+
+def result_text(result):
+    out = [f"    {line}" for line in result.get('output', ())]
+    if 'value' in result:
+        value = json.dumps(result['value'], ensure_ascii=False)
+        out.append(f"    {json.dumps(result['before'])} -> {value}" if 'before' in result else f'    {value}')
+    if 'line' in result:
+        out.append(f"    {line_text(result['line'])}")
+    if 'pictures' in result:
+        out.append(f"    {len(result['pictures'])} in {result['folder']}")
+        out += [f"    {result['contactSheet']}"] if result['contactSheet'] else []
+    if result.get('why'):
+        out.append(f"    [{result['status']}] {result['why']}")
+    return out
+
+
+def steps_text(done):
+    text = []
+    for number, one in enumerate(done['steps'], 1):
+        text += [f"{number}. {step_text(one['step'])} ({one['result']['milliseconds']:g} ms)", *result_text(one['result'])]
+    if done['notRun']:
+        text.append(f"Stopped here; steps not run: {done['notRun']}. --go-on runs them all")
+    return [*text, errors_text(done['scriptErrors']), f"Cursor: {done['cursor']}"]
+
+
+def picture_folder(args):
+    return dict(output=args.output) if args.output else {}
+
+
+def run(args):
+    if not args.steps:
+        raise ValueError('Give at least 1 step, for example --command status')
+    console = console_of(args)
+    done = live_steps.run(console, args.steps, args.take_pictures, picture_folder(args), args.go_on)
+    if args.save:
+        live_steps.save(args.save, live_state.level(console), done['steps'])
+    show(args, done, '\n'.join(steps_text(done)))
+    if done['notRun'] or done['scriptErrors']['count'] or any(live_steps.bad(one['result']) for one in done['steps']):
+        raise NotDone
+
+
+def record(args):
+    game = live_game.find(args.game_root)
+    console = live_console.Console(game)
+    steps = live_steps.noted(game, console.log.header['started'])
+    if args.last is not None:
+        steps = steps[max(0, len(steps) - args.last) :]
+    if args.save:
+        live_steps.save(args.save, live_state.level(console), steps)
+    text = []
+    for one in steps:
+        text += [f"> {step_text(one['step'])}", *result_text(one['result'])]
+    result = dict(count=len(steps), saved=args.save, steps=[dict(step=s['step'], result=s['result']) for s in steps])
+    return show(args, result, '\n'.join([*text, f'{len(steps)} steps' + (f', saved to {args.save}' if args.save else '')]))
+
+
+def replay(args):
+    test = live_steps.load(args.test)
+    console = console_of(args)
+    done = live_steps.replay(console, test, args.take_pictures, picture_folder(args), args.exact)
+    text = steps_text(done)
+    for one in done['different']:
+        text.append(f"Step {one['number']}, {one['what']}: was {json.dumps(one['before'])}, is {json.dumps(one['now'])}")
+    show(args, done, '\n'.join([*text, 'Passed' if done['passed'] else 'Failed']))
+    if not done['passed']:
+        raise NotDone
+
+
+class Step(argparse.Action):
+    """Options of run in the order they are given."""
+
+    def __call__(self, parser, namespace, value, option_string=None):
+        step = dict(self.const)
+        if 'name' in step:
+            step['name'], equals, step['value'] = value.partition('=')
+            if not equals:
+                parser.error(f'{option_string} needs NAME=VALUE')
+        elif self.metavar:
+            step[self.metavar_key(step)] = value
+        namespace.steps = [*(namespace.steps or ()), step]
+
+    @staticmethod
+    def metavar_key(step):
+        return next(key for key, value in step.items() if value is None)
+
+
+def add_commands(commands_parser, number, at_least, take_pictures, compare):
+    def command(name, handler, about, timeout=None, meaning='Give up after this long'):
+        p = commands_parser.add_parser(name, help=about, description=about)
+        p.add_argument('--game-root', metavar='FOLDER', help='Game folder; not needed while only 1 game runs')
+        p.add_argument('--json', action='store_true', help='Print the full result as JSON')
+        if timeout is not None or name == 'read':
+            p.add_argument('--timeout', type=number, default=timeout, metavar='SECONDS', help=meaning)
+        p.set_defaults(handler=told(handler))
+        return p
+
+    command('games', games, 'List the running games with folder, map and state')
+
+    p = command('start', start, 'Start a game on a map and wait until it can be played', 180.0)
+    p.add_argument('--map', help='Map to load; default is the map of Live test')
+    p.add_argument('--arguments', default='', help='More launch arguments, for example --arguments="+mp_gamemode survival"')
+    p.add_argument('--mod', action='append', default=[], metavar='ID', help='Switch this mod on for this start')
+    p.add_argument('--without-mod', action='append', default=[], metavar='ID', help='Switch this mod off for this start')
+
+    command('stop', stop, 'Close a game that start has started and put its settings back', 20.0, 'Time to close by itself')
+
+    def listening(p):
+        p.add_argument('--tag', metavar='TEXT', help='Your own mark in debug prints: wait for a line with it and give only those lines and script errors')
+        p.add_argument('--listen', type=number, metavar='SECONDS', help='Go on listening for this long')
+        p.add_argument('--until', action='append', metavar='TEXT', help='Listen until a line with this text, 60 s at most without --listen')
+        p.add_argument('--until-pattern', action='append', metavar='PATTERN', help='Listen until a line that fits this pattern')
+        p.add_argument('--expect', action='append', metavar='WHAT', help='A line, or a printed, returned or console variable value: '
+                       'health=100, health=90..100, speed>=250, sv_cheats=1')  # fmt: skip
+        p.add_argument('--pictures', type=at_least(1), metavar='COUNT', help='Also compare the picture from before with this many from after; off by default')
+        p.add_argument('--before', type=at_least(live_look.LEAST), default=live_look.BEFORE, metavar='COUNT', help='Pictures from before it; more of them know the movement of the game better, fewer are faster')
+        p.add_argument('--delay', type=number, default=0.5, metavar='SECONDS', help='Time until the first picture after it and between more of them; --until and --tag wait for a line instead')
+        p.add_argument('--still', action='store_true', help='Hold the players while the pictures are taken')
+        p.add_argument('--slow', type=number, metavar='FACTOR', help='Run the game this much slower while the pictures are taken, for example 0.1')
+        p.add_argument('--area', nargs=4, type=int, metavar=('X', 'Y', 'WIDTH', 'HEIGHT'), help='Compare only this part of the picture, in pixels')
+        p.add_argument('--tile-width', type=at_least(64), default=480, metavar='PIXELS', help='Width of 1 picture on the sheets')
+        p.add_argument('--output', metavar='FOLDER', help='A new or empty folder for the pictures')
+        p.set_defaults(take_pictures=take_pictures, compare=compare)
+
+    p = command('read', read, 'Read, follow or wait for lines of the running game', None,
+                'With --follow stop after this long; with --wait give up after this long, 60 by default')  # fmt: skip
+    p.add_argument('--job', metavar='ID', help='Read the live log of a job of RUT instead: the newest with this in its name, see the command jobs')
+    p.add_argument('--since', metavar='WHERE', help='start, now or a cursor from an earlier answer')
+    p.add_argument('--reader', metavar='NAME', help='Go on where the last call with this name stopped')
+    p.add_argument('--follow', action='store_true', help='Print lines as they come until the game ends')
+    p.add_argument('--wait', action='append', metavar='TEXT', help='Wait for a line with this text')
+    p.add_argument('--wait-pattern', action='append', metavar='PATTERN', help='Wait for a line that fits this pattern')
+    p.add_argument('--tag', metavar='TEXT', help='Your own mark in debug prints: only lines with it and script errors, with their values')
+    p.add_argument('--contains', action='append', metavar='TEXT', help='Only lines with this text')
+    p.add_argument('--pattern', action='append', help='Only lines that fit this regular expression')
+    p.add_argument('--without', action='append', metavar='PATTERN', help='Leave out lines that fit this pattern')
+    p.add_argument('--kind', action='append', metavar='KIND', help='Only lines of this kind, for a job the kinds of its log: ' + ', '.join(ALL_KINDS) + ', or one a mod has added')
+    p.add_argument('--side', action='append', choices=SIDE_NAMES, help='Only lines of this side')
+    p.add_argument('--log', action='append', metavar='NAME', help='Only lines of this log of the SDK, for example netconsole')
+    p.add_argument('--last', type=int, metavar='LINES', help='Only the last lines; the answer says how many are left out')
+    p.add_argument('--errors', action='store_true', help='Only count the script errors, each different one once with its call stack')
+
+    p = command('send', send, 'Send console commands and get at once what the game printed because of them', 30.0)
+    p.add_argument('commands', nargs='+', metavar='COMMAND', help='1 command per argument in quotes, or - to read lines')
+    listening(p)
+    p.add_argument('--server-wait', type=number, default=5.0, metavar='SECONDS', help='How long a server command may wait for the server')
+
+    p = command('reload', reload, 'Load script files or weapon files again without a new start of the game', 180.0)
+    p.add_argument('what', choices=list(live_game.RELOAD), help='level: server and client script; ui: UI script; weapons: weapon files')
+
+    p = command('commands', commands, 'Search the console commands and variables of the running game', 30.0)
+    p.add_argument('text', nargs='*', help='Words in the name or help text')
+    p.add_argument('--kind', choices=['command', 'convar'])
+    p.add_argument('--flag', action='append', choices=live_console.FLAGS, metavar='FLAG', help='Only with this flag, for example cheat')
+    p.add_argument('--changed', action='store_true', help='Only console variables that differ from their default')
+
+    p = command('convar', convar, 'Read, set and restore console variables', 30.0)
+    p.add_argument('names', nargs='*', metavar='NAME', help='Without a name: the ones RUT changed in this game')
+    p.add_argument('--set', action='append', metavar='NAME=VALUE')
+    p.add_argument('--restore', action='store_true', help='Put back the values from before the first change')
+
+    p = command('script', script, 'Run script code in the running game and get its value or error', 30.0)
+    p.add_argument('code', nargs='?', help='Script code, or - to read it')
+    p.add_argument('--file', metavar='FILE.nut')
+    p.add_argument('--side', choices=['server', 'client', 'ui'], default='server')
+    listening(p)
+    p.add_argument('--mode', choices=['auto', 'value', 'body', 'plain'], default='auto',
+                   help='value: 1 expression; body: code with return; plain: code without a value')  # fmt: skip
+
+    command('state', state, 'Map, mode, game state and every player with position, view, health and weapon', 30.0)
+
+    p = command('entities', entities, 'List entities of the running level by class, name or distance', 30.0)
+    p.add_argument('--class', dest='class_name', metavar='CLASS', help='Class name; * stands for any text')
+    p.add_argument('--name', help='targetname; * stands for any text')
+    p.add_argument('--script-name', metavar='NAME', help='script_name')
+    p.add_argument('--index', type=at_least(0), help='1 entity by its index')
+    p.add_argument('--near', nargs='+', type=float, metavar='N', help='X Y Z, or the index of an entity such as a player; nearest first')
+    p.add_argument('--radius', type=number, metavar='UNITS', help='Only this close to --near')
+    p.add_argument('--key', action='append', metavar='KEY', help='Also read this key value')
+    p.add_argument('--keys', action='store_true', help='Also read every key value that maps use')
+    p.add_argument('--first', type=at_least(1), metavar='COUNT', help='Only the first ones; the answer says how many are left out')
+
+    def pictures(p):
+        p.add_argument('--output', metavar='FOLDER', help='A new or empty folder for the pictures')
+        p.set_defaults(take_pictures=take_pictures)
+
+    p = command('run', run, 'Run several steps after each other: commands, script, waiting and pictures', 30.0)
+    p.set_defaults(steps=None)
+
+    def step(option, metavar, about, kind=str, **const):
+        p.add_argument(option, action=Step, const=const, metavar=metavar, type=kind, help=about)
+
+    step('--command', 'COMMAND', 'Send a console command', do='command', text=None)
+    step('--script', 'CODE', 'Run server script code', do='script', side='server', code=None)
+    step('--script-client', 'CODE', 'Run client script code', do='script', side='client', code=None)
+    step('--script-ui', 'CODE', 'Run UI script code', do='script', side='ui', code=None)
+    step('--set', 'NAME=VALUE', 'Set a console variable', do='set', name=None, value=None)
+    p.add_argument('--restore', action=Step, const=dict(do='restore'), nargs=0, help='Put back the console variables')
+    step('--wait', 'TEXT', 'Wait for a line with this text, from the first step on', do='wait', text=None)
+    step('--wait-pattern', 'PATTERN', 'Wait for a line that fits this pattern', do='wait', pattern=None)
+    step('--pause', 'SECONDS', 'Do nothing for this long', number, do='pause', seconds=None)
+    step('--pictures', 'COUNT', 'Take pictures and put them on 1 contact sheet', at_least(1), do='pictures', sheet=True, count=None)
+    p.add_argument('--go-on', action='store_true', help='Go on after a step that did not work')
+    p.add_argument('--save', metavar='FILE.json', help='Save the steps as a test for replay')
+    pictures(p)
+
+    p = command('record', record, 'Show or save what was sent to the running game and what came back')
+    p.add_argument('--last', type=at_least(1), metavar='STEPS', help='Only the last steps')
+    p.add_argument('--save', metavar='FILE.json', help='Save the steps as a test for replay')
+
+    p = command('replay', replay, 'Play a saved test again and compare what every step gives', 30.0)
+    p.add_argument('test', metavar='FILE.json')
+    p.add_argument('--exact', action='store_true', help='Values and output have to be the same too, not only the status')
+    pictures(p)

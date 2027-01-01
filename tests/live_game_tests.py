@@ -1,0 +1,505 @@
+"""The live test tools of runtime diagnostics: reading the log, console answers, script code and saved tests."""
+
+import contextlib
+import io
+import json
+import random
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import unittest
+from unittest import mock
+import zlib
+
+sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[1] / 'foundation/scripts')]
+
+import rut_job_log
+
+from foundation.runtime_diagnostics import live_cli, live_console, live_expect, live_fields, live_log, live_look, live_state, live_steps, runtime_diagnostics
+
+STARTED = 7
+
+
+def message(text, source='Script(S):', kind=4, at=1000.0):
+    return dict(n=1, t=at, k=kind, l=2, s=source, g='squirrel_re', x=text + '\n')
+
+
+ERROR = [
+    message('SCRIPT ERROR: [SERVER] array index out of range', 'Native(S):', 3),
+    message(' -> return a[5]', 'Native(S):', 3),
+    message('\nCALLSTACK\n*FUNCTION [Probe()] test.nut line [52]\n', 'Native(S):', 3),
+]
+COMPILE_ERROR = [
+    message('UI SCRIPT COMPILE ERROR: Undefined variable "GetMapName"', 'Native(U):', 3),
+    message(' -> \n', 'Native(U):', 3),
+    message('unnamed line [2] column [11]', 'Native(U):', 3),
+]
+
+
+class Folder(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.game = Path(folder.name)
+        self.live = self.game / live_log.FOLDER / 'live.jsonl'
+        self.live.parent.mkdir(parents=True)
+        self.start(STARTED)
+
+    def start(self, started):
+        self.live.write_text(json.dumps(dict(format='x', pid=1, started=started, t=1.0)) + '\n', encoding='utf-8')
+
+    def add(self, *messages):
+        with self.live.open('a', encoding='utf-8', newline='\n') as stream:
+            stream.writelines(json.dumps(m) + '\n' for m in messages)
+
+
+class Log(Folder):
+    def test_cursor_gives_only_what_is_new(self):
+        self.add(message('one'))
+        first = live_log.Reader(self.game)
+        self.assertEqual([r['text'] for r in first.new()], ['one'])
+        self.add(message('two', 'Script(C):'))
+        rows = live_log.Reader(self.game, first.cursor).new()
+        self.assertEqual([(r['text'], r['side']) for r in rows], [('two', 'client')])
+
+    def test_named_reader_goes_on_where_it_stopped(self):
+        self.add(message('one'))
+        reader = live_log.Reader(self.game, name='me')
+        reader.new()
+        reader.keep()
+        self.add(message('two'))
+        self.assertEqual([r['text'] for r in live_log.Reader(self.game, name='me').new()], ['two'])
+
+    def test_cursor_of_an_earlier_start_reads_from_the_start(self):
+        self.add(message('old'))
+        reader = live_log.Reader(self.game)
+        reader.new()
+        self.start(STARTED + 1)
+        self.add(message('new'))
+        again = live_log.Reader(self.game, reader.cursor)
+        self.assertTrue(again.restarted)
+        self.assertEqual([r['text'] for r in again.new()], ['new'])
+
+    def test_bad_cursor_is_named(self):
+        with self.assertRaises(live_log.BadCursor):
+            live_log.Reader(self.game, f'{STARTED}:somewhere')
+
+    def test_a_line_that_is_half_written_waits(self):
+        self.add(message('one'))
+        with self.live.open('a', encoding='utf-8') as stream:
+            stream.write('{"n":2')
+        reader = live_log.Reader(self.game)
+        self.assertEqual(len(reader.new()), 1)
+        self.assertEqual(reader.new(), [])
+
+    def test_long_lines_stay_whole(self):
+        self.add(message('x' * 100_000))
+        self.assertEqual(len(live_log.Reader(self.game).new()[0]['text']), 100_000)
+
+    def test_script_errors_are_1_item_each_and_counted(self):
+        self.add(message('before'), *ERROR, *ERROR, *COMPILE_ERROR, message('after'))
+        rows = live_log.Reader(self.game).new()
+        self.assertEqual([r['kind'] for r in rows], ['script', *['script error'] * 3, 'script'])
+        self.assertEqual(rows[1]['stack'], [dict(function='Probe()', file='test.nut', line=52)])
+        self.assertEqual(rows[1]['code'], 'return a[5]')
+        self.assertEqual((rows[3]['side'], rows[3]['stack'][0]['line']), ('ui', 2))
+        errors = live_log.count_errors(rows)
+        self.assertEqual((errors['count'], [e['times'] for e in errors['different']]), (3, [2, 1]))
+
+    def test_filter(self):
+        rows = [live_log.PluginLog.row(m) for m in (message('Alpha 1'), message('beta 2', 'Script(U):'))]
+        kept = lambda **how: [r['text'] for r in filter(live_log.Filter(**how), rows)]
+        self.assertEqual(kept(contains=['alpha']), ['Alpha 1'])
+        self.assertEqual(kept(pattern=[r'\d$'], side=['ui']), ['beta 2'])
+        self.assertEqual(kept(without=['beta']), ['Alpha 1'])
+
+    def test_wait_gives_the_line_and_everything_read_with_it(self):
+        self.add(message('one'), message('target'), message('three'))
+        match = live_log.Filter(['target'])
+        rows, found, _ = live_log.wait(live_log.Reader(self.game), match, 1, lambda: True)
+        self.assertEqual((found['text'], len(rows)), ('target', 3))
+        _, found, why = live_log.wait(live_log.Reader(self.game), live_log.Filter(['no']), 5, lambda: False)
+        self.assertIsNone(found)
+        self.assertIn('not running', why)
+
+    def test_log_files_are_merged_in_time_order(self):
+        folder = self.game / live_log.LOGS / 'session'
+        folder.mkdir(parents=True)
+        self.live.unlink()
+        line = '[2027-01-01 01:00:0{}.000] [1.0] Script({}):{}\n'
+        (folder / 'script.log').write_text(line.format(2, 'S', 'second') + 'more\n', encoding='utf-8')
+        (folder / 'message.log').write_text(line.format(1, 'C', 'first') + line.format(2, 'S', 'second'), encoding='utf-8')
+        reader = live_log.Reader(self.game)
+        self.assertEqual([r['text'] for r in reader.new()][0], 'first')
+        self.assertFalse(reader.log.immediate)
+        self.assertEqual(live_log.Reader(self.game, reader.cursor).new(), [])
+
+
+def entry(kind='command', flags=(), **more):
+    bits = sum(1 << live_console.FLAGS.index(name) for name in flags)
+    return dict(name='x', kind=kind, help='', flags=bits, **more)
+
+
+class Answers(unittest.TestCase):
+    def status(self, line='x', **item):
+        item = dict(known=True, about=entry(), cheats=True, lines=[], ms=1.0, at=1000.0) | item
+        return live_console.command_result(line, item)
+
+    def test_what_became_of_a_command(self):
+        self.assertEqual(self.status(lines=[message('hi')])['output'], ['hi'])
+        self.assertEqual(self.status()['status'], 'no output')
+        self.assertEqual(self.status(known=False, about=None)['status'], 'unknown')
+        self.assertEqual(self.status(about=entry(flags=['cheat']), cheats=False)['status'], 'blocked')
+        self.assertEqual(self.status(serverRan=False)['status'], 'not run')
+        self.assertEqual(self.status(tooLong=511)['status'], 'not sent')
+
+    def test_a_console_variable_answers_with_its_value(self):
+        about = entry('convar', value='750', default='750')
+        self.assertEqual(self.status(about=about)['value'], '750')
+        self.assertEqual(self.status(about=about)['status'], 'ok')
+        changed = self.status('x 5', about=about, after='5')
+        self.assertEqual((changed['before'], changed['value']), ('750', '5'))
+
+    def test_code_with_a_value_keeps_its_line_numbers(self):
+        self.assertEqual(live_console.wrap('printt( 1 )', False), 'printt( 1 )')
+        self.assertEqual(live_console.wrap('int a = 1'), 'int a = 1')
+        self.assertTrue(live_console.wrap('Time()').startswith('{ var liveConsoleValue = Time()'))
+        body = live_console.wrap('int a = 1\nreturn a')
+        self.assertEqual(body.splitlines()[1], 'return a')
+        self.assertNotIn('function', live_console.wrap('"return 1"'))
+
+    def test_script_error_is_the_reason(self):
+        item = dict(known=True, ran=True, ok=False, ms=1.0, at=1000.0, lines=COMPILE_ERROR)
+        result = live_console.script_result('ui', item)
+        self.assertEqual(result['status'], 'error')
+        self.assertIn('GetMapName', result['why'])
+
+
+class Followed(Folder):
+    def test_lines_no_command_caused_are_told_apart(self):
+        self.add(message('answer') | dict(n=5), message('later') | dict(n=6), *ERROR)
+        console = live_console.Console.__new__(live_console.Console)
+        console.game, console.alive = self.game, lambda: True
+        done = console.followed(dict(cursor='start', commands=[]), {5}, 0.01, live_log.Filter(['later']))
+        self.assertEqual([r['kind'] for r in done['followed']], ['script', 'script error'])
+        self.assertEqual((done['found'], done['scriptErrors']['count']), (True, 1))
+
+
+class Expected(unittest.TestCase):
+    def test_printed_values_become_fields(self):
+        text = '[probe] health=75 pos=<1.5, -2, 3> name="a b" alive=true speed = 2.5, end'
+        self.assertEqual(
+            live_expect.fields(text), dict(health=75, pos=[1.5, -2, 3], name='a b', alive=True, speed=2.5)
+        )
+
+    def test_met_or_not_with_the_real_value(self):
+        rows = [dict(text='[probe] health=50'), dict(text='[probe] health=75 ready')]
+        values = live_expect.known_values(rows, dict(count=3))
+        convars = {'sv_cheats': '1', 'rate': '0.50'}
+        met = lambda text: (lambda one: (one['met'], one['real']))(live_expect.check([text], rows, values, convars.get)[0])
+        self.assertEqual(met('health=75'), (True, 75))
+        self.assertEqual(met('health=60..70'), (False, 75))
+        self.assertEqual(met('health>=70'), (True, 75))
+        self.assertEqual(met('count!=3'), (False, 3))
+        self.assertEqual(met('rate=0.5'), (True, 0.5))
+        self.assertEqual(met('sv_cheats=true'), (True, 1))
+        self.assertEqual(met('READY'), (True, '[probe] health=75 ready'))
+        self.assertEqual(met('nothing=1'), (False, None))
+
+
+class Lines(unittest.TestCase):
+    def test_several_commands_in_a_line(self):
+        self.assertEqual(
+            live_console.parts_of('sv_cheats 1; say "a;b" ;alias x "c; d"'), ['sv_cheats 1', 'say "a;b"', 'alias x "c; d"']
+        )
+
+
+class Registered(unittest.TestCase):
+    """What a mod adds with its live-test.json."""
+
+    DATA = {
+        'format': live_fields.FORMAT,
+        'state': {
+            'players': {'fields': {'heat': 'Heat( player )', 'health': 'Other( player )'}},
+            'towers': {'side': 'client', 'each': 'GetTowers()', 'as': 'tower', 'fields': {'charge': 'tower.Charge()'}},
+        },
+        'logs': [{'name': 'tower log', 'path': 'platform/tower*.log', 'kind': 'tower', 'side': 'client'}],
+        'kinds': [{'kind': 'shot', 'pattern': r'^\[shot\]'}],
+    }
+
+    def game(self, folder, enabled=True):
+        mod = Path(folder) / 'mods/Towers'
+        mod.mkdir(parents=True)
+        fields = ('name', 'id', 'description', 'version', 'author')
+        (mod / 'mod.vdf').write_text('"Mod"\n{\n' + ''.join(f'"{k}" "Towers"\n' for k in fields) + '}\n')
+        (mod / 'live-test.json').write_text(json.dumps(self.DATA))
+        (mod.parent / 'mods.vdf').write_text('"ModList"\n{\n"Towers" "%d"\n}\n' % enabled)
+        return Path(folder)
+
+    def test_a_mod_adds_fields_groups_logs_and_kinds(self):
+        with tempfile.TemporaryDirectory() as folder:
+            done = live_fields.load(self.game(folder))
+            self.assertEqual(done['state']['players']['fields']['heat'], ('Heat( player )', 'Towers'))
+            self.assertEqual(done['state']['towers']['side'], 'client')
+            self.assertEqual(done['state']['players']['fields']['health'][1], 'RUT')
+            self.assertIn('players.health is already given by RUT', done['problems'][0])
+            self.assertEqual(len(done['logs']), 1)
+
+    def test_a_mod_that_is_off_adds_nothing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertNotIn('towers', live_fields.load(self.game(folder, enabled=False))['state'])
+
+    def test_a_bad_field_costs_only_itself(self):
+        class Console:
+            def script(self, code, side, value):
+                bad = 'Bad()' in code
+                return dict(status='error', why='no Bad') if bad else dict(status='ok', value=dict(good=1))
+
+            def scripts(self, parts):
+                return [self.script(*part) for part in parts], '', 0
+
+        group = dict(side='server', fields=dict(good=('1', 'RUT'), bad=('Bad()', 'Towers')))
+        self.assertEqual(
+            live_fields.read(Console(), group), (dict(good=1), [{'field': 'bad', 'from': 'Towers', 'why': 'no Bad'}])
+        )
+
+    def test_its_log_comes_with_the_others_and_has_its_place_in_the_cursor(self):
+        with tempfile.TemporaryDirectory() as folder:
+            game = self.game(folder)
+            live = game / live_log.FOLDER / 'live.jsonl'
+            live.parent.mkdir(parents=True)
+            live.write_text(json.dumps(dict(started=STARTED, pid=1, t=1000.0)) + '\n' + json.dumps(message('[shot] at=3')) + '\n')
+            tower = game / 'platform/tower1.log'
+            tower.write_text('first\n')
+            reader = live_log.Reader(game)
+            rows = reader.new()
+            self.assertEqual([(r['kind'], r['text']) for r in rows], [('shot', '[shot] at=3'), ('tower', 'first')])
+            with tower.open('a') as stream:
+                stream.write('second\n')
+            self.assertEqual([r['text'] for r in live_log.Reader(game, reader.cursor).new()], ['second'])
+
+    def test_the_line_pattern_is_the_one_of_the_map_soak(self):
+        from modules.ReBuild.map_soak.soak_game import LOG_LINE
+
+        self.assertEqual(live_log.LOG_LINE.pattern, LOG_LINE.pattern)
+
+
+class Pictures(unittest.TestCase):
+    """The comparison of the graphics plugin, on made pictures with noise of their own."""
+
+    WIDTH, HEIGHT = 320, 180
+
+    def picture(self, path, seed, box=None):
+        dice = random.Random(seed)
+        rows = []
+        for y in range(self.HEIGHT):
+            row = bytearray(1)
+            for x in range(self.WIDTH):
+                value = 90 + dice.randrange(-6, 7)
+                # A corner that flickers by itself, like fire.
+                if x < 40 and y < 40:
+                    value += dice.choice((0, 80))
+                if box and box[0] <= x < box[0] + box[2] and box[1] <= y < box[1] + box[3]:
+                    value = 200
+                row += bytes((value, value, value))
+            rows.append(bytes(row))
+        chunk = lambda kind, data: struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
+        head = struct.pack('>IIBBBBB', self.WIDTH, self.HEIGHT, 8, 2, 0, 0, 0)
+        path.write_bytes(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', head) + chunk(b'IDAT', zlib.compress(b''.join(rows))) + chunk(b'IEND', b''))
+        return path
+
+    def compare(self, folder, box, area=None):
+        before = [self.picture(folder / f'before{i}.png', i) for i in range(3)]
+        return runtime_diagnostics.compare_pictures(before, [self.picture(folder / 'after.png', 9, box)], folder, area)
+
+    def test_a_change_is_found_where_it_is(self):
+        with tempfile.TemporaryDirectory() as name:
+            done = self.compare(Path(name), (240, 120, 30, 20))
+            (area,) = done['after'][0]['areas']
+            self.assertEqual((area['x'], area['y'], area['width'], area['height']), (240, 120, 30, 20))
+            self.assertAlmostEqual(done['after'][0]['share'], 600 / (self.WIDTH * self.HEIGHT))
+            self.assertEqual(live_look.place(area, done), 'lower right')
+            self.assertTrue((Path(name) / 'look.png').is_file() and (Path(name) / 'sheet.png').is_file())
+
+    def test_noise_alone_is_no_change(self):
+        with tempfile.TemporaryDirectory() as name:
+            self.assertEqual(self.compare(Path(name), None)['after'][0]['areas'], [])
+            self.assertFalse((Path(name) / 'sheet.png').exists())
+
+    def test_a_movement_seen_earlier_is_no_change(self):
+        """A weapon that sways may rest in the last picture from before; the earlier ones show how far it goes."""
+        with tempfile.TemporaryDirectory() as name:
+            folder = Path(name)
+            boxes = [None, None, (100, 60, 40, 40), None, None]
+            before = [self.picture(folder / f'before{i}.png', i, box) for i, box in enumerate(boxes)]
+            look = lambda seed, box: runtime_diagnostics.compare_pictures(before, [self.picture(folder / 'after.png', seed, box)], folder)
+            self.assertEqual(look(9, (150, 60, 40, 40))['after'][0]['areas'], [])
+            self.assertEqual(len(look(9, (150, 60, 90, 90))['after'][0]['areas']), 1)
+
+    def test_an_area_counts_from_the_whole_picture(self):
+        with tempfile.TemporaryDirectory() as name:
+            done = self.compare(Path(name), (240, 120, 30, 20), (200, 100, 100, 60))
+            self.assertEqual((done['after'][0]['areas'][0]['x'], done['width']), (240, 100))
+
+    def test_places_in_words(self):
+        whole = dict(left=0, top=0, width=300, height=300)
+        words = lambda x, y, w, h: live_look.place(dict(x=x, y=y, width=w, height=h), whole)
+        self.assertEqual(words(0, 0, 300, 300), 'whole picture')
+        self.assertEqual(words(140, 140, 20, 20), 'middle centre')
+        self.assertEqual(words(0, 250, 300, 50), 'lower, full width')
+
+
+class FakeConsole:
+    def __init__(self, game, answers):
+        self.game, self.answers = game, answers
+        self.log = live_log.open_log(game)
+
+    def run(self, lines):
+        return dict(commands=[dict(command=line) | self.answers[line] for line in lines]), set()
+
+
+class Steps(Folder):
+    def setUp(self):
+        super().setUp()
+        self.console = FakeConsole(self.game, dict(good=dict(status='ok', output=['1']), bad=dict(status='unknown', why='?')))
+        self.run_steps = lambda steps, **how: live_steps.run(self.console, steps, None, **how)
+
+    def test_stops_at_the_first_step_that_did_not_work(self):
+        steps = [dict(do='command', text=text) for text in ('good', 'bad', 'good')]
+        self.assertEqual(self.run_steps(steps)['notRun'], 1)
+        self.assertEqual(self.run_steps(steps, go_on=True)['notRun'], 0)
+
+    def test_waits_find_lines_of_the_same_read_in_order(self):
+        runner = live_steps.Runner(self.console, None)
+        self.add(message('one'), message('two'))
+        for text in ('one', 'two'):
+            self.assertEqual(runner.step(dict(do='wait', text=text, seconds=1))['line']['text'], text)
+
+    def test_a_saved_test_passes_until_something_differs(self):
+        done = self.run_steps([dict(do='command', text='good')])
+        path = self.game / 'test.json'
+        live_steps.save(path, 'mp_x', done['steps'])
+        test = live_steps.load(path)
+        self.assertTrue(live_steps.replay(self.console, test, None, exact=True)['passed'])
+        self.console.answers['good'] = dict(status='ok', output=['2'])
+        self.assertTrue(live_steps.replay(self.console, test, None)['passed'])
+        again = live_steps.replay(self.console, test, None, exact=True)
+        self.assertEqual((again['passed'], again['different'][0]['what']), (False, 'output'))
+
+    def test_only_the_steps_of_this_start_are_noted(self):
+        self.run_steps([dict(do='command', text='good')])
+        self.assertEqual(len(live_steps.noted(self.game, STARTED)), 1)
+        self.assertEqual(live_steps.noted(self.game, STARTED + 1), [])
+
+
+class OneFailureIsNotAll(Folder):
+    """A part that fails is told in the answer, and everything else still comes."""
+
+    def args(self, **more):
+        return runtime_diagnostics.build_parser().parse_args(['send', 'x', *more.pop('options', ())])
+
+    def console(self):
+        console = live_console.Console.__new__(live_console.Console)
+        console.game, console.log, console.alive = self.game, live_log.open_log(self.game), lambda header=None: True
+        return console
+
+    def test_bad_registered_parts_cost_only_themselves(self):
+        self.add(message('hello'))
+        bad = dict(state={}, problems=['Towers: bad file'], logs=[dict(name='no path')], kinds=[dict(kind='k', pattern='(')])
+        with mock.patch.object(live_fields, 'load', return_value=bad):
+            reader = live_log.Reader(self.game)
+            self.assertEqual([r['text'] for r in reader.new()], ['hello'])
+        self.assertEqual(len(reader.problems), 3)
+        self.assertIn('no path', reader.problems[1])
+
+    def test_a_script_error_ends_the_waiting_for_a_line(self):
+        console = self.console()
+        done = dict(cursor=live_log.Reader(self.game, 'now').cursor, commands=[dict(command='x', status='ok', at=0, output=[])])
+        self.add(*ERROR)
+        failed = live_cli.listen(console, self.args(options=['--until', 'never']), done, set())
+        self.assertTrue(failed)
+        self.assertEqual((done['found'], done['missing']), (False, 'A script error came instead of such a line'))
+
+    def test_a_crash_ends_the_waiting_with_its_cause(self):
+        # The session folder is made before the plugin loads.
+        self.live.write_text(json.dumps(dict(pid=1, started=STARTED, t=4e12)) + '\n', encoding='utf-8')
+        console = self.console()
+        done = dict(cursor=live_log.Reader(self.game, 'now').cursor, commands=[dict(command='x', status='ok', at=0, output=[])])
+        self.add(message('last words'))
+        session = self.game / live_log.LOGS / 'one'
+        session.mkdir(parents=True)
+        (session / 'apex_crash.txt').write_text('crash:\n{\n\tgame.exe  : 01\n\tREAD: 98\n}\ncallstack:\n{\n\ta.dll : 2\n}\nregisters:\n{\n}\n')
+        console.alive = lambda header=None: False
+        self.assertTrue(live_cli.listen(console, self.args(options=['--until', 'never', '--expect', 'sv_x=1']), done, set()))
+        self.assertEqual(done['missing'], 'The game ended before such a line')
+        self.assertEqual(done['ended']['crash']['cause'], ['game.exe : 01', 'READ: 98'])
+        self.assertEqual(done['ended']['crash']['callStack'], ['a.dll : 2'])
+        self.assertIn('last words', done['ended']['lastLines'][-1])
+
+    def test_pictures_that_fail_leave_the_answer(self):
+        console = mock.Mock(game=self.game)
+        console.script.return_value = dict(status='ok', value=[])
+        order = dict(output=str(self.game / 'new'), still=True, slow=None, before=3, delay=0, count=1, area=None, tile_width=480)
+        done = {}
+        with live_look.Look(console, order, mock.Mock(side_effect=RuntimeError('no graphics plugin')), None) as look:
+            look.after(done, 0)
+        self.assertEqual(done['pictures'], dict(failed='no graphics plugin'))
+        self.assertIn('Unfreeze', console.script.call_args.args[0])
+
+    def test_times_of_an_answer(self):
+        times = live_console.times(dict(at=2000.0, ms=5.0, lines=[message('x', at=2001.0)]), 1999.0)
+        self.assertEqual([times[k][-3:] for k in ('sent', 'run', 'firstOutput', 'done')], ['999', '000', '001', '005'])
+
+
+class Jobs(unittest.TestCase):
+    def test_the_log_of_a_job_reads_like_the_one_of_a_game(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(rut_job_log, 'folder', lambda: Path(folder)):
+            job = Path(folder) / '20300101-000000-porting-1'
+            job.mkdir()
+            log = job / rut_job_log.LOG
+            log.write_text('2030-01-01 00:00:00.000\tjob\t1\tporting\n', encoding='utf-8')
+            reader = live_log.JobReader('porting')
+            self.assertEqual([r['kind'] for r in reader.new()], ['job'])
+            with log.open('a', encoding='utf-8') as stream:
+                stream.write('2030-01-01 00:00:01.000\terror\t1\tno texture\n2030-01-01 00:00:01.0')
+            again = live_log.JobReader('porting', reader.cursor)
+            rows, found, _ = live_log.wait(again, live_log.Filter(['texture']), 1, lambda: True)
+            self.assertEqual((found['kind'], len(rows)), ('error', 1))
+            with self.assertRaises(live_log.BadCursor):
+                live_log.JobReader('porting', 'other:5')
+
+
+class Commands(unittest.TestCase):
+    def test_steps_keep_the_order_they_were_given_in(self):
+        args = runtime_diagnostics.build_parser().parse_args(
+            ['run', '--script', 'x', '--command', 'y', '--set', 'a=b=c', '--restore', '--pictures', '2', '--script-ui', 'z']
+        )
+        self.assertEqual([s['do'] for s in args.steps], ['script', 'command', 'set', 'restore', 'pictures', 'script'])
+        self.assertEqual((args.steps[2]['name'], args.steps[2]['value']), ('a', 'b=c'))
+        self.assertEqual((args.steps[4]['count'], args.steps[4]['sheet']), (2, True))
+
+    def test_a_command_that_did_not_work_prints_its_answer_and_fails(self):
+        console = mock.Mock()
+        console.run.return_value = (
+            dict(
+                cursor='1:2', milliseconds=1.0, followed=[], scriptErrors=dict(count=0, different=[]),
+                commands=[dict(command='x', status='unknown', why='no', output=[])],
+            ),
+            set(),
+        )
+        out = io.StringIO()
+        with (
+            mock.patch.object(runtime_diagnostics.live_cli, 'console_of', return_value=console),
+            mock.patch.object(live_steps, 'note'),
+            contextlib.redirect_stdout(out),
+        ):
+            code = runtime_diagnostics.main(['send', 'x', '--json'])
+        self.assertEqual((code, json.loads(out.getvalue())['commands'][0]['status']), (1, 'unknown'))
+
+    def test_entity_keys_come_from_the_maps(self):
+        self.assertIn('targetname', live_state.key_names())
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,9 @@
+{
+  "format": "resource-plugin-info-v1",
+  "label": "Live Console",
+  "about": "Lets RUT follow the console of the running game line by line and send it console commands and script code. It works only in a developer game (-dev or -devsdk), only through files in the game folder, and opens no network port.",
+  "files": [
+    "ResourceLiveConsole.dll"
+  ],
+  "binaries": "plugins/live_console"
+}

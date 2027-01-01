@@ -267,7 +267,7 @@ void function ResourceTitanfallHUD_TrackMinimapZoom( var rui, entity player )
 ''')
 
 
-# ---------------------------------------------------------------- the Season 3 widgets the HUD stands in for
+# ---------------------------------------------------------------- keys and texts of the Season 3 widgets the HUD stands in for
 
 
 def survival(edit):
@@ -276,47 +276,15 @@ def survival(edit):
         edit.enter(function, off)
     for function in ('HealthkitWheelToggleEnabled', 'HealthkitWheelUseOnRelease', 'HealthkitUseOnHold'):
         edit.enter(function, [off[0], '\treturn false'])
-    edit.declare('ResourceTitanfallHudAux_HideSurvival', 'HealthkitWheelToggleEnabled')
-    edit.append('''
-void function ResourceTitanfallHudAux_HideSurvival()
-{
-    if ( !ResourceTitanfallHUD_IsEnabled() )
-        return
-    if ( file.pilotRui != null )
-        RuiSetVisible( file.pilotRui, false )
-    if ( file.dpadMenuRui != null )
-        RuiSetVisible( file.dpadMenuRui, false )
-    if ( file.compassRui != null )
-        RuiSetVisible( file.compassRui, false )
-    ResourceTitanfallHUD_HideStockAmmoHint()
-    ResourceTitanfallHUD_UpdateGameState()
-    ResourceTitanfallHUD_UpdateSpectator()
-}
-''')
 
 
 def weapon_status(edit):
-    edit.declare('ResourceTitanfallHUD_HideStockAmmoHint', 'ClWeaponStatus_Init')
-    edit.replace(
-        'hide the ammo hint', 'file.ammo_status_hint = rui',
-        'file.ammo_status_hint = rui\n\t\tif ( ResourceTitanfallHUD_IsEnabled() )\n\t\t\tRuiSetVisible( rui, false )', 1,
-    )
-    edit.enter('AmmoStatusHint_OnCommsMenu', [
-        'if ( ResourceTitanfallHUD_IsEnabled() )', '{', '\tResourceTitanfallHUD_HideStockAmmoHint()', '\treturn', '}',
-    ])
     # The tracker reports an unlimited weapon (-1) as 65535 shots.
     edit.sub(
         'count the shots of a limited weapon', r'^([^\S\n]*)(RuiTrackFloat\( rui, "lifetimeShots", weapon, RUI_TRACK_WEAPON_LIFETIME_SHOTS \))$',
         r'\1if ( IsValid( weapon ) && weapon.GetWeaponSettingInt( eWeaponVar.lifetime_shots_default ) > 0 )' '\n'
         r'\1\t\2' '\n' r'\1else' '\n' r'\1\tRuiSetFloat( rui, "lifetimeShots", -1.0 )',
     )
-    edit.append('''
-void function ResourceTitanfallHUD_HideStockAmmoHint()
-{
-    if ( file.ammo_status_hint != null && ResourceTitanfallHUD_IsEnabled() )
-        RuiSetVisible( file.ammo_status_hint, false )
-}
-''')
 
 
 # ---------------------------------------------------------------- the cockpit of a Titan
@@ -326,31 +294,7 @@ void function ResourceTitanfallHUD_HideStockAmmoHint()
 TITAN_NAME = r'string titanName = "[^"\n]*"//GetTitanCharacterName\( player \)'
 
 
-# The screens that sit at an attachment of the cockpit: the variable with the attachment, its place in the view and the widget.
-COCKPIT_SCREENS = (
-    ('lowerScreenAttachId', 'clGlobal.topoTitanCockpitLowerHud', 'file.cockpitLowerRui'),
-    ('instrument1AttachId', 'clGlobal.topoTitanCockpitInstrument1', 'instrument1Rui'),
-)
-
-
-def cockpit_screens(edit):
-    """A cockpit model without the attachment of a screen has all the others. LookupAttachment gives 0 for one that is not there."""
-    for ident, place, widget in COCKPIT_SCREENS:
-        there = f'if ( {ident} > 0 )'
-        edit.sub(f'find {ident}', rf'^(\s*vector \w+ = )(cockpit\.GetAttachment(?:Origin|Angles)\( {ident} \))$', rf'\1{ident} > 0 ? \2 : <0, 0, 0>')
-        edit.sub(f'place {widget}', rf'^([^\S\n]*)(RuiTopology_UpdatePos\( {re.escape(place)}, [^\n]*)$', rf'\1{there}\n\1\t\2')
-
-        def create(found):
-            return ''.join(f'{found[1]}{line}\n' for line in (there, '{', *(f'\t{line.strip()}' for line in found[0].splitlines()), '}'))
-
-        name = re.escape(widget)
-        edit.sub(f'create {widget}', rf'^([^\S\n]*)(?:var )?{name} = Create\w+\( [^\n]*\n(?:\1RuiTrack\w+\( {name}, [^\n]*\n)*', create)
-    edit.sub('count the dashes of the lower screen', r'^([^\S\n]*)(RuiSetInt\( file\.cockpitLowerRui, "numDashSegments", [^\n]*)$',
-             r'\1if ( lowerScreenAttachId > 0 )\n\1\t\2')
-
-
 def titan_cockpit(edit):
-    cockpit_screens(edit)
     edit.sub('name the Titan', TITAN_NAME, 'string titanName = ResourceTitanHUD_GetTitanName( player )')
     edit.replace(
         'hide the second screen', '//RuiSetDrawGroup( file.cockpitAdditionalRui, RUI_DRAW_NONE )', 'RuiSetVisible( file.cockpitAdditionalRui, false )')

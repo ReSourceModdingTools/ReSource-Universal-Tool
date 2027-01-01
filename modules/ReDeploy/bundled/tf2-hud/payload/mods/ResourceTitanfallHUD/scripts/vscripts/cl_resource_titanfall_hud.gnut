@@ -2,12 +2,14 @@ global function ClientCodeCallback_ResourceTitanfallHUD_ModInit
 global function ResourceTitanfallHUD_IsEnabled
 global function ResourceTitanfallHUD_IsShownFor
 global function ResourceTitanfallHUD_SetPilotInCharge
+global function ResourceTitanfallHUD_ReplaceGameParts
 global function ResourceTitanfallHUD_GetRetailHudTopology
 global function ResourceTitanfallHUD_CreateRetailCockpitRui
 global function ResourceTitanfallHUD_ResetSlot
 global function ResourceTitanfallHUD_SetCooldownStyle
 
 const int NO_COOLDOWN_TYPE = -1
+const array<string> GAME_PARTS = [ "health", "inventory", "compass", "weapon", "tactical", "ultimate", "ammo_hint" ]
 
 struct
 {
@@ -48,6 +50,13 @@ bool function ResourceTitanfallHUD_IsShownFor( entity player )
     return player.IsTitan() ? ResourceTitanHUD_IsShown() : file.pilotInCharge
 }
 
+// The parts of the HUD of Season 3 that this HUD has its own for. Its minimap and score are drawn in the place of those of the game.
+void function ResourceTitanfallHUD_ReplaceGameParts( string hudSet )
+{
+    foreach ( string part in GAME_PARTS )
+        SafeCallFunction( "ResourceHud_ReplaceGamePart", [ "\"" + hudSet + "\"", "\"" + part + "\"" ], "The " + part + " of Season 3 stays: the mod with the HUD parts is not there", "[HUD]" )
+}
+
 void function ResourceTitanfallHUD_SetPilotInCharge( bool inCharge )
 {
     if ( inCharge == file.pilotInCharge )
@@ -64,6 +73,7 @@ void function ClientCodeCallback_ResourceTitanfallHUD_ModInit()
     ResourceTF2EarnMeter_RegisterNetworkVars()
     ResourceTitanHUD_Init()
     SafeCallFunction( "ResourceHud_AddOtherSet", [ "\"titanfall2_pilot\"", "\"pilot\"", "ResourceTitanfallHUD_SetPilotInCharge" ], "Every Pilot has the HUD of Titanfall 2: the mod with the HUD parts is not there", "[HUD]" )
+    ResourceTitanfallHUD_ReplaceGameParts( "titanfall2_pilot" )
     SafeCallFunction( "ResourceHud_AddValue", [ "\"titan_meter\"", "ResourceTF2EarnMeter_GetFrac" ], "Other HUDs cannot show the Titan meter: the mod with the HUD parts is not there", "[HUD]" )
     AddCallback_OnClientScriptInit( ResourceTitanfallHUD_AddClient )
 }
@@ -120,8 +130,8 @@ void function ResourceTitanfallHUD_Run( entity clientPlayer )
         RuiSetVisible( ordnance, visible )
         RuiSetVisible( third, visible && isTitan )
         RuiSetVisible( reload, visible )
-        ResourceTitanfallHUD_HideApexWeaponRuis( player )
-        ResourceTitanfallHudAux_HideSurvival()
+        ResourceTitanfallHUD_UpdateGameState()
+        ResourceTitanfallHUD_UpdateSpectator()
         ResourceTitanfallHUD_UpdateMinimap()
         if ( !IsValid( player ) )
         {
@@ -388,17 +398,4 @@ void function ResourceTitanfallHUD_UpdateAbilityChargeSegments( var rui, entity 
     if ( activationFraction > 1.0 )
         activationFraction = 1.0
     RuiSetFloat( rui, "minFireFrac", activationFraction )
-}
-
-void function ResourceTitanfallHUD_HideApexWeaponRuis( entity player )
-{
-    var rui = ClWeaponStatus_GetWeaponHudRui( player )
-    if ( rui != null )
-        RuiSetVisible( rui, false )
-    rui = GetTacticalRui()
-    if ( rui != null )
-        RuiSetVisible( rui, false )
-    rui = GetUltimateRui()
-    if ( rui != null )
-        RuiSetVisible( rui, false )
 }

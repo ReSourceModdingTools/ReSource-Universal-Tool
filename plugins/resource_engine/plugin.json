@@ -1,7 +1,7 @@
 {
   "format": "resource-plugin-info-v1",
   "label": "ReSource Engine",
-  "about": "Everything that lets Season 3 load more, and load it while the game runs: higher limits for assets and menu images, materials with changing values, networked values for scripts, changed core scripts and camos made in RePaint. Each part can be switched off on its own.",
+  "about": "Everything that lets Season 3 load more, and load it while the game runs: higher limits for assets and menu images, networked values for scripts, changed core scripts and camos made in RePaint. Each part can be switched off on its own.",
   "packName": "ReSource Engine",
   "files": [
     "ResourceEngine.dll"
@@ -10,9 +10,6 @@
   "parts": [
     {
       "plugin": "engine_capacity"
-    },
-    {
-      "plugin": "material_runtime_plugin"
     },
     {
       "plugin": "ResourceRuntime"

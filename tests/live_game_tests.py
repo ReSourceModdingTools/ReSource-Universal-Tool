@@ -11,6 +11,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 import zlib
@@ -603,6 +604,17 @@ class OneFailureIsNotAll(Folder):
         self.assertTrue(failed)
         self.assertEqual((done['found'], done['missing']), (False, 'A script error came instead of such a line'))
 
+    def test_a_mark_with_a_time_gives_every_line_of_that_time(self):
+        for options, lines in ((['--listen', '0.4'], 2), ([], 1)):
+            console = self.console()
+            done = dict(cursor=live_log.Reader(self.game, 'now').cursor, commands=[dict(command='x', status='ok', at=0, output=[])])
+            later = threading.Timer(0.2, self.add, [message('[me] second')])
+            self.add(message('[me] first'))
+            later.start()
+            self.assertFalse(live_cli.listen(console, self.args(options=['--tag', '[me]', *options]), done, set()))
+            self.assertEqual((len(done['followed']), done['line']), (lines, '[me] first'))
+            later.join()
+
     def test_a_crash_ends_the_waiting_with_its_cause(self):
         # The session folder is made before the plugin loads.
         self.live.write_text(json.dumps(dict(pid=1, started=STARTED, t=4e12)) + '\n', encoding='utf-8')
@@ -729,8 +741,10 @@ class ScriptCheck(unittest.TestCase):
         self.addCleanup(patch.stop)
 
     def program(self, arguments, given=''):
+        if not given:
+            return dict(checked=0, notRead=[], errors=[])
         self.given = given.splitlines()
-        error = dict(file=self.given[0], line=3, column=1, message='wrong', code='x')
+        error = dict(file=self.given[0].partition('\t')[0], line=3, column=1, message='wrong', code='x')
         return dict(checked=len(self.given), notRead=[], errors=[error | dict(side=side) for side in self.sides])
 
     def test_only_mods_that_are_on_and_sides_that_load_the_file(self):
@@ -742,7 +756,7 @@ class ScriptCheck(unittest.TestCase):
 
     def test_mods_switched_for_the_start(self):
         found = live_check.check(self.game, on=['off'], off=['ON'])
-        self.assertEqual([Path(one).name for one in self.given], ['off.nut'])
+        self.assertEqual([Path(one.partition('\t')[0]).name for one in self.given], ['off.nut'])
         self.assertEqual(found['mods'], 1)
 
     def test_a_check_that_cannot_run_does_not_hold_up_the_start(self):
@@ -750,6 +764,70 @@ class ScriptCheck(unittest.TestCase):
             found = live_check.before_start(self.game)
         self.assertEqual((found['errors'], found['notRun']), ([], 'no program'))
         self.assertIn('not checked', live_check.text(found))
+
+
+class EnumCheck(unittest.TestCase):
+    """Members that an enum does not have, found by the program itself."""
+
+    def setUp(self):
+        try:
+            live_check.program([])
+        except live_check.NoCheck as error:
+            self.skipTest(str(error))
+        self.game = Path(tempfile.mkdtemp(prefix='rut-start-'))
+        self.addCleanup(shutil.rmtree, self.game, True)
+        self.write('platform', 'sh_a.nut', '''global enum eKit
+{
+    ONE, // TWO
+    THREE = 1 << 2,
+    FOUR
+    #if SERVER
+    ONLY_SERVER,
+    #endif
+}
+enum eOwn { HERE }
+void function A() { local a = eKit.THREE + eKit.FOUR }
+void function B() { return eKit.LOST }
+''')
+        (self.game / 'mods/On').mkdir(parents=True)
+        (self.game / 'mods/On/mod.vdf').write_text('"Mod" { "id" "On" }', encoding='utf-8')
+
+    def write(self, where, name, text):
+        file = self.game / where / 'scripts/vscripts' / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text, encoding='utf-8')
+
+    def found(self):
+        return [(one['mod'], one['line'], one['side'], one['message'].rpartition(' ')[2], one['inGame']) for one in live_check.check(self.game)['errors']]
+
+    def test_members_that_are_not_there(self):
+        self.write('mods/On', 'on.nut', '''void function C( table t )
+{
+    if ( "MAYBE" in eKit )
+        print( eKit.MAYBE )
+    print( eKit.TWO + "eKit.TEXT" ) // eKit.NOTE
+    print( t.eKit.FIELD + eKit.len() + eOwn.NOT_MINE )
+    print( eKit.ONLY_SERVER )
+}
+void function D()
+{
+    print( eKit.MAYBE )
+}
+#if false
+int x = eKit.NEVER
+#endif
+''')
+        every = 'SERVER, CLIENT, UI'
+        self.assertEqual(self.found(), [
+            ('', 12, every, 'LOST', True), ('On', 5, every, 'TWO', False),
+            ('On', 7, 'CLIENT, UI', 'ONLY_SERVER', False), ('On', 11, every, 'MAYBE', False)])  # fmt: skip
+
+    def test_a_mod_that_takes_a_member_out(self):
+        self.write('platform', 'use.nut', 'void function E() { print( eKit.ONE ) }')
+        self.write('mods/On/overrides', 'sh_a.nut', 'global enum eKit { THREE }')
+        self.assertEqual([(line, member, own) for _, line, _, member, own in self.found()], [(1, 'ONE', False)])
+        text = live_check.text(live_check.check(self.game))
+        self.assertIn('use.nut:1', text)
 
 
 class Standing(unittest.TestCase):

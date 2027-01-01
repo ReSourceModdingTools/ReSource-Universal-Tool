@@ -1,4 +1,5 @@
-"""Checks the scripts of the mods that are on, before a game starts: how they are built, and with the game's own compiler."""
+"""Checks the scripts of the mods that are on, before a game starts: how they are built, whether the enums they read have
+what they read, and with the game's own compiler."""
 
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ import rut_paths
 from universal_mod_files import CALLBACK_PREFIX, SCRIPT_ROOT, listed_scripts, mod_status, read_mod_id
 
 KINDS = {'.nut', '.gnut'}
+OVERRIDES = 'overrides'
 
 
 class NoCheck(RuntimeError):
@@ -55,34 +57,60 @@ def listing(folder):
     return sides
 
 
+def game_scripts(root, replaced):
+    """Lines for the script check: every script of the game that no mod replaces, looked at for its enums only."""
+    sides = {script.casefold(): on for script, on in listing(root).items()}
+    for path in sorted((root / SCRIPT_ROOT).rglob('*')):
+        script = path.relative_to(root / SCRIPT_ROOT).as_posix().casefold()
+        if path.suffix.lower() in KINDS and script not in replaced:
+            yield f"{path}\t{','.join(sides.get(script, ()))}\tenums"
+
+
 def check(game, on=(), off=()):
     """{'mods', 'checked', 'errors': [{mod, side, file, line, column, message, code}], 'notRead': [text]}"""
-    game, files, errors, unread, count = Path(game), {}, [], [], 0
+    game, files, replaced, errors, unread, count = Path(game), {}, set(), [], [], 0
     for name, folder in mods(game, on, off):
         count += 1
         try:
             listed = listing(folder)
             for script, sides in listed.items():
-                places = [root / SCRIPT_ROOT / script for root in (folder, folder / 'overrides', game / 'platform')]
+                places = [root / SCRIPT_ROOT / script for root in (folder, folder / OVERRIDES, game / 'platform')]
                 if not any(place.is_file() for place in places):
                     errors += [
                         dict(mod=name, side=side, file=str(places[0]), line=0, column=0, message='scripts.rson lists a file that is not there', code=script)
                         for side in sides
                     ]  # fmt: skip
-            for root in (folder / SCRIPT_ROOT, folder / 'overrides' / SCRIPT_ROOT):
+            for root in (folder / SCRIPT_ROOT, folder / OVERRIDES / SCRIPT_ROOT):
                 for path in sorted(root.rglob('*')):
                     if path.suffix.lower() in KINDS:
-                        files[os.path.normcase(path)] = name, listed.get(path.relative_to(root).as_posix(), ())
+                        script = path.relative_to(root).as_posix()
+                        files[os.path.normcase(path)] = name, listed.get(script, ())
+                        if root.parent.parent.name == OVERRIDES:
+                            replaced.add(script.casefold())
         except OSError as error:  # 1 mod that cannot be read does not end the check of the others
             unread.append(f'{name}: {error}')
     if files:
-        found = program([], '\n'.join(files))
+        try:
+            rows = [*game_scripts(game / 'platform', replaced)]
+        except OSError as error:
+            rows = []
+            unread.append(f'The scripts of the game, so enums were only compared within the mods: {error}')
+        rows += [f"{path}\t{','.join(sides)}" for path, (_, sides) in files.items()]
+        found = program([], '\n'.join(rows))
+        # What is wrong in the game without any mod as well is told apart from what the mods bring.
+        alone = program([], '\n'.join(game_scripts(game / 'platform', ())))['errors'] if found['errors'] else ()
+        known = {of_script(error) for error in alone}
         unread += found['notRead']
         for error in found['errors']:
-            name, sides = files[os.path.normcase(error['file'])]
-            if not error['side'] or not sides or error['side'] in sides:  # a side that never loads the file has no error
-                errors.append(dict(mod=name) | error)
+            name, sides = files.get(os.path.normcase(error['file']), ('', ()))  # a script of the game can read what a mod took out
+            if not error['side'] or not sides or {*error['side'].split(', ')} & {*sides}:  # a side that never loads the file has no error
+                errors.append(dict(mod=name) | error | dict(inGame=of_script(error) in known))
     return dict(mods=count, checked=len(files), errors=errors, notRead=unread)
+
+
+def of_script(error):
+    """The script, wherever it stands, and the code of an error."""
+    return Path(error['file']).as_posix().casefold().rpartition(SCRIPT_ROOT)[2], error['code'].strip()
 
 
 def compiled(game, folder):
@@ -99,14 +127,18 @@ def error_text(error):
     return f"{head + ': ' if head else ''}{error['message']}\n  {where}" + (f"\n  {error['code'].strip()}" if error['code'].strip() else '')
 
 
-def text(found):
+def text(found, whole=False):
+    """whole: also what is wrong in the scripts of the game itself, which is otherwise only counted."""
     if 'notRun' in found:
         return f"The scripts were not checked before the start: {found['notRun']}"
-    lines = [error_text(error) for error in found['errors']]
+    lines = [error_text(error) for error in found['errors'] if whole or not error.get('inGame')]
+    own = len(found['errors']) - len(lines)
     if 'sides' in found:
         lines += [f"{one['side']}: {'compiles' if one['passed'] else 'does not compile' if one['ran'] else 'not checked, ' + one['why']}" for one in found['sides']]
     else:
-        lines.append(f"Script check before the start: {found['checked']} files of {found['mods']} mods, {len(found['errors'])} errors. Only the structure is checked")
+        lines.append(f"Script check before the start: {found['checked']} files of {found['mods']} mods, {len(lines)} errors. Structure and enum members are checked")
+        if own:
+            lines.append(f'The scripts of the game itself read {own} times an enum member that is not there, with or without mods: check --all names them')
     lines += [f'Not read: {one}' for one in found.get('notRead', ())]
     return '\n'.join(lines)
 

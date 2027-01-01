@@ -6,6 +6,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <sstream>
 #include <stdexcept>
 
 namespace rsr::rewire
@@ -15,7 +16,9 @@ namespace
 {
 constexpr const char *usage =
     "script-check [--compile FOLDER --game-root GAME]\n"
-    "Without --compile it reads script files from standard input, 1 path per line, and checks how they are built.\n"
+    "Without --compile it reads script files from standard input, 1 path per line, and checks how they are built\n"
+    "and whether the enums they declare have the members they read. After the path a tab and the sides that load the\n"
+    "file may follow (SERVER,CLIENT,UI), and after another tab the word enums: then only its enums are looked at.\n"
     "With it the game's own compiler checks the scripts of a mod or script folder on every side.\n"
     "Prints JSON. Exit code 0: nothing wrong. 1: something wrong. 2: the check could not run.";
 
@@ -109,6 +112,7 @@ int run_script_check(std::span<const std::string> args)
     }
     std::vector<Diagnostic> found;
     std::vector<std::string> unread;
+    std::vector<ScriptFile> files;
     int checked = 0;
     for (std::string line; std::getline(std::cin, line);)
     {
@@ -116,17 +120,30 @@ int run_script_check(std::span<const std::string> args)
             line.pop_back();
         if (line.empty())
             continue;
+        std::istringstream parts(line);
+        std::string sides, only;
+        std::getline(parts, line, '\t');
+        std::getline(parts, sides, '\t');
+        std::getline(parts, only, '\t');
+        unsigned contexts = 0;
+        for (const auto &[name, bit] : {std::pair{"SERVER", context_server}, {"CLIENT", context_client}, {"UI", context_ui}})
+            if (("," + sides + ",").find("," + std::string(name) + ",") != std::string::npos)
+                contexts |= bit;
         std::ifstream file(path_of(line), std::ios::binary);
-        const std::string text{std::istreambuf_iterator<char>(file), {}};
+        std::string text{std::istreambuf_iterator<char>(file), {}};
         if (!file.is_open() || file.bad())
         {
             unread.push_back(line);
             continue;
         }
         ++checked;
-        for (auto &one : check_structure(text, path_of(line)))
-            found.push_back(std::move(one));
+        if (only != "enums")
+            for (auto &one : check_structure(text, path_of(line)))
+                found.push_back(std::move(one));
+        files.push_back({path_of(line), std::move(text), contexts});
     }
+    for (auto &one : check_enums(files))
+        found.push_back(std::move(one));
     out.w.Key("checked");
     out.w.Int(checked);
     out.w.Key("notRead");

@@ -85,9 +85,9 @@ Every other command also gives the script errors since the last answer, whether 
 
 ## Check scripts before the start
 
-`start` first reads the scripts of every mod that is on and lists what the game would refuse, by mod and side: a `global` line after the first function, `#if` without `#endif`, `.s` in a file that is not `untyped`, and files that `scripts.rson` lists but that are missing. The start goes on either way. `--no-check` leaves it out.
+`start` first reads the scripts of every mod that is on and lists what the game would refuse, by mod and side: a `global` line after the first function, `#if` without `#endif`, `.s` in a file that is not `untyped`, a member that an enum does not have, and files that `scripts.rson` lists but that are missing. The start goes on either way. `--no-check` leaves it out.
 
-- `check` does the same without a start.
+- `check` does the same without a start. Errors that the scripts of the game have without any mod are only counted; `--all` names them.
 - `check --compile FOLDER` compiles 1 mod with the compiler of the game, for every side. The game starts hidden for it and closes by itself.
 
 ## When script does not compile
@@ -129,7 +129,7 @@ For a game that another program has to start, such as a debugger, use `read --ne
 
 ## Use your own debug prints
 
-Give your mark with `--tag`. RUT waits until a line with it comes, and gives only the lines with it and script errors. In the JSON, `tagged` has the values of each line as numbers, texts and vectors.
+Give your mark with `--tag`. RUT waits until a line with it comes, or listens for the whole time with `--listen`, and gives only the lines with it and script errors. In the JSON, `tagged` has the values of each line as numbers, texts and vectors.
 
 ```text
 script "MyMod_AddHeat( GetPlayerArray()[0], 40 )" --tag "[heat]"

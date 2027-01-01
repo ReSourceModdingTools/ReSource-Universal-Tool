@@ -146,8 +146,8 @@ def check(args):
             live_hold.release(game, holder, before)
     else:
         found = live_check.check(game, args.mod, args.without_mod)
-    show(args, found, live_check.text(found))
-    if found['errors'] or not all(one['passed'] for one in found.get('sides', ())):
+    show(args, found, live_check.text(found, args.all))
+    if any(not one.get('inGame') for one in found['errors']) or not all(one['passed'] for one in found.get('sides', ())):
         raise NotDone
 
 
@@ -355,7 +355,9 @@ def listen(game, args, done, known, look=None):
     seconds = args.listen if args.listen is not None else 60 if until and not here else FOLLOW
     if look and not (until or here):
         seconds = max(seconds, args.delay)
-    game.followed(done, known, seconds, None if here else until)
+    # A mark with a time to listen only chooses the lines: every one of that time is wanted, not the first.
+    whole = args.listen is not None and not (args.until or patterns)
+    game.followed(done, known, seconds, None if here or whole else until)
     if wanted:
         line = next((one['text'] for one in printed + done['followed'] if wanted(one)), None)
         done |= dict(found=line is not None, line=line)
@@ -736,6 +738,7 @@ def add_commands(commands_parser, number, at_least, take_pictures, compare):
     p = command('check', check, 'Check the scripts of the mods that are on, without a game')
     p.add_argument('--mod', action='append', default=[], metavar='ID', help='Also this mod, which is off')
     p.add_argument('--without-mod', action='append', default=[], metavar='ID', help='Not this mod')
+    p.add_argument('--all', action='store_true', help='Name the errors in the scripts of the game itself too')
     p.add_argument('--compile', metavar='FOLDER', help="Compile this mod or script folder with the game's own compiler instead; starts the game hidden and closes it")
     p.add_argument('--holder', metavar='NAME', help='Your name, when you hold the game folder')
     p = command('hold', hold, 'Hold a game folder while you change files in it, or show who holds it')

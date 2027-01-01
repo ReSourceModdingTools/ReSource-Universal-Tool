@@ -525,7 +525,7 @@ Exit codes: 0 success, 2 rejected input/unsupported route/failure. Raw export is
 | `runtime-diagnostics configure` | Persist local build dependency paths | [`--sdk-source`] [`--msvc-root`] [`--windows-sdk-root`] [`--windows-sdk-version`] | ReDeploy: Plugins, the row and ticket of a plugin |
 | `runtime-diagnostics games` | List the running games with folder, map and state | [`--game-root`] [`--json`] | No |
 | `runtime-diagnostics start` | Start a game on a map and wait until it can be played | [`--game-root`] [`--json`] [`--timeout`] [`--map`] [`--arguments`] [`--only-arguments`] [`--executable`] [`--apart`] [`--background`] [`--follow`] [`--go-on`] [`--no-check`] [`--repair-time`] [`--all`] [`--expect-error`] [`--tag`] [`--gather`] [`--together`] [`--mod`] [`--without-mod`] [`--hang-seconds`] [`--holder`] [`--wait-free`] | No |
-| `runtime-diagnostics check` | Check the scripts of the mods that are on, without a game | [`--game-root`] [`--json`] [`--mod`] [`--without-mod`] [`--compile`] [`--holder`] | No |
+| `runtime-diagnostics check` | Check the scripts of the mods that are on, without a game | [`--game-root`] [`--json`] [`--mod`] [`--without-mod`] [`--all`] [`--compile`] [`--holder`] | No |
 | `runtime-diagnostics hold` | Hold a game folder while you change files in it, or show who holds it | [`--game-root`] [`--json`] [`--holder`] [`--wait-free`] [`--process`] | No |
 | `runtime-diagnostics release` | End your hold of a game folder | [`--game-root`] [`--json`] `--holder` | No |
 | `runtime-diagnostics notices` | Change what a follower of the running game tells besides the errors, or show it | [`--game-root`] [`--json`] [`--timeout`] [`--tag`] [`--without`] [`--clear`] [`--expect-error`] [`--holder`] [`--anyway`] | No |

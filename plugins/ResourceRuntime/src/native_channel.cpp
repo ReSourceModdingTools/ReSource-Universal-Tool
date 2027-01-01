@@ -198,12 +198,12 @@ bool Initialize(void* sdkModule) {
     // never grow a live channel's message vector from a VScript frame.
     void** table{}; void* entry{}; SIZE_T copied{};
     if (!ReadProcessMemory(GetCurrentProcess(), clientState, &table, sizeof(table), &copied) || copied != sizeof(table) || !table ||
-        !ReadProcessMemory(GetCurrentProcess(), table + 1, &entry, sizeof(entry), &copied) || copied != sizeof(entry) || !entry) 
+        !ReadProcessMemory(GetCurrentProcess(), table + 1, &entry, sizeof(entry), &copied) || copied != sizeof(entry) || !entry)
         return off("inactive: client-state function table unreadable on this build");
     entryPoint = entry;
     HMODULE owner{};
     if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-            static_cast<LPCSTR>(entry), &owner) || (owner != executable && owner != sdk)) 
+            static_cast<LPCSTR>(entry), &owner) || (owner != executable && owner != sdk))
         return off("inactive: connection-start function is outside the game and SDK modules");
     originalStart = reinterpret_cast<StartConnection>(entry);
     if (!ChangeStartHook(true)) return off("inactive: connection-start hook could not be installed");

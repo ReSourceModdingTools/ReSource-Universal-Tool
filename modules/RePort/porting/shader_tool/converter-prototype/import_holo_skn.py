@@ -10,6 +10,7 @@ from rut_scratch import TemporaryDirectory
 from import_cut_depth_skn import ZERO_LINKS
 from material_creator import save_project
 from shader_contract import material_shader
+from shader_identity import shader_identity
 from windows_shader_compiler import compile_hlsl
 from sknp_instancing import color_stages, compile_variant
 
@@ -389,7 +390,7 @@ def write_hologram_wrapper(folder, layout, *, geometry_target='sknp'):
     vertex = compile_hlsl(vertex_path, "vs_5_0", preamble=vertex_flags)
     instanced_pixel = compile_variant(pixel_path, "ps_5_0", preamble=preamble)
     instanced_vertex = compile_variant(vertex_path, "vs_5_0", preamble=vertex_flags)
-    digest = sha256(pixel + vertex + instanced_pixel + instanced_vertex).hexdigest()
+    digest = shader_identity(pixel, vertex, instanced_pixel, instanced_vertex)
     guid, ps, vs = (
         int.from_bytes(sha256(f"resource:sknp:hologram:{digest}:{stage}".encode()).digest()[:8], "little")
         for stage in ("set", "pixel", "vertex")

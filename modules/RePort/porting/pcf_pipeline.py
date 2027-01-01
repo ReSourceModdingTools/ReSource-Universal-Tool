@@ -23,6 +23,7 @@ from pathlib import Path
 import re
 import time
 from pcf_io import loads, Reference
+import private_names
 
 SCHEMA = 'resource-pcf-interchange-v1'
 
@@ -200,7 +201,7 @@ def parser():
     action.add_argument('--manifest', metavar='FILE.json', required=True)
     action.add_argument('--out', metavar='NEW_FILE.json', required=True)
     action.add_argument('--system', action='append')
-    action.add_argument('--namespace', help='Private output namespace (default: ports/<manifest stem>)')
+    action.add_argument('--namespace', help='Private output namespace (default: ports/<name of the PCF>_<digest of what is converted>)')
     action.add_argument(
         '--render-routes', metavar='FILE.json', help='World refraction companion rules JSON, including material shader evidence'
     )
@@ -240,7 +241,7 @@ def parser():
     action.add_argument('--input', metavar='PATH', action='append', required=True, help='PCF file or directory; repeat for batches')
     action.add_argument('--out', metavar='FOLDER', required=True, help='New folder for the RPAK and the reports of the steps')
     action.add_argument('--system', action='append', help='Only this particle system; repeat for more')
-    action.add_argument('--namespace', help='Private output namespace (default: ports/<name of the first input>)')
+    action.add_argument('--namespace', help='Private output namespace (default: ports/<name of the PCF>_<digest of the PCFs>)')
     action.add_argument('--workers', type=int, default=0, help='0 uses the available CPU and memory budget')
     action = sub.add_parser('compare', help='Compare PCF serialization with native EFCT records in parallel')
     action.add_argument('--manifest', metavar='FILE.json', required=True, help='Typed PCF interchange JSON')
@@ -251,11 +252,16 @@ def parser():
     return p
 
 
-def _namespace(args):
-    """Explicit --namespace, else ports/<sanitized manifest stem>."""
-    if getattr(args, 'namespace', None):
-        return args.namespace
-    return 'ports/' + (re.sub('[^a-z0-9_]', '_', Path(args.manifest).stem.casefold()).strip('_') or 'effects')
+def own_name(source, *options):
+    """The name of converted effects that got none: that of the PCF (the first one by name) with a digest of what all PCFs hold
+    and of the options that change the result. So 2 PCFs with 1 file name never give effects with 1 name, wherever they are."""
+    rows = [row for row in source['documents'] if row['passed']]
+    first = min((private_names.leaf(Path(row['path']).stem, 'effects') for row in rows), default='effects')
+    return f"{first}_{private_names.digest(sorted(row['sha256'] for row in rows), *options)[:private_names.DIGITS]}"
+
+
+def _namespace(args, source, *options):
+    return getattr(args, 'namespace', None) or 'ports/' + own_name(source, *options)
 
 
 def explain(rows):
@@ -268,8 +274,7 @@ def port(args, out):
     """The steps from PCFs to a package, each with its own report in 1 folder. Effects that cannot be converted are named
     and left out; the rest is packed."""
     out.mkdir(parents=True)
-    name = re.sub('[^a-z0-9_]', '_', Path(args.input[0]).stem.casefold()).strip('_') or 'effects'
-    source, compiled, package = out / 'source.json', out / 'effects.json', out / f'{name}.rpak'
+    source, compiled = out / 'source.json', out / 'effects.json'
     workers = ['--workers', str(args.workers)]
 
     def step(*command):
@@ -279,7 +284,8 @@ def port(args, out):
 
     if step('inspect', *(part for path in args.input for part in ('--input', path)), '--out', source, *workers):
         raise ValueError(f'Some PCF files could not be read. {source} says which and why.')
-    namespace = args.namespace or f'ports/{name}'
+    name = own_name(json.loads(source.read_text(encoding='utf-8')))
+    namespace, package = args.namespace or f'ports/{name}', out / f'{name}.rpak'
     step('census', '--manifest', source, '--out', out / 'coverage.json', *workers)
     step('convert', '--manifest', source, '--out', compiled, '--namespace', namespace,
          *(part for system in args.system or () for part in ('--system', system)))
@@ -514,7 +520,7 @@ def main(argv=None):
         from pcf_compare import load_manifest
 
         source, digest = load_manifest(args.manifest)
-        report = census(source, namespace=_namespace(args), workers=args.workers, executor=args.executor)
+        report = census(source, namespace=_namespace(args, source), workers=args.workers, executor=args.executor)
         report['sourceManifestSha256'] = digest
         out.parent.mkdir(parents=True, exist_ok=True)
         with out.open('x', encoding='utf-8') as stream:
@@ -583,9 +589,10 @@ def main(argv=None):
         )
         if materials is not None and routes is None:
             raise ValueError('--material-profiles requires --render-routes')
+        source = json.loads(Path(args.manifest).read_text(encoding='utf-8-sig'))
         report = convert(
-            json.loads(Path(args.manifest).read_text(encoding='utf-8-sig')),
-            namespace=_namespace(args),
+            source,
+            namespace=_namespace(args, source, *(part for part in (routes, materials) if part is not None)),
             systems=args.system,
             render_routes=routes,
             material_profiles=materials,

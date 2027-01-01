@@ -17,6 +17,7 @@
 	"sets": {
 		"titanfall1_titan": {
 			"role": "titan",
+			"replaces": ["health", "inventory", "compass", "weapon", "tactical", "ultimate", "third_ability", "ammo_hint", "titan_cockpit"],
 			"screens": ["vgui_fullscreen_titan"],
 			"start": {
 				"ShieldBar": {"color": [176, 227, 227]},
@@ -47,6 +48,7 @@
 		},
 		"titanfall1_pilot": {
 			"role": "pilot",
+			"replaces": ["health", "inventory", "compass", "weapon", "tactical", "ultimate", "third_ability", "ammo_hint"],
 			"screens": ["vgui_fullscreen_pilot"],
 			"start": {"TitanBarEarnedLabelAnchor": {"place": [426, 240, 0]}},
 			"parts": {

@@ -245,9 +245,6 @@ class Mod:
             self.names.own_impacts = {n[len(folder):-4] for n in map(str.casefold, games.files.names) if n.startswith(folder) and n.endswith('.txt')}
         self.unresolved_effects, self.document, self.routes = set(), {'effects': []}, {}
         self.final = {}  # the names of effect_identity
-        self.own_names = spec.get('effects', {}).get('names') == 'own'
-        if self.own_names:
-            self.names.begin = self.names.namespace
         self.effect_materials, self.effect_models, self.sounds = {}, [], set()
 
     def class_file(self, route, name):
@@ -434,11 +431,7 @@ class Mod:
             self.effect_materials, self.effect_models = effects.needs(self.document)
             self.sequence_effects(m for m in self.effect_models if m.casefold() not in ours)
         if known:
-            # A mod that keeps its names to itself has each effect as <namespace>/<name in the game>, as its texts write it.
-            if self.own_names:
-                self.final = {effect['name'].casefold(): effect['name'] for effect in self.document['effects']}
-            else:
-                self.document, self.final = effect_identity.of_mod(self.document, games.files, self.effect_materials, self.effect_models)
+            self.document, self.final = effect_identity.of_mod(self.document, games.files)
         return self
 
     @rut_job_log.tracked('mod effects', name=lambda self, *a: self.folder.name)
@@ -456,7 +449,7 @@ class Mod:
             more = pool.submit(lambda: self.models(absent, self.spec['name'] + '_effect_models', tools) if absent else [])
             bound, paks = assets.effect_materials(
                 self.effect_materials, games.files, self.work / 'materials', name=self.spec['name'], tools=games.tools, source=games.source,
-                profile=games.profile, game=games.game, owner=f'{names.namespace}/{games.source_id}' if self.own_names else None)
+                profile=games.profile, game=games.game)
             model_paks = more.result()
         own_models.result()
         known = {n.casefold(): route for n, route in self.routes.items()}

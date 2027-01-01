@@ -19,6 +19,7 @@ from rut_scratch import TemporaryDirectory
 # analyze, pass_features and shader_contract are re-exported for importers of this module.
 from shader_contract import material_shader, analyze, pass_features, shader_contract  # noqa: F401
 from source_lighting_features import source_lighting_flags
+from shader_identity import shader_identity
 from windows_shader_compiler import compile_hlsl
 from sknp_instancing import color_stages, compile_variant
 
@@ -348,7 +349,7 @@ def color_wrapper(folder, layout=FOUR_MAP, *, lighting_flags=b''):
     instance_pixel = compile_variant(
         shaders / 'rigid-color-ps.hlsl', 'ps_5_0', preamble=layout.preamble + lighting_flags
     )
-    identity = sha256(pixel + vertex + instance_pixel + instance_vertex).hexdigest()
+    identity = shader_identity(pixel, vertex, instance_pixel, instance_vertex)
     guid, ps, vs = [
         int.from_bytes(sha256(f"resource-converter:rgdp:{identity}:{stage}".encode()).digest()[:8], "little")
         for stage in ("set", "pixel", "vertex")

@@ -14,6 +14,7 @@ from vtf_mips import drawn_mips  # noqa: E402
 
 from material_creator import OPAQUE_PASS_FIELDS, save_project
 from particle_vmt import base_texture_reference, card_channels, parse_spritecard, texture_transform
+from shader_identity import shader_identity
 from windows_shader_compiler import compile_hlsl
 
 SPLINE_VMT_ROUTE = ("SpriteCard VMT", "PTCS", "Unlit translucent spline with additive self-blend")
@@ -401,7 +402,7 @@ def spline_shaderset(
         preamble += shader_preamble(atlas_rects).decode('ascii')
     pixel = compile_hlsl(SHADERS / "spline-card-pixel.hlsl", "ps_5_0", preamble=preamble.encode("ascii"))
     vertex = compile_hlsl(SHADERS / "spline-card-vertex.hlsl", "vs_5_0", preamble=preamble.encode("ascii"))
-    identity = sha256(pixel + vertex).hexdigest()
+    identity = shader_identity(pixel, vertex)
     set_guid, ps_guid, vs_guid = (
         int.from_bytes(sha256(f"resource-converter:ptcs:{identity}:{stage}".encode()).digest()[:8], "little")
         for stage in ("set", "pixel", "vertex")

@@ -174,10 +174,78 @@ def _longest_start(starts, name):
     return max((s for s in starts if name.startswith(s)), key=len, default=None)
 
 
-def port_with_counterparts(job, folder, pack, plan_file, game, other):
+def set_with_counterparts(folder, plan_file, roots, work, report=lambda text: None, names_only=False):
+    """(the folder of the set that port_with_counterparts ports, the Source of the other game, the extra models).
+
+    folder: the mod folder with the texts that name models. roots {game: its folder}. names_only: what the models draw is left out,
+    because their names and those of their animations do not depend on it."""
+    import rut_paths
+
+    rut_paths.bootstrap()
+    from port_models import included_routes
+    from source_set import SourceSet
+    from weapons.source_files import SourceFiles
+    import texture_recolor
+    import universal_tf2port as tf2port
+
+    plan, work = json.loads(Path(plan_file).read_text(encoding='utf-8')), Path(work)
+    game, other = plan['game'], plan['other']
+    tools, profile = tf2port.Tools(), tf2port.load_profile()
+    own = tf2port.Source(tools, profile, game, roots[game])
+    # A game that is 1 unpacked folder is read where it is. Of any other, the files that are needed are unpacked.
+    files = None if own.loose else SourceFiles(tools, own, work / 'game')
+    root = files.work if files else own.root
+    extra, starts = planned_models(root, plan, Path(plan_file).parents[2], files=files), plan.get('counterparts', {})
+    for name, why in plan.get('leave_out', {}).items():
+        report(f'{name} is left out: {why}')
+    names = list(dict.fromkeys([*marked_models(folder), *extra]))
+    made = SourceSet(root, work / 'set', files)
+    made.add_models(names)
+    for rules in plan.get('looks', []):
+        looks, rules = work / 'looks' / Path(rules).stem, Path(texture_recolor.__file__).with_name('recolor_rules') / rules
+        look_root, named = root, json.loads(rules.read_text(encoding='utf-8'))
+        if names_only:
+            made.lay_over(None, named['models'], named)
+            continue
+        if files:
+            wanted = SourceSet(root, work / 'look-set' / rules.stem, files)
+            wanted.add_models(named['models'])
+            wanted.add_materials()
+            wanted.add_material_files([*named['materials'], *(row['base'] for row in named['materials'].values() if 'base' in row),
+                                       *(row['material'] for row in named.get('swatches', {}).values())])
+            look_root = wanted.folder
+        texture_recolor.recolor(look_root, rules, None, looks)
+        made.lay_over(looks, named['models'], named)
+    source = tf2port.Source(tools, profile, other, roots[other])
+    for name in names:
+        start = _longest_start(starts, name)
+        if 'clips_below' not in plan or not included_routes((made.folder / name).read_bytes()):
+            continue
+        if start is None or made.animate_like(name, starts[start], source, plan['clips_below']) is None:
+            labelled = made.animate_own(name, plan['clips_below'], plan.get('activities'), plan.get('events'), other=source)
+            report(f'{name} keeps the animations of its own game' + (f', {len(labelled)} activities with clips it has under another name' if labelled else ''))
+            asked = _longest_start(plan.get('asked_of', {}), name)
+            if asked is not None and (lacks := made.lacks(name, plan['asked_of'][asked], source)):
+                report(f'{name} has no clip for {len(lacks)} activities, and none is made up for them: {", ".join(lacks)}')
+    for body, bones in (made.drive_bones(plan['driven'], source) if 'driven' in plan else {}).items():
+        report(f'{len(bones)} bones that {body} lacks move with its animations: {", ".join(bones)}')
+    made.add_animations()
+    if names_only:
+        return made.folder, source, extra
+    for name in made.add_materials():
+        report(f'No material file for {name}')
+    made.add_files(sorted(n for n in files.names if n.startswith('scripts/surfaceproperties')) if files
+                   else [path.relative_to(root).as_posix() for path in sorted((root / 'scripts').glob('surfaceproperties*'))])
+    if settings := own.data.get('cockpits'):  # the player settings tell the port which models are cockpits
+        made.add_files(sorted(n for n in files.names if n.casefold().startswith(settings[0])) if files
+                       else [path.relative_to(root).as_posix() for path in sorted((root / settings[0]).rglob('*')) if path.is_file()])
+    return made.folder, source, extra
+
+
+def port_with_counterparts(job, folder, pack, plan_file):
     """port, for the bodies of one game that take the animations of their counterparts in another.
 
-    plan_file: {"counterparts": {start of a model name: body of the other game}, "clips_below": folder for the clips only
+    plan_file: {"game": the game of the bodies, "other": that of their counterparts, "counterparts": {start of a model name: body of the other game}, "clips_below": folder for the clips only
     this game has, "driven" {bone only these bodies have: [bones of the counterpart that do its work]}: see SourceSet.drive_bones,
     "extra": models no text names, "below", "not_in", "leave_out" {model: why}: see planned_models, "looks": rules of texture_recolor that add skins}. The longest start
     counts. A model that has no animation models, no counterpart or bones of another length than its counterpart keeps the
@@ -188,61 +256,12 @@ def port_with_counterparts(job, folder, pack, plan_file, game, other):
     import rut_paths
 
     rut_paths.bootstrap()
-    from port_models import included_routes
-    from source_set import SourceSet
-    from weapons.source_files import SourceFiles
     import rut_scratch
-    import texture_recolor
-    import universal_tf2port as tf2port
 
-    plan, work = json.loads(Path(plan_file).read_text(encoding='utf-8')), Path(job.work)
-    tools, profile = tf2port.Tools(), tf2port.load_profile()
-    own = tf2port.Source(tools, profile, game, job.sources[game])
-    # A game that is 1 unpacked folder is read where it is. Of any other, the files that are needed are unpacked.
-    files = None if own.loose else SourceFiles(tools, own, work / 'game')
-    root = files.work if files else own.root
-    extra, starts = planned_models(root, plan, Path(plan_file).parents[2], files=files), plan.get('counterparts', {})
-    for name, why in plan.get('leave_out', {}).items():
-        job.report(f'{name} is left out: {why}')
-    names = list(dict.fromkeys([*marked_models(folder), *extra]))
-    made = SourceSet(root, work / 'set', files)
-    made.add_models(names)
-    for rules in plan.get('looks', []):
-        looks, rules = work / 'looks' / Path(rules).stem, Path(texture_recolor.__file__).with_name('recolor_rules') / rules
-        look_root = root
-        if files:
-            named = json.loads(rules.read_text(encoding='utf-8'))
-            wanted = SourceSet(root, work / 'look-set' / rules.stem, files)
-            wanted.add_models(named['models'])
-            wanted.add_materials()
-            wanted.add_material_files([*named['materials'], *(row['base'] for row in named['materials'].values() if 'base' in row),
-                                       *(row['material'] for row in named.get('swatches', {}).values())])
-            look_root = wanted.folder
-        texture_recolor.recolor(look_root, rules, None, looks)
-        made.lay_over(looks)
-    source = tf2port.Source(tools, profile, other, job.sources[other])
-    for name in names:
-        start = _longest_start(starts, name)
-        if 'clips_below' not in plan or not included_routes((made.folder / name).read_bytes()):
-            continue
-        if start is None or made.animate_like(name, starts[start], source, plan['clips_below']) is None:
-            labelled = made.animate_own(name, plan['clips_below'], plan.get('activities'), plan.get('events'), other=source)
-            job.report(f'{name} keeps the animations of its own game' + (f', {len(labelled)} activities with clips it has under another name' if labelled else ''))
-            asked = _longest_start(plan.get('asked_of', {}), name)
-            if asked is not None and (lacks := made.lacks(name, plan['asked_of'][asked], source)):
-                job.report(f'{name} has no clip for {len(lacks)} activities, and none is made up for them: {", ".join(lacks)}')
-    for body, bones in (made.drive_bones(plan['driven'], source) if 'driven' in plan else {}).items():
-        job.report(f'{len(bones)} bones that {body} lacks move with its animations: {", ".join(bones)}')
-    made.add_animations()
-    for name in made.add_materials():
-        job.report(f'No material file for {name}')
-    made.add_files(sorted(n for n in files.names if n.startswith('scripts/surfaceproperties')) if files
-                   else [path.relative_to(root).as_posix() for path in sorted((root / 'scripts').glob('surfaceproperties*'))])
-    if settings := own.data.get('cockpits'):  # the player settings tell the port which models are cockpits
-        made.add_files(sorted(n for n in files.names if n.casefold().startswith(settings[0])) if files
-                       else [path.relative_to(root).as_posix() for path in sorted((root / settings[0]).rglob('*')) if path.is_file()])
-    routes = port(job, folder, pack, extra, source=(game, made.folder), particles=source)
-    for folder in (made.folder, work / 'game', work / 'look-set'):
+    made, source, extra = set_with_counterparts(folder, plan_file, job.sources, job.work, job.report)
+    game = json.loads(Path(plan_file).read_text(encoding='utf-8'))['game']
+    routes = port(job, folder, pack, extra, source=(game, made), particles=source)
+    for folder in (made, Path(job.work) / 'game', Path(job.work) / 'look-set'):
         if folder.exists():
             rut_scratch.remove(folder)
     return routes

@@ -18,6 +18,7 @@ for _folder in ('modules/ReInterface/rui', 'modules/ReArmory/rearmory'):
 from collections import Counter  # noqa: E402
 from difflib import SequenceMatcher  # noqa: E402
 
+import universal_mod_packs as packs  # noqa: E402
 from rearmory import _node_end  # noqa: E402
 from weapon_config import parse_keyvalues  # noqa: E402
 
@@ -213,7 +214,7 @@ def plan(game, mods, rules):
     root = f"{rules['mods_dir']}/{merge['folder']}"
     supplied = {}
     for mod in mods:
-        for route, path in _files(game / rules['mods_dir'] / mod['folder'] / rules['dir']).items():
+        for route, path in _files(packs.folder(game, mod['folder']) / rules['dir']).items():
             supplied.setdefault(route.casefold(), (route, []))[1].append((mod, path))
     wanted, report = {}, []
     for _, (route, rows) in sorted(supplied.items()):
@@ -237,7 +238,7 @@ def plan(game, mods, rules):
         fields = {**merge['mod'], rules['priority_key']: str(max(m['priority'] for m in mods) + 1)}
         body = ''.join(f'\t"{key}"\t\t"{value}"\n' for key, value in fields.items())
         wanted[f"{root}/{rules['settings_file']}"] = f'"Mod"\n{{\n{body}}}\n'.encode()
-    present = {f'{root}/{route}': path for route, path in _files(game / root).items()}
+    present = {f'{root}/{route}': path for route, path in _files(packs.real(game, root)).items()}
     writes = {route: None for route in present if route.casefold() not in {w.casefold() for w in wanted}}
-    writes.update({r: d for r, d in wanted.items() if not (game / r).is_file() or (game / r).read_bytes() != d})
+    writes.update({r: d for r, d in wanted.items() if not packs.real(game, r).is_file() or packs.real(game, r).read_bytes() != d})
     return {'writes': writes, 'enabled': bool(wanted), 'known': bool(present or wanted), 'files': report}

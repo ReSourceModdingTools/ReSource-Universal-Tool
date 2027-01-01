@@ -22,6 +22,7 @@ from material_creator import save_project, publish_project
 from rut_scratch import TemporaryDirectory
 from shader_abi import inspect_shader_abi
 from shader_abi_plan import canonical
+from shader_identity import shader_identity
 from windows_shader_compiler import compile_hlsl
 from write_shaderset import write_shaderset
 
@@ -322,7 +323,7 @@ def write_world_depth(folder, vsm):
     defines = b'#define RESOURCE_VSM 1\n' if vsm else b''
     vertex = compile_hlsl(HERE / 'world-opaque-depth-vs.hlsl', 'vs_5_0', preamble=defines)
     pixel = compile_hlsl(HERE / 'rigid-vsm-ps.hlsl', 'ps_5_0') if vsm else None
-    identity = sha256(vertex + (pixel or b'')).hexdigest()
+    identity = shader_identity(vertex, pixel)
     sub = folder / ('vsm' if vsm else 'depth')
     sub.mkdir()
     # POSITION float3 matches the measured world-profile position bit, unlike

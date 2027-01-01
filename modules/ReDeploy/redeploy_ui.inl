@@ -952,9 +952,12 @@ void toggle_mod(Ui &u, State &s, const V &mod)
     start_cmd(u, s, {"redeploy", action, "--mod", text_of(member(mod, "folder"))},
               fmt(txt("running"), {{"action", label_of("historyActions", action)}, {"target", mod_title(mod)}}));
 }
-/* A mod's folder as shown: below the scan's mods folder. */
+/* A mod's folder as shown: below the scan's mods folder, or where its pack keeps it. */
 std::string mod_path(const Ui &u, const std::string &folder)
 {
+    const V *mod = find_mod(u, folder);
+    if (mod && !text_of(member(*mod, "pack")).empty())
+        return shown_path(text_of(member(*mod, "path")));
     return fmt(txt("folderValue"), {{"mods", path_text(fs::u8path(text_of(member(u.scan, "mods_folder"))).filename(), false)},
                                     {"sep", text_of(pm("pathSeparator"))},
                                     {"folder", shown_path(folder)}});

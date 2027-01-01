@@ -177,6 +177,8 @@ def prepare_world_refraction(document, rules, material_profiles=None):
             element["id"] = str(uuid.uuid5(uuid.UUID(element["id"]), element["name"]))
             if old_name == effect["name"]:
                 cloned_root = element
+        if "source" in cloned_root:  # effect_identity: a copy is its source with what was asked for here
+            cloned_root["source"]["variant"] = ["world", {key: value for key, value in rule.items() if key != "name"}]
         header[flag] = 0
         cloned_root["headerHex"] = header.hex()
         if children == "omit":

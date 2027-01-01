@@ -5,6 +5,7 @@
 #include <fstream>
 #include "formats/map_asset_isolation.hpp"
 #include "formats/rpak.hpp"
+#include "foundation/package_time.hpp"
 #include "foundation/guid.hpp"
 #include <algorithm>
 
@@ -263,6 +264,39 @@ MapAssetIsolationResult isolate(const Package &p, std::vector<std::string> roots
     std::string error;
     require(isolate_map_assets(std::span<const Package>(&p, 1), o, result, error), error);
     return result;
+}
+// Private names say what the source package holds: not when it was written, and another package gives others.
+void test_private_names()
+{
+    const auto names = [](const MapAssetIsolationResult &result) {
+        std::vector<std::string> out;
+        for (const auto &x : result.identities)
+            out.push_back(x.private_name);
+        return out;
+    };
+    const std::vector<std::string> roots{texture_name(0), texture_name(1)};
+    const auto first = package({texture_asset(0), texture_asset(1)});
+    auto later = package({texture_asset(0), texture_asset(1)}), other = later;
+    renew_package_time(rsr::fixture_bytes(later.storage));
+    require(later.storage->sha256() != first.storage->sha256(), "The 2 packages do not differ in their time");
+    const auto expected = names(isolate(first, roots));
+    require(expected.size() == 2 && names(isolate(later, roots)) == expected,
+            "The time a package was written at changed private names");
+    other = package({texture_asset(0), texture_asset(1), texture_asset(2)});
+    require(names(isolate(other, roots)) != expected, "2 different packages gave the same private names");
+
+    // Both copies of a shader in 1 map (each package uses its own copy): each has a name of its own.
+    const std::string shader = "shader/isolation_fixture.rpak";
+    FixtureAsset compiled{"shdr", shader, 12, {Bytes(32), string_page(shader), Bytes(16)}, {{{0, 0}, {1, 0}}}, {}, 2};
+    Package both[]{package({compiled}), package({compiled})};
+    renew_package_time(rsr::fixture_bytes(both[1].storage));
+    MapAssetIsolationOptions o;
+    o.map_name = "mp_isolation";
+    o.roots = {{0, string_to_guid(shader)}, {1, string_to_guid(shader)}};
+    MapAssetIsolationResult result;
+    std::string error;
+    require(isolate_map_assets(both, o, result, error), error);
+    require(names(result).size() == 2 && names(result)[0] != names(result)[1], "2 copies of a package share a name");
 }
 // Assets that cannot be packed leave with the roots that need them, and the rest is what it is without them.
 void test_dropped_assets()
@@ -589,6 +623,7 @@ void test_map_asset_isolation()
     o.roots[0].guid = p.assets[0].guid;
     o.cancel = &cancelled;
     require(!isolate_map_assets(std::span<const Package>(&p, 1), o, result, error), "Cancelled isolation accepted");
+    test_private_names();
     test_dropped_assets();
     test_event_assets();
     test_event_settings();

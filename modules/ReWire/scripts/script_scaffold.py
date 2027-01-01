@@ -272,7 +272,10 @@ def check_game(game, mod, name, changes, new_scripts):
     menus = re.compile(r'\bAddMenu\s*\(\s*"' + re.escape(name) + '"', re.I)
     registers = any(menus.search(text) for text in new_scripts)
     words, warnings = set(), []
-    for path in [*scripts_below(scripts), *scripts_below(game / 'mods')]:
+    import universal_mod_packs as packs
+
+    installed = [path for root in packs.entries(game / 'mods').values() for path in scripts_below(root)]
+    for path in [*scripts_below(scripts), *installed]:
         own = scripts in path.parents
         if not own and mod in path.resolve().parents:
             continue

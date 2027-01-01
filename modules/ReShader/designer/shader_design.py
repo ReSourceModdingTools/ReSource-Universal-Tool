@@ -331,6 +331,7 @@ def design_build(request, host=None, default_packer=None):
 
 
 def _design_build(request, host, output, report, default_packer):
+    from shader_identity import shader_identity
     from windows_shader_compiler import compile_hlsl
     from shader_abi import inspect_shader_abi
 
@@ -380,7 +381,7 @@ def _design_build(request, host, output, report, default_packer):
     else:
         report['vertex'] = 'reference'
 
-    identity = f"{name}:{sha256(pixel).hexdigest()}:{sha256(vertex or b'').hexdigest()}"
+    identity = f"{name}:{shader_identity(pixel, vertex)}"  # the source, not the code of this PC's compiler
     shaderset, shaderset_manifest = _rebuild_wrapper(reference, pixel, vertex, identity, work / 'shaderset')
     report['shaderset'] = str(shaderset)
 

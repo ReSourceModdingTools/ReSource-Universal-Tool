@@ -5,6 +5,7 @@ global function ResourceTF2TitanCalls_Init
 global function ResourceTF2TitanCall_Request
 global function ResourceTF2TitanCall_AtPoint
 global function ResourceTF2TitanCall_Ready
+global function ResourceTF2TitanCall_SetAvailable
 global function ResourceTF2TitanCall_FindPoint
 
 const string CALL_ANIM = "at_hotdrop_drop_2knee_turbo"
@@ -72,6 +73,11 @@ bool function ResourceTF2TitanCall_Request( entity player )
 {
 	if ( !IsAlive( player ) || player.IsTitan() || player.p.isEmbarking || player.p.isDisembarking )
 		return false
+	if ( ResourceTF2Titan_All().len() == 0 )
+	{
+		printt( "[Titan call] No installed mod brings Titans, so none can be called" )
+		return false
+	}
 
 	entity pet = player.GetPetTitan()
 	if ( IsAlive( pet ) )
@@ -123,12 +129,24 @@ enum eResourceTF2TitanGoal
 	USED,
 }
 
+// What counts for the Titan calls this when it is ready. The function of the game to take it back clears another variable
+// than the one IsTitanAvailable reads.
+void function ResourceTF2TitanCall_SetAvailable( entity player, bool available )
+{
+	int index = player.GetEntIndex() - 1
+	string name = "titanAvailableBits" + ( index / 32 )
+	int bit = 1 << ( index % 32 )
+	int bits = expect int( GetServerVar( name ) )
+	SetServerVar( name, available ? bits | bit : bits & ~bit )
+	printt( "[Titan call]", player, available ? "has a Titan ready" : "has used the Titan", "IsTitanAvailable", IsTitanAvailable( player ) )
+}
+
 void function Spend( entity player )
 {
 	if ( FlagExists( "ResourceTF2EarnMeter" ) && Flag( "ResourceTF2EarnMeter" ) )
 		SafeCallFunction( "ResourceTF2EarnMeter_Reset", [ "GetEntByIndex( " + player.GetEntIndex() + " )" ] )
-	else
-		ClearTitanAvailable( player )
+	if ( IsTitanAvailable( player ) )
+		ResourceTF2TitanCall_SetAvailable( player, false )
 }
 
 // ---- the place ----

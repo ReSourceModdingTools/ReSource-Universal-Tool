@@ -14,6 +14,7 @@ from import_wld_decal import SHADERS, SOURCE_ROLES, SLOT_MAP
 from material_creator import save_project, publish_project
 from rut_scratch import TemporaryDirectory
 from shader_contract import material_shader
+from shader_identity import shader_identity
 from windows_shader_compiler import compile_hlsl_bytes
 
 ROUTE = ("WLD", "WLDC", "Opacity-mapped cutout color and companion passes")
@@ -108,14 +109,14 @@ def write_world_color(folder, *, cut, extra_flags=b'', material_texture_count=8,
     vertex = compile_hlsl_bytes(
         (SHADERS / "world-decal-vertex.hlsl").read_bytes(), "vs_5_0", preamble=flags
     )
-    identity = sha256(b"".join(pixels) + vertex).hexdigest()
+    identity = shader_identity(*pixels, vertex)
     guid, pixel_guid = (
         int.from_bytes(
             sha256(f"resource:wldc:color:{identity}:{material_texture_count}:{stage}".encode()).digest()[:8], "little"
         )
         for stage in ("set", "ps")
     )
-    vertex_guid = int.from_bytes(sha256(b"resource:wldc:color:vs:" + vertex).digest()[:8], "little")
+    vertex_guid = int.from_bytes(sha256(b"resource:wldc:color:vs:" + shader_identity(vertex).encode()).digest()[:8], "little")
     layered = (
         b'RESOURCE_WLD_LAYERED' in extra_flags
         or b'RESOURCE_WLD_ALPHA_LAYER' in extra_flags

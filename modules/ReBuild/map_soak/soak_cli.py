@@ -153,7 +153,7 @@ def locate_mod(game, value):
     row = next((m for m in state['mods'] if {str(m['folder']).casefold(), str(m['id']).casefold()} & wanted), None)
     if not row:
         raise ValueError('No installed mod and no mod folder named ' + value)
-    return mods / row['folder'], row
+    return Path(row['path']), row
 
 
 def make_plan(game, root, name, profile, folder):
@@ -199,7 +199,7 @@ def undo(state):
             continue
         except (ValueError, OSError, RuntimeError) as exc:
             reason = str(exc)
-        folder = game / redeploy.MODS_DIR / entry['folder']
+        folder = redeploy.packs.folder(game, entry['folder'])
         try:
             redeploy._game_closed(game)
             for relative in entry['files']:

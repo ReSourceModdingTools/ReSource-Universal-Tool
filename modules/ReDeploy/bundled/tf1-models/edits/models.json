@@ -1,5 +1,7 @@
 {
   "_doc": "below: starts of the model names of the game that this mod brings, without those of the mods in not_in. leave_out: models that cannot be ported and why.",
+  "game": "tf1",
+  "other": "tf2",
   "below": [
     "models/"
   ],

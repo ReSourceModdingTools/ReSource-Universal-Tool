@@ -689,7 +689,7 @@ class Shipped(unittest.TestCase):
 
 class SharedLibraries(Folder):
     def plan(self, digest='a1', frame='packed', slide=False):
-        core = dict(identity='models/a/core.mdl', role='library', source_sha256='c0', companions={}, dependencies=[])
+        core = dict(identity='models/a/core.mdl', role='library', source=str(self.top / 'models/a/core.mdl'), source_sha256='c0', companions={}, dependencies=[])
         moves = dict(core, identity='models/a/moves.mdl', source_sha256=digest, dependencies=[{'identity': core['identity'], 'key': 'x'}])
         return SimpleNamespace(jobs=[core, moves, dict(core, identity='models/a/one.mdl', role='model')],
                                profile={'normal_tangent_profile': frame, 'adapt_slide': slide})

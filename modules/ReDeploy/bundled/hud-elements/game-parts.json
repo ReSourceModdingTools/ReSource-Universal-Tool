@@ -1,0 +1,24 @@
+{
+	"about": "The parts of the HUD of the game that a set can take the place of. script: below scripts/vscripts, the file that has them. ruis: what it calls them. lists: arrays of more of them. seen: when the game itself shows them, if it is not always. A new part is a row.",
+	"parts": {
+		"health": {"script": "gamemodes/survival/cl_gamemode_survival.nut", "ruis": ["file.pilotRui"]},
+		"inventory": {"script": "gamemodes/survival/cl_gamemode_survival.nut", "ruis": ["file.dpadMenuRui"]},
+		"compass": {"script": "gamemodes/survival/cl_gamemode_survival.nut", "ruis": ["file.compassRui"]},
+		"weapon": {"script": "client/rui/cl_weapon_status.gnut", "ruis": ["file.weapon_hud_rui"]},
+		"tactical": {"script": "client/rui/cl_weapon_status.gnut", "ruis": ["file.ability_center_hud"]},
+		"ultimate": {"script": "client/rui/cl_weapon_status.gnut", "ruis": ["file.ability_left_hud"]},
+		"third_ability": {"script": "client/rui/cl_weapon_status.gnut", "ruis": ["file.ability_right_hud"]},
+		"ammo_hint": {"script": "client/rui/cl_weapon_status.gnut", "ruis": ["file.ammo_status_hint"]},
+		"minimap": {
+			"script": "client/cl_minimap.gnut",
+			"ruis": ["file.minimap_base", "file.minimap_frame", "file.minimap_you", "file.minimap_coords", "file.minimap_jammed_layer"],
+			"lists": ["file.minimapOtherRuis"],
+			"seen": "file.minimapEnabled"
+		},
+		"match": {"script": "client/cl_gamestate.gnut", "ruis": ["file.gamestateRui"]},
+		"titan_cockpit": {
+			"script": "client/cl_titan_cockpit.nut",
+			"ruis": ["file.cockpitRui", "file.cockpitAdditionalRui", "file.cockpitLowerRui", "file.coreHintRui"]
+		}
+	}
+}

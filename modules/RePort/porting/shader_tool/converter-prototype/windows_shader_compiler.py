@@ -41,9 +41,9 @@ def compile_hlsl_bytes(source, profile, *, preamble=b""):
         return _cached_shader(library, info.st_size, info.st_mtime_ns, source, profile, preamble + owner)
 
     owner = vertex_preamble(profile)
-    code = build(owner)
-    note_color_left_out(profile, code, build)
-    return Program.of(code, preamble + defines_that_count(owner, preamble + source, code, build) + source, profile)
+    counting = defines_that_count(owner, preamble + source, lambda text: _preprocessed(str(library), text)) if owner else b''
+    note_color_left_out(profile, counting)
+    return Program.of(build(owner), preamble + counting + source, profile)
 
 
 def _cached_shader(library, size, mtime_ns, source, profile, preamble):
@@ -82,6 +82,19 @@ def _d3d_compile(library):
     )
     function.restype = c.c_int32
     return function
+
+
+@lru_cache(maxsize=256)
+def _preprocessed(library, data):
+    function = c.WinDLL(library).D3DPreprocess
+    function.argtypes = c.c_void_p, c.c_size_t, c.c_char_p, c.c_void_p, c.c_void_p, c.POINTER(c.c_void_p), c.POINTER(c.c_void_p)
+    function.restype = c.c_int32
+    text, diagnostics = c.c_void_p(), c.c_void_p()
+    result = function(c.create_string_buffer(data), len(data), None, None, None, c.byref(text), c.byref(diagnostics))
+    message, output = read_blob(diagnostics), read_blob(text)
+    if result < 0 or not output:
+        raise RuntimeError(message.decode('utf-8', errors='replace').strip() or f'D3DPreprocess failed ({result})')
+    return output.rstrip(b'\0')
 
 
 def _compile_bytes(library, data, profile):

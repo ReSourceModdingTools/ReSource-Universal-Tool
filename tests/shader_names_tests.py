@@ -13,6 +13,7 @@ sys.path[:0] = [str(ROOT / 'foundation/scripts'), str(ROOT / 'modules/RePort/por
 
 import import_compatible_wld  # noqa: E402
 from shader_identity import shader_identity  # noqa: E402
+import skinned_frame_policy as policy  # noqa: E402
 import windows_shader_compiler as compiler  # noqa: E402
 
 SOURCE = b'float4 main(float4 a : A) : SV_Target { float4 b = a * 2; return b + b * SCALE; }'
@@ -41,6 +42,16 @@ class ShaderNames(unittest.TestCase):
         self.assertEqual(shader_identity(here), shader_identity(there))
         self.assertNotEqual(shader_identity(here), shader_identity(changed))
         self.assertNotEqual(shader_identity(here, changed), shader_identity(changed, here))
+
+    def test_a_define_of_the_mesh_counts_when_the_source_uses_it(self):
+        used = b'#ifdef RESOURCE_MESH_NO_COLOR\nfloat4 main() : SV_Position { return 0; }\n#else\nfloat4 main(float4 c : COLOR0) : SV_Position { return c; }\n#endif\n'
+        nested = b'#ifdef NEVER\n' + used + b'#endif\nfloat4 main() : SV_Position { return 1; }\n// RESOURCE_MESH_NO_COLOR\n'
+        for source, counts in ((used, True), (nested, False)):
+            plain = compiler.compile_hlsl_bytes(source, 'vs_5_0')
+            with policy.vertex_color_profile(False) as noted:
+                without = compiler.compile_hlsl_bytes(source, 'vs_5_0')
+            self.assertEqual(shader_identity(plain) != shader_identity(without), counts)
+            self.assertEqual(noted, ['vs_5_0'] * counts)
 
     def test_shader_files_have_the_same_names_in_every_folder(self):
         def files():

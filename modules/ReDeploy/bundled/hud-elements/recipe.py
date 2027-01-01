@@ -50,25 +50,13 @@ def switch(script, rows):
     return [*lines, '\t}', '\tResourceHud_ShowGameRuis( ruis, seen )', '}']
 
 
-def globals_first(rows):
-    """The same rows with the declarations of added functions in rows of their own at the end. Each row goes directly behind its line, so
-    they come above all added functions: the compiler takes no declaration behind a function."""
-    bodies, heads = [], []
-    for row in rows:
-        head = [line for line in row['text'] if line.startswith('global ')]
-        bodies.append({**row, 'text': [line for line in row['text'] if line not in head], 'done': None} if head else row)
-        if head:
-            heads.append({**row, 'text': head, 'done': None})
-    return bodies + heads
-
-
 def edits(parts, more):
     """All changes as npc_mods.edit_scripts reads them: the functions of the parts behind the variables of each script, and more."""
     found = {script: [{'at': r'^\}\s*file$', 'do': 'after', 'text': switch(script, rows)}]
              for script, rows in by_script(parts).items()}
     for script, rows in more.items():
         found.setdefault(script, []).extend(rows)
-    return {script: globals_first(rows) for script, rows in found.items()}
+    return found
 
 
 def part_list(parts):

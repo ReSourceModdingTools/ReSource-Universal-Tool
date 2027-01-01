@@ -7,11 +7,14 @@
 global function ResourceTitanHUD_Init
 global function ResourceTitanHUD_SetEnabled
 global function ResourceTitanHUD_IsEnabled
+global function ResourceTitanHUD_SetInCharge
+global function ResourceTitanHUD_IsShown
 global function ResourceTitanHUD_IsDemo
 global function ResourceTitanHUD_Demo
 global function ResourceTitanHUD_GetTitanName
 global function ResourceTitanHUD_GetNameOfTitan
 global function ResourceTitanHUD_GetUpgradeLine
+global function ResourceTitanHUD_HasCoreHint
 global function ResourceTitanHUD_GetCoreIcon
 global function ResourceTitanHUD_GetIconOfTitan
 global function ResourceTitanHUD_FlashEnergyNeeded
@@ -22,8 +25,7 @@ global function ResourceTitanHUD_ReadPilotArms
 const asset COCKPIT_MODEL = $"mdl/weapons/arms/pov_titan_medium_cockpit.rmdl"
 // What the cockpit plays on the arms of the Pilot who sits in it.
 const array<string> COCKPIT_BODY_MOVES = [ "atpov_cockpit_hatch_close_idle", "atpov_cockpit_eject", "atpov_cockpit_eject_nuclear" ]
-const string UPGRADING_TITAN = "vanguard"
-const string SMART_CORE = "mp_titancore_siege_mode"
+const string SMART_CORE = "smart_core" // the display of a core in the data
 const string SHARED_ENERGY = "shared_energy"
 const float ENERGY_TOTAL = 1000.0
 // The test runs through all states of the HUD in this time.
@@ -32,6 +34,7 @@ const float DEMO_LOOP = 12.0
 struct
 {
     bool enabled = true
+    bool inCharge = true
     string demo = ""
     float demoStart
     var energyRui
@@ -48,6 +51,8 @@ void function ResourceTitanHUD_Init()
     AddTitanCockpitManagedRUI( CreateSmartCore, DestroySmartCore, ShouldShowSmartCore, RUI_DRAW_COCKPIT )
     AddLocalPlayerDidDamageCallback( FlashCriticalHit )
     AddCallback_OnSelectedWeaponChanged( RememberPilotArms )
+    // With the HUD parts in the game a Titan can have another HUD, which takes the place of this one.
+    SafeCallFunction( "ResourceHud_AddOtherSet", [ "\"titanfall2_titan\"", "\"titan\"", "ResourceTitanHUD_SetInCharge" ], "Every Titan has the HUD of Titanfall 2: the mod with the HUD parts is not there", "[HUD]" )
 }
 
 // A player in a Titan has the arms of the Titan, so his own are known only from before.
@@ -120,6 +125,21 @@ bool function ResourceTitanHUD_IsEnabled()
     return file.enabled
 }
 
+// Says whether this HUD or one of another mod is that of the Titan. The marks in the world stay with both.
+void function ResourceTitanHUD_SetInCharge( bool inCharge )
+{
+    if ( inCharge == file.inCharge )
+        return
+    file.inCharge = inCharge
+    printt( "[HUD] The HUD of Titanfall 2 is", inCharge ? "on" : "off, the Titan has another one" )
+    UpdateTitanCockpitVisibility()
+}
+
+bool function ResourceTitanHUD_IsShown()
+{
+    return file.enabled && file.inCharge
+}
+
 bool function ResourceTitanHUD_IsDemo()
 {
     return file.demo != ""
@@ -176,44 +196,53 @@ bool function HasAnyMod( entity weapon, array<string> mods )
     return false
 }
 
-// Which of the 3 upgrades of a step the Titan has, seen from its weapons. The client does not know the loadout.
-array<int> function GetInstalledUpgrades( entity player, int step )
+// Which upgrades of a step the Titan has, seen from its weapons. The client does not know the loadout.
+array<ResourceTitanUpgrade> function GetInstalledUpgrades( entity player, int step )
 {
-    entity primary = null
-    if ( player.GetMainWeapons().len() > 0 )
-        primary = player.GetMainWeapons()[0]
-    entity right = player.GetOffhandWeapon( OFFHAND_RIGHT )
-    entity left = player.GetOffhandWeapon( OFFHAND_LEFT )
-    array<int> found = []
-    switch ( step )
+    array<ResourceTitanUpgrade> found
+    array<ResourceTitanUpgrade> unseen
+    foreach ( ResourceTitanUpgrade upgrade in GetUpgrades( ResourceTitanHUD_GetTitanName( player ) ) )
     {
-        case 1:
-            if ( HasAnyMod( primary, [ "arc_rounds", "arc_rounds_with_battle_rifle" ] ) )
-                found.append( 1 )
-            if ( HasAnyMod( right, [ "missile_racks", "upgradeCore_MissileRack_Vanguard" ] ) )
-                found.append( 2 )
-            if ( HasAnyMod( left, [ "energy_transfer", "energy_field_energy_transfer" ] ) )
-                found.append( 3 )
-            break
-        case 2:
-            if ( HasAnyMod( player.GetOffhandWeapon( OFFHAND_ANTIRODEO ), [ "rapid_rearm" ] ) )
-                found.append( 4 )
-            if ( HasAnyMod( player.GetOffhandWeapon( OFFHAND_INVENTORY ), [ "maelstrom" ] ) )
-                found.append( 5 )
-            if ( HasAnyMod( left, [ "energy_field", "energy_field_energy_transfer" ] ) )
-                found.append( 6 )
-            break
-        case 3:
-            if ( IsValid( right ) && right.GetWeaponClassName() == "mp_titanweapon_shoulder_rockets" )
-                found.append( 7 )
-            if ( HasAnyMod( primary, [ "battle_rifle", "arc_rounds_with_battle_rifle" ] ) )
-                found.append( 9 )
-            // The better chassis changes no weapon.
-            if ( found.len() == 0 )
-                found.append( 8 )
-            break
+        if ( upgrade.step != step )
+            continue
+        if ( upgrade.weapon == "" && upgrade.mods.len() == 0 )
+        {
+            unseen.append( upgrade )
+            continue
+        }
+        entity weapon = null
+        if ( upgrade.slot != -1 )
+            weapon = player.GetOffhandWeapon( upgrade.slot )
+        else if ( player.GetMainWeapons().len() > 0 )
+            weapon = player.GetMainWeapons()[0]
+        if ( HasAnyMod( weapon, upgrade.mods ) || ( IsValid( weapon ) && weapon.GetWeaponClassName() == upgrade.weapon ) )
+            found.append( upgrade )
     }
-    return found
+    return found.len() > 0 ? found : unseen
+}
+
+array<ResourceTitanUpgrade> function GetUpgrades( string titan )
+{
+    if ( ResourceTitanData_Has( titan ) )
+        return ResourceTitanData_Get( titan ).upgrades
+    array<ResourceTitanUpgrade> none
+    return none
+}
+
+// The test shows the last upgrade of every step, before the first step the first one.
+ResourceTitanUpgrade function GetDemoUpgrade( int step )
+{
+    ResourceTitanUpgrade shown
+    foreach ( int index, ResourceTitanUpgrade upgrade in GetUpgrades( file.demo ) )
+        if ( index == 0 || upgrade.step <= step )
+            shown = upgrade
+    return shown
+}
+
+bool function ResourceTitanHUD_HasCoreHint( entity player )
+{
+    string name = ResourceTitanHUD_GetTitanName( player )
+    return ResourceTitanData_Has( name ) && ResourceTitanData_Get( name ).coreHint
 }
 
 int function GetUpgradeCount( entity player )
@@ -233,21 +262,21 @@ string function ResourceTitanHUD_GetUpgradeLine( entity player, int index )
         if ( index == 4 )
             return ""
         if ( count >= index )
-            state = ResourceTitanData_GetUpgradeName( index * 3 )
+            state = GetDemoUpgrade( index ).name
     }
     else if ( index == 4 )
     {
         // A second one of the first step comes with the core after the third.
-        array<int> found = GetInstalledUpgrades( player, 1 )
+        array<ResourceTitanUpgrade> found = GetInstalledUpgrades( player, 1 )
         if ( found.len() < 2 )
             return ""
-        state = ResourceTitanData_GetUpgradeName( found[found.len() - 1] )
+        state = found[found.len() - 1].name
     }
     else if ( count >= index )
     {
-        array<int> found = GetInstalledUpgrades( player, index )
+        array<ResourceTitanUpgrade> found = GetInstalledUpgrades( player, index )
         if ( found.len() > 0 )
-            state = ResourceTitanData_GetUpgradeName( found[0] )
+            state = found[0].name
     }
     if ( count == index - 1 )
         state = "#UPGRADE_IN_PROGRESS"
@@ -269,14 +298,14 @@ asset function ResourceTitanHUD_GetCoreIcon( entity player, bool active, bool re
         return $""
     if ( !ResourceTitanData_Has( name ) )
         return GetGlobalSettingsStringAsAsset( player.GetPlayerSettings(), ready ? "core_ready_icon" : "core_building_icon" )
-    if ( active && name == UPGRADING_TITAN )
+    if ( active && GetUpgrades( name ).len() > 0 )
     {
         int step = GetUpgradeCount( player )
         if ( file.demo != "" )
-            return ResourceTitanData_GetUpgradeIcon( maxint( 1, step * 3 ) )
-        array<int> found = GetInstalledUpgrades( player, step )
+            return GetDemoUpgrade( step ).icon
+        array<ResourceTitanUpgrade> found = GetInstalledUpgrades( player, step )
         if ( found.len() > 0 )
-            return ResourceTitanData_GetUpgradeIcon( found[0] )
+            return found[0].icon
     }
     ResourceTitan titan = ResourceTitanData_Get( name )
     return ready ? titan.coreReadyIcon : titan.coreBuildingIcon
@@ -345,12 +374,12 @@ void function FlashCriticalHit( entity attacker, entity victim, vector position,
 bool function ShouldShowSmartCore()
 {
     if ( file.demo != "" )
-        return ResourceTitanData_Get( file.demo ).core == SMART_CORE
+        return ResourceTitanData_GetCoreDisplay( ResourceTitanData_Get( file.demo ).core ) == SMART_CORE
     entity player = GetLocalViewPlayer()
     if ( !IsValid( player ) || !player.IsTitan() )
         return false
     entity core = player.GetOffhandWeapon( OFFHAND_EQUIPMENT )
-    return IsValid( core ) && core.GetWeaponClassName() == SMART_CORE
+    return IsValid( core ) && ResourceTitanData_GetCoreDisplay( core.GetWeaponClassName() ) == SMART_CORE
 }
 
 var function CreateSmartCore()
@@ -516,7 +545,7 @@ void function RunDemo( entity player, string name )
             RuiSetInt( screens[i], "numDashSegments", titan.dashes )
         }
         ResourceTitanHUD_SetCockpitState( doomed, ejecting )
-        if ( name == UPGRADING_TITAN && GetUpgradeCount( player ) != oldUpgrades )
+        if ( titan.upgrades.len() > 0 && GetUpgradeCount( player ) != oldUpgrades )
         {
             oldUpgrades = GetUpgradeCount( player )
             for ( int i = 1; i <= 4; i++ )

@@ -1,0 +1,83 @@
+// The values of the game that most HUDs show. A mod adds its own with ResourceHud_AddValue, also under a name of this list to
+// change what it gives. Each one is read only while an element shows it.
+untyped
+
+global function ResourceHudValues_Init
+
+void function ResourceHudValues_Init()
+{
+	ResourceHud_AddValue( "health", var function( entity player ) { return GetHealthFrac( player ) } )
+	ResourceHud_AddValue( "shield", var function( entity player ) { return ShieldFrac( player ) } )
+	ResourceHud_AddValue( "doomed", var function( entity player ) { return player.IsTitan() && GetDoomedState( player ) } )
+	ResourceHud_AddValue( "not_doomed", var function( entity player ) { return !player.IsTitan() || !GetDoomedState( player ) } )
+	ResourceHud_AddValue( "suit_power", var function( entity player ) { return player.GetSuitPower() / 100.0 } )
+	ResourceHud_AddValue( "dashes", var function( entity player ) { return <DashCount( player ), 6, 0> } )
+	ResourceHud_AddValue( "core", var function( entity player ) { return SoulFloat( player, "coreAvailableFrac" ) } )
+	ResourceHud_AddValue( "core_left", var function( entity player ) { return SoulFloat( player, "coreExpireFrac" ) } )
+	ResourceHud_AddValue( "core_ready_icon", var function( entity player ) { return SettingsIcon( player, "core_ready_icon" ) } )
+	ResourceHud_AddValue( "core_building_icon", var function( entity player ) { return SettingsIcon( player, "core_building_icon" ) } )
+	ResourceHud_AddValue( "weapon_name", var function( entity player ) { return WeaponName( player.GetActiveWeapon( eActiveInventorySlot.mainHand ) ) } )
+	ResourceHud_AddValue( "weapon_ammo", var function( entity player ) { return Ammo( player.GetActiveWeapon( eActiveInventorySlot.mainHand ) ) } )
+	ResourceHud_AddValue( "weapon_clip", var function( entity player ) { return Clip( player.GetActiveWeapon( eActiveInventorySlot.mainHand ) ) } )
+	for ( int slot = 0; slot < OFFHAND_COUNT; slot++ )
+		AddOffhand( slot )
+}
+
+// "offhand0_icon", "offhand0_ammo", "offhand0_clip", "offhand0_shown" and so on for each slot of the game.
+void function AddOffhand( int slot )
+{
+	string name = "offhand" + slot + "_"
+	ResourceHud_AddValue( name + "icon", var function( entity player ) : ( slot )
+	{
+		entity weapon = player.GetOffhandWeapon( slot )
+		return IsValid( weapon ) ? weapon.GetWeaponSettingAsset( eWeaponVar.hud_icon ) : $""
+	} )
+	ResourceHud_AddValue( name + "ammo", var function( entity player ) : ( slot ) { return Ammo( player.GetOffhandWeapon( slot ) ) } )
+	ResourceHud_AddValue( name + "clip", var function( entity player ) : ( slot ) { return Clip( player.GetOffhandWeapon( slot ) ) } )
+	ResourceHud_AddValue( name + "shown", var function( entity player ) : ( slot ) { return IsValid( player.GetOffhandWeapon( slot ) ) } )
+}
+
+// How many dashes a full bar has.
+float function DashCount( entity player )
+{
+	float drain = player.GetPlayerSettingFloat( "dodgePowerDrain" )
+	return drain > 0.0 ? floor( 100.0 / drain ) : 1.0
+}
+
+// The shield of a Titan is on his soul.
+float function ShieldFrac( entity player )
+{
+	entity soul = player.IsTitan() ? player.GetTitanSoul() : null
+	if ( !IsValid( soul ) )
+		return GetShieldHealthFrac( player )
+	int most = soul.GetShieldHealthMax()
+	return most > 0 ? float( soul.GetShieldHealth() ) / float( most ) : 0.0
+}
+
+float function SoulFloat( entity player, string name )
+{
+	entity soul = player.GetTitanSoul()
+	return IsValid( soul ) ? soul.GetTitanSoulNetFloat( name ) : 0.0
+}
+
+asset function SettingsIcon( entity player, string key )
+{
+	return GetGlobalSettingsStringAsAsset( player.GetPlayerSettings(), key )
+}
+
+string function WeaponName( entity weapon )
+{
+	return IsValid( weapon ) ? weapon.GetWeaponSettingString( eWeaponVar.printname ) : ""
+}
+
+string function Ammo( entity weapon )
+{
+	return IsValid( weapon ) ? string( weapon.GetWeaponPrimaryClipCount() ) : ""
+}
+
+float function Clip( entity weapon )
+{
+	if ( !IsValid( weapon ) || weapon.GetWeaponPrimaryClipCountMax() <= 0 )
+		return 0.0
+	return float( weapon.GetWeaponPrimaryClipCount() ) / float( weapon.GetWeaponPrimaryClipCountMax() )
+}

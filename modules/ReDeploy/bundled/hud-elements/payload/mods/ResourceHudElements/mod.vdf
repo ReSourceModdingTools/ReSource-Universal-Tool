@@ -1,0 +1,17 @@
+"Mod"
+{
+	"id" "ResourceHudElements"
+	"name" "HUD Elements"
+	"author" "ReSource"
+	"version" "1.0.0"
+	"description" "Single parts of a HUD for every script, and the switch between the HUDs of Titans and Pilots."
+	"ConVars"
+	{
+		"resource_hud_log"
+		{
+			"flags"		"RELEASE"
+			"helpText"	"Write to the console what the HUD makes, switches and removes (1), and also every value it gets (2)."
+			"Values" { "default" "0" "min" "0" "max" "2" }
+		}
+	}
+}

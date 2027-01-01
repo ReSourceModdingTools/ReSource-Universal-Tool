@@ -1,0 +1,9 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "HUD Elements",
+  "about": "Lets every script, mod and map make single parts of a HUD, and lets each Titan and Pilot class have a HUD of its own. It shows nothing by itself. RUT adds it by itself with the HUDs that use it.",
+  "category": "general",
+  "order": 15,
+  "mods": ["ResourceHudElements"],
+  "payload": "payload"
+}

@@ -21,5 +21,8 @@
       "plugin": "LinkedPatrolNavigation",
       "unlessHook": "patrol_ground_dispatch"
     }
+  ],
+  "replaces": [
+    "LinkedPatrol.dll"
   ]
 }

@@ -50,6 +50,9 @@ def exports(path):
 def source_files(folder):
     """Source of a plugin: the folder, and what its build profile takes from elsewhere. Tests are not part of it."""
     files = {p for p in folder.rglob('*') if p.suffix.lower() in SOURCES and 'tests' not in p.relative_to(folder).parts}
+    parts = json.loads((folder / 'plugin.json').read_text('utf-8')).get('parts', []) if (folder / 'plugin.json').exists() else []
+    for part in parts:
+        files |= source_files(folder.parent / part['plugin'])
     profile = folder / 'build-profile.json'
     if profile.exists():
         files |= {(folder / name).resolve() for name in json.loads(profile.read_text('utf-8')).get('sources', [])}

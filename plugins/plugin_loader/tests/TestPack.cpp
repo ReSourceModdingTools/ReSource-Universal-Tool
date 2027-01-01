@@ -205,6 +205,31 @@ void test_hooks()
     check(change(false, {0}) && clean(), "clean at the end");
 }
 
+// A plugin of its own brings its own Detours, which knows nothing of the pack's hooks: Live Content has 4 functions in
+// common with the pack. Both must run, whichever was loaded first.
+bool change_outside(bool attach)
+{
+    if (attach)
+        ways[2] = &target;
+    const auto original = reinterpret_cast<PVOID *>(&ways[2]);
+    const auto replacement = reinterpret_cast<PVOID>(detours[2]);
+    if (DetourTransactionBegin() != NO_ERROR)
+        return false;
+    if ((attach ? DetourAttach(original, replacement) : DetourDetach(original, replacement)) == NO_ERROR)
+        return DetourTransactionCommit() == NO_ERROR;
+    DetourTransactionAbort();
+    return false;
+}
+
+void test_beside()
+{
+    Target volatile call = &target;
+    check(change(true, {0, 1}) && change_outside(true) && call(0) == 312, "the pack first, then a plugin of its own");
+    check(change_outside(false) && call(0) == 12 && change(false, {0, 1}) && call(0) == 0, "both leave, the last one first");
+    check(change_outside(true) && change(true, {0, 1}) && call(0) == 123, "a plugin of its own first, then the pack");
+    check(change(false, {0, 1}) && call(0) == 3 && change_outside(false) && call(0) == 0, "both leave, the pack first");
+}
+
 int load_packs(int count, char **files)
 {
     for (int i = 0; i < count; ++i)
@@ -234,6 +259,7 @@ int main(int count, char **values)
     }
     test_host();
     test_hooks();
+    test_beside();
     std::cout << (failures ? "FAIL" : "PASS") << " plugin pack: parts on their own, and hooks of several parts on 1 function\n";
     return failures != 0;
 }

@@ -98,8 +98,9 @@ std::vector<bool> wanted_parts(const std::wstring &dll)
         ++number;
         if (number == 1 && line.rfind("\xef\xbb\xbf", 0) == 0)
             line.erase(0, 3);
+        line.erase(std::min(line.find('#'), line.size()));
         const auto first = line.find_first_not_of(" \t\r");
-        if (first == std::string::npos || line[first] == '#')
+        if (first == std::string::npos)
             continue;
         line = line.substr(first, line.find_last_not_of(" \t\r") - first + 1);
         const auto gap = line.find_first_of(" \t");

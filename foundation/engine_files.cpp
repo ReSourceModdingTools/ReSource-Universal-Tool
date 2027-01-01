@@ -4,6 +4,7 @@
 #include <detours.h>
 #include <sys/stat.h>
 #include "engine_files.hpp"
+#include "module_export.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdarg>
@@ -293,14 +294,8 @@ bool hasFile(const char *request, File &out, bool bytes) noexcept
 }
 bool mapLightHas(const std::string &name, void *fileSystem)
 {
-    static std::atomic<MapLightServes> known = nullptr;
-    auto serves = known.load();
-    if (!serves) // the game can load it after this plugin
-    {
-        const auto plugin = GetModuleHandleW(mapLightPlugin);
-        serves = plugin ? reinterpret_cast<MapLightServes>(GetProcAddress(plugin, mapLightServes)) : nullptr;
-        known = serves;
-    }
+    static module_export::Late known(mapLightServes); // the game can load it after this plugin
+    const auto serves = reinterpret_cast<MapLightServes>(known.get());
     return serves && serves(name.c_str(), fileSystem);
 }
 bool passing()

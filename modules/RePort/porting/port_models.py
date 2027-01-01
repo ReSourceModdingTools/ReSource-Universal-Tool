@@ -1857,9 +1857,10 @@ def convert_model(
         if animation_projects:
             raise ValueError('Converted-project reuse is not validated by the original converter candidate')
         from port_model_includes import convert_animation_library, library_folder
+        from resource_model.source_identity import source_identity
 
         source = Path(source).resolve()
-        digest = hashlib.sha256(source.read_bytes()).hexdigest()
+        digest = source_identity(source)
         return convert_animation_library(
             source,
             destination,

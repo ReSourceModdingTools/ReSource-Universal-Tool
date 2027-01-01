@@ -107,6 +107,7 @@ def convert_animation_library(
     from resource_model.rig_bundle import convert_rig_bundle
     from resource_model.rigs import parse_skeleton
     from resource_model.animations import model_sequence_names
+    from resource_model.source_identity import source_identity
     from resource_model.source_project import resolve_libraries
 
     source = Path(source).resolve(strict=True)
@@ -125,7 +126,7 @@ def convert_animation_library(
         digests[file] = hashlib.sha256(original).hexdigest()
         if not model_sequence_names(original):
             continue
-        folder = namespace if file == source else 'ports/' + library_folder(file, digests[file])
+        folder = namespace if file == source else 'ports/' + library_folder(file, source_identity(file, digests[file]))
         rig = 'animrig/' + folder + '/rig/' + file.stem + '.rrig'
         if rig in rigs:
             continue

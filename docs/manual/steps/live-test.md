@@ -28,6 +28,7 @@ These come by themselves: new script errors, script that does not compile, a sid
 - [Share a game folder](#share-a-game-folder)
 - [Send a command and read the answer](#send-a-command-and-read-the-answer)
 - [Use your own debug prints](#use-your-own-debug-prints)
+- [Ask the plugins](#ask-the-plugins)
 - [Say what you expect](#say-what-you-expect)
 - [Read everything since the last answer](#read-everything-since-the-last-answer)
 - [Change script without a new start](#change-script-without-a-new-start)
@@ -117,6 +118,22 @@ Give your mark with `--tag`. RUT waits until a line with it comes, and gives onl
 ```text
 script "MyMod_AddHeat( GetPlayerArray()[0], 40 )" --tag "[heat]"
 ```
+
+## Ask the plugins
+
+Every native plugin prints what it does, each line with its own name in front. Plugin Loader has to be installed.
+
+```text
+[ResourceMaterial] started build=8a979e1d file=ResourceMaterial.dll verbose=false
+[ResourceMaterial] hook_not_set name=draw kind=patch at=r5apex.exe+0x10 problem="expected 48 8B, found 90 90"
+[ResourceMaterial] state materials_ready=120
+[ResourceMaterial] state_end count=14
+```
+
+1. **See what a plugin did.** `read --contains "[ResourceMaterial]"` gives all its lines since the start of the game: build, every hook and patch with its place, what it could not do and why, what it read. `start --follow --tag "[ResourceMaterial]"` tells them as they come.
+2. **Ask for the state.** `send "plugin_state ResourceMaterial"` prints 1 value per line: hooks, counters, the last error and the plugin's own values. A part of the name is enough, and without a name every plugin answers. `state_end` is the last line of each.
+3. **Ask for more detail.** `send "plugin_verbose ResourceMaterial 1"` turns detail lines on and `0` turns them off. To have them from the start, put the name of the plugin in `plugin_output.txt` beside its DLL.
+4. **Know the form.** Text with spaces is in double quotes. Something wrong has `problem="what and why"`. An event that comes often is printed at 1, 10, 100 and so on, with `count`.
 
 ## Say what you expect
 

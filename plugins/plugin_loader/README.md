@@ -17,6 +17,15 @@ bin/x64_retail/
 
 `pluginsystem_listplugins` in the console shows every plugin and its state. When the SDK already has a command of that name, the loader's is `pluginsystem_listmanaged`.
 
+## Ask plugins what they do
+
+| Command | What it does |
+|---|---|
+| `plugin_state [part of a name]` | Prints the state of the plugins: hooks, counters, last error and their own values |
+| `plugin_verbose [part of a name] [0 or 1]` | Turns the detail lines of the plugins off or on |
+
+They reach every loaded DLL that was built with `foundation/plugin_output.cpp`. The form of the lines is in `docs/manual/steps/live-test.md`. The loader also gives those plugins the SDK's own way to print, so each line has the name of its plugin. Through the SDK's plugin interface the name of a plugin that the SDK did not load itself is `UNKNOWN PLUGIN`.
+
 ## Build and test
 
 Set `RUT_SDK_ROOT` to the SDK source with its Release libraries built.
@@ -26,4 +35,4 @@ powershell -File plugins/build_plugin.ps1 -Plugin plugin_loader
 powershell -File plugins/build_plugin.ps1 -Plugin plugin_loader -Tests
 ```
 
-The test needs no SDK. It loads real DLLs in a process of its own and checks the order, the reverse unload, a missing file, a damaged file, a plugin that is off, one that refuses, a name listed twice and a path that leaves the folder.
+The tests need no SDK. The first loads real DLLs in a process of its own and checks the order, the reverse unload, a missing file, a damaged file, a plugin that is off, one that refuses, a name listed twice and a path that leaves the folder. The second checks the lines, the state and the switch for detail.

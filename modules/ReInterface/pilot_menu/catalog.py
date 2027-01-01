@@ -15,7 +15,7 @@ from weapon_config import scalar_settings
 from .game import decode
 from .kv import Scheme, descendants, parse
 
-PREFIX = 'resource_tf2_'  # The class names of ported weapons: mp_weapon_car becomes mp_weapon_resource_tf2_car.
+PREFIX = 'resource_r2_'  # The class names of ported weapons: mp_weapon_car becomes mp_weapon_resource_r2_car.
 SLOTS = {
     'primary': ('inventorySlot', 0), 'secondary': ('inventorySlot', 1), 'weapon3': ('inventorySlot', 4),
     'tactical': ('offhandSlot', 1), 'ordnance': ('offhandSlot', 0),

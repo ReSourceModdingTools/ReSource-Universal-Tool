@@ -16,13 +16,13 @@ const string MELEE_ATTACK_KEY = "resource_melee_attack_weapon" // a weapon file 
 // loaded, so it tells each client, 1 bit for each.
 const array<string> OTHER_WEAPONS = [
 	"mp_weapon_data_knife_primary",
-	"mp_weapon_resource_tf2_kunai_primary",
-	"mp_weapon_resource_tf2_frag_grenade",
-	"mp_weapon_resource_tf2_grenade_emp",
-	"mp_weapon_resource_tf2_grenade_electric_smoke",
-	"mp_weapon_resource_tf2_thermite_grenade",
-	"mp_weapon_resource_tf2_grenade_gravity",
-	"mp_weapon_resource_tf2_satchel"
+	"mp_weapon_resource_r2_kunai_primary",
+	"mp_weapon_resource_r2_frag_grenade",
+	"mp_weapon_resource_r2_grenade_emp",
+	"mp_weapon_resource_r2_grenade_electric_smoke",
+	"mp_weapon_resource_r2_thermite_grenade",
+	"mp_weapon_resource_r2_grenade_gravity",
+	"mp_weapon_resource_r2_satchel"
 ]
 
 struct

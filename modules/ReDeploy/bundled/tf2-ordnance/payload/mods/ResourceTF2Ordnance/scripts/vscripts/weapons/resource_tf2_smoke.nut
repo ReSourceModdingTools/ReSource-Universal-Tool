@@ -12,7 +12,7 @@ void function ResourceTF2Smoke_Init()
 {
     PrecacheParticleSystem( RESOURCE_TF2_SMOKE_GROUND )
     PrecacheParticleSystem( RESOURCE_TF2_SMOKE_AIR )
-    file.sourceID = ResourceTF2OrdnanceOther_DamageSource( "mp_weapon_resource_tf2_grenade_electric_smoke", "Electric Smoke Grenade" )
+    file.sourceID = ResourceTF2OrdnanceOther_DamageSource( "mp_weapon_resource_r2_grenade_electric_smoke", "Electric Smoke Grenade" )
 }
 
 void function ResourceTF2Smoke_Collision( entity projectile, vector pos, vector normal, entity hitEnt, int hitbox, bool isCritical )

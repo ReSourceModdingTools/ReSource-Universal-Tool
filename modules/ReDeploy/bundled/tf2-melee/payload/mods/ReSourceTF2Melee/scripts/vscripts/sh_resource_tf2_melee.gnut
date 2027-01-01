@@ -12,7 +12,7 @@ global function ResourceTF2Melee_Equip
 global function ClientCodeCallback_ReSourceTitanfallMelee_ModInit
 #endif
 
-const array<string> WEAPONS = [ "mp_weapon_data_knife_primary", "mp_weapon_resource_tf2_kunai_primary" ]
+const array<string> WEAPONS = [ "mp_weapon_data_knife_primary", "mp_weapon_resource_r2_kunai_primary" ]
 const string ATTACK_KEY = "resource_melee_attack_weapon"
 
 void function ResourceTF2Melee_Precache()

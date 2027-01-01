@@ -508,7 +508,7 @@ bool function ResourceTF2Boost_UseRewind( entity player )
 bool function ResourceTF2Boost_UseSmartPistol( entity player )
 {
     player.TakeNormalWeaponByIndexNow( WEAPON_INVENTORY_SLOT_PRIMARY_1 )
-    player.GiveWeapon( "mp_weapon_resource_tf2_smart_pistol", WEAPON_INVENTORY_SLOT_PRIMARY_1, [] )
+    player.GiveWeapon( "mp_weapon_resource_r2_smart_pistol", WEAPON_INVENTORY_SLOT_PRIMARY_1, [] )
     player.SetActiveWeaponBySlot( eActiveInventorySlot.mainHand, WEAPON_INVENTORY_SLOT_PRIMARY_1 )
     return IsValid( player.GetNormalWeapon( WEAPON_INVENTORY_SLOT_PRIMARY_1 ) )
 }

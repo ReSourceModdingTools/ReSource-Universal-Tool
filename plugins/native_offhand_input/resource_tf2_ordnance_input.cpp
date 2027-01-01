@@ -35,7 +35,8 @@ struct Profile
 {
     std::set<std::string> weaponMods;
     std::uintptr_t keyDispatch = 0, classNameGetter = 0, entityList = 0, entityStride = 0, localPlayerHandle = 0,
-                   offhand0Handle = 0, offhand1Handle = 0, thirdWeaponHandle = 0, weaponClassName = 0, weaponClassNameBytes = 0;
+                   offhand0Handle = 0, offhand1Handle = 0, thirdWeaponHandle = 0, weaponClassName = 0, weaponClassNameBytes = 0,
+                   weaponTypeFlags = 0, grenadeTypeFlag = 0;
     std::vector<unsigned char> verifyKeyDispatch, verifyClassNameGetter;
     std::size_t heldButtonCount = 0;
 } profile;
@@ -98,6 +99,8 @@ bool loadProfile(const std::filesystem::path &path)
         profile.thirdWeaponHandle = number("third_weapon_handle");
         profile.weaponClassName = number("weapon_class_name");
         profile.weaponClassNameBytes = number("weapon_class_name_bytes");
+        profile.weaponTypeFlags = number("weapon_type_flags");
+        profile.grenadeTypeFlag = number("grenade_type_flag");
         profile.heldButtonCount = number("held_button_count");
         profile.verifyKeyDispatch = bytes("verify_key_dispatch");
         profile.verifyClassNameGetter = bytes("verify_class_name_getter");
@@ -172,12 +175,14 @@ bool isPorted(std::uintptr_t player, std::uintptr_t slot)
     name.back() = '\0';
     return weaponClasses.contains(modfiles::lower(name.c_str()));
 }
-// Titanfall 2 has the anti-Titan weapon on the second weapon key. Season 3 selects that slot with the ordnance key.
+// Titanfall 2 has the anti-Titan weapon on the key after the 2 main weapons. Season 3 only selects that slot with the ordnance key.
+// What is in the slot decides, whatever mod it comes from and whatever else the player carries. The grenades that
+// Season 3 keeps in the same slot stay on the ordnance key.
 bool hasThirdWeapon()
 {
-    const auto player = localPlayer();
-    return heldWeapon(player, profile.thirdWeaponHandle) &&
-           (isPorted(player, profile.offhand0Handle) || isPorted(player, profile.offhand1Handle));
+    const auto weapon = heldWeapon(localPlayer(), profile.thirdWeaponHandle);
+    std::uint32_t flags = 0;
+    return weapon && read(weapon + profile.weaponTypeFlags, flags) && !(flags & profile.grenadeTypeFlag);
 }
 bool send(const KeyEvent &event, const char *command)
 {
@@ -275,10 +280,7 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
     plugin_output::value("weapon_mods", std::to_string(profile.weaponMods.size()));
     plugin_output::value("weapon_classes", std::to_string(weaponClasses.size()));
     if (weaponClasses.empty())
-    {
-        line("No enabled mod has ordnance for it; no hook installed");
-        return true;
-    }
+        line("No enabled mod has ordnance for the ordnance key; the key of the third weapon works without it");
     held.assign(profile.heldButtonCount, false);
     consumed = thirdHeld = held;
     image = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));

@@ -12,6 +12,10 @@
       "beside": "ResourceMaterial.catalog.json"
     },
     {
+      "from": "plugins/material_runtime_plugin/ResourceMaterial.contracts.json",
+      "beside": "ResourceMaterial.contracts.json"
+    },
+    {
       "from": "plugins/material_runtime_plugin/script/mod.vdf",
       "to": "mods/ResourceMaterial/mod.vdf"
     },

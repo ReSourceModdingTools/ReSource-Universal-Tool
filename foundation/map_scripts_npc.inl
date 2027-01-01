@@ -618,10 +618,18 @@ void npc_missing_output(const Document &document, std::map<std::string, std::str
     for (const auto &cls : classes)
         shipped_start["SERVER"] += "    AddSpawnCallback( " + squirrel_string(cls) + ", ResourceNpc_LeaveOutMissing )\n";
 }
-void npc_script_output(const Document &document, std::map<std::string, std::string> &shipped_code,
+// Spawners and points with rb_spawn_now. An NPC that stands in a wall stays, as it does when the game spawns it.
+constexpr const char *spawn_now_code = R"SQ(    ResourceSpawnRun run = ResourceSpawners_NewRun( ResourceSpawners_GetByKey( "rb_spawn_now", "1" ) )
+    run.label = "map start"
+    run.keepBlocked = true
+    ResourceSpawners_Start( run )
+)SQ";
+void npc_script_output(const Document &document, std::map<std::string, std::string> &shipped_global,
+                       std::map<std::string, std::string> &shipped_code,
                        std::map<std::string, std::string> &shipped_start)
 {
-    std::string cases, squads, spawns;
+    std::string cases, squads;
+    bool spawn_now = false;
     std::set<std::string> classes, names, weapons, kept_alive;
     const auto on = [](const Entity &e, const char *key) { return e.property(key) == "1"; };
     for (const auto &e : document.entities)
@@ -720,35 +728,34 @@ void npc_script_output(const Document &document, std::map<std::string, std::stri
         }
         else if (on(e, "rb_spawn_now"))
         {
-            const bool spawner = cls == "spawner";
-            const auto lookup = spawner ? entity_output::spawner_lookup(e) : name;
-            if (lookup.empty())
-                fail(label + " spawns an NPC when the map starts, so it needs a targetname");
-            spawns += std::string("    foreach ( entity point in ") +
-                      (spawner ? "GetEntArrayByScriptName" : "GetEntArrayByName_Expensive") + "( " +
-                      squirrel_string(lookup) + " ) )\n    {\n";
-            if (cls == "spawner")
-                spawns += "        entity npc = point.SpawnEntity()\n        if ( !IsValid( npc ) )\n        {\n"
-                          "            printt( \"ReBuild NPC: the game could not create the NPC of spawner\", point.GetScriptName() )\n"
-                          "            continue\n        }\n        DispatchSpawn( npc )\n";
-            else if (cls == "info_spawnpoint_marvin")
-                spawns += "        entity npc = SpawnAmbientMarvin( point )\n";
-            else
+            if (cls != "spawner" && !spawner_kind(e))
                 fail(label + " cannot spawn an NPC by itself: the game has no script for this class");
-            if (on(e, "rb_npc_ai_off"))
-                spawns += "        if ( IsValid( npc ) )\n            ResourceNpc_TurnOff( npc, \"\" )\n";
-            spawns += "    }\n";
+            spawn_now = true;
         }
     }
-    if (cases.empty() && squads.empty() && spawns.empty() && kept_alive.empty())
+    const bool options = !cases.empty() || !squads.empty() || !kept_alive.empty(), spawners = spawner_scripts_needed(document);
+    if (!options && !spawners)
         return;
     auto &code = shipped_code["SERVER"];
     code += npc_runtime;
     code += "\nResourceNpc function ResourceNpc_Find( string name )\n{\n    ResourceNpc options\n";
     if (!cases.empty())
         code += "    switch ( name )\n    {\n" + cases + "    }\n";
-    code += "    return options\n}\n\nvoid function ResourceNpc_EntitiesDidLoad()\n{\n" + spawns + squads + "}\n\n";
+    code += "    return options\n}\n\nvoid function ResourceNpc_EntitiesDidLoad()\n{\n" +
+            std::string(spawn_now ? spawn_now_code : "") + squads + "}\n\n";
     auto &start = shipped_start["SERVER"];
+    if (spawners)
+    {
+        shipped_global["SERVER"] += spawner_globals;
+        code += spawner_runtime + spawner_classes(document);
+        for (const auto &[cls, function] : spawner_kinds)
+            start += "    ResourceSpawners_AddKind( " + squirrel_string(std::string(cls)) + ", " + std::string(function) + " )\n";
+        for (const auto &settings : spawner_settings(document))
+            start += "    ResourceSpawners_Precache( " + squirrel_string(settings) + " )\n";
+        start += spawner_solids(document);
+    }
+    if (!options && !spawn_now)
+        return;
     start += "    RegisterSignal( \"ResourceSquad_NextStage\" )\n    AddDamageCallback( \"player\", "
              "ResourceNpc_PlayerDamaged )\n    AddCallback_EntitiesDidLoad( ResourceNpc_EntitiesDidLoad )\n";
     for (const auto &weapon : weapons)

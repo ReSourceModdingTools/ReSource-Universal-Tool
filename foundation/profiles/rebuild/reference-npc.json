@@ -128,7 +128,7 @@
       "teamnumber": "2",
       "aisetting_collideWithPlayer": "1"
      },
-     "note": "NPC spawner. It creates the NPC named in Spawn class. Spawn when the map starts is on, so you see a training dummy here, with its AI off. Without that option your own map script calls SpawnEntity on it when it wants the NPC."
+     "note": "NPC spawner. It creates the NPC named in Spawn class. Spawn when the map starts is on, so you see a training dummy here, with its AI off. Without that option it waits until your map script calls ResourceSpawners_Spawn or ResourceSpawners_SpawnRandomDelay."
     },
     {
      "name": "npc_marvin_spawn_demo",

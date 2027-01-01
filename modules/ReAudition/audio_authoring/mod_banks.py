@@ -74,7 +74,7 @@ def fit(game, output, work):
     those too, as add_bank() would have given them, so finished mods go in one after another in any order.
 
     A bank whose project has settings of its own stays as it is, and so does one for another version of the sound project."""
-    from bank_states import is_authored, ranges, shared
+    from bank_states import crowded, is_authored, ranges, shared
     from shared_bank import Bank, merge, with_row
 
     game, output, work = Path(game), Path(output), Path(work)
@@ -101,6 +101,8 @@ def fit(game, output, work):
         clash = any(bank.stem in pair for pair in shared(found))
         before = game / SHIP / bank.name
         join = before.is_file() and is_authored(before, installed) and not Bank(before).by_name.keys() <= Bank(bank).by_name.keys()
+        # An earlier build joined banks with too little room for each state: written again, the bank has it.
+        clash = clash or crowded(bank.read_bytes())
         if (head[0xA0], struct.unpack_from('<I', head, 0x14)[0]) == (slot, bank_hash) and not clash and not join:
             continue
         project.write_bytes(data)

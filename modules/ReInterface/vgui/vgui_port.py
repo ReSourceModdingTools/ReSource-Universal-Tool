@@ -38,6 +38,7 @@ PAKS = 'paks/Win64'
 DRAW_FAMILY = 'rgdu'  # the materials that the image control of the game draws
 CALLS = 200  # in 1 function of the script: its compiler has 1 table of constants for each function
 TEXT_KEY = re.compile(r'#(\w+)')
+SLOT_KEY = re.compile(r'(%\+?offhand)(\d+)(?=%)', re.IGNORECASE)
 
 
 def quoted(text):
@@ -195,7 +196,12 @@ def own_key(prefix, key):
     return f'{prefix}_{key}'.upper()
 
 
-def write_texts(files, pattern, used, prefix, folder, name):
+def slot_keys(text, first):
+    """The text with the key of each ability under the number that it has in Season 3, which counts from 0. first: the number of the first one in the source game."""
+    return SLOT_KEY.sub(lambda m: f'{m[1]}{max(0, int(m[2]) - first)}', text)
+
+
+def write_texts(files, pattern, used, prefix, folder, name, first_slot=0):
     """The texts of the source game in each of its languages, under keys of their own: a game can have the same key with another text.
     pattern: route with a {} for the language. Gives the line for mod.vdf and {key: own key}."""
     before, after = pattern.casefold().split('{}')
@@ -208,7 +214,7 @@ def write_texts(files, pattern, used, prefix, folder, name):
         keys |= {key.casefold(): own_key(prefix, key) for key in found}
         path = folder / route_of.format(language)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(mod_files.localization_bytes(mod_files.localization_text({own_key(prefix, k): text for k, text in sorted(found.items())}, language)))
+        path.write_bytes(mod_files.localization_bytes(mod_files.localization_text({own_key(prefix, k): slot_keys(text, first_slot) for k, text in sorted(found.items())}, language)))
     return ([route_of.format('%language%')] if keys else []), keys
 
 
@@ -226,7 +232,7 @@ def screen_call(name, kind, size, place):
             f'{vector(place.get("angles", (0, 0, 0)))}, {warp}, {quoted(place.get("attachment", "CAMERA_BASE"))}, {float(place.get("tall", 0))} )')
 
 
-def part_calls(screen, parts, widgets, keys):
+def part_calls(screen, parts, widgets, keys, first_slot=0):
     """The calls for the parts of 1 screen. widgets: {look: route of its text widget}"""
     for part in parts:
         yield f'ResourceHud_AddPart( {quoted(screen)}, {quoted(part.path)}, {quoted(part.control)}, {str(part.shown).lower()} )'
@@ -234,7 +240,7 @@ def part_calls(screen, parts, widgets, keys):
             widget = widgets.get(json.dumps(text['look'], sort_keys=True))
             if widget is None:
                 continue
-            shown = TEXT_KEY.sub(lambda m: '#' + keys.get(m[1].casefold(), m[1]), text['text'])
+            shown = TEXT_KEY.sub(lambda m: '#' + keys.get(m[1].casefold(), m[1]), slot_keys(text['text'], first_slot))
             yield (f'ResourceHud_AddText( {quoted(screen)}, {quoted(part.path)}, $"{widget}", {text["height"]}, {float(text["align"])}, '
                    f'{vgui_text.VERTICAL[text["look"]["vertical"]]}, {quoted(shown)}, {str(text["caps"]).lower()}, {str(text["wrap"]).lower()}, {text["inset"]}, {text["order"]} )')
 
@@ -255,18 +261,18 @@ def picture_calls(prefix, own, tables, image):
             yield f'ResourceHud_AddPicture( {quoted(group)}, {quoted(name)}, $"{image(picture)}" )'
 
 
-def constant(value, kind, keys, image):
+def constant(value, kind, keys, image, first_slot=0):
     """A value of the data as 1 of the script. kind: the input that gets it."""
     if kind == 'image':
         return f'$"{image(value)}"'
     if isinstance(value, bool):
         return str(value).lower()
     if isinstance(value, str):
-        return quoted(TEXT_KEY.sub(lambda m: '#' + keys.get(m[1].casefold(), m[1]), value))
+        return quoted(TEXT_KEY.sub(lambda m: '#' + keys.get(m[1].casefold(), m[1]), slot_keys(value, first_slot)))
     return vector(value) if isinstance(value, list) else str(float(value))
 
 
-def set_calls(prefix, sets, parts, keys, image, problem):
+def set_calls(prefix, sets, parts, keys, image, problem, first_slot=0):
     """The calls for the HUDs, each a set of parts, with the functions that move them.
 
     sets: {name: {screens: […], role: who can have it when his own HUD is not there, start: {part: {input: value that it starts with}}, parts: {part: {input: value of the game,
@@ -284,7 +290,7 @@ def set_calls(prefix, sets, parts, keys, image, problem):
                     continue
                 for kind, value in (inputs or {'': ''}).items():
                     if block == 'start':
-                        yield f'ResourceHud_SetInput( {quoted(name)}, {quoted(path)}, {quoted(kind)}, {constant(value, kind, keys, image)} )'
+                        yield f'ResourceHud_SetInput( {quoted(name)}, {quoted(path)}, {quoted(kind)}, {constant(value, kind, keys, image, first_slot)} )'
                         continue
                     value, *reach = value if isinstance(value, list) else [value]
                     yield f'ResourceHud_SetPart( {", ".join([*map(quoted, (name, path, kind, value)), *(str(float(v)) for v in reach)])} )'
@@ -320,11 +326,11 @@ def port_hud(tools, files, data, game, work, mod, function, used=(), report=prin
     """Write a whole HUD into the folder of a mod. Gives its Result and what the mod must name: {'texts': […], 'keys': {…}}.
 
     files: SourceFiles of the source game, used: keys of texts that the scripts of the mod show.
-    data: prefix, scheme, texts (see write_texts), screens {name: {layout, size, only: [elements]}} beside those in the source's own list, and
+    data: prefix, scheme, texts (see write_texts), first_offhand (see slot_keys), screens {name: {layout, size, only: [elements]}} beside those in the source's own list, and
     places {name: where a screen stands, '*' for all others}, pictures [names] tables {name: {name: picture}} that scripts
     ask for by name (a * in a name takes all that fit), sprites [textures that are drawn over the screens, see stage_sprites], and sets (see set_calls)."""
     started, game, work, mod = time.perf_counter(), Path(game), Path(work), Path(mod)
-    prefix, scheme_text = data['prefix'], files.text(data['scheme'])
+    prefix, scheme_text, first_slot = data['prefix'], files.text(data['scheme']), data.get('first_offhand', 0)
     layouts = screens_of(files.text(SCREENS)) if SCREENS in files.names else {}
     layouts |= {name: (*row['size'], row['layout']) for name, row in data.get('screens', {}).items()}
 
@@ -371,7 +377,7 @@ def port_hud(tools, files, data, game, work, mod, function, used=(), report=prin
         result.problem(f'The texts can not be drawn: {error}', f'{len(result.fonts)} looks')
 
     texts = {m for parts in result.parts.values() for p in parts if p.text for m in TEXT_KEY.findall(p.text['text'])}
-    lines, keys = write_texts(files, data['texts'], texts | set(used), prefix, mod, mod.name.casefold())
+    lines, keys = write_texts(files, data['texts'], texts | set(used), prefix, mod, mod.name.casefold(), first_slot)
     for key in sorted((texts | set(used)) - {k for k in texts | set(used) if k.casefold() in keys}):
         result.problem('The source game has no text for this key', key)
 
@@ -380,8 +386,8 @@ def port_hud(tools, files, data, game, work, mod, function, used=(), report=prin
     calls = []
     for name in made:
         calls.append(screen_call(f'{prefix}/{name}', f'{prefix}_{name}', layouts[name][:2], places.get(name, places['*'])))
-        calls += part_calls(f'{prefix}/{name}', result.parts[name], widgets, keys)
-    calls += pictures + list(set_calls(prefix, sets, result.parts, keys, converter.image, result.problem))
+        calls += part_calls(f'{prefix}/{name}', result.parts[name], widgets, keys, first_slot)
+    calls += pictures + list(set_calls(prefix, sets, result.parts, keys, converter.image, result.problem, first_slot))
     path = mod / 'scripts/vscripts' / f'cl_{function.casefold()}.gnut'
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(script(calls, function), encoding='utf-8', newline='\n')

@@ -368,7 +368,10 @@ void function ResourceTF1HUD_Weapon( entity player, entity cockpit )
 
 void function ResourceTF1HUD_Ordnance( entity player, entity cockpit )
 {
-	WatchSlot( player, OFFHAND_ORDNANCE, "Offhand0", "titan_rocket_ready" )
+	array<string> ordnanceKeys
+	if ( !player.IsTitan() )
+		ordnanceKeys.append( "weaponSelectOrdnance" )
+	WatchSlot( player, OFFHAND_ORDNANCE, "Offhand0", "titan_rocket_ready", ordnanceKeys )
 }
 
 void function ResourceTF1HUD_Special( entity player, entity cockpit )
@@ -385,7 +388,8 @@ asset function IconOf( entity weapon )
 	return weapon.GetWeaponSettingAsset( eWeaponVar.hud_icon )
 }
 
-void function WatchSlot( entity player, int slot, string name, string sound )
+// others: the commands that also use this slot, for a player who has no key for the slot itself.
+void function WatchSlot( entity player, int slot, string name, string sound, array<string> others = [] )
 {
 	int icon = ResourceHud_Part( name + "Icon" )
 	int hint = ResourceHud_Part( name + "Hint" )
@@ -434,6 +438,7 @@ void function WatchSlot( entity player, int slot, string name, string sound )
 			last = weapon
 			lastMods = mods
 		}
+		ResourceHud_Feed( hint, "text", ResourceHud_SlotKey( slot, others ) )
 		if ( counts )
 			ResourceHud_Feed( count, "text", string( weapon.GetWeaponPrimaryClipCount() ) )
 

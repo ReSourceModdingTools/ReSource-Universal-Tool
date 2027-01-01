@@ -628,6 +628,27 @@ class HudTests(unittest.TestCase):
                 for line in edit['text']:
                     self.assertIn(line.encode(), text)
 
+    def test_what_runs_for_the_local_player_starts_again_for_the_next_one(self):
+        # The game makes him again after his death, and a thread that ends with the old one does not come back by itself.
+        scripts = sorted((BUNDLED / 'payload').rglob('cl_*.gnut'))
+        text = '\n'.join(path.read_text(encoding='utf-8') for path in scripts)
+        loops = re.findall(r'void function (\w+)\( entity clientPlayer \)\n\{\n    clientPlayer\.EndSignal\( "OnDestroy" \)', text)
+        self.assertGreater(len(loops), 3)
+        for loop in loops:
+            self.assertRegex(text, rf'thread ResourceTitanfallHUD_KeepRunning\( "[^"]+", {loop} \)')
+            self.assertNotRegex(text, rf'thread {loop}\(')
+
+    def test_an_argument_can_set_more_than_one_field_of_a_style(self):
+        import rui_hud
+
+        options = rui_hud.layout_options({'w': {'iconBlend': {'type': 'Float', 'value': 0.0, 'styles': {'6': ['blend', 'premul']}}}})
+        self.assertEqual(options['w']['target_style_arguments'], {6: {'blend': 'iconBlend', 'premul': 'iconBlend'}})
+        rows = json.loads((BUNDLED.with_name('tf2-hud-parts') / 'parts.json').read_text(encoding='utf-8'))['script_arguments']
+        for widget, arguments in rows.items():
+            for name, row in arguments.items():
+                if name.endswith('Blend'):
+                    self.assertTrue(all(fields == ['blend', 'premul'] for fields in row['styles'].values()), f'{widget}.{name}')
+
     def test_a_titan_of_another_mod_brings_its_icons_in_its_settings(self):
         scripts = BUNDLED / 'payload/mods/ResourceTitanfallHUD/scripts/vscripts'
         text = (scripts / 'cl_resource_titan_hud.gnut').read_text(encoding='utf-8')

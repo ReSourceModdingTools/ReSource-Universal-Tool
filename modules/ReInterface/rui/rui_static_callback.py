@@ -326,6 +326,7 @@ class _Replay:
             struct.pack_into('<f', self.context, 0x98, game_time)
         self.callees = callees
         self.hidden = False
+        self.way, self.forced = [], ()  # the conditional jumps of the run, and which way the first ones must go
         self.texts = {}
         self.text_handles = {}
         self.curves = curves or {}
@@ -932,7 +933,12 @@ class _Replay:
                         continue
                     return
             elif op in _JUMP:
-                if _JUMP[op](*self.flags):
+                taken = _JUMP[op](*self.flags)
+                if op != 'jmp':
+                    if len(self.way) < len(self.forced):
+                        taken = self.forced[len(self.way)]
+                    self.way.append((pc, taken))
+                if taken:
                     pc = self._enter(code, int(dst, 0))
                     continue
             elif op in ('mov', 'lea', 'movabs'):
@@ -1129,6 +1135,35 @@ def replay_parameters(
             )
         return scalars, replay.images, geometry
     return {}, {}, {}
+
+
+def shown_geometry(listing, binary, defaults, instance_size, mapping_records=(), callees=None, version=39, canvas=None, strings=None):
+    """The dimension entries of a callback that hides the widget with these values, from a way through it that shows the widget.
+
+    Each side of a conditional jump is tried once, the ones next to the hiding first, so the values stay those of the defaults as far as
+    possible. {} when no way shows it."""
+    data = bytes(defaults) + bytes(instance_size - len(defaults))
+    curves = {row['offset'] // 16: row for row in mapping_records if row.get('keys') and row.get('interpolation') in ('Linear', 'Hermite')}
+    seen, ways = set(), [()]
+    while ways:
+        candidate = bytearray(data)
+        surface = dict(canvas=canvas, screen=canvas, strings=_held_strings(candidate, strings))
+        replay = _Replay(binary, candidate, 1_000_000_000, curves=curves, callees=callees, version=version, **surface)
+        replay.forced = ways.pop()
+        try:
+            replay.run(listing)
+        except (ValueError, KeyError, IndexError, struct.error, ArithmeticError):
+            replay.hidden = True
+        geometry, _ = _dimension_records(replay)
+        if geometry and not replay.hidden:
+            return geometry
+        seen.update(replay.way)
+        taken = tuple(side for _, side in replay.way)
+        for index, (jump, side) in enumerate(replay.way):
+            if index >= len(replay.forced) and (jump, not side) not in seen:
+                seen.add((jump, not side))
+                ways.append((*taken[:index], not side))
+    return {}
 
 
 def frame_random(game_time, seed):

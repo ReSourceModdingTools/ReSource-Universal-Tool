@@ -13,7 +13,7 @@ import struct
 import sys
 import wave
 import audio_profiles
-from bank_states import free_start, moved
+from bank_states import free_start, moved, state_size
 from miles_v13_mix import write_voice_class
 from miles_v40_occlusion import (
     chain_controllers,
@@ -235,7 +235,7 @@ def play_action(layers, routes, plays, gain_db, state_index, container_states, r
     nodes_at = group_index_at + 4
     nodes = bytearray()
     node_offsets = []
-    selector_state = state_index + 2
+    selector_state = state_index + state_size()
 
     def source_pool(children, weight, mode, container_name, expression, root):
         """Write one pool. A child is (source, weight) or (children, weight, mode); offsets count from the root pool."""
@@ -246,8 +246,7 @@ def play_action(layers, routes, plays, gain_db, state_index, container_states, r
             state_ref = container_states.get(container_name)
             if state_ref is None:
                 state_ref = selector_state
-                # A shuffle remembers its position and 1 bit per source.
-                selector_state += max(2, 1 + (count + 31) // 32) if mode & 7 == SELECTION_MODES["shuffle"] else 2
+                selector_state += state_size(mode & 7, count)
                 if container_name is not None:
                     container_states[container_name] = state_ref
         nodes.extend(struct.pack("<BBHII", mode, weight, count, expression, state_ref))

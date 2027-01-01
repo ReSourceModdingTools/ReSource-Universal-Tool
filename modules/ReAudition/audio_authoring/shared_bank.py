@@ -6,11 +6,13 @@ each reference in it is written again for the tables of the new bank. Season 3 p
 when several have it (r5apex 0x1409AFB70), so the last member wins here too.
 """
 
+from itertools import accumulate
 from pathlib import Path
 import hashlib
 import struct
 
 from bank_states import EXTERNAL, NONE, event_records, free_start, is_authored, moved, references
+from bank_states import states as states_of
 from miles_records import u32
 from miles_v40_pack import add_bank_row, align, append, bank_file, bank_tables, stream_header
 
@@ -133,7 +135,9 @@ def merge(paths, name, slot, bank_hash, languages, out, found=None):
     intern(name)
     expressions, chains, placed = bytearray(), bytearray(), {}
     sources, by_content, used_names = {}, {}, {}
-    states = {}  # only the numbers of events that stay, so a bank does not grow when a mod is installed again
+    # Only the states of events that stay, so a bank does not grow when a mod is installed again. Their sizes come from what
+    # uses them, not from the gaps in the members, so a member whose numbers lie too close comes out right.
+    states, sizes = {}, {}
     files = {bank.key: bank.stream.open('rb') for bank in banks}
 
     def expression(bank, ref):
@@ -215,12 +219,18 @@ def merge(paths, name, slot, bank_hash, languages, out, found=None):
                 value = u32(raw, at)
                 if not value & EXTERNAL:
                     struct.pack_into('<I', raw, at, writers[kind](bank, value))
-            blobs[new_names[bank.key, label]] = bytes(raw)
+            for _, number, size in states_of(bytes(raw)):
+                sizes[number] = max(size, sizes.get(number, 0))
+            blobs[new_names[bank.key, label]] = raw
+        starts = [0, *accumulate(sizes[number] for number in range(len(states)))]
+        for raw in blobs.values():
+            for at, number, _ in list(states_of(bytes(raw))):
+                struct.pack_into('<I', raw, at, starts[number])
         directory, data = bytearray(), bytearray()
         for label in sorted(blobs, key=str.casefold):
             directory += struct.pack('<II', intern(label), len(data))
             data += struct.pack('<HH', len(blobs[label]), len(blobs[label])) + blobs[label]
-        first_state = free_start(banks[0].path.parent, name, max(1, len(states)), found)
+        first_state = free_start(banks[0].path.parent, name, max(1, starts[-1]), found)
         data = moved(directory, data, first_state)
 
         out.mkdir(parents=True, exist_ok=True)
@@ -258,7 +268,7 @@ def merge(paths, name, slot, bank_hash, languages, out, found=None):
         for file in files.values():
             file.close()
     tables = bank_tables(source_directory, source_data, directory, data, strings, expressions, chains, resident, len(languages))
-    bank_data = bank_file(name, slot, bank_hash, build_tag, tables, len(by_content), len(blobs), 4 * (first_state + max(1, len(states))))
+    bank_data = bank_file(name, slot, bank_hash, build_tag, tables, len(by_content), len(blobs), 4 * (first_state + max(1, starts[-1])))
     (out / f'{name}.mbnk').write_bytes(bank_data)
     for index, language in enumerate(languages):
         (out / f'{name}_{language}.mstr').write_bytes(stream_header(index, STREAM_HEAD, build_tag))

@@ -293,6 +293,9 @@ def _compile_native_layout(manifest, sections):
         )
         data = bytearray(header.data)
         struct.pack_into('<2f', data, 24, *size)
+        # The engine scales with the reciprocals that the header keeps beside the size.
+        if struct.unpack_from('<2f', data, 32) == struct.unpack('<2f', struct.pack('<2f', *(1 / side for side in original_size))):
+            struct.pack_into('<2f', data, 32, *(1 / side for side in size))
         sections['header'] = replace(header, data=bytes(data))
     for name, encoded in manifest.get('section_edits', {}).items():
         _require(name in sections and name != 'header', f'Cannot edit section {name!r}.')

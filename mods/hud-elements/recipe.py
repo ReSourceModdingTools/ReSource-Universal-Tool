@@ -22,7 +22,6 @@ PREFIX = 'ResourceGameHud_'
 PAKS = 'paks/Win64'
 MAP_WIDGETS = 'minimap_'  # how the names of the game's widgets for its map begin
 STRIP = 'resource_hud_strip'  # the widget for a picture that moves through its place
-MAP_UNITS = 240  # the width of the map in those widgets
 
 
 def by_script(parts):
@@ -76,8 +75,7 @@ def own_edits():
 def map_list(widgets):
     """The script that tells the map which widget of the game has which copy."""
     calls = [f'\tResourceHudMinimap_AddWidget( $"ui/{name}.rpak", $"{route}" )' for name, route in widgets.items()]
-    return '\n'.join(['// Made by RUT from the widgets of the game.', f'global const float RESOURCE_MINIMAP_UNITS = {MAP_UNITS}.0',
-                      'global function ResourceHudMinimapWidgets_Init', '', 'void function ResourceHudMinimapWidgets_Init()', '{', *calls, '}', ''])
+    return '\n'.join(['// Made by RUT from the widgets of the game.', 'global function ResourceHudMinimapWidgets_Init', '', 'void function ResourceHudMinimapWidgets_Init()', '{', *calls, '}', ''])
 
 
 def map_widgets(job, folder):

@@ -4,6 +4,7 @@ untyped
 
 global function ResourceHudValues_Init
 global function ResourceHudValues_SetCrosshairTarget
+global function ResourceHud_SlotKey
 
 struct
 {
@@ -128,4 +129,18 @@ float function Clip( entity weapon )
 	if ( !IsValid( weapon ) || weapon.GetWeaponPrimaryClipCountMax() <= 0 )
 		return 0.0
 	return float( weapon.GetWeaponPrimaryClipCount() ) / float( weapon.GetWeaponPrimaryClipCountMax() )
+}
+
+// The text that shows the key of an ability slot, as the player has bound it. others: commands that also use the slot, for one without a key.
+string function ResourceHud_SlotKey( int slot, array<string> others = [] )
+{
+	string own = "offhand" + slot
+	array<string> commands = [ own ]
+	commands.extend( others )
+	foreach ( string command in commands )
+	{
+		if ( GetKeyCodeForBinding( "+" + command ) > 0 || GetKeyCodeForBinding( command ) > 0 )
+			return "%" + command + "%"
+	}
+	return "%" + own + "%"
 }

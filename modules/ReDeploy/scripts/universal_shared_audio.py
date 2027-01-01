@@ -132,7 +132,8 @@ def plan(game, mods, rules, askers=()):
             old = json.loads(receipt.read_text(encoding='utf-8'))
         except (OSError, ValueError):
             old = {}
-        build = {k: old.get(k) for k in row} != row or not old.get('files') or old['files'] != _hashes(ship, name) or name in meet
+        build = ({k: old.get(k) for k in row} != row or not old.get('files') or old['files'] != _hashes(ship, name) or name in meet
+                 or bank_states.crowded((ship / (name + '.mbnk')).read_bytes()))
         body = ''.join(f'\t"{key}"\t\t"{value}"\n' for key, value in rules['mod'].items())
         wanted[f"{root}/{rules['settings_file']}"] = f'"Mod"\n{{\n{body}}}\n'.encode()
         wanted[f"{root}/{rules['list']}"] = f'{{\n    name: "{name}"\n}}\n'.encode()

@@ -128,6 +128,13 @@ def _integer_value(offset, defaults, overrides):
     return value if type(value) is int and -(1 << 31) <= value < (1 << 31) else default
 
 
+def _with_values(defaults, values):
+    data = bytearray(defaults)
+    for offset, value in values.items():
+        data[offset : offset + len(value)] = value
+    return bytes(data)
+
+
 def _forward_target(operand):
     return int(operand, 16) if re.fullmatch(r'0x[0-9a-f]+', operand) else 0
 
@@ -903,7 +910,7 @@ def collect_preview_bindings(
     without analysing the callback again.
     """
     from native_analysis import Image
-    from rui_static_callback import replay_parameters, viewport_slot
+    from rui_static_callback import replay_parameters, shown_geometry, viewport_slot
     from rui_preview_inputs import game_palette
     from rui_native_layout import ARGUMENT_TYPES, NUMBER_DEFAULTS, STRING_DEFAULTS, encode_default
 
@@ -1208,6 +1215,12 @@ def collect_preview_bindings(
                 if samples_by_offset:
                     result['numeric_samples'] = samples_by_offset
                 scalars, replay_images, replay_geometry = baseline
+                if not replay_geometry:  # hidden with these values
+                    shown = {offset: value for offset, value in numeric.items() if offset + len(value) <= len(defaults)}
+                    replay_geometry = shown_geometry(
+                        listing, binary, _with_values(defaults, shown), size, report.get('mapping_records', ()),
+                        callees, 30 if retail else 39, canvas, live_strings,
+                    )
                 bindings = {
                     (kind, offset): expr
                     for (kind, offset), expr in bindings.items()

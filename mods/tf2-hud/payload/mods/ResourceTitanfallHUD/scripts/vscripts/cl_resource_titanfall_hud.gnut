@@ -1,3 +1,4 @@
+global function ResourceTitanfallHUD_KeepRunning
 global function ClientCodeCallback_ResourceTitanfallHUD_ModInit
 global function ResourceTitanfallHUD_IsEnabled
 global function ResourceTitanfallHUD_IsShownFor
@@ -74,6 +75,7 @@ void function ClientCodeCallback_ResourceTitanfallHUD_ModInit()
     ResourceTitanHUD_Init()
     SafeCallFunction( "ResourceHud_AddOtherSet", [ "\"titanfall2_pilot\"", "\"pilot\"", "ResourceTitanfallHUD_SetPilotInCharge" ], "Every Pilot has the HUD of Titanfall 2: the mod with the HUD parts is not there", "[HUD]" )
     ResourceTitanfallHUD_ReplaceGameParts( "titanfall2_pilot" )
+    SafeCallFunction( "ResourceHud_SetRuiOwner", [ "ResourceTitanfallHUD_ShowGameRui" ], "Other HUDs cannot take the place of the minimap and the score: the mod with the HUD parts is not there", "[HUD]" )
     SafeCallFunction( "ResourceHud_AddValue", [ "\"titan_meter\"", "ResourceTF2EarnMeter_GetFrac" ], "Other HUDs cannot show the Titan meter: the mod with the HUD parts is not there", "[HUD]" )
     AddCallback_OnClientScriptInit( ResourceTitanfallHUD_AddClient )
 }
@@ -81,9 +83,29 @@ void function ClientCodeCallback_ResourceTitanfallHUD_ModInit()
 void function ResourceTitanfallHUD_AddClient( entity clientPlayer )
 {
     ResourceTitanfallHUD_KeycapsInit()
-    thread ResourceTitanfallHUD_Run( clientPlayer )
+    thread ResourceTitanfallHUD_KeepRunning( "The HUD", ResourceTitanfallHUD_Run )
     ResourceTF2EarnMeter_AddClient( clientPlayer )
     ResourceTitanWorld_AddClient( clientPlayer )
+}
+
+// The game makes the local player again after his death and with every full update, without a call of the script start. What runs for him ends
+// with the old one, so it starts anew for the next one.
+void function ResourceTitanfallHUD_KeepRunning( string name, void functionref( entity clientPlayer ) run )
+{
+    clGlobal.levelEnt.EndSignal( "OnDestroy" )
+    int starts = 0
+    while ( true )
+    {
+        entity clientPlayer = GetLocalClientPlayer()
+        if ( IsValid( clientPlayer ) )
+        {
+            if ( starts > 0 )
+                printt( "[HUD]", name, "of Titanfall 2 starts again for the new local player, start", starts + 1 )
+            starts++
+            waitthread run( clientPlayer )
+        }
+        WaitFrame()
+    }
 }
 
 void function ResourceTitanfallHUD_Run( entity clientPlayer )
@@ -118,13 +140,17 @@ void function ResourceTitanfallHUD_Run( entity clientPlayer )
     entity oldThird = null
     bool oldTitan = false
     array<entity> oldWeapons = []
+    string oldHiddenBy = "it has just started"
     while ( true )
     {
         ResourceTitanfallHUD_GetRetailHudTopology()
         entity player = GetLocalViewPlayer()
-        bool visible = IsValid( player ) && IsAlive( player ) && ShouldDrawHUD( player ) && !IsMenuOpen() && !ResourceTitanHUD_IsDemo()
+        string hiddenBy = HiddenBy( player )
+        bool visible = hiddenBy == ""
+        if ( hiddenBy != oldHiddenBy )
+            printt( "[HUD] The HUD of Titanfall 2 is", visible ? "shown" : "hidden: " + hiddenBy )
+        oldHiddenBy = hiddenBy
         bool isTitan = IsValid( player ) && player.IsTitan()
-        visible = visible && ResourceTitanfallHUD_IsShownFor( player )
         RuiSetVisible( ammo, visible )
         RuiSetVisible( tactical, visible )
         RuiSetVisible( ordnance, visible )
@@ -168,13 +194,13 @@ void function ResourceTitanfallHUD_Run( entity clientPlayer )
                 RuiTrackFloat( ammo, "clipAmmoFrac", active, RUI_TRACK_WEAPON_CLIP_AMMO_FRACTION )
                 RuiTrackFloat( ammo, "remainingAmmoFrac", active, RUI_TRACK_WEAPON_REMAINING_AMMO_FRACTION )
                 RuiTrackFloat( ammo, "ammoRegenRate", active, RUI_TRACK_WEAPON_AMMO_REGEN_RATE )
-                RuiSetImage( ammo, "hudIcon", ResourceTitanfallHUD_WeaponIcon( active ) )
+                ResourceTitanfallHUD_SetIcon( ammo, "hudIcon", ResourceTitanfallHUD_WeaponIcon( active ) )
                 array<asset> others = []
                 foreach ( entity weapon in weapons )
                     if ( weapon != active && IsValid( weapon ) )
                         others.append( ResourceTitanfallHUD_WeaponIcon( weapon ) )
-                RuiSetImage( ammo, "secondaryHudIcon", others.len() > 0 ? others[0] : $"" )
-                RuiSetImage( ammo, "tertiaryHudIcon", others.len() > 1 ? others[1] : $"" )
+                ResourceTitanfallHUD_SetIcon( ammo, "secondaryHudIcon", others.len() > 0 ? others[0] : $"" )
+                ResourceTitanfallHUD_SetIcon( ammo, "tertiaryHudIcon", others.len() > 1 ? others[1] : $"" )
                 RuiSetGameTime( ammo, "tapPingTime", Time() )
                 RuiSetFloat( reload, "lowAmmoFrac", active.GetWeaponSettingFloat( eWeaponVar.low_ammo_fraction ) )
                 RuiTrackFloat( reload, "ammoFrac", active, RUI_TRACK_WEAPON_CLIP_AMMO_FRACTION )
@@ -224,6 +250,22 @@ void function ResourceTitanfallHUD_Run( entity clientPlayer )
     }
 }
 
+// Why the HUD is not seen now, "" when it is.
+string function HiddenBy( entity player )
+{
+    if ( !IsValid( player ) )
+        return "no player"
+    if ( !IsAlive( player ) )
+        return "the player is dead"
+    if ( !ShouldDrawHUD( player ) )
+        return "the match has not started"
+    if ( IsMenuOpen() )
+        return "a menu is open"
+    if ( ResourceTitanHUD_IsDemo() )
+        return "the test of the Titan HUD runs"
+    return ResourceTitanfallHUD_IsShownFor( player ) ? "" : "another HUD is in its place"
+}
+
 asset function ResourceTitanfallHUD_WeaponIcon( entity weapon )
 {
     asset icon = GetWeaponInfoFileKeyFieldAsset_WithMods_Global( weapon.GetWeaponClassName(), weapon.GetMods(), "hud_icon" )
@@ -237,7 +279,7 @@ void function ResourceTitanfallHUD_ResetSlot( var rui, asset icon, bool isTitan 
     RuiSetGameTime( rui, "hintTime", Time() )
     RuiSetBool( rui, "isTitan", isTitan )
     RuiSetBool( rui, "isReverseCharge", false )
-    RuiSetImage( rui, "hudIcon", icon )
+    ResourceTitanfallHUD_SetIcon( rui, "hudIcon", icon )
     RuiSetFloat( rui, "chargeFrac", 0.0 )
     RuiSetFloat( rui, "useFrac", 0.0 )
     RuiSetFloat( rui, "chargeMaxFrac", 1.0 )
@@ -306,7 +348,6 @@ void function ResourceTitanfallHUD_BindAbility( var rui, entity player, entity w
     int cooldown = GetCooldownType( weapon )
     asset icon = ResourceTitanfallHUD_WeaponIcon( weapon )
     ResourceTitanfallHUD_ResetSlot( rui, icon, player.IsTitan() )
-    RuiSetFloat( rui, "hudIconBlend", ResourceTitanfallHUD_IconBlend( icon ) )
     ResourceTitanfallHUD_SetCooldownStyle( rui, cooldown )
     RuiTrackFloat( rui, "dryfireFrac", weapon, RUI_TRACK_WEAPON_DRYFIRE_FRACTION )
     RuiTrackFloat( rui, "refillRate", weapon, RUI_TRACK_WEAPON_AMMO_REGEN_RATE )

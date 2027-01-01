@@ -16,9 +16,9 @@ struct
 
 void function ResourceTitanWorld_AddClient( entity clientPlayer )
 {
-    thread RunIcon( clientPlayer )
+    thread ResourceTitanfallHUD_KeepRunning( "The Titan mark", RunIcon )
     if ( ResourceTF2EarnMeter_HasNetworkVar( "batteryCount" ) )
-        thread RunBatteries( clientPlayer )
+        thread ResourceTitanfallHUD_KeepRunning( "The battery marks", RunBatteries )
 }
 
 // Season 3 has the callback for a new Titan, but it is empty and tells nothing of the end of the Titan. So this looks at the Titan itself.

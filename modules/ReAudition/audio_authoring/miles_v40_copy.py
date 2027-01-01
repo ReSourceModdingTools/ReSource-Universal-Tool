@@ -11,6 +11,7 @@ import mmap
 import struct
 from pathlib import Path
 
+from bank_states import state_size
 from miles_records import expand_event, u16, u32
 from miles_v40_occlusion import NONE, expression, filter_chain, pack_expression, pack_filter_chain, text
 
@@ -89,7 +90,7 @@ class EventCopies:
     def _play(self, play, next_state):
         if play[0x61] != 1:
             raise ValueError('it changes between groups of sounds')
-        next_state = self._state(play, 0x64, 2, next_state)
+        next_state = self._state(play, 0x64, state_size(), next_state)
         for at in (0x1C, 0x20, 0x24, 0x28, 0x68):
             self._curve(play, at)
         self._curves(play, 0, _known(u32(play, 0x7C), PLAY_CURVES, 'a sound'), PLAY_CURVES)
@@ -131,7 +132,7 @@ class EventCopies:
         if mode & 7 == 5:
             self._curve(play, at + 4)
         else:
-            next_state = self._state(play, at + 8, max(2, 1 + (count + 31) // 32) if mode & 7 == 4 else 2, next_state)
+            next_state = self._state(play, at + 8, state_size(mode & 7, count), next_state)
         table = at + (16 if mode & 0x80 else 12)
         for i in range(count):
             next_state = self._sources(play, first + 4 * u16(play, table + 2 * i), first, seen, next_state)

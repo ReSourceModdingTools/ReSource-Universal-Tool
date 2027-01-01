@@ -37,13 +37,13 @@ OWN_IMAGE_GROUPS = tuple(LIST['own_image_groups'])  # widgets of Season 3 that a
 
 def layout_options(rows):
     """{widget: options of the converter} for arguments that scripts get on top of those of the source: {widget: {argument: its type,
-    its value and {style: what it sets there}}}. An ability icon of Season 3 is a mask, one of Titanfall 2 has its own colors."""
+    its value and {style: what it sets there, 1 field or a list}}}. An ability icon of Season 3 is a mask, one of Titanfall 2 has its own colors."""
     options = {}
     for widget, arguments in rows.items():
         styles = {}
         for name, row in arguments.items():
-            for style, field in row['styles'].items():
-                styles.setdefault(int(style), {})[field] = name
+            for style, fields in row['styles'].items():
+                styles.setdefault(int(style), {}).update(dict.fromkeys([fields] if isinstance(fields, str) else fields, name))
         options[widget] = dict(
             target_arguments={
                 name: (kind := ARGUMENT_TYPES.index(row['type']), encode_default(kind, row['value'])) for name, row in arguments.items()

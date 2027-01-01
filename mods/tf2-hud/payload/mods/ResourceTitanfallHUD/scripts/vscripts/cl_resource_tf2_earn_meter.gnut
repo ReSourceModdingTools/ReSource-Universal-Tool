@@ -33,11 +33,11 @@ struct
 
 void function ResourceTF2EarnMeter_AddClient( entity clientPlayer )
 {
-    thread RunMeter( clientPlayer )
-    thread RunBoost( clientPlayer )
+    thread ResourceTitanfallHUD_KeepRunning( "The Titan meter", RunMeter )
+    thread ResourceTitanfallHUD_KeepRunning( "The boost", RunBoost )
     // The mod with the batteries registers these. Without it there is nothing to show.
     if ( ResourceTF2EarnMeter_HasNetworkVar( "batteryCount" ) && ResourceTF2EarnMeter_HasNetworkVar( "batteryOnBack" ) )
-        thread RunBattery( clientPlayer )
+        thread ResourceTitanfallHUD_KeepRunning( "The battery", RunBattery )
 }
 
 bool function ResourceTF2EarnMeter_HasNetworkVar( string name )
@@ -347,7 +347,7 @@ var function CreateBoost( entity weapon, int count )
     RuiSetBool( rui, "isTitan", weapon.GetWeaponOwner().IsTitan() )
     RuiSetBool( rui, "isReverseCharge", false )
     RuiSetGameTime( rui, "hintTime", Time() )
-    RuiSetImage( rui, "hudIcon", ResourceTitanfallHUD_ResolveWeaponIcon( weapon.GetWeaponClassName(), icon ) )
+    ResourceTitanfallHUD_SetIcon( rui, "hudIcon", ResourceTitanfallHUD_ResolveWeaponIcon( weapon.GetWeaponClassName(), icon ) )
     RuiSetInt( rui, "segments", count )
     RuiSetFloat( rui, "chargeFrac", 1.0 )
     RuiSetFloat( rui, "chargeMaxFrac", 1.0 )

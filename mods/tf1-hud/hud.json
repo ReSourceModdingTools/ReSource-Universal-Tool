@@ -2,6 +2,7 @@
 	"prefix": "tf1",
 	"scheme": "resource/hudscriptedscheme.res",
 	"texts": "resource/r1_{}.txt",
+	"first_offhand": 1,
 	"places": {
 		"*": {"wide": 46.0, "center": [22, 0, 0], "warp": [42, 1.22, 30, 0.96, 1.0]},
 		"vgui_fullscreen_pilot": {"wide": 426.0, "center": [208, 0, 0], "warp": [45, 1.3, 30, 1.1, 1.0]},

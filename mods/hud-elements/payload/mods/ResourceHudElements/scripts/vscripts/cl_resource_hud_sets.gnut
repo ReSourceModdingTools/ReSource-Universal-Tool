@@ -20,6 +20,7 @@ global function ResourceHud_ReplaceGamePart
 global function ResourceHud_IsGamePartReplaced
 global function ResourceHud_ShowGamePart
 global function ResourceHud_ShowGameRuis
+global function ResourceHud_SetRuiOwner
 global function ResourceHud_UseSet
 global function ResourceHud_GetSet
 global function ResourceHud_Part
@@ -81,6 +82,7 @@ struct
 	table<string, ResourceHudGamePart> gameParts   // the parts of the HUD of the game
 	table<string, array<string> > replaces         // set: the parts of the game that it takes the place of
 	array<string> hidden                           // those of the sets that are shown now
+	void functionref( var rui, bool seen ) showRui = null // of a HUD that draws them with its own
 
 	entity cockpit
 	string player
@@ -216,6 +218,12 @@ void function ResourceHud_ShowGamePart( string part, bool seen )
 	ShowGameParts( [ part ], true )
 }
 
+// A HUD that draws a RUI of the game with one of its own shows and hides both, so it takes over that step: show( rui, seen )
+void function ResourceHud_SetRuiOwner( void functionref( var rui, bool seen ) show )
+{
+	file.showRui = show
+}
+
 // For the functions of the parts. One that the game has not made yet or has already removed is passed over.
 void function ResourceHud_ShowGameRuis( array<var> ruis, bool seen )
 {
@@ -225,7 +233,10 @@ void function ResourceHud_ShowGameRuis( array<var> ruis, bool seen )
 			continue
 		try
 		{
-			RuiSetVisible( rui, seen )
+			if ( file.showRui != null )
+				file.showRui( rui, seen )
+			else
+				RuiSetVisible( rui, seen )
 		}
 		catch ( error )
 		{

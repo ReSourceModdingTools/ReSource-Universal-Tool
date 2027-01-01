@@ -53,13 +53,13 @@ def contracts(widgets, arguments, sizes, restarted, own):
     """widgets {Titanfall 2 name: [converted name, other names]}, arguments {name: {argument: type}}, sizes {name: (width, height)},
     restarted: the routes of rui_lifetime.restarted_sources, own: the routes of the widgets that this Season 3 has."""
     routes = {name: pak(names[0]) for name, names in widgets.items()}
-    names = [PREFIX + x for x in ('MapWidget', 'RegisterWidget', 'AllowArgument', 'IsConverted', *CALLS, 'GetDisplayRui', 'ApplyRetailResolution')]
+    names = [PREFIX + x for x in ('MapWidget', 'RegisterWidget', 'AllowArgument', 'IsConverted', 'ShowGameRui', *CALLS, 'GetDisplayRui', 'ApplyRetailResolution')]
     lines = ['global function ' + name for name in names]
     # A rebuild finds these names here and keeps them, so a mod made with one of them stays right.
     lines += ['', *(f'// also {pak(other)}' for each in sorted(widgets) for other in widgets[each][1:])]
     lines += [
         '', 'struct DisplayRestart', '{', '    asset source', '    var functionref() create', '    float startedAt', '}', '',
-        'struct', '{', '    table<var, asset> widgets', '    table<var, var> mirrors', '    table<var, DisplayRestart> restarts', '} file', '',
+        'struct', '{', '    table<var, asset> widgets', '    table<var, var> mirrors', '    table<var, DisplayRestart> restarts', '    table<var, bool> replaced', '} file', '',
         'asset function ResourceTitanfallHUD_MapWidget( asset source )', '{',
         '    if ( !ResourceTitanfallHUD_IsEnabled() )', '        return source', '    switch ( source )', '    {',
     ]
@@ -215,6 +215,7 @@ def _wrappers(restarted):
             '        var display = file.mirrors[rui]', '        delete file.mirrors[rui]',
             '        if ( display in file.widgets )', '            delete file.widgets[display]',
             '        if ( rui in file.restarts )', '            delete file.restarts[rui]',
+            '        if ( rui in file.replaced )', '            delete file.replaced[rui]',
             '        RuiDestroyIfAlive( display )', '    }',
             '    if ( rui in file.widgets )', '        delete file.widgets[rui]',
             f'    {destroy}( rui )', '}', '',
@@ -222,9 +223,14 @@ def _wrappers(restarted):
     lines += [
         'void function ResourceTitanfallHUD_RuiSetVisible( var rui, bool visible )', '{',
         '    if ( rui in file.mirrors )', '    {',
-        '        RuiSetVisible( rui, false )', '        rui = LiveDisplay( rui )', '    }',
+        '        RuiSetVisible( rui, false )', '        visible = visible && !( rui in file.replaced )', '        rui = LiveDisplay( rui )', '    }',
         '    if ( rui in file.widgets && file.widgets[rui] == $"ui/minimap_square_frame.rpak" )',
         '        visible = false', '    RuiSetVisible( rui, visible )', '}', '',
+        '// A set of another HUD takes the place of this RUI of the game or gives it back.',
+        'void function ResourceTitanfallHUD_ShowGameRui( var rui, bool seen )', '{',
+        '    if ( rui in file.mirrors && !seen )', '        file.replaced[rui] <- true',
+        '    else if ( rui in file.replaced )', '        delete file.replaced[rui]',
+        '    ResourceTitanfallHUD_RuiSetVisible( rui, seen )', '}', '',
     ]
     for suffix, kind in SET_TYPES.items():
         lines += [
@@ -265,6 +271,7 @@ def images(aliases, icons):
         'global function ResourceTitanfallHUD_ResolveIcon',
         'global function ResourceTitanfallHUD_ResolveWeaponIcon',
         'global function ResourceTitanfallHUD_IconBlend',
+        'global function ResourceTitanfallHUD_SetIcon',
         '', 'struct', '{',
         '    table<asset, asset> images',
         '    table<string, asset> weapons',
@@ -301,6 +308,10 @@ def images(aliases, icons):
         'float function ResourceTitanfallHUD_IconBlend( asset image )', '{',
         '    ResourceTitanfallHUD_InitImages()',
         '    return ( image in file.rgbaImages ) ? 1.0 : 0.0', '}', '',
+        '// The widget has an argument for the blend beside each image that an icon of Season 3 can be in.',
+        'void function ResourceTitanfallHUD_SetIcon( var rui, string name, asset image )', '{',
+        '    RuiSetImage( rui, name, image )',
+        '    RuiSetFloat( rui, name + "Blend", ResourceTitanfallHUD_IconBlend( image ) )', '}', '',
     ]
     return '\n'.join(lines)
 

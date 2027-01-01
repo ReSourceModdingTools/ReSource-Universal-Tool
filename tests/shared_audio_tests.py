@@ -1,4 +1,5 @@
 """The shared sound bank of ReDeploy, with small banks made here."""
+import os
 from pathlib import Path
 import shutil
 import struct
@@ -187,9 +188,9 @@ class SharedAudio(unittest.TestCase):
         self.voices.assert_called_once()
         bank = shared_bank.Bank(self.ship / 'resource_shared_audio.mbnk')
         self.assertEqual(set(bank.events), {'Shot', 'only_one', 'quiet', 'shot_one_bank'})
-        self.assertEqual(played(bank, 'shot'), [6, 7, b'two tones', 6, 7, b'the same'])  # the bank loaded last
-        self.assertEqual(played(bank, 'shot_one_bank'), [4, 5, b'one tone'])  # what the call of the other bank plays
-        self.assertEqual(played(bank, 'only_one'), [4, 5, b'the same', 'resource_shared_audio/shot_one_bank'])
+        self.assertEqual(played(bank, 'shot'), [16, 18, b'two tones', 16, 18, b'the same'])  # the bank loaded last
+        self.assertEqual(played(bank, 'shot_one_bank'), [12, 14, b'one tone'])  # what the call of the other bank plays
+        self.assertEqual(played(bank, 'only_one'), [12, 14, b'the same', 'resource_shared_audio/shot_one_bank'])
         self.assertEqual(played(bank, 'quiet'), ['/resource_shared_audio/Shot'])
         self.assertEqual(len(bank.sources), 3)
 
@@ -340,6 +341,48 @@ class StateNumbers(unittest.TestCase):
         found = {'general': (0, 100), 'near': (110, 120), 'mine': (120, 500), 'far': (200, 300)}
         with mock.patch.object(bank_states, 'ranges', lambda ship: found):
             self.assertEqual([bank_states.free_start('', 'Mine', count) for count in (10, 11, 81)], [100, 120, 300])
+
+    def test_a_join_gives_each_state_its_words_even_when_a_member_was_joined_too_tight(self):
+        with tempfile.TemporaryDirectory() as folder:
+            game, output = Path(folder, 'game'), Path(folder, 'made')
+            for path in (game, output):
+                (path / mod_banks.SHIP).mkdir(parents=True)
+                (path / mod_banks.PROJECT).write_bytes(project())
+            data, slot, bank_hash = shared_bank.with_row(game / mod_banks.PROJECT, 'tight')
+            (game / mod_banks.PROJECT).write_bytes(data)
+            (output / mod_banks.PROJECT).write_bytes(data)
+            path = output / mod_banks.SHIP / 'tight.mbnk'
+            write_bank(path.parent, 'tight', slot, bank_hash, {'tone': b'tone', 'hum': b'hums'}, {'shot': [('play', 'tone')], 'hum': [('play', 'hum')]})
+            self.assertFalse(bank_states.crowded(path.read_bytes()))
+            data, number = bytearray(path.read_bytes()), 0
+            for i in range(u32(data, 0xB0)):  # every state right behind the one before it, as an earlier build wrote them
+                at = u32(data, 0x70) + u32(data, u32(data, 0x68) + 8 * i + 4)
+                for place, _, _ in list(bank_states.states(bytes(data[at + 4 : at + 4 + struct.unpack_from('<H', data, at)[0]]))):
+                    struct.pack_into('<I', data, at + 4 + place, number)
+                    number += 1
+            struct.pack_into('<I', data, 0xC4, 4 * number)
+            path.write_bytes(data)
+            self.assertTrue(bank_states.crowded(data))
+            self.assertEqual(mod_banks.fit(game, output, Path(folder, 'work')), ['tight'])
+            data = path.read_bytes()
+            self.assertFalse(bank_states.crowded(data))
+            self.assertEqual((number, u32(data, 0xC4) // 4), (4, 4 * bank_states.state_size()))  # 2 plays and 2 selectors
+
+    @unittest.skipUnless(os.environ.get('RUT_TEST_GAME'), 'needs the game')
+    def test_the_sizes_are_those_of_the_bank_of_the_game(self):
+        data = Path(os.environ['RUT_TEST_GAME'], mod_banks.SHIP, 'general.mbnk').read_bytes()
+        uses = {}
+        for _, raw in bank_states.event_records(data):
+            plays = {at + bank_states.PLAY_STATE for at, opcode, _ in bank_states.records(raw) if opcode == 0}
+            for at, number, size in bank_states.states(raw):
+                uses[number] = max(uses.get(number, (0, False)), (size, at in plays or raw[at - 8] & 7 == bank_states.SHUFFLE))
+        numbers, gaps = sorted(uses), {}
+        for number, following in zip(numbers, [*numbers[1:], u32(data, 0xC4) // 4]):
+            size, exact = uses[number]
+            if exact:
+                gaps[size] = min(following - number, gaps.get(size, following))
+        self.assertGreater(len(gaps), 1)
+        self.assertEqual(gaps, {size: size for size in gaps})
 
 
 if __name__ == '__main__':

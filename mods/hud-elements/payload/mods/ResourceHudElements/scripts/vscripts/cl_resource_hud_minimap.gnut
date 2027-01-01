@@ -135,10 +135,7 @@ void function StepMarks( Map map )
 
 var function MakeWidget( Map map, asset widget, int order )
 {
-	var rui = RuiCreate( file.widgets[string( widget )], map.surface, RUI_DRAW_COCKPIT, map.order + order )
-	// The map of these widgets is this many units wide.
-	RuiSetResolution( rui, RESOURCE_MINIMAP_UNITS, RESOURCE_MINIMAP_UNITS * map.size.y / map.size.x )
-	return rui
+	return RuiCreate( file.widgets[string( widget )], map.surface, RUI_DRAW_COCKPIT, map.order + order )
 }
 
 void function MakeMap( int element, var surface, vector size, int order )

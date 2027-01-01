@@ -88,7 +88,54 @@
         "type": "Float",
         "value": 1.0,
         "styles": {
-          "6": "blend"
+          "6": [
+            "blend",
+            "premul"
+          ]
+        }
+      }
+    },
+    "ammo_counter": {
+      "hudIconBlend": {
+        "type": "Float",
+        "value": 1.0,
+        "styles": {
+          "1": [
+            "blend",
+            "premul"
+          ]
+        }
+      },
+      "secondaryHudIconBlend": {
+        "type": "Float",
+        "value": 1.0,
+        "styles": {
+          "2": [
+            "blend",
+            "premul"
+          ]
+        }
+      },
+      "tertiaryHudIconBlend": {
+        "type": "Float",
+        "value": 1.0,
+        "styles": {
+          "3": [
+            "blend",
+            "premul"
+          ]
+        }
+      }
+    },
+    "inventory_hud": {
+      "hudIconBlend": {
+        "type": "Float",
+        "value": 1.0,
+        "styles": {
+          "6": [
+            "blend",
+            "premul"
+          ]
         }
       }
     }

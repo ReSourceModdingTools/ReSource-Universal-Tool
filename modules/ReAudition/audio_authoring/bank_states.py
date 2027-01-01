@@ -5,6 +5,8 @@ The mixer counts the voices of a number in 1 bank, but then lists the voices of 
 (mileswin64 0x1800427C1, 0x18004285C) in room for the voices it counted. So 2 loaded banks may never share a number: the
 list grows over the stack. Season 3 has 1 bank, so its own numbers never meet. A bank RUT writes takes numbers that no
 other bank in the game has.
+
+A number stands for more than 1 word: what follows it belongs to the same play or selector (state_size()).
 """
 
 from pathlib import Path
@@ -21,6 +23,14 @@ PROJECT_TAG = 0xFC
 PLAY_FLAGS = ((1, 0x3C), (4, 0x38), (32, 0x50), (64, 0x40), (128, 0x44), (512, 0x48),
               (0x400, 0x4C))
 PLAY_EXPRESSIONS = (0x1C, 0x20, 0x24, 0x28)
+PLAY_STATE = 0x64
+SHUFFLE = 4  # the mode of a selector
+
+
+def state_size(mode=None, count=0):
+    """The words of the state table that 1 play takes (no mode), or a selector of this mode with count sources.
+    A shuffle remembers its position and 1 bit per source."""
+    return 1 + max(1, (count + 31) // 32) if mode == SHUFFLE else 2
 
 
 def is_authored(path, project=None):
@@ -72,7 +82,7 @@ def _play_references(record):
     extent(record, 0, 0x80)
     yield from ((offset, 'expression') for offset in PLAY_EXPRESSIONS)
     yield from ((offset, 'expression') for flag, offset in PLAY_FLAGS if u32(record, 0x7C) & flag)
-    yield from ((0x30, 'chain'), (0x54, 'name'), (0x64, 'state'))
+    yield from ((0x30, 'chain'), (0x54, 'name'), (PLAY_STATE, 'state'))
     route = 4 * u16(record, 0x6E)
     for _ in range((record[6] & 15) + 1):
         flags = u16(record, route + 2)
@@ -116,6 +126,24 @@ def _selector_references(record, node, root, seen):
         yield from _selector_references(record, root + 4 * u16(record, table + 2 * i), root, seen)
 
 
+def states(raw):
+    """(offset, number, words) of every state of an event that is the bank's own."""
+    plays = {at + PLAY_STATE for at, opcode, _ in records(raw) if opcode == 0}
+    for at, kind in references(raw):
+        if kind == 'state' and not u32(raw, at) & EXTERNAL:
+            yield at, u32(raw, at), state_size() if at in plays else state_size(raw[at - 8] & 7, u16(raw, at - 6))
+
+
+def crowded(data):
+    """Whether a play or selector of a bank that RUT made reaches into the words of the next one."""
+    words = {}
+    for _, raw in event_records(data):
+        for _, number, count in states(raw):
+            words[number] = max(count, words.get(number, 0))
+    numbers = sorted(words)
+    return any(n + words[n] > following for n, following in zip(numbers, [*numbers[1:], u32(data, 0xC4) // 4]))
+
+
 def event_records(data):
     """(name reference, actions) of every event of a bank."""
     for i in range(u32(data, 0xB0)):
@@ -137,8 +165,7 @@ def event_names(path):
 def used(data):
     """(first, end) of the state numbers of a bank that RUT made: from its lowest number to the end of its table."""
     end = u32(data, 0xC4) // 4
-    numbers = (u32(raw, at) for _, raw in event_records(data) for at, kind in references(raw) if kind == 'state')
-    return min((n for n in numbers if not n & EXTERNAL), default=end), end
+    return min((number for _, raw in event_records(data) for _, number, _ in states(raw)), default=end), end
 
 
 def ranges(ship):
@@ -178,8 +205,6 @@ def moved(directory, data, start):
         size, packed = struct.unpack_from('<HH', data, at)
         if size != packed:
             raise ValueError('The events of a new bank have to be plain')
-        for place, kind in references(bytes(data[at + 4 : at + 4 + size])):
-            number = u32(data, at + 4 + place)
-            if kind == 'state' and not number & EXTERNAL:
-                struct.pack_into('<I', data, at + 4 + place, start + number)
+        for place, number, _ in states(bytes(data[at + 4 : at + 4 + size])):
+            struct.pack_into('<I', data, at + 4 + place, start + number)
     return bytes(data)

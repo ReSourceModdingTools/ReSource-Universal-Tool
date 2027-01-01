@@ -30,6 +30,7 @@ global struct ResourceHudScreen
 	float worldTall
 	array<float> warp     // curve: across, its scale, down, its scale, distance. Empty: flat
 	string attachment     // of the cockpit model
+	int pass              // VGUI_SCREEN_PASS_…: with that of the cockpit, the struts of the cockpit cover the screen
 	bool fillsView = false // as wide and tall as what the player sees at the distance of the center
 	vector home           // the center, and the size that it has there
 	float homeWide
@@ -57,10 +58,11 @@ struct
 	table<string, float> alpha
 } file
 
-void function ResourceHud_AddScreen( string name, string type, float wide, float tall, float worldWide, vector center, vector angles = <0, 0, 0>, array<float> warp = [], string attachment = "CAMERA_BASE", float worldTall = 0.0 )
+void function ResourceHud_AddScreen( string name, string type, float wide, float tall, float worldWide, vector center, vector angles = <0, 0, 0>, array<float> warp = [], string attachment = "CAMERA_BASE", float worldTall = 0.0, int pass = VGUI_SCREEN_PASS_HUD )
 {
 	ResourceHudScreen screen
 	screen.name = name
+	screen.pass = pass
 	screen.type = type
 	screen.wide = wide
 	screen.tall = tall
@@ -198,7 +200,7 @@ ResourceHudInstance function ResourceHudScreen_Find( string name, string path, e
 	if ( screen.fillsView )
 		FillView( screen )
 	vector origin = OriginOf( screen )
-	entity panelEntity = CreateClientsideVGuiScreen( screen.type, VGUI_SCREEN_PASS_COCKPIT, origin, angles, screen.worldWide, screen.worldTall )
+	entity panelEntity = CreateClientsideVGuiScreen( screen.type, screen.pass, origin, angles, screen.worldWide, screen.worldTall )
 	if ( !IsValid( panelEntity ) )
 		throw "The game did not make the screen " + screen.type
 	made.panelEntity = panelEntity

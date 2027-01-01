@@ -12,6 +12,7 @@ from rui_pack import recompile_project
 from rui_retail_bridge import adapter_widget, install_program
 
 FIT, RESIZE, CANVAS = 7, 4, 0  # transform operations, and the frame of the whole surface
+FITTED, THING = 3, 4  # the frames that the first 2 operations make: the first 3 ones are those of the engine
 MIDDLE = 0.5
 
 
@@ -45,12 +46,15 @@ def middle(project, defaults):
 
 def fill(project, defaults):
     """Turn a widget that has 1 thing of a fixed size in a corner of the screen into one that has it in the middle of its surface.
-    Gives False when the widget is made in another way. RuiSetResolution then says how much of the thing the surface shows."""
+    The size of the widget becomes the one of the thing, so that the thing is as wide as any surface. RuiSetResolution can not do that: the
+    engine scales with the size in the widget. Gives False when the widget is made in another way."""
     rows = project['transform_records']
     at = middle(project, defaults)
-    if at is None or len(rows) < 2 or (rows[0]['opcode'], rows[1]['opcode']) != (FIT, RESIZE) or rows[0]['words'][0] != CANVAS or rows[1]['words'][0] != CANVAS + 3:
+    size = project['preview_bindings'].get('geometry', {}).get(str(THING), {}).get('size')
+    if at is None or not size or len(rows) < 2 or (rows[0]['opcode'], rows[1]['opcode']) != (FIT, RESIZE) or rows[0]['words'][0] != CANVAS or rows[1]['words'][0] != FITTED:
         return False
     project['transform_edits'] = {str(row['offset']): [row['words'][0], at, at, at, at] for row in rows[:2]}
+    project['layout'].update(zip(('width', 'height'), size))
     return True
 
 

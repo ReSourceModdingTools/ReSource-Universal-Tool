@@ -1,4 +1,4 @@
-// What moves the Titan HUD of Titanfall 1. Plain values are rows in hud.json; each function here runs in a thread of its own while
+// What moves the Titan and the Pilot HUD of Titanfall 1. Plain values are rows in hud.json; each function here runs in a thread of its own while
 // the HUD is shown, so one that fails leaves the others alone. Times, colors and ranges are those of the scripts of Titanfall 1.
 untyped
 
@@ -9,6 +9,7 @@ global function ResourceTF1HUD_Damage
 global function ResourceTF1HUD_Eject
 global function ResourceTF1HUD_Core
 global function ResourceTF1HUD_Earned
+global function ResourceTF1HUD_TitanMeter
 global function ResourceTF1HUD_Weapon
 global function ResourceTF1HUD_Ordnance
 global function ResourceTF1HUD_Special
@@ -85,7 +86,8 @@ void function ResourceTF1HUD_Screen( entity player, entity cockpit )
 			across = EaseOut( GraphCapped( passed, duration * 0.1, duration, 1.0, 0.0 ) )
 			down = EaseOut( GraphCapped( passed, 0.0, duration / 2.0, 1.0, 0.01 ) )
 		}
-		float alpha = 1.0 - ResourceHud_Number( TitanCockpit_EMPFadeScale( cockpit ) )
+		// Only the cockpit of a Titan has the noise of an EMP.
+		float alpha = "empInfo" in cockpit.s ? 1.0 - ResourceHud_Number( TitanCockpit_EMPFadeScale( cockpit ) ) : 1.0
 		foreach ( string screen in screens )
 		{
 			ResourceHud_SetScreenOpen( screen, across, down )
@@ -277,17 +279,53 @@ void function ResourceTF1HUD_Earned( entity player, entity cockpit )
 	}
 }
 
+// The Titan of a Pilot, until it is called. Which mod counts for it is open: it gives the value "titan_meter".
+void function ResourceTF1HUD_TitanMeter( entity player, entity cockpit )
+{
+	if ( !ResourceHud_HasValue( "titan_meter" ) )
+	{
+		printt( "[HUD] No mod has a Titan meter, so the Pilot HUD of Titanfall 1 is without one" )
+		return
+	}
+	int bar = ResourceHud_Part( "TitanBar" )
+	int label = ResourceHud_Part( "TitanBarLabel" )
+	int earned = ResourceHud_Part( "TitanBarEarnedLabel" )
+	bool wasReady = true
+	while ( true )
+	{
+		float done = ResourceHud_Number( ResourceHud_GetValue( "titan_meter", player ) )
+		bool shown = !IsAlive( player.GetPetTitan() )
+		bool ready = done >= 1.0
+		ResourceHud_SetShown( bar, shown )
+		ResourceHud_SetShown( label, shown )
+		ResourceHud_Feed( bar, "bar", GraphCapped( done, 0.0, 1.0, 0.05, 0.88 ) )
+		ResourceHud_Feed( label, "text", ready ? "#TF1_HUD_TITAN_READY" : "#TF1_HUD_TITAN_BUILDING" )
+		ResourceHud_Feed( label, "color", ready ? WHITE : <192, 192, 192> )
+		if ( !shown )
+			ResourceHud_Hide( earned )
+		else if ( ready && !wasReady )
+			ShowEarnedText( earned, "#TF1_HUD_READY" )
+		wasReady = ready
+		WaitFrame()
+	}
+}
+
 void function ShowEarned( int label, int icon, string text, var picture )
+{
+	ShowEarnedText( label, text )
+	ResourceHud_Feed( icon, "image", picture )
+	ResourceHud_Feed( icon, "color", WHITE )
+	ResourceHud_Show( icon )
+	ResourceHud_Animate( icon, "color", <0, 0, 0>, 1.0, 1.0 )
+}
+
+void function ShowEarnedText( int label, string text )
 {
 	ResourceHud_Feed( label, "text", text )
 	ResourceHud_Feed( label, "color", EARNED_COLOR )
 	ResourceHud_Show( label )
 	ResourceHud_Feed( label, "alpha", 1.0 )
 	ResourceHud_Animate( label, "alpha", 0.0, 1.0, 1.0 )
-	ResourceHud_Feed( icon, "image", picture )
-	ResourceHud_Feed( icon, "color", WHITE )
-	ResourceHud_Show( icon )
-	ResourceHud_Animate( icon, "color", <0, 0, 0>, 1.0, 1.0 )
 }
 
 // ---------------------------------------------------------------- weapons
@@ -318,7 +356,7 @@ void function ResourceTF1HUD_Ordnance( entity player, entity cockpit )
 
 void function ResourceTF1HUD_Special( entity player, entity cockpit )
 {
-	WatchSlot( player, OFFHAND_SPECIAL, "Offhand1", "titan_shield_ready" )
+	WatchSlot( player, OFFHAND_SPECIAL, "Offhand1", player.IsTitan() ? "titan_shield_ready" : "Pilot_SpecialAbility_Replenished" )
 }
 
 // The picture of Titanfall 1 for a weapon that it has. Every other one shows its own.

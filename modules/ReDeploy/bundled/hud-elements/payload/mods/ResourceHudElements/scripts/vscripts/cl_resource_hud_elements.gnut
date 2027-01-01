@@ -32,6 +32,7 @@ global function ResourceHud_Feed
 global function ResourceHud_Place
 global function ResourceHud_Bind
 global function ResourceHud_AddValue
+global function ResourceHud_HasValue
 global function ResourceHud_GetValue
 global function ResourceHud_Animate
 global function ResourceHud_Reset
@@ -264,6 +265,12 @@ void function ResourceHud_AddInput( string name, ResourceHudInput func )
 void function ResourceHud_AddValue( string name, ResourceHudValue func )
 {
 	file.values[name] <- func
+}
+
+// For a value that only some mods give.
+bool function ResourceHud_HasValue( string name )
+{
+	return name in file.values
 }
 
 // What a value of the game is now, for the functions of a set. null when no mod gives it.

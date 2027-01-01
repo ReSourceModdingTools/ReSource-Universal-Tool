@@ -1,5 +1,7 @@
 global function ClientCodeCallback_ResourceTitanfallHUD_ModInit
 global function ResourceTitanfallHUD_IsEnabled
+global function ResourceTitanfallHUD_IsShownFor
+global function ResourceTitanfallHUD_SetPilotInCharge
 global function ResourceTitanfallHUD_GetRetailHudTopology
 global function ResourceTitanfallHUD_CreateRetailCockpitRui
 global function ResourceTitanfallHUD_ResetSlot
@@ -10,6 +12,7 @@ const int NO_COOLDOWN_TYPE = -1
 struct
 {
     bool initialized = false
+    bool pilotInCharge = true
     var retailHudTopology
 } file
 
@@ -39,6 +42,20 @@ bool function ResourceTitanfallHUD_IsEnabled()
     return true
 }
 
+// A Pilot and a Titan can each have a HUD of another mod in the place of this one.
+bool function ResourceTitanfallHUD_IsShownFor( entity player )
+{
+    return player.IsTitan() ? ResourceTitanHUD_IsShown() : file.pilotInCharge
+}
+
+void function ResourceTitanfallHUD_SetPilotInCharge( bool inCharge )
+{
+    if ( inCharge == file.pilotInCharge )
+        return
+    file.pilotInCharge = inCharge
+    printt( "[HUD] The Pilot HUD of Titanfall 2 is", inCharge ? "on" : "off, the Pilot has another one" )
+}
+
 void function ClientCodeCallback_ResourceTitanfallHUD_ModInit()
 {
     if ( file.initialized )
@@ -46,6 +63,8 @@ void function ClientCodeCallback_ResourceTitanfallHUD_ModInit()
     file.initialized = true
     ResourceTF2EarnMeter_RegisterNetworkVars()
     ResourceTitanHUD_Init()
+    SafeCallFunction( "ResourceHud_AddOtherSet", [ "\"titanfall2_pilot\"", "\"pilot\"", "ResourceTitanfallHUD_SetPilotInCharge" ], "Every Pilot has the HUD of Titanfall 2: the mod with the HUD parts is not there", "[HUD]" )
+    SafeCallFunction( "ResourceHud_AddValue", [ "\"titan_meter\"", "ResourceTF2EarnMeter_GetFrac" ], "Other HUDs cannot show the Titan meter: the mod with the HUD parts is not there", "[HUD]" )
     AddCallback_OnClientScriptInit( ResourceTitanfallHUD_AddClient )
 }
 
@@ -95,8 +114,7 @@ void function ResourceTitanfallHUD_Run( entity clientPlayer )
         entity player = GetLocalViewPlayer()
         bool visible = IsValid( player ) && IsAlive( player ) && ShouldDrawHUD( player ) && !IsMenuOpen() && !ResourceTitanHUD_IsDemo()
         bool isTitan = IsValid( player ) && player.IsTitan()
-        if ( isTitan )
-            visible = visible && ResourceTitanHUD_IsShown()
+        visible = visible && ResourceTitanfallHUD_IsShownFor( player )
         RuiSetVisible( ammo, visible )
         RuiSetVisible( tactical, visible )
         RuiSetVisible( ordnance, visible )

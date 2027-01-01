@@ -2,9 +2,12 @@
 	"prefix": "tf1",
 	"scheme": "resource/hudscriptedscheme.res",
 	"texts": "resource/r1_{}.txt",
-	"places": {"*": {"wide": 46.0, "center": [22, 0, 0], "warp": [42, 1.22, 30, 0.96, 1.0]}},
+	"places": {
+		"*": {"wide": 46.0, "center": [22, 0, 0], "warp": [42, 1.22, 30, 0.96, 1.0]},
+		"vgui_fullscreen_pilot": {"wide": 426.0, "center": [208, 0, 0], "warp": [45, 1.3, 30, 1.1, 1.0]}
+	},
 	"pictures": ["HUD/empty", "HUD/rodeo_icon_friendly", "HUD/rodeo_icon_enemy"],
-	"script_texts": ["HUD_TIME_EARNED", "HUD_READY", "HUD_TITAN_CORE_READY", "HUD_TITAN_CORE_CHARGING", "HUD_RODEO_RIDER_FRIENDLY", "HUD_RODEO_RIDER_ENEMY"],
+	"script_texts": ["HUD_TIME_EARNED", "HUD_READY", "HUD_TITAN_CORE_READY", "HUD_TITAN_CORE_CHARGING", "HUD_TITAN_READY", "HUD_TITAN_BUILDING", "HUD_RODEO_RIDER_FRIENDLY", "HUD_RODEO_RIDER_ENEMY"],
 	"constants": {
 		"EJECT_FADE_TIME": "scripts/vscripts/_consts.nut",
 		"SHIELD_BOOST_R": "scripts/vscripts/_consts.nut",
@@ -39,6 +42,18 @@
 				"ResourceTF1HUD_Screen", "ResourceTF1HUD_Damage", "ResourceTF1HUD_Eject", "ResourceTF1HUD_Core", "ResourceTF1HUD_Earned",
 				"ResourceTF1HUD_Weapon", "ResourceTF1HUD_Ordnance", "ResourceTF1HUD_Special", "ResourceTF1HUD_Rodeo"
 			]
+		},
+		"titanfall1_pilot": {
+			"screens": ["vgui_fullscreen_pilot"],
+			"parts": {
+				"dpadIconBG": {},
+				"dpadIcon": {},
+				"dpadSideBG": {},
+				"dpadSide": {},
+				"weaponLabel": {"text": "weapon_name"},
+				"weaponAmmoCount": {"text": "weapon_ammo"}
+			},
+			"drivers": ["ResourceTF1HUD_Screen", "ResourceTF1HUD_TitanMeter", "ResourceTF1HUD_Weapon", "ResourceTF1HUD_Ordnance", "ResourceTF1HUD_Special"]
 		}
 	}
 }

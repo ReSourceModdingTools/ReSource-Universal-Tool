@@ -89,7 +89,7 @@ class TitanfallOne(unittest.TestCase):
     def test_each_function_of_a_set_is_in_the_script(self):
         named = [name for row in self.DATA['sets'].values() for name in row['drivers']]
         found = re.findall(r'(?m)^void function (ResourceTF1HUD_\w+)\( entity player, entity cockpit \)', self.SCRIPT)
-        self.assertEqual(sorted(named), sorted(found))
+        self.assertEqual(set(named), set(found))
 
     def test_each_text_and_number_of_the_script_is_asked_for(self):
         texts = {t.removeprefix('#TF1_') for t in re.findall(r'"(#TF1_\w+)"', self.SCRIPT)}

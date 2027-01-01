@@ -764,16 +764,21 @@ class GameRunning(ValueError):
 def _game_closed(game_root):
     if os.name != 'nt':
         raise ValueError('Automatic selected-mod installation currently supports Windows only')
-    # Named process enumeration needs neither WMI/CIM nor command-line access.
-    # An empty successful query is closed; query failure remains fail-closed.
-    script = """$ErrorActionPreference='Stop'; try {
-      $running=$false
+    # Named process enumeration needs neither WMI/CIM nor command-line access. Each program found gives the path it was
+    # started from: the same game in another folder is no reason to wait. One whose path Windows does not tell counts as
+    # running here, and a query that fails stops the change.
+    script = """$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; try {
       foreach($name in $env:RUT_GAME_PROCESSES.Split('|',[StringSplitOptions]::RemoveEmptyEntries)) {
-        $found=@([Diagnostics.Process]::GetProcessesByName($name))
-        if($found.Count -gt 0){$running=$true}
-        foreach($process in $found){$process.Dispose()}
+        foreach($process in @([Diagnostics.Process]::GetProcessesByName($name))) {
+          $path='?'
+          try { $path=$process.MainModule.FileName } catch { }
+          $gone=$false
+          try { $gone=$process.HasExited } catch { }
+          if(-not $gone){[Console]::WriteLine('at '+$path)}
+          $process.Dispose()
+        }
       }
-      if($running){[Console]::WriteLine('running')}else{[Console]::WriteLine('closed')}
+      [Console]::WriteLine('done')
     } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 2 }"""
     # The game executables are the ones installed in the game root that owns the mods folder.
     names = '|'.join(exe.stem for exe in Path(game_root).glob('*.exe'))
@@ -786,13 +791,24 @@ def _game_closed(game_root):
         timeout=15,
         creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
     )
-    state = result.stdout.decode(errors='replace').strip()
-    if result.returncode or state not in ('running', 'closed'):
+    lines = result.stdout.decode('utf-8-sig', errors='replace').split('\n')
+    lines = [line.strip() for line in lines if line.strip()]
+    if result.returncode or lines[-1:] != ['done'] or not all(line.startswith('at ') for line in lines[:-1]):
         raise RuntimeError(
             'Could not establish whether the game is closed: ' + result.stderr.decode(errors='replace').strip()[:300]
         )
-    if state == 'running':
+    if any(_started_in(line[3:], game_root) for line in lines[:-1]):
         raise GameRunning('Close the game before installing the selected mod; package remains ready')
+
+
+def _started_in(program, folder):
+    """Whether a running program lies in this folder; yes as long as that cannot be told."""
+    if not os.path.isabs(program):
+        return True
+    try:
+        return os.path.samefile(Path(program).parent, folder)
+    except OSError:
+        return True
 
 
 def install_existing(source, destination, map_name, cancel):

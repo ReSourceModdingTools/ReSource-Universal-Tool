@@ -36,6 +36,7 @@ import zlib
 from pathlib import Path
 
 from universal_map_audio_point import FIELD_ROLES
+from universal_map_delivery_run import _game_closed
 import universal_mod_rpak_only as rpak_only
 
 PAIR = re.compile(rb'"([^"\r\n]*)"[ \t]+"([^"\r\n]*)"')
@@ -434,16 +435,6 @@ def repair_mod(mod, native, banks, install_root, *, apply=False, backup=None):
     return report
 
 
-def _running(name):
-    out = subprocess.run(
-        ['tasklist', '/FI', 'IMAGENAME eq ' + name, '/NH'],
-        capture_output=True,
-        text=True,
-        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
-    ).stdout
-    return name.casefold() in out.casefold()
-
-
 def register(sub):
     p = sub.add_parser('repair-audio-names', help='Report or fix audio-name spellings in installed S3 map mods')
     p.add_argument('mods', nargs='+', help='Installed map mod folder(s)')
@@ -461,8 +452,8 @@ def run(args):
         mod = Path(mod).resolve(strict=True)
         install = Path(args.install_dir).resolve() if args.install_dir else mod.parent.parent
         banks = Path(args.banks) if args.banks else install / 'audio' / 'ship'
-        if args.apply and any(_running(exe.name) for exe in install.glob('*.exe')):
-            raise ValueError('Close the game before rewriting an installed mod')
+        if args.apply:
+            _game_closed(install)
         backup = Path(args.backup) / mod.name if args.backup and args.apply else None
         reports.append(repair_mod(mod, native, banks, install, apply=args.apply, backup=backup))
     result = dict(schema='resource-audio-name-repair-batch-v1', reports=reports)

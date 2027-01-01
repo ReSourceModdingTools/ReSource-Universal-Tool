@@ -545,7 +545,7 @@ def deliver(transcripts=None, rules_path=None, *, bank=None, language=None, game
 
     if not install:
         status = "built, not installed"
-    elif game_running():
+    elif game_running(game):
         status = "install pending: the game is running, run this command again when it is closed"
     else:
         install_files(game, package, places["manifest"], manifest)

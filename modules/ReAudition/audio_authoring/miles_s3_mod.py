@@ -283,17 +283,19 @@ def export_mod(ship, spec, base, out, *, stock_project=None, side_project=False)
     )
 
 
-def game_running():
-    """True while the game of the default audio profile runs."""
-    name = audio_profiles.default_profile()['executable']
-    listed = subprocess.run(
-        ['tasklist', '/FI', f'IMAGENAME eq {name}', '/FO', 'CSV', '/NH'],
-        capture_output=True,
-        text=True,
-        check=True,
-        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
-    )
-    return name.casefold() in listed.stdout.casefold()
+def game_running(game):
+    """True while the game of this folder runs; the same game in another folder does not count."""
+    for part in ('formats/scripts', 'modules/ReBuild/scripts'):
+        folder = str(Path(__file__).resolve().parents[3] / part)
+        if folder not in sys.path:
+            sys.path.append(folder)
+    from universal_map_delivery_run import GameRunning, _game_closed
+
+    try:
+        _game_closed(game)
+    except GameRunning:
+        return True
+    return False
 
 
 def _inside(game, relative):
@@ -339,7 +341,7 @@ def _mod_row(game, mod_id, present):
 def uninstall_files(game, manifest_path):
     """Remove what install_files() wrote: the listed files, the run-time bank list, the mod and the manifest."""
     game = Path(game).resolve()
-    if game_running():
+    if game_running(game):
         raise ValueError('Close the game before removing audio files.')
     manifest_file = _inside(game, manifest_path)
     manifest = json.loads(manifest_file.read_text(encoding='utf-8'))
@@ -367,7 +369,7 @@ def uninstall_files(game, manifest_path):
 def install_files(game, package, manifest_path, manifest):
     """Install a side_project package. Only new files are added; an earlier install by this manifest is replaced."""
     game, package = Path(game).resolve(), Path(package).resolve()
-    if game_running():
+    if game_running(game):
         raise ValueError('Close the game before installing audio files.')
     stock = _inside(game, manifest['stock_project']['file'])
     if file_hash(stock) != manifest['stock_project']['sha256']:

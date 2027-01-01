@@ -55,8 +55,10 @@ def _said(root, wanted):
             return set(found['events'])
     except (OSError, ValueError, KeyError, TypeError):
         pass  # not read yet
-    said = port_sounds.names_said(texts, packages, set(wanted))
-    if state() == before:
+    unread = {}
+    said = port_sounds.names_said(texts, packages, set(wanted), unread)
+    port_sounds.tell_unread(unread, 'the search for the sounds of this mod')
+    if not unread and state() == before:
         try:
             kept.parent.mkdir(parents=True, exist_ok=True)
             write_atomic(kept, json.dumps({'identity': identity, 'events': sorted(said)}).encode())

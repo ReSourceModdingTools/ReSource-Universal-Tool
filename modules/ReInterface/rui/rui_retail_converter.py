@@ -55,27 +55,39 @@ def run_json(arguments):
     return json.loads(result.stdout)
 
 
-def atlas_catalog(packages, destination):
-    """Index exported sprite names once per package, in caller-specified order."""
+def atlas_catalog(packages, destination, failed=None):
+    """Index exported sprite names once per package, in caller-specified order.
+
+    A package that cannot be read is named, also in failed, a dict of {package: cause}, and the images of the others are there."""
     host = HOME / 'build/resource_universal.exe'
     packages = list(dict.fromkeys(Path(p).resolve(strict=True) for p in packages))
 
     def inventory(paths):
         return package_listings.assets(run_json([host, 'list', *paths, '--format', 'json']))
 
+    unread = {}
     # Callback-only RUI packages legitimately contain no atlases.
-    drawn = {row['package'] for row in package_listings.listed(host, packages, inventory) if row['type'] == 'uimg'}
+    drawn = {row['package'] for row in package_listings.listed(host, packages, inventory, failed=unread) if row['type'] == 'uimg'}
 
     def export(package):
         key = hashlib.sha256(str(package).casefold().encode()).hexdigest()[:10]
         folder = destination / (package.stem + '_' + key)
         # ReSearch exports the original atlas DDS with each metadata document.
-        run_json([host, 'export', package, '--all', '--type', 'uimg', '--out', folder])
+        try:
+            run_json([host, 'export', package, '--all', '--type', 'uimg', '--out', folder])
+        except (OSError, ValueError) as error:
+            unread[package] = str(error)
         return [(p, json.loads(p.read_text(encoding='utf-8'))) for p in sorted(folder.rglob('*.json'))] if folder.exists() else []
 
     result = {}
     with ProgramPool(name='export') as pool:
         exported = list(pool.map(export, [p for p in packages if str(p) in drawn]))
+    if packages and len(unread) == len(packages):
+        raise ValueError('No package with images could be read: ' + '; '.join(f'{p}: {cause}' for p, cause in unread.items()))
+    for package, cause in unread.items():
+        print(f'Images not read: {package}: {cause}', file=sys.stderr)
+    if failed is not None:
+        failed.update(unread)
     for documents in exported:
         for metadata, data in documents:
             if data.get('type') != 'uimg':

@@ -65,7 +65,7 @@ def bank_matches(native, selection, names):
     banks = sorted(root.glob('*.mbnk')) if root.is_dir() else [root]
     if not banks:
         raise ValueError('Select at least one Miles bank')
-    from universal_map_audio_names import miles_inventory
+    from universal_map_audio_names import readable_events
 
     by_name = {}
     for item in banks:
@@ -79,7 +79,7 @@ def bank_matches(native, selection, names):
     # while every bank keeps its size and mtime.
     matches = {name: set() for name in providers}
     try:
-        rows = miles_inventory(native, by_name.values())
+        rows = readable_events(native, by_name.values())
     except ValueError as error:
         raise ValueError('Miles inventory failed or changed for ' + str(root) + ' ' + str(error)) from error
     for file_name, name in rows:

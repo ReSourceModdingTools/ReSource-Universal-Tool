@@ -39,14 +39,14 @@ def revision(path):
     return (found[1], int(found[2])) if found else (path.stem, 0)
 
 
-def packages(folder, kind):
-    """The packages below a folder that hold assets of this type, the newest revision first."""
+def packages(folder, kind, unread):
+    """The packages below a folder that hold assets of this type, the newest revision first. unread gets {package: cause}."""
     def listed(path):
         try:
-            rows = package_listings.listed(DECODER, [path], lambda paths: run_json([DECODER, 'list', *paths, '--format', 'json'])['assets'])
-        except ValueError:
+            rows = package_listings.listed(DECODER, [path], lambda paths: package_listings.assets(run_json([DECODER, 'list', *paths, '--format', 'json'])))
+        except (OSError, RuntimeError, ValueError) as error:
             if not any(revision(p)[0] == path.stem for p in path.parent.glob(path.stem + '(*).rpak')):
-                raise
+                unread[str(path)] = str(error)
             return False  # Only the numbered file of a patched package can be read, and it has everything.
         return any(row['type'].strip('\0 ') == kind for row in rows)
 
@@ -55,22 +55,30 @@ def packages(folder, kind):
         return [p for p, has in zip(paths, pool.map(listed, paths)) if has]
 
 
-def widgets(paths):
-    """{widget: the newest package that has it}."""
+def widgets(paths, unread):
+    """{widget: the newest package that has it}. unread gets {package: cause}."""
     out = {}
     for path in paths:
-        with open_native_package(path, DECODER) as (package, _):
-            for name in native_catalog(package).values():
-                out.setdefault(name, path)
+        try:
+            with open_native_package(path, DECODER) as (package, _):
+                names = list(native_catalog(package).values())
+        except Exception as error:  # noqa: BLE001  (the reason is the result)
+            unread[str(path)] = f'{type(error).__name__}: {error}'
+            continue
+        for name in names:
+            out.setdefault(name, path)
     return out
 
 
 def convert_some(job):
     path, names, folder, program, faces = job
-    with open_native_package(Path(path), DECODER) as (package, flags):
-        catalog = native_catalog(package)
-        index = native_index(package, catalog)
-        return [convert(path, package, flags, catalog, index, name, Path(folder) / name, program, faces) for name in names]
+    try:
+        with open_native_package(Path(path), DECODER) as (package, flags):
+            catalog = native_catalog(package)
+            index = native_index(package, catalog)
+            return [convert(path, package, flags, catalog, index, name, Path(folder) / name, program, faces) for name in names]
+    except Exception as error:  # noqa: BLE001
+        return [(name, [f'package: {type(error).__name__}: {error}'], {}) for name in names]
 
 
 def convert(path, package, flags, catalog, index, name, folder, program, faces):
@@ -108,16 +116,23 @@ def convert(path, package, flags, catalog, index, name, folder, program, faces):
 
 
 def run(source, game, out, workers=None):
-    """{'total', 'converted', 'failed', 'reasons': {kind: count}, 'widgets': {name: reasons}}"""
+    """{'total', 'converted', 'failed', 'reasons': {kind: count}, 'widgets': {name: reasons}, 'unread': {package: cause}}"""
     out = Path(out)
     out.mkdir(parents=True)
-    paths = packages(source, 'ui')
-    found = widgets(paths)
-    programs = {path: install_program(path.with_suffix('.dll'), out / 'programs') for path in set(found.values())}
-    fonts, stock = packages(source, 'font'), sorted((game / 'paks/Win64').glob('ui*.rpak'))
+    unread, rows, programs = {}, [], {}
+    found = widgets(packages(source, 'ui', unread), unread)
+    for path in set(found.values()):
+        try:
+            programs[path] = install_program(path.with_suffix('.dll'), out / 'programs')
+        except Exception as error:  # noqa: BLE001
+            rows += [(name, [f'program: {type(error).__name__}: {error}'], {}) for name, owner in found.items() if owner == path]
+    fonts, stock = packages(source, 'font', unread), sorted((game / 'paks/Win64').glob('ui*.rpak'))
     faces = {}  # the place of every font that the game can get
     for path in fonts:
-        faces = {**face_slots(path, stock), **faces}
+        try:
+            faces = {**face_slots(path, stock), **faces}
+        except Exception as error:  # noqa: BLE001
+            unread[str(path)] = f'{type(error).__name__}: {error}'
     workers, jobs = pool_workers(workers, len(found)), []
     for path in sorted(programs):
         names = sorted(name for name, owner in found.items() if owner == path)
@@ -125,8 +140,8 @@ def run(source, game, out, workers=None):
         parts = min(len(names), workers)
         jobs += [(str(path), names[i::parts], str(out / 'work'), programs[path], faces) for i in range(parts)]
     with WorkerPool(workers) as pool:
-        rows = sorted((row for part in pool.map(convert_some, jobs) for row in part), key=lambda row: row[0])
-    images = atlas_catalog(packages(source, 'uimg'), out / 'images/tf2')
+        rows = sorted([*rows, *(row for part in pool.map(convert_some, jobs) for row in part)], key=lambda row: row[0])
+    images = atlas_catalog(packages(source, 'uimg', unread), out / 'images/tf2', unread)
     result, dynamic = {}, {}
     for name, reasons, needs in rows:
         if 'unread' in needs:
@@ -143,7 +158,8 @@ def run(source, game, out, workers=None):
     failed = {name: reasons for name, reasons in result.items() if reasons}
     kinds = Counter(kind for reasons in failed.values() for kind in {r.partition(':')[0] for r in reasons})
     report = {'total': len(result), 'converted': len(result) - len(failed), 'failed': len(failed), 'reasons': dict(kinds.most_common()),
-              'widgets': failed, 'images_from_a_script': dynamic}
+              'widgets': failed, 'images_from_a_script': dynamic,
+              'unread': {str(path): cause for path, cause in unread.items()}}
     for made in ('work', 'images', 'programs'):  # only the text of the report stays
         shutil.rmtree(out / made, ignore_errors=True)
     (out / 'corpus.json').write_text(json.dumps(report, indent=1) + '\n', encoding='utf-8', newline='\n')
@@ -158,7 +174,7 @@ def main(argv=None):
     parser.add_argument('--workers', type=int)
     options = parser.parse_args(argv)
     report = run(options.source, options.game, options.out, options.workers)
-    print(json.dumps({key: report[key] for key in ('total', 'converted', 'failed', 'reasons')}, indent=1))
+    print(json.dumps({key: report[key] for key in ('total', 'converted', 'failed', 'reasons', 'unread')}, indent=1))
 
 
 if __name__ == '__main__':

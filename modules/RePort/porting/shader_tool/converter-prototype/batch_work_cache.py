@@ -327,10 +327,19 @@ def made_dds(path, *made_from):
     _MADE[path] = _sha(path), private_names.digest('texture', *made_from)
 
 
-def _dds_name(path, digest):
-    """The name of a DDS: what it was made from, or the hash of a file that no converter wrote, which is the original itself."""
+def original_name(data):
+    """The name of an exported DDS (its bytes): the pixels of the game and how they are read, without how the exporter spells the header.
+
+    The GUID is not enough: packages of 1 game hold different pictures with the same GUID."""
+    info = dds_header.parse(data)
+    read_as = info._replace(offset=0, marker='', pitch=0, pixel_bits=info.pixel_bits if info.format is None else 0)
+    return private_names.digest('texture', 'original', read_as._asdict(), hashlib.sha256(memoryview(data)[info.offset:]).hexdigest())
+
+
+def _dds_name(path, data, digest):
+    """The name of a DDS: what it was made from, or that of a file that no converter wrote."""
     content, name = _MADE.get(path, (None, None))
-    return name if content == digest else digest  # another content: the record is of an earlier file at this path
+    return name if content == digest else original_name(data)  # another content: the record is of an earlier file at this path
 
 
 def shared_dds(source):
@@ -361,7 +370,7 @@ def shared_dds(source):
     identity, key = _dds_identity(digest, size)
     _cached_payload(root, identity, key, None, verified=(data, digest))
     owned = root / 'dds' / (key + '.bin')
-    return {'route': 'texture/resource_shared/' + _dds_name(source, digest) + '.rpak', 'owned': owned, 'sha256': digest, 'bytes': size}
+    return {'route': 'texture/resource_shared/' + _dds_name(source, data, digest) + '.rpak', 'owned': owned, 'sha256': digest, 'bytes': size}
 
 
 def stage_shared_dds(planned, target):

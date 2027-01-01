@@ -24,6 +24,7 @@ import shutil
 import model_states
 import rut_paths
 import texture_recolor
+from private_names import digest
 from resource_model.concurrency import worker_pool
 from resource_model.identity import asset_guid
 from studio_skins import set_skins, skin_names, skins, textures
@@ -113,12 +114,15 @@ def _recolored(ports, rules_files, folder, workers, report):
             if done['result'] != name + suffix:
                 raise ValueError(f'{name}: a look of a port cannot use another material')
             files = {f['slot']: out / 'texture' / (f['texture'] + '.dds') for f in done['files']}
-            refs = {slot: f'{TEXTURES}/{hashlib.sha256(path.read_bytes()).hexdigest()}.rpak' for slot, path in files.items()}
-            if refs:
+            if files:
+                # Looks with the same pictures share 1 material, whatever rules made them.
+                content = {slot: hashlib.sha256(path.read_bytes()).hexdigest() for slot, path in files.items()}
+                refs = {slot: f'{TEXTURES}/{digest("texture", "recolor", done["made_from"], slot)}.rpak' for slot in files}
                 same = made.setdefault((name, suffix), [])
-                if refs not in same:
-                    same.append(refs)
-                at = same.index(refs)
+                at = next((i for i, (known, _) in enumerate(same) if known == content), len(same))
+                if at == len(same):
+                    same.append((content, refs))
+                refs = same[at][1]
                 looks[look] = suffix + (f'_{at + 1}' if at else ''), refs, files
     return result
 
@@ -223,6 +227,8 @@ def add_looks(manifests, rules_files, workers=None, report=lambda text: None, to
                         if not image.exists():
                             link(file, image)
                             images.append({'_type': 'txtr', '_path': refs[slot]})
+                        elif image.read_bytes() != file.read_bytes():
+                            raise ValueError(f'2 different textures have the name {image.stem}.')
                     for route in routes[name]:
                         row, target = _copy(port, assets, route, suffix, refs, entries)
                         rows.setdefault(asset_guid(route), {})[look] = row, asset_guid(target)

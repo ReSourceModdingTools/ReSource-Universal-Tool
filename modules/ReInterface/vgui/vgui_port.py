@@ -25,6 +25,7 @@ import rui_fonts  # noqa: E402
 import rui_universal_port  # noqa: E402
 import rut_job_log  # noqa: E402
 import universal_mod_files as mod_files  # noqa: E402
+import universal_mod_packs as packs  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
 import vgui_fonts  # noqa: E402
 import vgui_text  # noqa: E402
@@ -88,7 +89,8 @@ def give_places(wanted, opened, faces, free):
 
 def font_packages(tools, game, own):
     """The packages with fonts of the game and of its mods, without those of this mod."""
-    paks = sorted((game / PAKS).glob('ui*.rpak')) + [p for p in sorted((game / 'mods').glob(f'*/{PAKS}/*.rpak')) if p.parents[2].name.casefold() != own.casefold()]
+    mods = [folder for name, folder in packs.entries(game / 'mods').items() if name.casefold() != own.casefold()]
+    paks = [*sorted((game / PAKS).glob('ui*.rpak')), *(p for folder in mods for p in sorted((folder / PAKS).glob('*.rpak')))]
     return list(dict.fromkeys(Path(row['package']) for row in tools.listed([str(p) for p in paks]) if row['type'] == 'font'))
 
 

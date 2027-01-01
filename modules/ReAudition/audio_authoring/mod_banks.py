@@ -70,9 +70,12 @@ def fit(game, output, work):
     """Give the finished banks in output their place in this game: the row in its sound project and state numbers no other
     bank has. Other banks can have come in since they were made. Returns the names of the banks that were moved.
 
+    Several mods can share 1 bank. One made without the sounds another mod put into the installed bank of its name gets
+    those too, as add_bank() would have given them, so finished mods go in one after another in any order.
+
     A bank whose project has settings of its own stays as it is, and so does one for another version of the sound project."""
     from bank_states import is_authored, ranges, shared
-    from shared_bank import merge, with_row
+    from shared_bank import Bank, merge, with_row
 
     game, output, work = Path(game), Path(output), Path(work)
     installed, made, ship = game / PROJECT, output / PROJECT, output / SHIP
@@ -96,10 +99,12 @@ def fit(game, output, work):
         new = {path.stem.casefold() for path in banks}
         found = {**{name: r for name, r in there.items() if name.casefold() not in new}, **ranges(ship)}
         clash = any(bank.stem in pair for pair in shared(found))
-        if (head[0xA0], struct.unpack_from('<I', head, 0x14)[0]) == (slot, bank_hash) and not clash:
+        before = game / SHIP / bank.name
+        join = before.is_file() and is_authored(before, installed) and not Bank(before).by_name.keys() <= Bank(bank).by_name.keys()
+        if (head[0xA0], struct.unpack_from('<I', head, 0x14)[0]) == (slot, bank_hash) and not clash and not join:
             continue
         project.write_bytes(data)
-        merge([bank], bank.stem, slot, bank_hash, read_project(project)[1], work / 'moved', found)
+        merge([before, bank] if join else [bank], bank.stem, slot, bank_hash, read_project(project)[1], work / 'moved', found)
         for path in (work / 'moved').iterdir():
             shutil.move(path, ship / path.name)
         moved.append(bank.stem)

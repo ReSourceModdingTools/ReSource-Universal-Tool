@@ -4,6 +4,7 @@ The game looks such an image up by the name in the text, so it can not get a pri
 holds these images for every converted mod, beside the fonts of the texts.
 """
 
+import sys
 from pathlib import Path
 
 import atlas_names
@@ -41,7 +42,11 @@ def build(source, callback, resources, targets, work, name):
 
 def installed(game):
     """The images that build() put in the installed mod."""
-    paks = sorted((Path(game) / MOD / 'paks/Win64').glob('*.rpak'))
+    if (folder := str(rut_paths.ROOT / 'modules/ReDeploy/scripts')) not in sys.path:
+        sys.path.append(folder)
+    import universal_mod_packs as packs
+
+    paks = sorted((packs.real(game, MOD) / 'paks/Win64').glob('*.rpak'))
     names = {name for pak in paks for atlas in atlas_names.atlases(pak, rut_paths.HOST) for name in atlas['names'].values()}
     if not names:
         raise ValueError(f'{Path(game) / MOD} has no images for texts; install or update the TF|2 Fonts first')

@@ -38,6 +38,7 @@ def with_row(project, name):
 class Bank:
     def __init__(self, path):
         self.path, self.name = Path(path), Path(path).stem
+        self.key = self.name  # another one in a merge() that has 2 banks of this name
         if not is_authored(path):
             raise ValueError(f'{self.path.name} was not made by RUT')
         data = self.data = self.path.read_bytes()
@@ -84,7 +85,8 @@ def _digest_rows(bank):
 def merge(paths, name, slot, bank_hash, languages, out, found=None):
     """Write the banks at paths, in load order, as the bank `name` of project row `slot` into out. Returns a report.
 
-    languages: those of the project, in its order. found: see bank_states.free_start().
+    languages: those of the project, in its order. found: see bank_states.free_start(). 2 of the banks can have the same name:
+    each was made without the other. What one of them says about that name is about itself.
     """
     from miles_s3_mod import write_bank_digest
 
@@ -92,23 +94,33 @@ def merge(paths, name, slot, bank_hash, languages, out, found=None):
     build_tag = banks[0].build_tag
     if any(bank.build_tag != build_tag for bank in banks):
         raise ValueError('The banks were made for different sound projects')
-    members = {bank.name.casefold(): bank for bank in banks}
+    members, keys = {}, set()
+    for bank in banks:
+        number = 2
+        while bank.key.casefold() in keys:
+            bank.key, number = f'{bank.name}_{number}', number + 1
+        keys.add(bank.key.casefold())
+        members[bank.name.casefold()] = bank
+
+    def member(bank, owner):
+        return bank if owner is None or owner.casefold() == bank.name.casefold() else members.get(owner.casefold())
+
     winner = {key: bank for bank in banks for key in bank.by_name}
     # An event that lost its name is kept under another one while an event of its own bank calls it.
     new_names, queue = {}, [(bank, bank.by_name[key]) for key, bank in winner.items()]
     taken = set(winner)
     for bank, event in queue:
-        new_names[bank.name, event] = event
+        new_names[bank.key, event] = event
 
     def renamed(bank, event):
-        if (bank.name, event) not in new_names:
-            label, number = f'{event}_{bank.name}', 2
+        if (bank.key, event) not in new_names:
+            label, number = f'{event}_{bank.key}', 2
             while label.casefold() in taken:
-                label, number = f'{event}_{bank.name}_{number}', number + 1
+                label, number = f'{event}_{bank.key}_{number}', number + 1
             taken.add(label.casefold())
-            new_names[bank.name, event] = label
+            new_names[bank.key, event] = label
             queue.append((bank, event))
-        return new_names[bank.name, event]
+        return new_names[bank.key, event]
 
     strings, refs = bytearray(), {}
 
@@ -123,10 +135,10 @@ def merge(paths, name, slot, bank_hash, languages, out, found=None):
     sources, by_content, used_names = {}, {}, {}
     state_base, states = {}, 0
     for bank in banks:
-        state_base[bank.name] = states - bank.first_state
+        state_base[bank.key] = states - bank.first_state
         states += bank.end_state - bank.first_state
     first_state = free_start(banks[0].path.parent, name, states, found)
-    files = {bank.name: bank.stream.open('rb') for bank in banks}
+    files = {bank.key: bank.stream.open('rb') for bank in banks}
 
     def expression(bank, ref):
         raw = bytearray(bank.expression(ref))
@@ -154,35 +166,36 @@ def merge(paths, name, slot, bank_hash, languages, out, found=None):
         label, text = bank.text(ref), None
         if label not in bank.sources:  # the full name of a source of another bank
             owner, other = bank.target(ref)
-            if (owner or '').casefold() not in members or other not in members[owner.casefold()].sources:
+            holder = member(bank, owner or '')
+            if holder is None or other not in holder.sources:
                 return intern(label)
-            bank, label, text = members[owner.casefold()], other, f'/{name}/'
+            bank, label, text = holder, other, f'/{name}/'
         return intern((text or '') + _source(bank, label))
 
     def _source(bank, label):
-        if (bank.name, label) in sources:
-            return sources[bank.name, label]
+        if (bank.key, label) in sources:
+            return sources[bank.key, label]
         row = bank.sources[label]
         size, (prefix, _, prefix_at, tail_at) = u32(row, 8), struct.unpack_from('<IIQQ', row, 0x20)
         digest, parts = hashlib.sha256(), []
         for at, length in ((prefix_at, prefix), (bank.resident + tail_at, size - prefix)):
-            files[bank.name].seek(at)
-            digest.update(files[bank.name].read(length))
-            parts.append((bank.name, at, length))
+            files[bank.key].seek(at)
+            digest.update(files[bank.key].read(length))
+            parts.append((bank.key, at, length))
         content = label.casefold(), digest.digest(), row[4:0x13], row[0x14:0x28], row[0x40:]
         if content not in by_content:
             new, number = label, 2
             while new.casefold() in used_names:
-                new, number = f'{label}_{bank.name}' + (f'_{number}' if number > 2 else ''), number + 1
+                new, number = f'{label}_{bank.key}' + (f'_{number}' if number > 2 else ''), number + 1
             used_names[new.casefold()] = new
             by_content[content] = new, bank, row, parts
-        sources[bank.name, label] = by_content[content][0]
-        return sources[bank.name, label]
+        sources[bank.key, label] = by_content[content][0]
+        return sources[bank.key, label]
 
     def event(bank, ref, played=False):
         """A call plays the event of the bank it names; a stop or a seek acts on what the game plays under the name."""
         owner, child = bank.target(ref)
-        other = members.get((owner or bank.name).casefold())
+        other = member(bank, owner)
         text = bank.text(ref)
         if other is None or child.casefold() not in other.by_name:
             return intern(text)
@@ -194,7 +207,7 @@ def merge(paths, name, slot, bank_hash, languages, out, found=None):
     writers = {
         'name': lambda bank, ref: intern(bank.text(ref)), 'source': source, 'event': event,
         'target': lambda bank, ref: event(bank, ref, True), 'expression': expression, 'chain': chain,
-        'state': lambda bank, ref: first_state + state_base[bank.name] + ref,
+        'state': lambda bank, ref: first_state + state_base[bank.key] + ref,
     }
     # Both constants every bank starts with stay at the start: a play that sets no curve refers to offset 0.
     expression(banks[0], 0)
@@ -206,7 +219,7 @@ def merge(paths, name, slot, bank_hash, languages, out, found=None):
                 value = u32(raw, at)
                 if not value & EXTERNAL:
                     struct.pack_into('<I', raw, at, writers[kind](bank, value))
-            blobs[new_names[bank.name, label]] = bytes(raw)
+            blobs[new_names[bank.key, label]] = bytes(raw)
         directory, data = bytearray(), bytearray()
         for label in sorted(blobs, key=str.casefold):
             directory += struct.pack('<II', intern(label), len(data))
@@ -251,7 +264,7 @@ def merge(paths, name, slot, bank_hash, languages, out, found=None):
     (out / f'{name}.mbnk').write_bytes(bank_data)
     for index, language in enumerate(languages):
         (out / f'{name}_{language}.mstr').write_bytes(stream_header(index, STREAM_HEAD, build_tag))
-    rows, digests = [], {bank.name: _digest_rows(bank) for bank in banks}
+    rows, digests = [], {bank.key: _digest_rows(bank) for bank in banks}
     for (owner, label), new in new_names.items():
         if label in digests[owner]:
             rows.append((new, *digests[owner][label]))

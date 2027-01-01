@@ -296,6 +296,31 @@ class MadeEarlier(unittest.TestCase):
             path.write_bytes(before)  # a game without the rows
             self.assertEqual(mod_banks.fit(game, made[1], Path(folder, 'work')), ['second'])
 
+    def test_mods_that_share_a_bank_and_were_made_apart_keep_the_sounds_of_each_other(self):
+        for order in (0, 1), (1, 0):
+            with self.subTest(order=order), tempfile.TemporaryDirectory() as folder:
+                game, *made = (Path(folder, n) for n in ('game', 'first', 'second'))
+                (game / mod_banks.SHIP).mkdir(parents=True)
+                path = game / mod_banks.PROJECT
+                path.write_bytes(project())
+                for output in made:
+                    (output / mod_banks.SHIP).mkdir(parents=True)
+                    data, slot, bank_hash = shared_bank.with_row(path, 'both')
+                    (output / mod_banks.PROJECT).write_bytes(data)
+                    write_bank(output / mod_banks.SHIP, 'both', slot, bank_hash, {'tone': output.name.encode()},
+                               {output.name: [('play', 'tone')], 'shot': [('play', 'tone')]})
+                for at in order:
+                    mod_banks.fit(game, made[at], Path(folder, f'work{at}'))
+                    shutil.copytree(made[at], game, dirs_exist_ok=True)
+                bank = shared_bank.Bank(game / mod_banks.SHIP / 'both.mbnk')
+                self.assertEqual(set(bank.events), {'first', 'second', 'shot'})
+                for name in ('first', 'second'):
+                    self.assertIn(name.encode(), played(bank, name))
+                self.assertIn(made[order[1]].name.encode(), played(bank, 'shot'))  # the one installed last
+                self.assertEqual([name for name, _ in read_project(path)[2]], ['general', 'both'])
+                mod_banks.fit(game, made[order[0]], Path(folder, 'again'))  # the sounds of the other stay when 1 comes again
+                self.assertEqual(set(shared_bank.Bank(made[order[0]] / mod_banks.SHIP / 'both.mbnk').events), {'first', 'second', 'shot'})
+
 
 class EndedTexts(unittest.TestCase):
     def test_only_texts_with_an_end_count(self):

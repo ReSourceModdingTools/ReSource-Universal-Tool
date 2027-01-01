@@ -165,7 +165,7 @@ def check(games, mods, scripts, sounds):
     """Stop a job whose mods name something that is not there."""
     own = {pak for mod in mods for pak in (*loaded(mod.folder), *map(Path, mod.packages.values()))}
     if any(mod.shared_widgets for mod in mods):
-        own |= set(loaded(games.game / rui_hud.FOLDER))
+        own |= set(loaded(rui_hud.packs.real(games.game, rui_hud.FOLDER)))
     stock = {p for kind in ALWAYS for p in (games.game / 'paks' / CLIENT).glob(kind)}
     rows = games.tools.listed(sorted(own | stock))
     icons = sorted({Path(row['package']) for row in rows if row['type'] == 'uimg'} - stock)

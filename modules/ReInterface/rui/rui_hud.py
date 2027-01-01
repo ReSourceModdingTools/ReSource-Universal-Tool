@@ -16,6 +16,7 @@ import atlas_names  # noqa: E402
 import rui_text_images  # noqa: E402
 import rui_universal_port as rui  # noqa: E402
 import universal_mod_merge as texts  # noqa: E402
+import universal_mod_packs as packs  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
 from rui_atlas_port import _slice_prefix, build_atlas_recipe  # noqa: E402
 from rui_fonts import face_slots  # noqa: E402
@@ -211,7 +212,7 @@ def convert(job):
 
 def installed(game):
     """What convert() wrote, from the installed mod."""
-    path = Path(game) / FOLDER / PARTS
+    path = packs.real(game, FOLDER) / PARTS
     if not path.is_file():
         raise ValueError(f'{path} is missing; install the TF|2 HUD parts first')
     return json.loads(path.read_text(encoding='utf-8'))

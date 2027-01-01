@@ -206,6 +206,29 @@ class Catalog(unittest.TestCase):
         self.assertEqual((done.returncode, left), (0, []), done.stderr)
         self.assertTrue((self.game / 'mods/Good/mod.vdf').is_file())
 
+    def test_a_mod_that_fails_stops_only_what_needs_it(self):
+        for name, extra in (('Damaged', {'recipe': 'recipe.py'}), ('OnBad', {'needs': ['damaged']}), ('OnThat', {'needs': ['onbad']}), ('Good', {})):
+            self.add(name, **extra)
+        self.write(self.mods / 'damaged/recipe.py', "def build(job):\n    raise ValueError('this one is damaged')\n")
+        said = []
+        value = bundled.install(self.game, ['onthat', 'good'], report=said.append)
+        self.assertEqual((value['ok'], [r['id'] for r in value['installed']]), (False, ['good']))
+        self.assertEqual(list(value['not_installed']), ['damaged', 'onbad', 'onthat'])
+        self.assertIn('this one is damaged', value['errors'][0]['message'])
+        self.assertIn('it needs Damaged', value['errors'][1]['message'])
+        self.assertIn('it needs OnBad', value['errors'][2]['message'])
+        self.assertTrue(any('this one is damaged' in text for text in said))
+        self.assertEqual(sorted(p.name for p in (self.game / 'mods').iterdir()), ['Good', 'mods.vdf'])
+        self.assertEqual(list(bundled._receipt(self.game)), ['good'])
+
+    def test_nothing_goes_on_while_the_game_runs(self):
+        self.add('First')
+        self.add('Second')
+        closed = mock.Mock(side_effect=[None, ValueError('The game is running'), ValueError('The game is running')])
+        with mock.patch.object(redeploy, '_game_closed', closed):
+            self.assertRaisesRegex(ValueError, 'is running', bundled.install, self.game, ['first', 'second'])
+        self.assertEqual([p.name for p in (self.game / 'mods').iterdir()], ['mods.vdf'])
+
     @keeping(True)
     def test_a_rollback_takes_the_list_of_installed_mods_along(self):
         def files():

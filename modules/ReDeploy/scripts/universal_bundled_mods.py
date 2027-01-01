@@ -491,51 +491,77 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None, o
     project = game / mod_banks.PROJECT
     before = sha256(project) if project.is_file() else None
     plan = [measured(mods[i]['folder']).get('seconds') if mods[i]['recipe'] else 0 for i in order]
+    lost, failures = {}, []  # {id: why it is not installed}
     for at, ident in enumerate(order):
-        mod, key = mods[ident], addition or ident
-        report(f"{mod['label']}")
-        with rut_job_log.item('mod', mod['label'], text=f'{at + 1} of {len(order)}'), \
-             rut_scratch.TemporaryDirectory(prefix='bundled-', dir=rut_paths.WORKSPACE) as folder:
-            with contextlib.redirect_stderr(Progress(sys.stderr, mod['folder'], folder, plan, at)):
-                output = make(mod, game, sources, Path(folder), report, addition) if mod['mods'] else None
-            places = in_place(game, output) if output and assets_only and ident in wanted else []
-            if output:
-                _check_slots(game, output)
-                for old, name in ({} if places else tf2port.order_folders(tf2port.Tools(), game, output)).items():
-                    report(f'{old} goes into the folder {name}, so that it loads after the mods it needs')
-            files = _claims(game, key, output, receipt, _installed(mod, state)) if output else {}
-            row = {'id': key, 'plugins': [], 'transaction': None, 'files': files, 'notes': []}
-            for name in () if places else mod['plugins']:
-                info = _state(game)['plugins'][name]
-                if not info['installed'] or (update and info['sources']):
-                    value = replug.install(game, info['sources'])
-                    row['plugins'].append(value['transaction'])
-                    row['notes'] += [f"{note['plugin']}: {note['detail']}" for note in value.get('notes', [])]
-            if output:
-                # An older mod that this run updates later does not count: a part can move from 1 mod to another.
-                value = redeploy.install(
-                    game, output, replace=True, enable='keep', voices=False,
-                    without=[m for i in order[at + 1:] for m in mods[i]['mods']],
-                    other_mods=other_mods, take_over=places, assets_only=bool(places))
-                for clash in value['collisions']:
-                    if clash['kind'] == 'sound_files':
-                        report('Warning: ' + clash['message'])
-                        row['notes'].append(clash['message'])
-                if not value['ok']:
-                    raise ValueError('; '.join(e['message'] for e in value['errors']))
-                made = {m['id'].casefold() for m in value['mods']}
-                if absent := [m for m in mod['mods'] if not places and m.casefold() not in made]:
-                    raise ValueError(f"{mod['label']} did not make " + ', '.join(absent))
-                for text in value.get('warnings', []):
-                    report(text)
-                    row['notes'].append(text)
-                row.update(transaction=value['transaction'], merged=value.get('merged', []))
-        _record(game, key, {'files': files, **({'mods': mod['mods'], 'of': ident} if addition else {})}, row['transaction'])
+        if ident in lost:
+            report(f"{mods[ident]['label']}: not installed, {lost[ident]}")
+            continue
         receipt = _receipt(game)
-        done.append(row)
+        try:
+            mod, key = mods[ident], addition or ident
+            report(f"{mod['label']}")
+            with rut_job_log.item('mod', mod['label'], text=f'{at + 1} of {len(order)}'), \
+                 rut_scratch.TemporaryDirectory(prefix='bundled-', dir=rut_paths.WORKSPACE) as folder:
+                with contextlib.redirect_stderr(Progress(sys.stderr, mod['folder'], folder, plan, at)):
+                    output = make(mod, game, sources, Path(folder), report, addition) if mod['mods'] else None
+                places = in_place(game, output) if output and assets_only and ident in wanted else []
+                if output:
+                    _check_slots(game, output)
+                    for old, name in ({} if places else tf2port.order_folders(tf2port.Tools(), game, output)).items():
+                        report(f'{old} goes into the folder {name}, so that it loads after the mods it needs')
+                files = _claims(game, key, output, receipt, _installed(mod, state)) if output else {}
+                row = {'id': key, 'plugins': [], 'transaction': None, 'files': files, 'notes': []}
+                for name in () if places else mod['plugins']:
+                    info = _state(game)['plugins'][name]
+                    if not info['installed'] or (update and info['sources']):
+                        value = replug.install(game, info['sources'])
+                        row['plugins'].append(value['transaction'])
+                        row['notes'] += [f"{note['plugin']}: {note['detail']}" for note in value.get('notes', [])]
+                if output:
+                    # An older mod that this run updates later does not count: a part can move from 1 mod to another.
+                    value = redeploy.install(
+                        game, output, replace=True, enable='keep', voices=False,
+                        without=[m for i in order[at + 1:] if i not in lost for m in mods[i]['mods']],
+                        other_mods=other_mods, take_over=places, assets_only=bool(places))
+                    for clash in value['collisions']:
+                        if clash['kind'] == 'sound_files':
+                            report('Warning: ' + clash['message'])
+                            row['notes'].append(clash['message'])
+                    if not value['ok']:
+                        raise ValueError('; '.join(e['message'] for e in value['errors']))
+                    made = {m['id'].casefold() for m in value['mods']}
+                    if absent := [m for m in mod['mods'] if not places and m.casefold() not in made]:
+                        raise ValueError(f"{mod['label']} did not make " + ', '.join(absent))
+                    for text in value.get('warnings', []):
+                        report(text)
+                        row['notes'].append(text)
+                    row.update(transaction=value['transaction'], merged=value.get('merged', []))
+            _record(game, key, {'files': files, **({'mods': mod['mods'], 'of': ident} if addition else {})}, row['transaction'])
+            done.append(row)
+        except replaced_names.Question:
+            raise
+        except (ValueError, OSError, RuntimeError) as error:
+            # Each mod is 1 change of its own. Only what needs this one cannot be installed without it, and nothing can while the game runs.
+            redeploy._game_closed(game)
+            failures.append(error)
+            lost[ident] = str(error)
+            for other in order[at + 1:]:  # Each comes after what it needs.
+                if need := next((n for n in lost if n in mods[other]['needs'] or mods[n]['required']), None):
+                    lost.setdefault(other, f"it needs {mods[need]['label']}")
+            report(f"Warning: {mods[ident]['label']} was not installed: {error}")
+    if failures and not done and len(failures) == 1:
+        raise failures[0]
     for row in redeploy.refresh_voices(game, before):
         report(f"{row['plugin']}: {row['detail']}")
-    return {'ok': True, 'installed': done, 'restart_required': bool(done)}
+    errors = [{'message': f"{mods[i]['label']} was not installed: {why}"} for i, why in lost.items()]
+    if done and any(_installed(mods[i], state) for i in lost):
+        # An earlier mod may have counted on the update that failed: a part can move from 1 mod to another.
+        try:
+            redeploy.check_images(game, {m['folder']: m['path'] for m in redeploy.scan(game)['mods'] if m['load_state'] == 'enabled'
+                                         and m['id'].casefold() in {x.casefold() for r in done if r['id'] in mods for x in mods[r['id']]['mods']}})
+        except ValueError as error:
+            errors.append({'message': str(error)})
+    return {'ok': not errors, 'installed': done, 'restart_required': bool(done), **({'errors': errors, 'not_installed': lost} if errors else {})}
 
 
 def remove(game, ident):

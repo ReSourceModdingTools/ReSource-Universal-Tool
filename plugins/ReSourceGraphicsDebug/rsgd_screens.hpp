@@ -111,6 +111,7 @@ struct Shot
     std::wstring file;
     uint64_t frame = 0;
     double ms = 0;
+    double time = 0; // ms since 1970, like the times of the log lines
     unsigned width = 0, height = 0;
 };
 inline ComPtr<IWICBitmapSource> Load(IWICImagingFactory *factory, const fs::path &path)
@@ -287,6 +288,13 @@ class Series
         QueryPerformanceFrequency(&rate);
         return 1000. * double(now.QuadPart) / double(rate.QuadPart);
     }
+    static double Clock()
+    {
+        FILETIME now{};
+        GetSystemTimePreciseAsFileTime(&now);
+        const uint64_t ticks = uint64_t(now.dwHighDateTime) << 32 | now.dwLowDateTime;
+        return double(ticks - 116444736000000000ull) / 10000.;
+    }
     void Fail(const std::string &what)
     {
         std::lock_guard lock(mutex);
@@ -407,7 +415,7 @@ class Series
         if (shots.empty())
             first = now;
         copy.shot = shots.size();
-        shots.push_back({name, frame, now - first, desc.Width, desc.Height});
+        shots.push_back({name, frame, now - first, Clock(), desc.Width, desc.Height});
         copies.push_back(std::move(copy));
     }
     // Waits for the encoders, makes the sheet and writes screenshots.json last: that file means the series is complete.
@@ -461,6 +469,8 @@ class Series
             w.Uint64(shot.frame);
             w.Key("ms");
             w.Double(shot.ms);
+            w.Key("time");
+            w.Double(shot.time);
             w.Key("width");
             w.Uint(shot.width);
             w.Key("height");
@@ -540,12 +550,17 @@ inline Order ReadOrder(const std::string &text)
     if (!d.IsObject())
         throw std::runtime_error("The screenshot request is not readable");
     Order order;
-    auto number = [&](const char *key, unsigned value) {
-        return d.HasMember(key) && d[key].IsUint() ? d[key].GetUint() : value;
+    // A value of the wrong kind is an error, never quietly the default.
+    auto number = [&](const char *key, double value) {
+        if (!d.HasMember(key))
+            return value;
+        if (!d[key].IsNumber() || d[key].GetDouble() < 0)
+            throw std::runtime_error(std::string("The screenshot request has no usable number for ") + key);
+        return d[key].GetDouble();
     };
-    order.count = std::max(1u, number("count", order.count));
-    order.columns = number("columns", order.columns);
-    order.tileWidth = std::max(1u, number("tileWidth", order.tileWidth));
+    order.count = std::max(1u, unsigned(number("count", order.count)));
+    order.columns = unsigned(number("columns", order.columns));
+    order.tileWidth = std::max(1u, unsigned(number("tileWidth", order.tileWidth)));
     order.intervalMs = number("intervalMs", 0);
     order.sheet = d.HasMember("sheet") && d["sheet"].IsBool() && d["sheet"].GetBool();
     if (d.HasMember("folder") && d["folder"].IsString())

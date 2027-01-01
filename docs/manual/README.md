@@ -25,6 +25,7 @@ Step by step, for each part of RUT:
 | [Interactions and scenes](steps/interactions-and-scenes.md) | Buttons, events and scripted scenes |
 | [Projects and settings](steps/projects-and-settings.md) | Projects, folders and options |
 | [Finding out what is wrong](steps/diagnostics.md) | Look into a crash or an error |
+| [Test in a running game](steps/live-test.md) | Send commands and script code to a running game and read the answer |
 | [Command line](command-line.md) | Run RUT without its window, and write networking scripts with ReSync |
 
 [Controls and shortcuts](controls.md) has every key, in RUT and in the game.

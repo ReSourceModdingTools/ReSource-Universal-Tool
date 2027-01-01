@@ -28,6 +28,62 @@
         "kHostHash": "r5apex.exe",
         "kSdkHash": "gamesdk.dll"
       },
+      "liveTest": {
+        "arguments": "-dev -devsdk -developer +fatal_script_errors 0 +script_retry_after_compile_errors 1",
+        "noErrorBox": "-nomessagebox",
+        "goesOnAfterScriptErrors": { "convar": "fatal_script_errors", "value": "0" },
+        "echo": "echo",
+        "scripts": { "starting": "^Starting script compiler", "finished": "^Script compiler finished" },
+        "loading": "(?:Loading level|Changing multiplayer level to): '([^']+)'",
+        "playable": "^signon state: SIGNONSTATE_FULL",
+        "left": "^signon state: SIGNONSTATE_NONE",
+        "log": {
+          "folder": "platform/logs",
+          "line": "^\\[(\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d\\.\\d+)\\] ?(?:\\[[\\d.]+\\] ?)?(.*)$",
+          "kinds": [
+            "info",
+            "net",
+            "warning",
+            "error",
+            "script",
+            "script warning"
+          ],
+          "fileKinds": {
+            "warning": "warning",
+            "error": "error",
+            "script": "script",
+            "script_warning": "script warning"
+          },
+          "source": "^(\\w+\\(\\w\\)):",
+          "sides": {
+            "(S)": "server",
+            "(C)": "client",
+            "(U)": "ui"
+          },
+          "scriptError": {
+            "first": "^\\s*(\\w+ )?SCRIPT( COMPILE)? ERROR\\b",
+            "compile": "^\\s*(\\w+ )?SCRIPT COMPILE ERROR\\b",
+            "parts": "^\\s*(->|CALLSTACK|LOCALS|DIAGPRINTS|\\*FUNCTION)|^\\S+ line \\[-?\\d+\\] column",
+            "stack": "^\\*?FUNCTION \\[(.*?)\\] (.*?) line \\[(-?\\d+)\\]",
+            "place": "^(\\S+) line \\[(-?\\d+)\\] column",
+            "runFrom": "LiveConsole_Run()"
+          },
+          "crash": { "file": "apex_crash.txt", "parts": "(?ms)^(crash|callstack):\\s*\\{\\s*(.*?)^\\}" }
+        },
+        "reload": {
+          "level": {
+            "about": "Server and client script and the level",
+            "command": "map {map}",
+            "done": "^signon state: SIGNONSTATE_FULL"
+          },
+          "ui": { "about": "UI script", "command": "uiscript_reset" },
+          "weapons": { "about": "Weapon files", "command": "weapon_reparse" }
+        },
+        "settingsFiles": [
+          "Respawn/*/local/videoconfig.txt",
+          "Respawn/*/local/settings.cfg"
+        ]
+      },
       "discovery": {
         "folderNames": [
           "Apex Legends",

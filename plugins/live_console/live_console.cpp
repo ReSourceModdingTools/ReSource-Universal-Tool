@@ -1,0 +1,908 @@
+// The running game's console for tools: every line the moment it is printed, and commands with the lines they caused.
+// Works through files in platform/ReSourceLiveConsole of the game, so nothing listens on the network:
+//   live.jsonl            every line of this start of the game, 1 JSON object per line
+//   requests/<id>.json    what a tool asks for; this plugin deletes the file when it takes it
+//   requests/<id>.answer  what came back; the tool deletes it
+// The tool side is foundation/runtime_diagnostics/live_console.py.
+#include "../console_filter/sdk.hpp"
+
+#include "../console_filter/plugin.hpp"
+#include "../console_filter/sink.hpp"
+#include "engine/cmd.h"
+#include "vscript/languages/squirrel_re/include/sqarray.h"
+#include "vscript/languages/squirrel_re/include/sqtable.h"
+
+#include "detours/include/detours.h"
+
+#include <rapidjson/document.h>
+#include <rapidjson/stringbuffer.h>
+#include <rapidjson/writer.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <deque>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+namespace
+{
+namespace fs = std::filesystem;
+using Buffer = rapidjson::StringBuffer;
+using Writer = rapidjson::Writer<Buffer>;
+using rapidjson::SizeType;
+
+void put(Writer& out, const char* key, std::string_view value)
+{
+    out.Key(key);
+    out.String(value.data(), static_cast<SizeType>(value.size()));
+}
+void put(Writer& out, const char* key, const char* value)
+{
+    put(out, key, std::string_view(value ? value : ""));
+}
+void put(Writer& out, const char* key, std::uint64_t value)
+{
+    out.Key(key);
+    out.Uint64(value);
+}
+
+double now_ms()
+{
+    FILETIME time;
+    GetSystemTimePreciseAsFileTime(&time);
+    const std::uint64_t ticks = (std::uint64_t(time.dwHighDateTime) << 32) | time.dwLowDateTime;
+    return static_cast<double>(ticks - 116444736000000000ull) / 10000.0;
+}
+
+// ---- Every line ----
+
+fs::path g_folder, g_requests;
+std::mutex g_line; // guards the file, the number and the lines of the running item
+HANDLE g_live = INVALID_HANDLE_VALUE;
+std::uint64_t g_number = 0;
+std::atomic<sink::Function> g_next{nullptr};
+sink::Function* g_slot = nullptr;
+
+struct Capture
+{
+    std::vector<std::string> lines;
+    DWORD thread = 0;        // the main thread, while it runs the item
+    DWORD server_thread = 0; // the thread of the server frame, between the 2 marks of the item
+};
+Capture g_capture;
+
+const char* source_name(int context)
+{
+    const char* name = nullptr;
+    const auto from = static_cast<eDLL_T>(context);
+    if (from >= eDLL_T::SCRIPT_SERVER && from <= eDLL_T::SCRIPT_UI)
+        name = s_ScriptAnsiColor[context - static_cast<int>(eDLL_T::SCRIPT_SERVER)];
+    else if (from >= eDLL_T::SERVER && from < eDLL_T::COMMON)
+        name = s_DllAnsiColor[context];
+    return name ? name + s_AnsiColorTextSize : "";
+}
+
+void on_message(int type, int level, int context, const char* logger, const char* format, va_list args,
+                UINT exit_code, const char* uptime)
+{
+    va_list copy;
+    va_copy(copy, args);
+    const int size = std::vsnprintf(nullptr, 0, format, copy);
+    va_end(copy);
+    if (size >= 0)
+    {
+        std::string text(static_cast<std::size_t>(size) + 1, '\0');
+        va_copy(copy, args);
+        std::vsnprintf(text.data(), text.size(), format, copy);
+        va_end(copy);
+        text.pop_back();
+
+        const std::scoped_lock lock(g_line);
+        Buffer buffer;
+        Writer out(buffer);
+        out.StartObject();
+        put(out, "n", ++g_number);
+        out.Key("t");
+        out.Double(now_ms());
+        out.Key("k");
+        out.Int(type);
+        out.Key("l");
+        out.Int(level);
+        put(out, "s", source_name(context));
+        put(out, "g", logger);
+        put(out, "x", text);
+        if (exit_code)
+            put(out, "exit", std::uint64_t(exit_code));
+        out.EndObject();
+        const DWORD thread = GetCurrentThreadId();
+        if (thread == g_capture.thread || thread == g_capture.server_thread)
+            g_capture.lines.emplace_back(buffer.GetString(), buffer.GetSize());
+        buffer.Put('\n');
+        DWORD written = 0;
+        // Straight to Windows, so the line is readable at once and stays when the game crashes.
+        WriteFile(g_live, buffer.GetString(), static_cast<DWORD>(buffer.GetSize()), &written, nullptr);
+    }
+    g_next.load()(type, level, context, logger, format, args, exit_code, uptime);
+}
+
+// ---- Requests ----
+
+struct Request
+{
+    std::string id;
+    rapidjson::Document json;
+};
+std::mutex g_queue_lock;
+std::deque<std::unique_ptr<Request>> g_queue;
+std::atomic<bool> g_waiting{false}; // so a frame without a request costs 1 read
+
+std::string name_text(const fs::path& file)
+{
+    const std::u8string name = file.stem().u8string();
+    return {name.begin(), name.end()};
+}
+
+// The tool renames a finished request into place and can still hold it at that moment. Opening it shared for deletion
+// works then too, which std::ifstream does not do.
+std::optional<std::string> read_shared(const fs::path& file)
+{
+    const HANDLE handle = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                      nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE)
+        return std::nullopt;
+    LARGE_INTEGER size{};
+    DWORD got = 0;
+    std::string text;
+    bool good = GetFileSizeEx(handle, &size) != 0;
+    if (good)
+    {
+        text.resize(static_cast<std::size_t>(size.QuadPart));
+        good = ReadFile(handle, text.data(), static_cast<DWORD>(text.size()), &got, nullptr) && got == text.size();
+    }
+    CloseHandle(handle);
+    return good ? std::optional(std::move(text)) : std::nullopt;
+}
+
+// False when a request is there that another program still holds.
+bool collect()
+{
+    std::error_code error;
+    std::vector<fs::path> files;
+    for (const auto& entry : fs::directory_iterator(g_requests, error))
+        if (entry.path().extension() == L".json")
+            files.push_back(entry.path());
+    std::sort(files.begin(), files.end());
+    for (const fs::path& file : files)
+    {
+        const std::optional<std::string> text = read_shared(file);
+        // Deleted before it is queued, so no request runs twice. The requests after it wait, to keep their order.
+        if (!text || !fs::remove(file, error))
+        {
+            if (fs::exists(file, error))
+                return false;
+            continue; // the tool gave up and took it back
+        }
+        auto request = std::make_unique<Request>();
+        const std::u8string name = file.stem().u8string();
+        request->id.assign(name.begin(), name.end());
+        request->json.Parse(text->c_str(), text->size());
+        const std::scoped_lock lock(g_queue_lock);
+        g_queue.push_back(std::move(request));
+        g_waiting = true;
+    }
+    return true;
+}
+
+void watch()
+{
+    const HANDLE change = FindFirstChangeNotificationW(g_requests.c_str(), FALSE, FILE_NOTIFY_CHANGE_FILE_NAME);
+    if (change == INVALID_HANDLE_VALUE)
+    {
+        plugin::warn("The requests folder cannot be watched, Windows error %lu", GetLastError());
+        return;
+    }
+    plugin::log("Ready for requests");
+    for (;;)
+    {
+        // A held file gives no new notification when it is let go, so it is tried again soon.
+        const DWORD result = WaitForSingleObject(change, collect() ? INFINITE : 5);
+        if (result == WAIT_OBJECT_0 ? !FindNextChangeNotification(change) : result != WAIT_TIMEOUT)
+            return;
+    }
+}
+
+void answer(const std::string& id, const Buffer& text)
+{
+    const fs::path part = g_requests / fs::path(std::u8string(id.begin(), id.end())).concat(L".part");
+    fs::path done = part;
+    done.replace_extension(L".answer");
+    {
+        std::ofstream out(part, std::ios::binary);
+        out.write(text.GetString(), static_cast<std::streamsize>(text.GetSize()));
+    }
+    std::error_code error;
+    fs::rename(part, done, error);
+    if (error)
+        plugin::warn("An answer could not be written: %s", error.message().c_str());
+}
+
+// ---- Script ----
+
+constexpr const char* kSides[] = {"server", "client", "ui"};
+constexpr std::size_t kContexts = std::size(kSides);
+std::atomic<CSquirrelVM*> g_vms[kContexts]{}; // the one of the server is made and destroyed on its own thread
+ScriptFunctionBinding_t g_bindings[kContexts][2];
+bool g_bound[kContexts]{};
+
+struct Script
+{
+    std::string code;
+    std::string value; // JSON
+    std::string text;
+    bool ran = false, ok = false;
+};
+Script* g_script = nullptr; // while an item runs it
+
+const char* type_name(SQObjectType type)
+{
+    switch (type)
+    {
+    case OT_NULL: return "null";
+    case OT_INTEGER: return "int";
+    case OT_FLOAT: return "float";
+    case OT_BOOL: return "bool";
+    case OT_STRING: return "string";
+    case OT_TABLE: return "table";
+    case OT_ARRAY: return "array";
+    case OT_ASSET: return "asset";
+    case OT_VECTOR: return "vector";
+    case OT_ENTITY: return "entity";
+    case OT_STRUCTINSTANCE: return "struct";
+    case OT_CLOSURE:
+    case OT_NATIVECLOSURE: return "function";
+    default: return "other";
+    }
+}
+
+void put_float(Writer& out, float value)
+{
+    if (std::isfinite(value))
+        out.Double(value);
+    else
+        out.String(std::isnan(value) ? "nan" : value > 0 ? "inf" : "-inf");
+}
+
+// `open` holds the tables and arrays around the value, because a table can contain itself.
+void put_value(Writer& out, const SQObject& value, std::vector<const void*>& open)
+{
+    const auto inside = [&](const void* what) { return std::find(open.begin(), open.end(), what) != open.end(); };
+    switch (sq_type(value))
+    {
+    case OT_NULL: out.Null(); return;
+    case OT_BOOL: out.Bool(_bool(value)); return;
+    case OT_INTEGER: out.Int64(_integer(value)); return;
+    case OT_FLOAT: put_float(out, _float(value)); return;
+    case OT_STRING:
+    case OT_ASSET: out.String(_stringval(value)); return;
+    case OT_VECTOR:
+        out.StartArray();
+        put_float(out, _vector(value)->x);
+        put_float(out, _vector(value)->y);
+        put_float(out, _vector(value)->z);
+        out.EndArray();
+        return;
+    case OT_ARRAY:
+        if (inside(_array(value)))
+            break;
+        open.push_back(_array(value));
+        out.StartArray();
+        for (SQUnsignedInteger i = 0; i < _array(value)->_values.size(); ++i)
+            put_value(out, _array(value)->_values[i], open);
+        out.EndArray();
+        open.pop_back();
+        return;
+    case OT_TABLE:
+        if (inside(_table(value)))
+            break;
+        open.push_back(_table(value));
+        out.StartObject();
+        for (SQInteger i = 0; i < _table(value)->_numofnodes; ++i)
+        {
+            const auto& node = _table(value)->_nodes[i];
+            if (sq_type(node.key) == OT_NULL)
+                continue;
+            if (sq_type(node.key) == OT_STRING)
+                out.Key(_stringval(node.key));
+            else
+            {
+                Buffer key;
+                Writer key_out(key);
+                put_value(key_out, node.key, open);
+                out.Key(key.GetString());
+            }
+            put_value(out, node.val, open);
+        }
+        out.EndObject();
+        open.pop_back();
+        return;
+    default: break;
+    }
+    out.String((std::string("<") + type_name(sq_type(value)) + ">").c_str());
+}
+
+// Called by the SDK's own script commands, which wait for the server and check that the VM is there.
+SQRESULT run_script(HSQUIRRELVM vm)
+{
+    if (g_script && !g_script->ran)
+        for (const auto& one : g_vms)
+            if (CSquirrelVM* const known = one; known && known->GetVM() == vm)
+            {
+                g_script->ran = true;
+                g_script->ok = g_pSquirrelVMBridge->Run(known, g_script->code.c_str());
+                break;
+            }
+    return SQ_OK;
+}
+
+SQRESULT take_result(HSQUIRRELVM vm)
+{
+    if (!g_script)
+        return SQ_OK;
+    SQObject value{};
+    const SQChar* text = nullptr;
+    if (SQ_FAILED(g_pSquirrelVMBridge->StackGetObject(vm, 2, &value)))
+        return SQ_OK;
+    Buffer buffer;
+    Writer out(buffer);
+    std::vector<const void*> open;
+    out.StartObject();
+    put(out, "type", type_name(sq_type(value)));
+    out.Key("value");
+    put_value(out, value, open);
+    out.EndObject();
+    g_script->value.assign(buffer.GetString(), buffer.GetSize());
+    if (SQ_SUCCEEDED(g_pSquirrelVMBridge->StackGetString(vm, 3, &text)) && text)
+        g_script->text = text;
+    return SQ_OK;
+}
+
+template <std::size_t Context> void add_functions(CSquirrelVM* vm)
+{
+    g_vms[Context] = vm;
+    auto& [run, result] = g_bindings[Context];
+    if (!g_bound[Context])
+    {
+        run.Init("LiveConsole_Run", "LiveConsole_Run", "Runs the code a tool sent", "void", "", false, run_script);
+        result.Init("LiveConsole_Result", "LiveConsole_Result", "Gives a value back to the tool", "void",
+                    "var value, string text", false, take_result);
+        g_bound[Context] = true;
+    }
+    if (SQ_FAILED(g_pSquirrelVMBridge->RegisterFunction(vm, &run, true)) ||
+        SQ_FAILED(g_pSquirrelVMBridge->RegisterFunction(vm, &result, true)))
+        plugin::warn("Script code cannot be run: its functions could not be added");
+}
+
+// ---- Items, on the main thread ----
+
+using AddText = decltype(Cbuf_AddText);
+using Execute = decltype(Cbuf_Execute);
+using Dispatch = decltype(v_Cmd_Dispatch);
+AddText g_add_text = nullptr;
+Execute g_execute = nullptr;
+Dispatch g_dispatch = nullptr;
+using Shutdown = void (*)(CSquirrelVM*);
+Shutdown g_shutdown = nullptr;
+
+struct Running
+{
+    std::unique_ptr<Request> request;
+    Buffer buffer;
+    Writer out{buffer};
+    SizeType item = 0;
+    bool started = false; // the item waits for the server
+    double began = 0;
+    std::string line, before; // before: the value of the replicated variable this line sets
+    bool sets = false;
+    ConCommandBase* base = nullptr;
+};
+std::unique_ptr<Running> g_running;
+
+enum class Mark
+{
+    none,
+    begun,
+    done
+};
+std::atomic<Mark> g_mark{Mark::none};
+std::uint64_t g_mark_number = 0;
+
+// Both marks go into the same line of commands as the command between them, so they say when the server runs it.
+void on_mark(const CCommand& args)
+{
+    const std::uint64_t number = args.ArgC() > 1 ? std::strtoull(args.Arg(1), nullptr, 10) : 0;
+    const std::scoped_lock lock(g_line);
+    if (number != g_mark_number)
+        return;
+    const bool begins = g_mark == Mark::none;
+    g_capture.server_thread = begins ? GetCurrentThreadId() : 0;
+    g_mark = begins ? Mark::begun : Mark::done;
+}
+ConCommand g_mark_command("live_console_mark", on_mark,
+                          "Used by ResourceLiveConsole to tell which lines a server command printed",
+                          FCVAR_GAMEDLL | FCVAR_RELEASE);
+
+const char* text_of(const rapidjson::Value& item, const char* key)
+{
+    return item.HasMember(key) && item[key].IsString() ? item[key].GetString() : "";
+}
+
+void describe(Writer& out, ConCommandBase* base, bool with_help = true)
+{
+    put(out, "name", base->GetName());
+    put(out, "kind", base->IsCommand() ? "command" : "convar");
+    out.Key("flags");
+    out.Uint(static_cast<unsigned>(base->GetFlags()));
+    if (with_help)
+    {
+        put(out, "help", base->GetHelpText());
+        put(out, "usage", base->GetUsageText());
+    }
+    if (base->IsCommand())
+        return;
+    const auto* const variable = static_cast<const ConVar*>(base);
+    const bool hidden = base->IsFlagSet(FCVAR_PROTECTED);
+    put(out, "value", hidden ? "" : variable->GetString());
+    if (hidden)
+    {
+        out.Key("protected");
+        out.Bool(true);
+    }
+    put(out, "default", variable->GetDefault());
+    float limit;
+    if (variable->GetMin(limit))
+    {
+        out.Key("min");
+        put_float(out, limit);
+    }
+    if (variable->GetMax(limit))
+    {
+        out.Key("max");
+        put_float(out, limit);
+    }
+}
+
+void capture_main(bool on)
+{
+    const std::scoped_lock lock(g_line);
+    g_capture.thread = on ? GetCurrentThreadId() : 0;
+}
+
+void start_item(Running& run)
+{
+    const std::scoped_lock lock(g_line);
+    g_capture = {};
+    g_mark = Mark::none;
+    ++g_mark_number;
+    run.began = now_ms();
+    run.out.StartObject();
+    put(run.out, "from", g_number + 1);
+    run.out.Key("at");
+    run.out.Double(run.began);
+}
+
+void end_item(Running& run)
+{
+    std::vector<std::string> lines;
+    std::uint64_t last;
+    {
+        const std::scoped_lock lock(g_line);
+        lines = std::move(g_capture.lines);
+        g_capture = {};
+        last = g_number;
+    }
+    put(run.out, "to", last);
+    run.out.Key("ms");
+    run.out.Double(now_ms() - run.began);
+    run.out.Key("lines");
+    run.out.StartArray();
+    for (const std::string& line : lines)
+        run.out.RawValue(line.c_str(), line.size(), rapidjson::kObjectType);
+    run.out.EndArray();
+    run.out.EndObject();
+    run.started = false;
+    ++run.item;
+}
+
+void begin_command(Running& run, const char* line)
+{
+    run.line = line;
+    CCommand words;
+    const bool fits = run.line.size() <= static_cast<std::size_t>(CCommand::MaxCommandLength()) &&
+                      words.Tokenize(line, cmd_source_t::kCommandSrcCode) && words.ArgC() > 0;
+    run.base = fits ? g_pCVar->FindCommandBase(words.Arg(0)) : nullptr;
+    if (!fits)
+    {
+        run.out.Key("tooLong");
+        run.out.Int(CCommand::MaxCommandLength());
+        end_item(run);
+        return;
+    }
+    run.out.Key("known");
+    run.out.Bool(run.base != nullptr);
+    if (run.base)
+    {
+        run.out.Key("about");
+        run.out.StartObject();
+        describe(run.out, run.base);
+        run.out.EndObject();
+    }
+    run.sets = run.base && !run.base->IsCommand() && run.base->IsFlagSet(FCVAR_REPLICATED) && words.ArgC() > 1;
+    if (run.sets)
+        run.before = static_cast<const ConVar*>(run.base)->GetString();
+    const ConVar* const cheats = g_pCVar->FindVar("sv_cheats");
+    run.out.Key("cheats");
+    run.out.Bool(cheats && cheats->GetBool());
+    // What waits already runs first, so its lines do not count for this command.
+    g_execute();
+    const std::string mark = "live_console_mark " + std::to_string(g_mark_number) + "\n";
+    const auto add = [](const std::string& text) {
+        g_add_text(Cbuf_GetCurrentPlayer(), text.c_str(), cmd_source_t::kCommandSrcCode);
+    };
+    capture_main(true);
+    add(mark);
+    add(run.line + "\n");
+    add(mark);
+    g_execute();
+    capture_main(false);
+    run.started = true;
+}
+
+// The server runs its commands in its own frame. A command of the client is over at once.
+bool command_over(Running& run, double limit)
+{
+    const bool on_server = run.base && run.base->IsFlagSet(FCVAR_GAMEDLL);
+    if (g_mark != Mark::done && on_server && now_ms() - run.began < limit)
+        return false;
+    // The server sets a replicated variable in its own frame as well.
+    if (run.sets && g_mark != Mark::done && now_ms() - run.began < limit &&
+        run.before == static_cast<const ConVar*>(run.base)->GetString())
+        return false;
+    if (on_server)
+    {
+        run.out.Key("serverRan");
+        run.out.Bool(g_mark == Mark::done);
+    }
+    if (run.base && !run.base->IsCommand())
+        put(run.out, "after", static_cast<const ConVar*>(run.base)->GetString());
+    return true;
+}
+
+void script_item(Running& run, const rapidjson::Value& item)
+{
+    const std::string side = text_of(item, "side");
+    const std::string name = side == "server" ? "script" : "script_" + side;
+    ConCommandBase* const base = g_pCVar->FindCommandBase(name.c_str());
+    run.out.Key("known");
+    run.out.Bool(base != nullptr);
+    if (!base)
+        return;
+    Script script;
+    // The SDK keeps its own pointer to a script VM that the game has destroyed and would run the code in freed memory.
+    const std::size_t context = std::find(std::begin(kSides), std::end(kSides), side) - std::begin(kSides);
+    if (context == kContexts || !g_vms[context])
+    {
+        run.out.Key("ran");
+        run.out.Bool(false);
+        run.out.Key("ok");
+        run.out.Bool(false);
+        return;
+    }
+    script.code = text_of(item, "code");
+    CCommand command;
+    command.Tokenize((name + " LiveConsole_Run()").c_str(), cmd_source_t::kCommandSrcCode);
+    g_script = &script;
+    capture_main(true);
+    g_dispatch(ECommandTarget_t::CBUF_SERVER, base, &command, false);
+    capture_main(false);
+    g_script = nullptr;
+    run.out.Key("ran");
+    run.out.Bool(script.ran);
+    run.out.Key("ok");
+    run.out.Bool(script.ok);
+    if (!script.value.empty())
+    {
+        run.out.Key("result");
+        run.out.RawValue(script.value.c_str(), script.value.size(), rapidjson::kObjectType);
+        put(run.out, "text", script.text);
+    }
+}
+
+// Which sides have their scripts now. A side whose scripts do not compile has none.
+void sides_item(Running& run)
+{
+    run.out.Key("sides");
+    run.out.StartObject();
+    for (std::size_t context = 0; context < kContexts; ++context)
+    {
+        run.out.Key(kSides[context]);
+        run.out.Bool(g_vms[context].load() != nullptr);
+    }
+    run.out.EndObject();
+}
+
+void convar_item(Running& run, const rapidjson::Value& item)
+{
+    ConCommandBase* const base = g_pCVar->FindCommandBase(text_of(item, "name"));
+    run.out.Key("known");
+    run.out.Bool(base != nullptr);
+    if (!base)
+        return;
+    run.out.Key("about");
+    run.out.StartObject();
+    describe(run.out, base);
+    run.out.EndObject();
+    if (base->IsCommand() || !item.HasMember("set") || !item["set"].IsString())
+        return;
+    capture_main(true);
+    static_cast<ConVar*>(base)->SetValue(item["set"].GetString());
+    capture_main(false);
+    put(run.out, "after", static_cast<const ConVar*>(base)->GetString());
+}
+
+void list_item(Running& run)
+{
+    run.out.Key("commands");
+    run.out.StartArray();
+    ICvar::Iterator at(g_pCVar);
+    for (at.SetFirst(); at.IsValid(); at.Next())
+    {
+        run.out.StartObject();
+        describe(run.out, at.Get());
+        run.out.EndObject();
+    }
+    run.out.EndArray();
+}
+
+void work()
+{
+    if (!g_running)
+    {
+        if (!g_waiting)
+            return;
+        const std::scoped_lock lock(g_queue_lock);
+        g_running = std::make_unique<Running>();
+        g_running->request = std::move(g_queue.front());
+        g_queue.pop_front();
+        g_waiting = !g_queue.empty();
+        g_running->out.StartObject();
+        g_running->out.Key("items");
+        g_running->out.StartArray();
+    }
+    Running& run = *g_running;
+    const rapidjson::Document& json = run.request->json;
+    const bool good = !json.HasParseError() && json.IsObject() && json.HasMember("items") && json["items"].IsArray();
+    const double limit =
+        good && json.HasMember("serverWaitMs") && json["serverWaitMs"].IsNumber() ? json["serverWaitMs"].GetDouble() : 0;
+    while (good && run.item < json["items"].Size())
+    {
+        const rapidjson::Value& item = json["items"][run.item];
+        const std::string what = item.IsObject() ? text_of(item, "do") : "";
+        if (!run.started)
+        {
+            start_item(run);
+            if (what == "command")
+            {
+                begin_command(run, text_of(item, "text"));
+                if (!run.started)
+                    continue;
+            }
+        }
+        if (run.started)
+        {
+            if (!command_over(run, limit))
+                return; // the server's next frame
+        }
+        else if (what == "script")
+            script_item(run, item);
+        else if (what == "convar")
+            convar_item(run, item);
+        else if (what == "list")
+            list_item(run);
+        else if (what == "sides")
+            sides_item(run);
+        else
+        {
+            run.out.Key("unknownItem");
+            run.out.Bool(true);
+        }
+        end_item(run);
+    }
+    run.out.EndArray();
+    if (!good)
+        put(run.out, "error", "The request is not a JSON object with items");
+    run.out.EndObject();
+    answer(run.request->id, run.buffer);
+    g_running.reset();
+}
+
+// The game destroys a script VM: when a level ends, when UI script starts again and after a compile error.
+void on_shutdown(CSquirrelVM* vm)
+{
+    for (auto& known : g_vms)
+        if (known.load() == vm)
+            known = nullptr;
+    g_shutdown(vm);
+}
+
+// The engine calls this on its main thread every frame.
+void on_execute()
+{
+    static bool inside = false;
+    if (!inside && plugin::active() && ThreadInMainThread() && (g_running || g_waiting))
+    {
+        inside = true;
+        work();
+        inside = false;
+    }
+    g_execute();
+}
+
+// Where a pattern of bytes such as "E8 ?? 0C" first is in the code of the game. The pattern search of the SDK library
+// brings its cache file and with it protobuf into the plugin, which neither needs.
+std::uint8_t* find_code(std::string_view pattern)
+{
+    std::vector<int> bytes; // -1: any
+    for (std::size_t at = 0; at < pattern.size(); at += 3)
+        bytes.push_back(pattern[at] == '?' ? -1 : std::stoi(std::string(pattern.substr(at, 2)), nullptr, 16));
+    auto* const base = reinterpret_cast<std::uint8_t*>(plugin::host().game);
+    const auto* const head = reinterpret_cast<const IMAGE_NT_HEADERS*>(
+        base + reinterpret_cast<const IMAGE_DOS_HEADER*>(base)->e_lfanew);
+    const IMAGE_SECTION_HEADER* const sections = IMAGE_FIRST_SECTION(head);
+    for (WORD i = 0; i < head->FileHeader.NumberOfSections; ++i)
+    {
+        if (!(sections[i].Characteristics & IMAGE_SCN_MEM_EXECUTE))
+            continue;
+        std::uint8_t* const begin = base + sections[i].VirtualAddress;
+        std::uint8_t* const end = begin + sections[i].Misc.VirtualSize;
+        const auto found = std::search(begin, end, bytes.begin(), bytes.end(),
+                                       [](std::uint8_t code, int wanted) { return wanted < 0 || code == wanted; });
+        if (found != end)
+            return found;
+    }
+    return nullptr;
+}
+
+bool find_engine()
+{
+    // The SDK's own patterns, engine/cmd.h.
+    g_add_text = reinterpret_cast<decltype(g_add_text)>(
+        find_code("48 89 5C 24 ?? 48 89 74 24 ?? 57 48 83 EC 20 48 63 D9 41 8B F8 48 8D 0D ?? ?? ?? ?? "
+                  "48 8B F2 FF 15 ?? ?? ?? ?? 48 8D 05 ?? ?? ?? ?? 41 B9 ?? ?? ?? ??"));
+    g_execute = reinterpret_cast<decltype(g_execute)>(
+        find_code("48 89 5C 24 ?? 48 89 6C 24 ?? 48 89 74 24 ?? 57 48 83 EC 20 FF 15 ?? ?? ?? ??"));
+    // A call: 1 byte, then how far its target is from the end of the instruction.
+    if (std::uint8_t* const call = find_code("E8 ?? ?? ?? ?? 8B ?? 0C 49 FF C7"))
+        g_dispatch = reinterpret_cast<decltype(g_dispatch)>(call + 5 + *reinterpret_cast<const std::int32_t*>(call + 1));
+    // CSquirrelVM::Shutdown, which the SDK has no pattern for.
+    g_shutdown = reinterpret_cast<Shutdown>(
+        find_code("40 57 48 83 EC 20 48 8B F9 48 8B 49 08 48 85 C9 0F 84 ?? ?? ?? ?? 48 89 5C 24 30 48 89 6C 24 38 "
+                  "48 89 74 24 40 E8"));
+    return g_add_text && g_execute && g_dispatch && g_shutdown;
+}
+
+bool open_files()
+{
+    std::wstring game(32768, L'\0'); // the longest path Windows has
+    game.resize(GetModuleFileNameW(plugin::host().game, game.data(), static_cast<DWORD>(game.size())));
+    g_folder = fs::path(game).parent_path() / L"platform" / L"ReSourceLiveConsole";
+    g_requests = g_folder / L"requests";
+    std::error_code error;
+    fs::create_directories(g_requests, error);
+    // Requests nobody answered before belong to an earlier start of the game.
+    for (const auto& entry : fs::directory_iterator(g_requests, error))
+        fs::remove(entry.path(), error);
+    g_live = CreateFileW((g_folder / L"live.jsonl").c_str(), GENERIC_WRITE,
+                         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, CREATE_ALWAYS,
+                         FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (g_live == INVALID_HANDLE_VALUE)
+    {
+        plugin::warn("The live log cannot be written, Windows error %lu", GetLastError());
+        return false;
+    }
+    FILETIME created{}, unused{};
+    GetProcessTimes(GetCurrentProcess(), &created, &unused, &unused, &unused);
+    Buffer buffer;
+    Writer out(buffer);
+    out.StartObject();
+    put(out, "format", "resource-live-console-v1");
+    put(out, "pid", std::uint64_t(GetCurrentProcessId()));
+    put(out, "started", (std::uint64_t(created.dwHighDateTime) << 32) | created.dwLowDateTime);
+    out.Key("t");
+    out.Double(now_ms());
+    out.EndObject();
+    buffer.Put('\n');
+    DWORD written = 0;
+    return WriteFile(g_live, buffer.GetString(), static_cast<DWORD>(buffer.GetSize()), &written, nullptr) != 0;
+}
+
+bool hook(bool on)
+{
+    if (DetourTransactionBegin() != NO_ERROR)
+        return false;
+    DetourUpdateThread(GetCurrentThread());
+    LONG error = NO_ERROR;
+    const auto change = [&](auto& target, auto mine) {
+        if (error == NO_ERROR)
+            error = on ? DetourAttach(&reinterpret_cast<PVOID&>(target), reinterpret_cast<PVOID>(mine))
+                       : DetourDetach(&reinterpret_cast<PVOID&>(target), reinterpret_cast<PVOID>(mine));
+    };
+    change(g_execute, &on_execute);
+    change(g_shutdown, &on_shutdown);
+    if (error == NO_ERROR)
+        return DetourTransactionCommit() == NO_ERROR;
+    DetourTransactionAbort();
+    return false;
+}
+} // namespace
+
+bool console_load()
+{
+    const auto given = [](const wchar_t* option) {
+        const std::wstring line = std::wstring(L" ") + GetCommandLineW() + L" ";
+        return line.find(std::wstring(L" ") + option + L" ") != std::wstring::npos;
+    };
+    if (!given(L"-dev") && !given(L"-devsdk"))
+    {
+        plugin::log("Off, because this is not a developer game. Start it with -dev or -devsdk");
+        return true;
+    }
+    std::string reason;
+    void* const* const functions = *reinterpret_cast<void* const* const*>(plugin::host().plugins);
+    // CoreMsgV is the second function of VPluginSystem002, see plugin.hpp.
+    g_slot = sink::find(plugin::host().sdk, functions[1], reason);
+    if (!g_slot)
+    {
+        plugin::warn("Off: %s", reason.c_str());
+        return false;
+    }
+    if (!find_engine())
+    {
+        plugin::warn("Off: the console functions were not found in this game");
+        return false;
+    }
+    // A line, a hook or the watching thread can be in this DLL at any time, so it stays in memory.
+    plugin::keep_loaded();
+    if (!open_files())
+        return false;
+    g_next = *g_slot;
+    InterlockedExchangePointer(reinterpret_cast<void* volatile*>(g_slot), reinterpret_cast<void*>(&on_message));
+    plugin::add_callback(plugin::Callback::server_script_functions, "ResourceLiveConsole_Server", &add_functions<0>);
+    plugin::add_callback(plugin::Callback::client_script_functions, "ResourceLiveConsole_Client", &add_functions<1>);
+    plugin::add_callback(plugin::Callback::ui_script_functions, "ResourceLiveConsole_UI", &add_functions<2>);
+    if (!hook(true))
+    {
+        plugin::warn("Off: the console could not be hooked");
+        return false;
+    }
+    std::thread(watch).detach();
+    return true;
+}
+
+void console_unload()
+{
+    if (!g_next.load())
+        return;
+    hook(false);
+    // When another plugin stands in front now, taking this one out would cut that plugin off.
+    InterlockedCompareExchangePointer(reinterpret_cast<void* volatile*>(g_slot),
+                                      reinterpret_cast<void*>(g_next.load()), reinterpret_cast<void*>(&on_message));
+}

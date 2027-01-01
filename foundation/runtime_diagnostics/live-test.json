@@ -1,0 +1,65 @@
+{
+  "format": "resource-live-test-data-v1",
+  "state": {
+    "level": {
+      "side": "server",
+      "text": "{map}, {mode} ({playlist}), {gameState}, {time:.1f} s, NPCs: {npcs}",
+      "fields": {
+        "map": "GetMapName()",
+        "mode": "GameRules_GetGameMode()",
+        "playlist": "GetCurrentPlaylistName()",
+        "gameState": "(var function() { foreach ( key, value in eGameState ) if ( value == GetGameState() ) return key; return GetGameState() })()",
+        "time": "Time()",
+        "npcs": "GetNPCArray().len()"
+      }
+    },
+    "players": {
+      "side": "server",
+      "each": "GetPlayerArray()",
+      "as": "player",
+      "text": "Player {index}: {name}, team {team}, alive {alive}, at {origin}, looks to {angles}, health {health}/{maxHealth}, shield {shield}/{maxShield}, weapon {weapon}, Titan {titan}",
+      "fields": {
+        "index": "player.GetEntIndex()",
+        "name": "player.GetPlayerName()",
+        "team": "player.GetTeam()",
+        "alive": "IsAlive( player )",
+        "origin": "player.GetOrigin()",
+        "eyes": "player.EyePosition()",
+        "angles": "player.EyeAngles()",
+        "velocity": "player.GetVelocity()",
+        "health": "player.GetHealth()",
+        "maxHealth": "player.GetMaxHealth()",
+        "shield": "player.GetShieldHealth()",
+        "maxShield": "player.GetShieldHealthMax()",
+        "weapon": "IsValid( player.GetActiveWeapon( 0 ) ) ? player.GetActiveWeapon( 0 ).GetWeaponClassName() : \"\"",
+        "isTitan": "player.IsTitan()",
+        "titan": "IsValid( player.GetPetTitan() ) ? player.GetPetTitan().GetEntIndex() : -1"
+      }
+    },
+    "entities": {
+      "side": "server",
+      "each": "",
+      "as": "ent",
+      "fields": {
+        "index": "ent.GetEntIndex()",
+        "className": "ent.GetClassName()",
+        "networkedClass": "ent.GetNetworkedClassName()",
+        "name": "ent.GetTargetName()",
+        "scriptName": "ent.GetScriptName()",
+        "model": "ent.GetModelName()",
+        "origin": "ent.GetOrigin()",
+        "angles": "ent.GetAngles()",
+        "health": "ent.GetHealth()",
+        "maxHealth": "ent.GetMaxHealth()",
+        "team": "ent.GetTeam()"
+      }
+    }
+  },
+  "logs": [],
+  "kinds": [],
+  "notices": [
+    { "pattern": "(?:Loading level|Changing multiplayer level to): '([^']+)'", "say": "Level {1} loads" },
+    { "pattern": "^signon state: SIGNONSTATE_FULL", "say": "The level can be played" },
+    { "pattern": "^signon state: SIGNONSTATE_NONE", "say": "No level is loaded now" }
+  ]
+}

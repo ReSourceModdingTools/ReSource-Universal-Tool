@@ -18,6 +18,7 @@
 #include <imgui/backends/imgui_impl_win32.h>
 #include "rsgd_capture.hpp"
 #include "rsgd_screens.hpp"
+#include "rsgd_compare.hpp"
 #include "engine_profile.hpp"
 #include "../../foundation/runtime_diagnostics/sources/RSCPUD/rscpud_panel.hpp"
 using Microsoft::WRL::ComPtr;
@@ -514,8 +515,12 @@ void StartScreens()
     {
         std::ifstream file(request, std::ios::binary);
         const std::string text((std::istreambuf_iterator<char>(file)), {});
+        // The tool that renamed it into place can still hold it for a moment; the next frame takes it then.
+        if (!file.is_open())
+            return;
         file.close();
-        fs::remove(request, missing);
+        if (!fs::remove(request, missing))
+            return;
         order = rsgd_screens::ReadOrder(text);
     }
     else if (screensArmed.exchange(false))
@@ -892,25 +897,23 @@ extern "C" __declspec(dllexport) void RSGD_ShowPanel(bool show)
 {
     visible = show;
 }
-// The same contact sheet for any folder of pictures; RUT calls it without a game. Lists are separated by line breaks.
-extern "C" __declspec(dllexport) bool RSGD_ContactSheet(const wchar_t *pictures, const wchar_t *labels,
-                                                        const wchar_t *file, unsigned columns, unsigned tileWidth,
-                                                        char *error, unsigned errorSize)
+// A list of a caller outside the game: 1 entry per line.
+static std::vector<std::wstring> Lines(const std::wstring &text)
 {
-    auto lines = [](const std::wstring &text) {
-        std::vector<std::wstring> out;
-        for (size_t at = 0; at < text.size();)
-        {
-            const size_t end = std::min(text.find(L'\n', at), text.size());
-            out.push_back(text.substr(at, end - at));
-            at = end + 1;
-        }
-        return out;
-    };
+    std::vector<std::wstring> out;
+    for (size_t at = 0; at < text.size();)
+    {
+        const size_t end = std::min(text.find(L'\n', at), text.size());
+        out.push_back(text.substr(at, end - at));
+        at = end + 1;
+    }
+    return out;
+}
+template <class Work> static bool Try(char *error, unsigned errorSize, Work work)
+{
     try
     {
-        const auto names = lines(pictures);
-        rsgd_screens::ContactSheet({names.begin(), names.end()}, lines(labels), file, columns, tileWidth);
+        work();
         return true;
     }
     catch (const std::exception &e)
@@ -919,4 +922,24 @@ extern "C" __declspec(dllexport) bool RSGD_ContactSheet(const wchar_t *pictures,
             strncpy_s(error, errorSize, e.what(), _TRUNCATE);
         return false;
     }
+}
+// The same contact sheet for any folder of pictures; RUT calls it without a game.
+extern "C" __declspec(dllexport) bool RSGD_ContactSheet(const wchar_t *pictures, const wchar_t *labels,
+                                                        const wchar_t *file, unsigned columns, unsigned tileWidth,
+                                                        char *error, unsigned errorSize)
+{
+    return Try(error, errorSize, [&] {
+        const auto names = Lines(pictures);
+        rsgd_screens::ContactSheet({names.begin(), names.end()}, Lines(labels), file, columns, tileWidth);
+    });
+}
+// What changed between pictures from before and after something; RUT calls it without a game. Width 0: whole picture.
+extern "C" __declspec(dllexport) bool RSGD_Compare(const wchar_t *before, const wchar_t *after, const wchar_t *folder,
+                                                   int x, int y, int width, int height, unsigned tileWidth, char *error,
+                                                   unsigned errorSize)
+{
+    return Try(error, errorSize, [&] {
+        const auto old = Lines(before), now = Lines(after);
+        rsgd_compare::Compare({old.begin(), old.end()}, {now.begin(), now.end()}, folder, {x, y, width, height}, tileWidth);
+    });
 }

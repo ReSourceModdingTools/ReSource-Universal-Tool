@@ -1002,10 +1002,23 @@ def _count(pixels, weights):
     return Counter(v & 0xFFFFFF for v, w in zip(pixels, weights) if w > 0.5)
 
 
+def places_of(swatch):
+    """The places of a swatch: 1, or several that are pooled."""
+    return swatch if isinstance(swatch, list) else [swatch]
+
+
+def sources(rules):
+    """(materials, textures) by name that the looks of these rules can be made from, for who has to unpack them first."""
+    changes = [rules['materials'], *(variant.get('materials', {}) for variant in rules['variants'].values())]
+    materials = [name for rows in changes for name, row in rows.items() for name in (name, row.get('base')) if name]
+    materials += [place['material'] for swatch in rules.get('swatches', {}).values() for place in places_of(swatch)]
+    return list(dict.fromkeys(materials)), list(dict.fromkeys(mark['texture'] for mark in rules.get('marks', {}).values()))
+
+
 def swatch_spreads(root, swatch):
     """Color and specular spread of the places named by a swatch (several places may be pooled)."""
     places = []
-    for place in swatch if isinstance(swatch, list) else [swatch]:
+    for place in places_of(swatch):
         _, maps = read_material(root, place['material'])
         texture = open_texture(root, maps[COLOR])
         w, h = texture.width, texture.height
@@ -1324,7 +1337,7 @@ def recolor_source(root, rules, variant, name, triangles, suffix):
     choices = [c if isinstance(c, dict) else {'swatch': c} for c in look['palette'].values() if c]  # a part without a choice keeps its colors
     swatches = {c['swatch']: rules['swatches'][c['swatch']] for c in choices if 'swatch' in c}
     for swatch in swatches.values():
-        for place in swatch if isinstance(swatch, list) else [swatch]:
+        for place in places_of(swatch):
             used(place['material'])
     marks = {i['mark']: rules['marks'][i['mark']] for i in [*rule.get('marks', []), *look.get('marks', {}).get(name, [])]}
     for mark in marks.values():

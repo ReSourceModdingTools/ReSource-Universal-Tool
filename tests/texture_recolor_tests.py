@@ -157,6 +157,19 @@ class Recolor(unittest.TestCase):
         self.assertLess(most / size**2, 60)  # bytes for each texel; 1 list of numbers alone takes 32
 
 
+class Sources(unittest.TestCase):
+    def test_every_material_and_texture_the_rules_name_is_listed(self):
+        rules = {'materials': {'a': {}, 'b': {'base': 'c'}}, 'variants': {'x': {'materials': {'a': {'base': 'd'}}}, 'y': {}},
+                 'swatches': {'one': {'material': 'e'}, 'pooled': [{'material': 'f'}, {'material': 'a'}]}, 'marks': {'m': {'texture': 't_col'}}}
+        self.assertEqual(tool.sources(rules), (['a', 'b', 'c', 'd', 'e', 'f'], ['t_col']))
+
+    def test_the_rules_that_come_with_rut_can_be_listed(self):
+        for path in (Path(tool.__file__).with_name('recolor_rules')).glob('*.json'):
+            with self.subTest(path.name):
+                materials, textures = tool.sources(json.loads(path.read_text(encoding='utf-8')))
+                self.assertTrue(materials and all(isinstance(name, str) for name in [*materials, *textures]))
+
+
 class Native(unittest.TestCase):
     """The host makes the same as the Python code, bit for bit."""
 

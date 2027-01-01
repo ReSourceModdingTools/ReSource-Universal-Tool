@@ -212,8 +212,9 @@ def set_with_counterparts(folder, plan_file, roots, work, report=lambda text: No
             wanted = SourceSet(root, work / 'look-set' / rules.stem, files)
             wanted.add_models(named['models'])
             wanted.add_materials()
-            wanted.add_material_files([*named['materials'], *(row['base'] for row in named['materials'].values() if 'base' in row),
-                                       *(row['material'] for row in named.get('swatches', {}).values())])
+            materials, textures = texture_recolor.sources(named)
+            wanted.add_material_files(materials)
+            wanted.add_files(texture_recolor.texture_path('', name).as_posix() for name in textures)
             look_root = wanted.folder
         texture_recolor.recolor(look_root, rules, None, looks)
         made.lay_over(looks, named['models'], named)

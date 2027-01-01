@@ -2,6 +2,8 @@
 
 names: each name of a converted asset is made again from the source game and compared. Equal means that a build on another PC has it
 too. different has the right name, the cause and everything that uses the old one. undecidable says what is missing to make it again.
+Names that only a conversion gives (textures, shaders, materials) are compared with a second build of the same mods (--again), made from
+the same sources into another folder. What else cannot be made again is decided by it too.
 references: each asset that a script or a setting of the mods names has to be in a mod or in the game.
 Which generator makes which names is data: foundation/profiles/redeploy/name-generators.json. The game is only read.
 """
@@ -86,6 +88,7 @@ class Names:
     def __init__(self, games, work, models=()):
         """models: the matches of the model names of all mods, because the animation libraries are those of these models."""
         self.games, self.work, self.models, self.problems = games, Path(work), models, []
+        self.routes, self.ported = {}, {}  # {file of a recipe: (mod, source name)}, {(mod, source name): name of the model}
 
     def model(self, rows):
         """The digest is that of the model file of the source game, or of what a recipe made it from."""
@@ -102,6 +105,7 @@ class Names:
             files = [(stem, *row) for stem in {s for s, _ in wanted} for row in dict.fromkeys(listed.get(stem, ()))]
             for (stem, _, name), (_, digest) in zip(files, game.source.files([row[1:] for row in files])):
                 found[stem].setdefault(digest[:8], (f'{game.label}: {name}', game, name))
+                self.ported[game.source_id, slashes(name).casefold()] = self.ported[game.id, slashes(name).casefold()] = f'mdl/ports/{stem}_{digest[:8]}/{stem}.rmdl'
         return found, [found[stem][digest][1:] for stem, digest in sorted(wanted) if digest in found[stem]]
 
     @functools.cached_property
@@ -126,6 +130,7 @@ class Names:
             try:
                 made = npc_mods.set_with_counterparts(mod, plan_file, roots, self.work / mod.name, names_only=True)[0]
                 files += [(path, label, True) for path in sorted((made / 'models').rglob('*.mdl'))]
+                self.routes |= {path: (mod.name, path.relative_to(made).as_posix().casefold()) for path, *_ in files if path.is_relative_to(made)}
             except (ValueError, OSError, RuntimeError) as error:
                 self.problems.append(f'{label}: {error}')
         named = re.compile(r'(?:mdl|animrig)/ports/(?P<stem>[^/]+)_(?P<digest>[0-9a-f]+)/')
@@ -135,6 +140,8 @@ class Names:
             for route, kind in [(model, models)] * changed + [(route, libraries) for route in found]:
                 match = named.match(route)
                 kind[match['stem'].casefold()][match['digest']] = f'{label}: {path.name}'
+            if changed:
+                self.ported[self.routes[path]] = model
         return models, libraries
 
     def _digest(self, match, right, lacking_text):
@@ -157,6 +164,7 @@ class Names:
             known = {n.casefold(): n for n in assets.effect_names(game.files)} if ours else {}
             wanted = {m['name'].casefold(): known[m['name'].casefold()] for m in ours if m['name'].casefold() in known}
             final = self._effects(game, wanted, known) if wanted else {}
+            final |= self._world_effects(game, known, {m['name'].casefold() for m in ours})
             for m in ours:
                 if right := final.get(m['name'].casefold()):
                     same = right.casefold() == m.string.casefold()
@@ -182,6 +190,20 @@ class Names:
         else:
             return {}
         return {n.rpartition('/')[2]: final for n, final in effect_identity.of_mod(document, game.files)[1].items()}
+
+    def _world_effects(self, game, known, asked):
+        """{name of a copy that an included mod makes of an effect: final name}"""
+        out = {}
+        for rules in worlds():
+            made = {rule['name'].rpartition('/')[2].casefold(): rule['sourceEffect'].casefold() for rule in rules['effects'] if rule.get('name')}
+            if asked & made.keys() and all(source in known for source in made.values()):
+                try:
+                    document = assets.compiled(game.files, [known[source] for source in made.values()], rules['namespace'], known)
+                    final = effect_identity.of_mod(assets.with_world_effects(document, rules, game.files), game.files)[1]
+                    out |= {n.rpartition('/')[2]: name for n, name in final.items() if n.rpartition('/')[2] in made}
+                except (ValueError, OSError) as error:
+                    self.problems.append(f'effects of {game.label} in the world: {error}')
+        return out
 
     def material(self, rows):
         out = {}
@@ -220,12 +242,21 @@ class Names:
                 out[m.string] = self._digest(m, found[widget] if widget else {}, 'no source game on this PC has a widget of this name')
         return out
 
-    def map_copy(self, rows):
-        return {m.string: (DIFFERENT, '', 'made by an older RUT, which put the time at which a source package was written into the name. Compile the map again') for m in rows}
+    def again(self, rows):
+        return {m.string: (UNDECIDABLE, '', 'only a conversion gives this name: compare with a second build (--again)') for m in rows}
 
 
-def audit_names(installed, games, rules, work):
-    """{mod: {generator: {state: count}}}, [what is not equal], [problems]"""
+def worlds():
+    """The rules of the included mods for copies of effects that are drawn in the world."""
+    for path in sorted((rut_paths.ROOT / 'modules/ReDeploy/bundled').glob('*/specs/*.json')):
+        if rules := (json.loads(path.read_text(encoding='utf-8')).get('effects') or {}).get('world'):
+            yield rules
+
+
+def audit_names(installed, games, rules, work, second=None):
+    """{mod: {generator: {state: count}}}, [what is not equal], [problems]. second: Installed of another build of these mods."""
+    twins = {(second.paks[str(row['package'])], row['type'], port_check.key(row['guid'])) for row in second.assets} if second else set()
+    rebuilt = {mod['id'] for mod in second.mods} if second else set()
     groups = defaultdict(list)
     for row in installed.assets:
         rule, match = maker(row, rules)
@@ -239,6 +270,9 @@ def audit_names(installed, games, rules, work):
         for row, match in rows:
             state, right, cause = made[match.string]
             mod = installed.paks[str(row['package'])]
+            if state == UNDECIDABLE and mod in rebuilt:
+                same = (mod, row['type'], port_check.key(row['guid'])) in twins
+                state, right, cause = (EQUAL, match.string, '') if same else (DIFFERENT, '', 'the second build of this mod does not have it')
             counts[mod][rule['id']][state] += 1
             if state != EQUAL:
                 found.append({'mod': mod, 'generator': rule['id'], 'scriptable': rule['scriptable'], 'type': row['type'], 'state': state,
@@ -275,8 +309,18 @@ def users(installed, found):
                     row['used_by'].append(f'{installed.paks[str(asset["package"])]}: {Path(asset["package"]).name}: {asset["name"]}')
 
 
-def audit_references(tools, installed, work):
-    """[{mod, kind, name, files}] of what scripts and settings of the mods name and no mod and not the game has."""
+TABLE_KEY = re.compile(r'\[\s*\$"[^"\n]*"\s*\](?=\s*(?:<-|=(?!=)))')
+
+
+def asked(route, text):
+    """What a text needs. The key of a table row is only looked up, so the table can hold what this game lacks."""
+    return lacking.named(route, TABLE_KEY.sub('[]', text) if route.endswith('nut') else text)
+
+
+def audit_references(tools, installed, work, others=()):
+    """[{mod, kind, name, files}] of what scripts and settings of the mods name and no mod and not the game has.
+
+    What the texts of the game name too is its own and left out. others: assets of mods that are there besides."""
     game = installed.game
     icons = sorted({Path(row['package']) for rows in (installed.stock, installed.assets) for row in rows if row['type'] == 'uimg'})
     images = {}
@@ -288,46 +332,87 @@ def audit_references(tools, installed, work):
     texts = {mod['id']: lacking.files(mod['path']) for mod in installed.mods}
     tables = {lacking.table_name(p.as_posix()) for p in (game / 'platform/scripts/impacts').rglob('*.txt')}
     tables |= {lacking.table_name(route) for contents in texts.values() for route in contents if 'scripts/impacts/' in route}
-    rows = [*installed.stock, *installed.assets]
+    rows = [*installed.stock, *installed.assets, *others]
     have = lacking.Have((tf2port.guid_key(row['guid']) for row in rows if row.get('guid')), images, tables, (), (row['name'] for row in rows if row['type'] == 'matl' and row['name']))
     stock_names = set()
     for path in (game / 'platform/scripts').rglob('*'):
         if path.suffix in ('.txt', '.nut', '.gnut'):
-            stock_names |= {(kind, name.casefold()) for kind, name in lacking.named(path.name, lacking.texts.decode(path.read_bytes())[0])}
+            stock_names |= {(kind, name.casefold()) for kind, name in asked(path.name, lacking.texts.decode(path.read_bytes())[0])}
     found = []
     for mod, contents in texts.items():
         where = defaultdict(list)
         for route, text in contents.items():
-            for row in lacking.named(route, text):
+            for row in asked(route, text):
                 where[row].append(route)
-        found += [{'mod': mod, 'kind': kind, 'name': name, 'files': sorted(files), 'stock_too': (kind, name.casefold()) in stock_names}
-                  for (kind, name), files in sorted(where.items()) if kind != 'script function' and not have(kind, name)]
+        found += [{'mod': mod, 'kind': kind, 'name': name, 'files': sorted(files)}
+                  for (kind, name), files in sorted(where.items()) if kind != 'script function' and (kind, name.casefold()) not in stock_names and not have(kind, name)]
     return found
 
 
-def audit(game, sources=None, rules=None):
-    """The whole report. sources: {source game: folders}; the others are looked for on this PC."""
-    tools, profile = tf2port.Tools(), tf2port.load_profile()
-    installed = port_check.Installed(tools, game)
+def source_games(tools, sources, work):
+    """The source games on this PC. sources: {source game: folders} of those that are elsewhere."""
+    profile, games, seen = tf2port.load_profile(), [], set()
+    for number, source_id in enumerate(profile['sources']):
+        real = profile['sources'][source_id].get('id', source_id)
+        root = None if real in seen else tf2port.find_source(profile, source_id, (sources or {}).get(source_id))
+        if root is not None:
+            seen.add(real)
+            games.append(Game(tools, profile, source_id, root, Path(work) / str(number)))
+    return games
+
+
+def written_names(sources=None, write=False, root=rut_paths.ROOT):
+    """[(file, old name, right name or '', cause)] of the private names in files of RUT that do not fit their source.
+
+    <name>.sources.json beside such a file says of which source models it has the names, and who ports each: a source game or an
+    included mod. write: puts the right names into the files."""
+    found, lists = [], [(p, json.loads(p.read_text(encoding='utf-8'))) for p in sorted((Path(root) / 'plugins').glob('*/profile/*.sources.json'))]
+    named = re.compile(r'mdl/ports/(?P<stem>[^/"]+)_(?P<digest>[0-9a-f]{8})/(?P=stem)\.rmdl')
+    texts = {p: (p.parent / row['file']).read_text(encoding='utf-8') for p, row in lists}
+    matches = {m.string[m.start():m.end()]: m for text in texts.values() for m in named.finditer(text)}
+    with rut_scratch.TemporaryDirectory(prefix='rut-name-audit-') as work:
+        names = Names(source_games(tf2port.Tools(), sources, work), Path(work) / 'sets', list(matches.values()))
+        names._made  # finds every name
+        for path, row in lists:
+            right = {Path(model).stem.casefold(): (model, names.ported.get((owner, model.casefold()))) for owner, models in row['models'].items() for model in models}
+
+            def put(match):
+                model, name = right.get(match['stem'].casefold(), (None, None))
+                if name != match[0]:
+                    found.append((path.parent / row['file'], match[0], name or '', f'{model} was not found' if model and not name else '' if name else 'no source is listed for it'))
+                return name or match[0]
+
+            text = named.sub(put, texts[path])
+            if write and text != texts[path]:
+                (path.parent / row['file']).write_text(text, encoding='utf-8', newline='\n')
+    return found, names.problems
+
+
+def audit(game, sources=None, rules=None, built=(), again=()):
+    """The whole report. sources: {source game: folders}; the others are looked for on this PC. built: folders of built mods to check
+    instead of the installed ones. again: folders of a second build of them."""
+    tools = tf2port.Tools()
+    installed = port_check.Installed(tools, game, built)
+    second = port_check.Installed(tools, game, again) if again else None
+    replaced = {mod['id'] for mod in installed.mods}
+    there = port_check.Installed(tools, game) if built else None
+    others = [row for row in there.assets if there.paks[str(row['package'])] not in replaced] if there else ()
     installed.unread_texts = {}
     with rut_scratch.TemporaryDirectory(prefix='rut-name-audit-') as work:
-        games, seen = [], set()
-        for number, source_id in enumerate(profile['sources']):
-            real = profile['sources'][source_id].get('id', source_id)
-            root = None if real in seen else tf2port.find_source(profile, source_id, (sources or {}).get(source_id))
-            if root is not None:
-                seen.add(real)
-                games.append(Game(tools, profile, source_id, root, Path(work) / str(number)))
-        counts, found, problems = audit_names(installed, games, rules or generators(), Path(work) / 'sets')
+        games = source_games(tools, sources, work)
+        counts, found, problems = audit_names(installed, games, rules or generators(), Path(work) / 'sets', second)
         users(installed, found)
-        missing = audit_references(tools, installed, work)
+        missing = audit_references(tools, installed, work, others)
     return {'schema': 'rut-name-audit-v1', 'sources': [g.label for g in games], 'mods': counts, 'names': found, 'missing': missing,
             'unread': installed.unread + problems + [f'{path}: {cause}' for path, cause in installed.unread_texts.items()]}
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('game', type=Path, help='the game folder; it is only read')
+    parser.add_argument('game', type=Path, nargs='?', help='the game folder; it is only read')
+    parser.add_argument('--built', action='append', default=[], metavar='FOLDER', help='check the built mods in this folder instead of the installed ones; repeat it for more')
+    parser.add_argument('--again', action='append', default=[], metavar='FOLDER', help='a second build of the same mods, which decides the names that only a conversion gives')
+    parser.add_argument('--written', choices=('check', 'write'), help='only the private names in the data files of plugins: compare them with their source models, or write the right ones')
     parser.add_argument('--source', action='append', default=[], metavar='GAME=FOLDER', help='a folder of a source game, for example tf1=FOLDER; repeat it for more')
     parser.add_argument('--out', type=Path, help='a JSON file with every name')
     args = parser.parse_args(argv)
@@ -335,7 +420,16 @@ def main(argv=None):
     for text in args.source:
         name, _, folder = text.partition('=')
         sources[name].append(folder)
-    report = audit(args.game, sources)
+    if args.written:
+        found, problems = written_names(sources, args.written == 'write')
+        for path, old, new, cause in found:
+            print(f'{path.name}: {old} -> {new or cause}')
+        for text in problems:
+            print('Not read:', text, file=sys.stderr)
+        return bool(problems or any(not new or args.written == 'check' for _, _, new, _ in found))
+    if args.game is None:
+        parser.error('name the game folder')
+    report = audit(args.game, sources, built=args.built, again=args.again)
     if args.out:
         args.out.write_text(json.dumps(report, indent=1), encoding='utf-8', newline='\n')
     total = Counter()
@@ -346,7 +440,7 @@ def main(argv=None):
     print('names: ' + ', '.join(f'{total[s]} {s}' for s in (EQUAL, DIFFERENT, UNDECIDABLE)) + f'. Missing: {len(report["missing"])}')
     for text in report['unread']:
         print('Not read:', text, file=sys.stderr)
-    return bool(total[DIFFERENT] or report['missing'] or report['unread'])
+    return bool(total[DIFFERENT] or total[UNDECIDABLE] or report['missing'] or report['unread'])
 
 
 if __name__ == '__main__':

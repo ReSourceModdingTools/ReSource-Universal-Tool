@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Installed mods and plugins</title>
+<style>
+:root{--body:#16181c;--panel:#1e2025;--raised:#26292f;--row:#1d2024;--line:#2b2e34;--text:#e2e4e8;--dim:#a1a8b4;--accent:#a8d13a;--gold:#f0bd4a;--green:#4fc383;--red:#e2503f;--blue:#24507d}
+*{box-sizing:border-box}
+html{scroll-padding-top:76px}
+body{margin:0;background:var(--body);color:var(--text);font:17px/1.42 "Segoe UI",sans-serif}
+main{max-width:1680px;margin:0 auto;padding:22px 24px 60px}
+h1,h2,h3{font-family:"Segoe UI Semibold","Segoe UI",sans-serif;font-weight:600;margin:0}
+h1{font-size:32px}h2{font-size:21px}h3{font-size:18px}
+small{font-size:15px;color:var(--dim);font-weight:400}
+h2 small,h3 small{margin-left:14px}
+p{margin:0}
+code{font:14px/1.45 Consolas,monospace;color:var(--dim);overflow-wrap:anywhere}
+a{color:#8fc1f2;cursor:pointer}a:hover{text-decoration:underline}
+.top{display:flex;flex-wrap:wrap;gap:10px 34px;align-items:end;margin-bottom:16px}
+.top p{color:var(--dim)}
+.stats{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:16px}
+.stats div{background:var(--panel);border-left:4px solid var(--accent);padding:10px 14px}
+.stats b{font-size:26px;display:block;line-height:1.15}.stats span{color:var(--dim);font-size:15px}
+.panel{background:var(--panel);border:1px solid var(--line);padding:16px 18px;margin-bottom:18px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 20px;margin:8px 0 12px;font-size:15px;color:var(--dim)}
+.legend i{display:inline-block;width:11px;height:11px;margin-right:7px}
+.map{overflow-x:auto}
+svg{display:block;width:100%;min-width:1150px;height:auto;font:15px "Segoe UI",sans-serif}
+.box{fill:var(--raised);stroke:#3a3e46}
+.node{cursor:pointer;outline:none}
+.node text{fill:var(--text)}
+.node.off text,.node.skipped text{fill:#7d838e}.node.off .box{stroke-dasharray:4 3}
+.pin{fill:none;stroke:var(--gold);stroke-width:1.5}
+.cable{fill:none;stroke:var(--gold);stroke-width:1.4;opacity:.38}.cable.off{stroke-dasharray:5 4}
+.node:hover .box,.node:focus .box{stroke:#fff}
+.picked .node:not(.lit){opacity:.28}.picked .cable{opacity:.06}
+.picked .cable.lit{opacity:1;stroke-width:2.2}
+.node.sel .box{fill:var(--blue);stroke:#62a8ee}
+.told{min-height:74px;background:var(--body);border-left:4px solid var(--gold);padding:10px 14px;margin-top:12px}
+.told b{margin-right:12px}
+.bar{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;background:var(--body);padding:12px 0;border-bottom:1px solid var(--line)}
+.bar input[type=search]{flex:1 1 320px;background:var(--row);border:1px solid #3a3e46;color:var(--text);font:inherit;padding:8px 12px}
+.bar input[type=search]:focus{outline:1px solid #62a8ee}
+label{display:flex;gap:8px;align-items:center;cursor:pointer;white-space:nowrap}
+label input{appearance:none;width:17px;height:17px;border:1px solid #737a86;background:var(--row);margin:0;cursor:pointer}
+label input:checked{background:var(--accent);box-shadow:inset 0 0 0 3px var(--row)}
+#shown{color:var(--dim);min-width:130px;text-align:right}
+.group{margin-top:22px}
+.group h2{border-left:5px solid var(--c);background:var(--raised);padding:7px 14px}
+.item{display:grid;grid-template-columns:17px minmax(210px,310px) minmax(320px,1fr) 190px 124px 112px;gap:0 16px;padding:10px 14px;background:var(--row);border-bottom:1px solid var(--line);cursor:pointer}
+.item:hover{background:#23262c}
+.item.sel{background:var(--blue)}.item.sel code,.item.sel small,.item.sel .meta,.item.sel .name span{color:#c7d6e6}
+.sq{width:13px;height:13px;margin-top:6px;border:1px solid #737a86}
+.on .sq{background:var(--green);border-color:var(--green)}.skipped .sq{background:var(--red);border-color:var(--red)}
+.name b{display:block;font-weight:600}.name code{display:block}.name span{color:var(--dim);font-size:15px;margin-right:10px}
+.item.off .name b,.item.skipped .name b{color:var(--dim)}
+.tag{font-style:normal;font-size:14px;border:1px solid;padding:0 6px;margin-right:6px}.go{color:var(--gold)}.un{color:#8fc1f2}
+.links{font-size:15px;color:var(--dim)}.links b{font-weight:600;color:var(--text);margin-right:6px}
+.warn b{color:#8fc1f2}.bad b{color:var(--red)}
+.extra{display:none;margin-top:6px}.sel .extra{display:block}
+.meta,.num{font-size:15px;color:var(--dim)}.num{text-align:right;color:var(--text)}
+.item.sel .links{color:#d5e0ec}.item.sel a{color:#fff;text-decoration:underline}
+.row{background:var(--row);border-bottom:1px solid var(--line)}
+.row summary{display:grid;gap:0 16px;padding:8px 14px;cursor:pointer;list-style:none;align-items:start}
+.row summary::-webkit-details-marker{display:none}
+.row summary:hover{background:#23262c}.row[open] summary{background:var(--blue)}
+.row>code{display:block;padding:8px 14px 12px}
+.shares summary{grid-template-columns:minmax(260px,1fr) 300px 70px minmax(260px,380px)}
+.shares .head{display:grid;grid-template-columns:minmax(260px,1fr) 300px 70px minmax(260px,380px);gap:0 16px;padding:6px 14px;color:var(--dim);font-size:15px}
+.cango summary{grid-template-columns:250px minmax(200px,330px) 62px 82px 1fr}
+.cango h3{margin:16px 0 6px}
+.row em{font-style:normal;color:var(--dim)}.row[open] em,.row[open] summary code{color:#d5e0ec}
+.open b,.open em{color:var(--gold)}
+.hide{display:none!important}
+.more{padding:12px 0 0;color:var(--dim);font-size:15px}
+@media(max-width:1150px){.item{grid-template-columns:17px 1fr 1fr}.meta,.num{text-align:left;grid-column:2/4}.stats{grid-template-columns:repeat(2,1fr)}.shares summary,.cango summary,.shares .head{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<main>
+<div class="top"><h1>Installed mods and plugins</h1><p>Read from the game folder on {{date}}. This page only shows things, it changes nothing.</p></div>
+<div class="stats">
+<div><b>{{mods_on}} of {{mods}}</b><span>mods are on, {{mods_off}} off, {{mods_skipped}} skipped by the game</span></div>
+<div><b>{{plugins_on}} of {{plugins}}</b><span>plugins are on, {{plugins_off}} off</span></div>
+<div><b>{{size}}</b><span>in the mods folder's mods</span></div>
+<div><b>{{go_count}}</b><span><a href="#go">could probably go</a>, {{go_size}}</span></div>
+<div><b>{{unclear}}</b><span>where the files do not tell everything</span></div>
+</div>
+<div class="panel"><h2>What needs what<small>a cable runs from a mod or plugin to what needs it</small></h2>
+<div class="legend">{{legend}}<span>A plug at the right end marks a plugin</span></div>
+<div class="map" id="map">{{graph}}</div>
+<div class="told" id="told">Click a box to see everything it needs and everything that needs it. {{lone}} others need nothing and nothing needs them; they are only in the lists below. Every plugin also needs the plugin loader.</div>
+</div>
+<div class="bar"><input type="search" id="find" placeholder="Search a name, a folder or what it does" aria-label="Search">
+<label><input type="checkbox" id="f-on" checked>On</label><label><input type="checkbox" id="f-off" checked>Off or skipped</label>
+<label><input type="checkbox" id="f-mod" checked>Mods</label><label><input type="checkbox" id="f-plugin" checked>Plugins</label>
+<label><input type="checkbox" id="f-go">Only what could go</label><label><input type="checkbox" id="f-un">Only unclear</label><span id="shown"></span></div>
+<div id="groups">{{groups}}</div>
+<div class="panel shares" style="margin-top:28px"><h2>Mods that have the same files<small>click a row for the files</small></h2>
+<div class="head"><span>Loses or is combined</span><span>The game uses the file of</span><span></span><span>What it means</span></div>{{shared}}</div>
+<div class="panel cango" id="go"><h2>Could probably go<small>only a list, nothing was removed or switched off</small></h2>{{go}}</div>
+<div class="panel"><h2>Is everything here?</h2><p class="more">{{check}}</p><div class="more">{{warnings}}</div></div>
+</main>
+<script>
+const info={{info}},$=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)];
+const nodes=new Map(all('.node').map(n=>[n.dataset.key,n])),items=new Map(all('.item').map(n=>[n.dataset.key,n])),cables=all('.cable'),home=$('#told').textContent;
+function walk(key,from,to){const seen=new Set([key]),todo=[key];while(todo.length){const k=todo.pop();for(const c of cables)if(c.dataset[from]===k){c.classList.add('lit');if(!seen.has(c.dataset[to])){seen.add(c.dataset[to]);todo.push(c.dataset[to])}}}return seen}
+function pick(key,jump){const same=items.get(key)?.classList.contains('sel')&&!jump;all('.sel,.lit').forEach(n=>n.classList.remove('sel','lit'));$('#map').classList.remove('picked');const told=$('#told');if(same||!info[key]){told.textContent=home;return}
+items.get(key).classList.add('sel');const i=info[key],b=document.createElement('b'),t=document.createElement('p'),l=document.createElement('p'),a=document.createElement('a');
+b.textContent=i.n;t.textContent=i.a;l.className='links';l.textContent=(i.needs.length?'Needs '+i.needs.join(', ')+'. ':'Needs nothing. ')+(i.by.length?'Needed by '+i.by.join(', ')+'.':'Nothing needs it.');a.textContent='Show in the list';a.onclick=()=>show(key);told.replaceChildren(b,i.k+', '+i.s+'  ',a,t,l);
+if(nodes.has(key)){$('#map').classList.add('picked');nodes.get(key).classList.add('sel');for(const k of[...walk(key,'b','a'),...walk(key,'a','b')])nodes.get(k)?.classList.add('lit')}
+if(jump)show(key)}
+function show(key){const n=items.get(key);if(n.classList.contains('hide')){$('#find').value='';for(const f of['on','off','mod','plugin'])$('#f-'+f).checked=true;$('#f-go').checked=$('#f-un').checked=false;filter()}n.scrollIntoView({block:'center'})}
+function filter(){const words=$('#find').value.toLowerCase().split(/\s+/).filter(Boolean);let n=0;for(const i of items.values()){const on=i.dataset.state==='on',text=i.textContent.toLowerCase();const ok=$(on?'#f-on':'#f-off').checked&&$('#f-'+i.dataset.kind).checked&&(!$('#f-go').checked||i.dataset.flags.includes('go'))&&(!$('#f-un').checked||i.dataset.flags.includes('unclear'))&&words.every(w=>text.includes(w));i.classList.toggle('hide',!ok);n+=ok}all('.group').forEach(g=>g.classList.toggle('hide',!g.querySelector('.item:not(.hide)')));$('#shown').textContent=n+' of '+items.size+' shown'}
+all('.bar input').forEach(i=>i.addEventListener('input',filter));
+document.addEventListener('click',e=>{const go=e.target.closest('[data-go]');if(go){e.preventDefault();if(items.has(go.dataset.go))pick(go.dataset.go,true);return}const n=e.target.closest('.node,.item');if(n&&!String(getSelection()))pick(n.dataset.key)});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.closest?.('.node'))pick(e.target.closest('.node').dataset.key);if(e.key==='Escape')pick('')});
+filter();
+</script>
+</body>
+</html>

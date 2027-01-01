@@ -23,6 +23,7 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 - [ReDeploy: switch a mod on or off](#redeploy-switch-a-mod-on-or-off)
 - [ReDeploy: the list of mods](#redeploy-the-list-of-mods)
 - [ReDeploy: looking inside a mod](#redeploy-looking-inside-a-mod)
+- [ReDeploy: a map of everything installed](#redeploy-a-map-of-everything-installed)
 - [ReDeploy: conflicts between mods](#redeploy-conflicts-between-mods)
 - [ReDeploy: undo with history](#redeploy-undo-with-history)
 - [ReDeploy: the installed plugins](#redeploy-the-installed-plugins)
@@ -260,6 +261,16 @@ Details, files, checks and problems of a mod.
 6. **Conflicts of this mod.** Click Conflicts. This tab shows only the conflicts that involve the selected mod.
 7. **Issues.** Click Issues. Issues lists problems inside the mod.
 8. **Memory.** Memory shows how much memory your mods' packages (.rpak files) take up all the time. With real mods you see a bar and sizes here.
+
+## ReDeploy: a map of everything installed
+
+1 page with every mod and plugin, what each does and what needs what.
+
+1. **Make the page.** Run `universal_worker.py redeploy map --game <game folder> --output <folder>`. It only reads the game folder. The output folder has to be outside it.
+2. **Open index.html.** The map at the top shows what needs what. Below it is every mod and plugin with a search box and a filter for on and off. `installed-map.md` holds the same as text.
+3. **Could probably go.** This list names test mods, old copies and backups with the reason for each. Nothing is removed or switched off.
+4. **Add your own words.** Put a `notes.json` in the output folder to describe your own mods, for example `{"mods": {"MyMod": {"about": "What it does.", "group": "weapons", "needs": ["OtherMod"]}}}`. A mod without a note is described by what is in its files.
+5. **Keep it up to date.** Run the same command again after you install or remove something.
 
 ## ReDeploy: conflicts between mods
 

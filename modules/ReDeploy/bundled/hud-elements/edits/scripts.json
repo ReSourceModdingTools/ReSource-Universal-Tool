@@ -1,6 +1,6 @@
 {
 	"client/cl_minimap.gnut": [
-		{"at": "^\\}\\s*file$", "do": "after", "text": "minimap.gnut", "done": "^global function ResourceGameMinimap_Has$"}
+		{"at": "^\\}\\s*file$", "do": "after", "text": "minimap.gnut"}
 	],
 	"client/cl_player.gnut": [
 		{"in": "ClientCodeCallback_OnCrosshairCurrentTargetChanged", "at": "^if \\( file\\.crosshairTarget == newTarget \\)$", "do": "before", "text": [

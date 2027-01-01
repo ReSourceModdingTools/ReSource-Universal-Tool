@@ -581,7 +581,7 @@ class HudTests(unittest.TestCase):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         return (module, json.loads((folder / 'game-parts.json').read_text(encoding='utf-8'))['parts'],
-                json.loads((folder / 'edits/scripts.json').read_text(encoding='utf-8')))
+                module.own_edits())
 
     def test_a_cockpit_without_an_attachment_misses_only_that_screen(self):
         module, _, more = self.elements()
@@ -601,7 +601,9 @@ class HudTests(unittest.TestCase):
         module, parts, more = self.elements()
         changes = module.edits(parts, more)
         for script, rows in module.by_script(parts).items():
-            text = module.npc_mods.edit_script('struct\n{\n} file\nvoid function A()\n{\n}\n', changes[script][:1])
+            text = module.npc_mods.edit_script('struct\n{\n} file\nvoid function A()\n{\n}\n', [e for e in changes[script] if 'in' not in e])
+            first = text.index('\nvoid function ')
+            self.assertNotIn('\nglobal ', text[first:], f'{script}: the compiler takes no declaration behind a function')
             self.assertEqual(text.count(f'global function {module.function_of(script)}\n'), 1)
             for name, row in rows.items():
                 self.assertIn(f'case "{name}":', text)

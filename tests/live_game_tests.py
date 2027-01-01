@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import random
+import shutil
 from pathlib import Path
 import struct
 import sys
@@ -16,7 +17,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).res
 
 import rut_job_log
 
-from foundation.runtime_diagnostics import live_cli, live_console, live_expect, live_fields, live_game, live_hold, live_log, live_look, live_notice, live_state, live_steps, runtime_diagnostics
+from foundation.runtime_diagnostics import live_check, live_cli, live_console, live_expect, live_fields, live_game, live_hold, live_log, live_look, live_notice, live_state, live_steps, runtime_diagnostics
 
 STARTED = 7
 
@@ -704,6 +705,48 @@ class Commands(unittest.TestCase):
 
     def test_entity_keys_come_from_the_maps(self):
         self.assertIn('targetname', live_state.key_names())
+
+
+class ScriptCheck(unittest.TestCase):
+    """The scripts of the mods that are on, checked without a game."""
+
+    def setUp(self):
+        self.game = Path(tempfile.mkdtemp(prefix='rut-start-'))
+        self.addCleanup(shutil.rmtree, self.game, True)
+        for name, scripts in dict(On='When: "SERVER"\nScripts: [ on.nut gone.nut ]', Off='').items():
+            folder = self.game / 'mods' / name / 'scripts/vscripts'
+            folder.mkdir(parents=True)
+            (folder / f'{name.lower()}.nut').write_text('', encoding='utf-8')
+            (folder / 'scripts.rson').write_text(scripts, encoding='utf-8')
+            (folder.parents[1] / 'mod.vdf').write_text(f'"Mod" {{ "id" "{name}" }}', encoding='utf-8')
+        (self.game / 'mods/mods.vdf').write_text('"ModList" { "Off" "0" }', encoding='utf-8')
+        self.given, self.sides = [], ('SERVER', 'UI', '')
+        patch = mock.patch.object(live_check, 'program', self.program)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def program(self, arguments, given=''):
+        self.given = given.splitlines()
+        error = dict(file=self.given[0], line=3, column=1, message='wrong', code='x')
+        return dict(checked=len(self.given), notRead=[], errors=[error | dict(side=side) for side in self.sides])
+
+    def test_only_mods_that_are_on_and_sides_that_load_the_file(self):
+        found = live_check.check(self.game)
+        self.assertEqual((found['mods'], found['checked']), (1, 1))
+        self.assertEqual([(e['side'], e['message']) for e in found['errors']],
+                         [('SERVER', 'scripts.rson lists a file that is not there'), ('SERVER', 'wrong'), ('', 'wrong')])  # fmt: skip
+        self.assertIn('On SERVER: wrong', live_check.text(found))
+
+    def test_mods_switched_for_the_start(self):
+        found = live_check.check(self.game, on=['off'], off=['ON'])
+        self.assertEqual([Path(one).name for one in self.given], ['off.nut'])
+        self.assertEqual(found['mods'], 1)
+
+    def test_a_check_that_cannot_run_does_not_hold_up_the_start(self):
+        with mock.patch.object(live_check, 'program', side_effect=live_check.NoCheck('no program')):
+            found = live_check.before_start(self.game)
+        self.assertEqual((found['errors'], found['notRun']), ([], 'no program'))
+        self.assertIn('not checked', live_check.text(found))
 
 
 if __name__ == '__main__':

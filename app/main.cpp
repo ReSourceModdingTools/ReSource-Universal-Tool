@@ -68,6 +68,7 @@
 #include <thread>
 #include <mutex>
 #include "formats/map_audio_entities.hpp"
+#include "modules/ReWire/script_check.hpp"
 #include "modules/ReBuild/map_bsp_source_world_native32.hpp"
 #include "modules/ReBuild/map_bsp_source_lighting.hpp"
 #include "modules/ReBuild/map_tf2_s3_lighting.hpp"
@@ -1165,6 +1166,8 @@ static int run_command(int argc, wchar_t **argv)
             return rsr::map::run_map_mod_repair(std::span<const std::string>(args).subspan(1));
         if (!args.empty() && args[0] == "model-pak-check")
             return rsr::run_model_pak_check(std::span<const std::string>(args).subspan(1));
+        if (!args.empty() && args[0] == "script-check")
+            return rsr::rewire::run_script_check(std::span<const std::string>(args).subspan(1));
         if (!args.empty() && args[0] == "map-mod-to-rpak")
             return rsr::map::run_map_mod_vpk_convert(std::span<const std::string>(args).subspan(1));
         if (!args.empty() && args[0] == "water-material-report")

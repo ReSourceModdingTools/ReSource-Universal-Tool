@@ -82,6 +82,13 @@ Every command here starts with `resource_universal.exe runtime-diagnostics`. Add
 
 Every other command also gives the script errors since the last answer, whether or not somebody follows. They stand under "Not from this command". `run` ends at the first script error that nobody expected; `--go-on` lets it go on.
 
+## Check scripts before the start
+
+`start` first reads the scripts of every mod that is on and lists what the game would refuse, by mod and side: a `global` line after the first function, `#if` without `#endif`, `.s` in a file that is not `untyped`, and files that `scripts.rson` lists but that are missing. The start goes on either way. `--no-check` leaves it out.
+
+- `check` does the same without a start.
+- `check --compile FOLDER` compiles 1 mod with the compiler of the game, for every side. The game starts hidden for it and closes by itself.
+
 ## When script does not compile
 
 A game that `start` begins goes on after a script error. `state` says so if it does not. Script that does not compile is different: that side then has no scripts at all.

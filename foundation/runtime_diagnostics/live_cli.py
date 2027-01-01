@@ -11,7 +11,7 @@ import re
 import sys
 import time
 
-from . import live_console, live_expect, live_game, live_hold, live_look, live_notice, live_state, live_steps
+from . import live_check, live_console, live_expect, live_game, live_hold, live_look, live_notice, live_state, live_steps
 from .live_log import (
     ALL_KINDS, SCRIPT_ERROR, SIDE_NAMES, Filter, JobReader, Reader, Repeats, count_errors, crash, missed, open_log, unexpected, wait, want,
 )  # fmt: skip
@@ -77,18 +77,24 @@ def start(args):
         if repeats.add(error) == 1:
             say('\n'.join([line_text(error | dict(text=error['message'])), *error_lines(error)]))
 
+    game = live_game.find(args.game_root, executable=args.executable)
+    checked = None if args.no_check else live_check.before_start(game, args.mod, args.without_mod)
     begun = live_game.begin(
-        args.game_root, args.map, args.arguments, args.mod, args.without_mod, args.holder, args.wait_free, args.tag or (), args.expect_error or (),
+        game, args.map, args.arguments, args.mod, args.without_mod, args.holder, args.wait_free, args.tag or (), args.expect_error or (),
         args.only_arguments, args.executable, args.apart, args.background,
     )  # fmt: skip
     if args.follow:
-        raise NotDone(start_and_follow(args, begun))
+        raise NotDone(start_and_follow(args, begun, checked))
+    if checked:
+        say(live_check.text(checked))
     say(nobody_follows(begun.game))
     done = live_game.start(begun, args.timeout, say, args.go_on, tell)
     text = f"{done['map']} can be played after {done['seconds']} s, process {done['pid']}"
     if not done['playable']:
         text = '\n'.join([f"{done['map']} is not ready: {done['why']}", *ending_text(done)])
         text += '\nThe game runs on' if done['running'] else f"\nThe game is closed: {done['closed']}" if 'closed' in done else ''
+    if checked:
+        done['scriptCheck'] = checked
     if done.get('running', True):
         done['follow'] = None if live_notice.followed(begun.game) else follow_command(begun.game)
         text = (nobody_follows(begun.game) + '\n' if done['follow'] else '') + text
@@ -124,6 +130,25 @@ def notices(args):
     done['followed'] = live_notice.followed(game)
     text = [f"Marks: {', '.join(done['tags']) or 'none'}", f"Expected errors: {', '.join(done['errors']) or 'none'}"]
     return show(args, done, '\n'.join(text + ([] if done['followed'] else [nobody_follows(game)])))
+
+
+def check(args):
+    """The scripts of the mods that are on, without a game; or 1 mod with the compiler of the game."""
+    game = live_game.find(args.game_root)
+    if args.compile:
+        if other := next(live_game.processes(), None):
+            raise ValueError(f"The compiler of the game needs a start of its own, and a game runs from {other['folder']} (process {other['pid']})")
+        holder = args.holder or f'check-{os.getpid()}'
+        before = live_hold.take(game, holder, os.getpid())
+        try:
+            found = live_check.compiled(game, args.compile)
+        finally:
+            live_hold.release(game, holder, before)
+    else:
+        found = live_check.check(game, args.mod, args.without_mod)
+    show(args, found, live_check.text(found))
+    if found['errors'] or not all(one['passed'] for one in found.get('sides', ())):
+        raise NotDone
 
 
 def hold(args):
@@ -183,13 +208,15 @@ def follow(args, reader, keep, alive, **more):
     ).run()  # fmt: skip
 
 
-def start_and_follow(args, begun):
+def start_and_follow(args, begun, checked=None):
     """Follow a game from its first line to its end. The end result has every script error of the run."""
     args.job, args.errors, args.until_error = None, False, False
     out = lambda value, text: print(json.dumps(value | dict(told=text), ensure_ascii=False) if args.json else text, flush=True)
     about = begun.result
     out(dict(started=about), f"{about['map']}: the game has started, process {about['pid']}. Script errors, levels and your marks are told here as they come. "
         'Use it with separate commands such as send and script, and close it with stop' + (f', each with --holder {args.holder}' if args.holder else ''))  # fmt: skip
+    if checked:
+        out(dict(scriptCheck=checked), live_check.text(checked))
     timeout, args.timeout = args.timeout, None
     reader = begun.reader(timeout)
     if not reader:
@@ -674,6 +701,7 @@ def add_commands(commands_parser, number, at_least, take_pictures, compare):
     p.add_argument('--background', action='store_true', help='Do not bring its window to the front')
     p.add_argument('--follow', action='store_true', help='Stay until the game ends and tell script errors, levels, your marks and the end as they come. Run it under the Monitor tool')
     p.add_argument('--go-on', action='store_true', help='Keep the game open when a side has no scripts because they do not compile; the error is still told at once')
+    p.add_argument('--no-check', action='store_true', help='Do not check the scripts of the mods before the start')
     p.add_argument('--repair-time', type=number, default=120.0, metavar='SECONDS', help='With --follow: close the game when a side had no scripts for this long')
     p.add_argument('--all', action='store_true', help='With --follow: tell every line')
     declaring(p)
@@ -686,6 +714,11 @@ def add_commands(commands_parser, number, at_least, take_pictures, compare):
         p.add_argument('--wait-free', type=number, default=0.0, metavar='SECONDS', help='Wait this long while somebody else holds the game folder')
 
     holding(p, False, None, 'Your name for the hold of the game folder, which lasts until the game has ended; one of its own if left out')
+    p = command('check', check, 'Check the scripts of the mods that are on, without a game')
+    p.add_argument('--mod', action='append', default=[], metavar='ID', help='Also this mod, which is off')
+    p.add_argument('--without-mod', action='append', default=[], metavar='ID', help='Not this mod')
+    p.add_argument('--compile', metavar='FOLDER', help="Compile this mod or script folder with the game's own compiler instead; starts the game hidden and closes it")
+    p.add_argument('--holder', metavar='NAME', help='Your name, when you hold the game folder')
     p = command('hold', hold, 'Hold a game folder while you change files in it, or show who holds it')
     holding(p, False, None, 'Your name; without it the holders are only shown')
     p.add_argument('--process', type=at_least(1), metavar='ID', help='The hold is over when this process is gone; without it, when you release it')

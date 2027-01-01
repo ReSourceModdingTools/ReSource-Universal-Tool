@@ -895,6 +895,44 @@ RealmRows realm_rows(const std::string &text)
     return out;
 }
 
+// What may stand before a name in a declaration: the words, brackets and spaces of a type.
+static bool type_text(std::string_view text, std::string_view others)
+{
+    return std::all_of(text.begin(), text.end(), [&](const unsigned char c) {
+        return std::isalnum(c) || std::isspace(c) || c == '_' || others.find(char(c)) != std::string_view::npos;
+    });
+}
+
+// "function name(" with at most a return type before it. Read by hand, because a pattern with 2 open-ended parts
+// next to each other takes too long for std::regex on a long row, which then throws.
+static bool defines_function(const std::string &row)
+{
+    static const std::regex named(R"(^function\s+\w+\s*\()");
+    for (auto at = row.find("function"); at != std::string::npos; at = row.find("function", at + 1))
+        if (at == 0 || std::isspace(static_cast<unsigned char>(row[at - 1])))
+            return type_text(std::string_view(row).substr(0, at), "<>,:[]") &&
+                   std::regex_search(row.begin() + std::ptrdiff_t(at), row.end(), named);
+    return false;
+}
+
+// "type s" or "type s = value": a member or variable that is named s.
+static bool declares_s(const std::string &row)
+{
+    std::string_view text = std::string_view(row).substr(0, row.find('='));
+    const auto trim = [&] {
+        while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back())))
+            text.remove_suffix(1);
+    };
+    trim();
+    if (text.empty() || text.back() != 's')
+        return false;
+    text.remove_suffix(1);
+    const auto before = text.size();
+    trim();
+    return text.size() < before && !text.empty() && text.back() != '<' && text.back() != ',' && text.back() != '[' &&
+           type_text(text, "<>,[]");
+}
+
 // Mirrors what the game's compiler refuses
 // before it runs anything, per realm VM: a global declaration after that realm's first function ("Global
 // declarations must be before all other functions") and unbalanced #if/#endif. Realms are the compiler's own
@@ -913,14 +951,12 @@ std::vector<Diagnostic> check_structure(const std::string &text, const std::file
         at = eol + 1;
     }
     static const std::regex global_decl(R"(^\s*global\s+(\w+))");
-    static const std::regex function_def(R"(^\s*(?:[\w<>,:\s\[\]]+\s+)?function\s+\w+\s*\()");
     // A file without the "untyped" directive is compiled typed: the script slot table of an entity (.s) is a var
     // there, and the compiler refuses to index a var. A file that declares its own member named s is left alone.
     static const std::regex untyped_directive(R"(^\s*untyped\b)");
-    static const std::regex member_s(R"(^\s*[\w<>,\s\[\]]*[\w>\]]\s+s\s*(=.*)?$)");
     static const std::regex slot_index(R"([\w)\]]\s*\.\s*s\s*[.\[])");
     const bool typed = std::none_of(rows.begin(), rows.end(), [&](const std::string &row) {
-        return std::regex_search(row, untyped_directive) || std::regex_search(row, member_s);
+        return std::regex_search(row, untyped_directive) || declares_s(row);
     });
     std::vector<Diagnostic> found;
     for (std::size_t r = 0; r < std::size(realms); ++r)
@@ -951,7 +987,7 @@ std::vector<Diagnostic> check_structure(const std::string &text, const std::file
                                              std::to_string(first_function) + ")",
                                          source[n]});
                 }
-                else if (!first_function && std::regex_search(row, function_def))
+                else if (!first_function && defines_function(row))
                     first_function = int(n + 1);
             }
             if (typed && std::regex_search(row, m, slot_index))

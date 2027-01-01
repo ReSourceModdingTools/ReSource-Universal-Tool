@@ -1295,11 +1295,15 @@ def recolor_kept(version, cache, root, rules, variant, name, triangles, output, 
     rule = {**rules['materials'][name], **rules['variants'][variant].get('materials', {}).get(name, {})}
     if rule.get('use'):
         return recolor_material(root, rules, variant, name, triangles, output, suffix)
-    files = {}
+    from private_names import digest
+
+    store = shader_module('batch_work_cache')
+    files, originals = {}, {}  # what the cache goes by, and the same without how an exporter writes its files
 
     def used(material):
         text, maps = read_material(root, material)
         files[material] = hashlib.sha256(text.encode()).hexdigest()
+        originals[material] = maps
         for texture in maps.values():
             read(texture)
 
@@ -1307,7 +1311,10 @@ def recolor_kept(version, cache, root, rules, variant, name, triangles, output, 
         if texture not in files:
             files[texture] = None
             with contextlib.suppress(FileNotFoundError, ValueError):  # a texture that no step opens can be absent
-                files[texture] = hashlib.sha256(open_texture(root, texture).path.read_bytes()).hexdigest()
+                path = open_texture(root, texture).path
+                data = path.read_bytes()
+                files[texture] = hashlib.sha256(data).hexdigest()
+                originals[texture] = store.original_name(data) if path.suffix.lower() == '.dds' else files[texture]
 
     used(rule.get('base', name))
     # Which swatches and marks a material uses follows from its rules; those of the look are bound as a whole.
@@ -1323,6 +1330,10 @@ def recolor_kept(version, cache, root, rules, variant, name, triangles, output, 
     bound = dict(version=version, name=name, suffix=suffix, rule=rule, look=look, swatches=swatches, marks=marks,
                  kits=rules.get('kits'), files=files, uvs=hashlib.sha256(array('d', chain.from_iterable(chain.from_iterable(triangles)))).hexdigest())
 
+    # What the pictures are made from, for their names. The code that makes them is not part of it.
+    made_from = digest('recolor', {key: value for key, value in bound.items() if key != 'version'} | {
+        'files': originals, 'look': look | {'palette': {part: choice for part, choice in look['palette'].items() if choice}}})
+
     def make():
         made = recolor_material(root, rules, variant, name, triangles, output, suffix)
         packed = io.BytesIO()
@@ -1332,7 +1343,6 @@ def recolor_kept(version, cache, root, rules, variant, name, triangles, output, 
                 archive.write(path, 'files/' + path.relative_to(output).as_posix())
         return packed.getvalue()
 
-    store = shader_module('batch_work_cache')
     with store.worker_scope(cache):
         kept = store.cached_bytes('recolor', json.dumps(bound, sort_keys=True).encode(), make)
     with zipfile.ZipFile(io.BytesIO(kept)) as archive:
@@ -1340,7 +1350,7 @@ def recolor_kept(version, cache, root, rules, variant, name, triangles, output, 
             if entry.startswith('files/') and not (path := Path(output) / entry.removeprefix('files/')).exists():
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(archive.read(entry))
-        return json.loads(archive.read('result.json'))
+        return json.loads(archive.read('result.json')) | {'made_from': made_from}
 
 
 def share(output, skins):

@@ -195,6 +195,10 @@ def prepare(request, host):
         sys.path.append(porting)
     from resource_model.concurrency import ProgramPool
 
+    rut_paths.bootstrap()
+    sys.path.append(porting + '/shader_tool/converter-prototype')
+    from batch_work_cache import original_name
+
     with ProgramPool(name='export') as pool:
         for _ in pool.map(lambda job: _run(*job), exports):
             pass
@@ -227,9 +231,9 @@ def prepare(request, host):
             if not source.is_relative_to(export.resolve()):
                 raise ValueError('Environment DDS escapes its export')
             source_sha256 = _sha(source)
-            # An original texture is named by its own hash, a converted VTF by the VTF.
+            # An original texture is named by its pixels, a converted VTF by the VTF.
             vtf = (raw_export / row['source_asset']).read_bytes() if row['source_type'] == 'vtf' else None
-            name = private_names.digest('texture', 'vtf', hashlib.sha256(vtf).hexdigest()) if vtf else source_sha256
+            name = private_names.digest('texture', 'vtf', hashlib.sha256(vtf).hexdigest()) if vtf else original_name(source.read_bytes())
             relative = 'texture/resource_environment/' + name + '.dds'
             destination = asset_root / relative
             destination.parent.mkdir(parents=True, exist_ok=True)

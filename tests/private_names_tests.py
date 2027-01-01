@@ -200,9 +200,14 @@ class Textures(unittest.TestCase):
             ('vtf', b'other source'), ('vtf linear', b'source'), ('vtf', b'source', True), ()))]
         self.assertEqual(len({first, *others}), 5)
 
-    def test_an_original_is_named_by_its_own_hash(self):
+    def test_an_original_is_named_by_its_pixels_and_not_by_its_header(self):
         planned = self.planned('one', b'a')
-        self.assertEqual(Path(planned['route']).stem, planned['sha256'])
+        data = (self.home / 'one/work.dds').read_bytes()
+        self.assertEqual(Path(planned['route']).stem, self.cache.original_name(data))
+        spelled = data[:20] + bytes(4) + data[24:32] + b'RUT!' + data[36:]  # no pitch, and a mark of another exporter
+        self.assertEqual(self.cache.original_name(spelled), self.cache.original_name(data))
+        for at in (128, 12, 148):  # format, height, pixels
+            self.assertNotEqual(self.cache.original_name(data[:at] + bytes([data[at] + 1]) + data[at + 1:]), self.cache.original_name(data))
         # A file that took the place of a converted one is not named after that.
         self.planned('two', b'b', 'vtf', b'source')
         self.assertEqual(self.planned('two', b'a')['route'], planned['route'])
@@ -213,6 +218,23 @@ class Textures(unittest.TestCase):
         self.cache.stage_shared_dds(self.planned('two', b'a', 'vtf', b'source'), target)
         with self.assertRaisesRegex(ValueError, '2 different textures'):
             self.cache.stage_shared_dds(self.planned('three', b'b', 'vtf', b'source'), target)
+
+    def test_jobs_that_disagree_about_a_name_are_not_merged(self):
+        import porting_core
+
+        jobs = []
+        for name, data in (('a', b'1'), ('b', b'1'), ('c', b'2')):
+            place = self.home / name / 'assets/texture'
+            place.mkdir(parents=True)
+            (place / 'scanline.dds').write_bytes(data)
+            jobs.append(place.parents[1] / 'build.json')
+            jobs[-1].write_text(json.dumps({'version': 8, 'name': name, 'assetsDir': str(place.parent),
+                                            'files': [{'_type': 'txtr', '_path': 'texture/scanline.rpak'}]}))
+        for name in ('right', 'wrong'):
+            (self.home / name).mkdir()
+        porting_core.merge_projects(jobs[:2], self.home / 'right', 'right')
+        with self.assertRaisesRegex(ValueError, 'Conflicting asset output path'):
+            porting_core.merge_projects([jobs[0], jobs[2]], self.home / 'wrong', 'wrong')
 
     def test_the_maps_of_a_lit_material_are_named_by_their_files(self):
         from port_vmt_surface_model import _made_from

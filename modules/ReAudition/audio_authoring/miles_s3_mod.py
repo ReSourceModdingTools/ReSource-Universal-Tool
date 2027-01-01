@@ -1,6 +1,7 @@
 """Export an installable audio package for the S3 DEVSDK build."""
 
 import ctypes as c
+import functools
 from hashlib import sha256
 import itertools
 import json
@@ -302,6 +303,17 @@ def _inside(game, relative):
     return path
 
 
+def _on_parts(change):
+    """The change works on the mods themselves, also when the game has them in a pack of ReDeploy."""
+    @functools.wraps(change)
+    def run(game, *args):
+        import universal_mod_packs as packs
+
+        with packs.flat(Path(game).resolve()):
+            return change(game, *args)
+    return run
+
+
 def _mod_row(game, mod_id, present):
     """Add or remove the mod's row in the SDK mod list; every other byte stays."""
     path = game / 'mods' / 'mods.vdf'
@@ -323,6 +335,7 @@ def _mod_row(game, mod_id, present):
         rut_scratch.replace(staged, path)
 
 
+@_on_parts
 def uninstall_files(game, manifest_path):
     """Remove what install_files() wrote: the listed files, the run-time bank list, the mod and the manifest."""
     game = Path(game).resolve()
@@ -350,6 +363,7 @@ def uninstall_files(game, manifest_path):
     return dict(removed=removed, modFolderLeft=mod.is_dir())
 
 
+@_on_parts
 def install_files(game, package, manifest_path, manifest):
     """Install a side_project package. Only new files are added; an earlier install by this manifest is replaced."""
     game, package = Path(game).resolve(), Path(package).resolve()

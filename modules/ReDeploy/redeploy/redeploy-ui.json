@@ -80,6 +80,7 @@
     }
   ],
   "filterFields": [
+    "pack_label",
     "id",
     "folder",
     "name",
@@ -296,6 +297,10 @@
     }
   },
   "detailFields": [
+    {
+      "label": "Pack",
+      "value": "pack_label"
+    },
     {
       "label": "Version",
       "value": "version"

@@ -15,6 +15,10 @@ global function ResourceHud_SetPart
 global function ResourceHud_SetInput
 global function ResourceHud_AddDriver
 global function ResourceHud_SetUser
+global function ResourceHud_AddGamePart
+global function ResourceHud_ReplaceGamePart
+global function ResourceHud_IsGamePartReplaced
+global function ResourceHud_ShowGameRuis
 global function ResourceHud_UseSet
 global function ResourceHud_GetSet
 global function ResourceHud_Part
@@ -25,6 +29,7 @@ global typedef ResourceHudDriver void functionref( entity player, entity cockpit
 global typedef ResourceHudSwitch void functionref( bool on )
 global typedef ResourceHudIsRole bool functionref( entity player )
 global typedef ResourceHudUser string functionref( entity player )
+global typedef ResourceHudGamePart void functionref( string part, bool seen )
 
 struct Role
 {
@@ -72,6 +77,9 @@ struct
 	array<OtherSet> others
 	table<string, string> users
 	table<string, string> forced
+	table<string, ResourceHudGamePart> gameParts   // the parts of the HUD of the game
+	table<string, array<string> > replaces         // set: the parts of the game that it takes the place of
+	array<string> hidden                           // those of the sets that are shown now
 
 	entity cockpit
 	string player
@@ -87,6 +95,7 @@ void function ClientCodeCallback_ResourceHudElements_ModInit()
 	RegisterSignal( "ResourceHud_SetEnds" )
 	ResourceHudElements_Init()
 	ResourceHudValues_Init()
+	ResourceHudGameParts_Init()
 	ResourceHud_AddRole( "pilot", bool function( entity player ) { return true }, string function( entity player ) { return string( player.GetPlayerSettings() ) }, true )
 	ResourceHud_AddRole( "titan", bool function( entity player ) { return player.IsTitan() }, string function( entity player )
 	{
@@ -171,6 +180,43 @@ void function ResourceHud_UseSet( string role, string hudSet )
 	file.forced[role] <- hudSet
 }
 
+// A part of the HUD of the game. func( part, seen ) shows or hides it.
+void function ResourceHud_AddGamePart( string name, ResourceHudGamePart func )
+{
+	file.gameParts[name] <- func
+}
+
+// While the set is shown, the game does not show this part: the set has its own, or its HUD has none. Also for a set of ResourceHud_AddOtherSet.
+void function ResourceHud_ReplaceGamePart( string hudSet, string part )
+{
+	if ( !( hudSet in file.replaces ) )
+		file.replaces[hudSet] <- []
+	if ( !file.replaces[hudSet].contains( part ) )
+		file.replaces[hudSet].append( part )
+}
+
+bool function ResourceHud_IsGamePartReplaced( string part )
+{
+	return file.hidden.contains( part )
+}
+
+// For the functions of the parts. One that the game has not made yet or has already removed is passed over.
+void function ResourceHud_ShowGameRuis( array<var> ruis, bool seen )
+{
+	foreach ( var rui in ruis )
+	{
+		if ( rui == null )
+			continue
+		try
+		{
+			RuiSetVisible( rui, seen )
+		}
+		catch ( error )
+		{
+		}
+	}
+}
+
 string function ResourceHud_GetSet()
 {
 	return file.active
@@ -185,6 +231,8 @@ void function ResourceHud_PrintSets()
 		printt( "set", other.name, "for", other.role )
 	foreach ( string user, string hudSet in file.users )
 		printt( "user", user, hudSet )
+	foreach ( string part, ResourceHudGamePart func in file.gameParts )
+		printt( "part of the game", part, file.hidden.contains( part ) ? "replaced" : "shown by the game" )
 }
 
 // The screens of a set, for a function that opens or fades them.
@@ -354,8 +402,64 @@ void function Watch()
 			End()
 			Begin( wanted, role, who, player, cockpit )
 		}
+		ShowGameParts( file.hidden, false )
 		ResourceHudElements_Update( player )
 	}
+}
+
+// A part that fails is named once and left to the game.
+void function ShowGameParts( array<string> parts, bool seen )
+{
+	for ( int i = parts.len() - 1; i >= 0; i-- )
+	{
+		string part = parts[i]
+		try
+		{
+			file.gameParts[part]( part, seen )
+		}
+		catch ( error )
+		{
+			Warning( "[HUD] The part " + part + " of the game cannot be replaced: " + string( error ) + "\n" )
+			parts.remove( i )
+		}
+	}
+}
+
+// The game shows these parts again which no set replaces any more, and stops showing those of the new sets.
+void function ReplaceGameParts( array<string> sets )
+{
+	array<string> hidden
+	foreach ( string name in sets )
+	{
+		if ( !( name in file.replaces ) )
+			continue
+		array<string> parts = file.replaces[name]
+		for ( int i = parts.len() - 1; i >= 0; i-- )
+		{
+			string part = parts[i]
+			if ( !( part in file.gameParts ) )
+			{
+				Warning( "[HUD] " + name + " takes the place of \"" + part + "\", which the HUD of the game does not have\n" )
+				parts.remove( i )
+			}
+			else if ( !hidden.contains( part ) )
+			{
+				hidden.append( part )
+			}
+		}
+	}
+	array<string> back
+	foreach ( string part in file.hidden )
+	{
+		if ( !hidden.contains( part ) )
+			back.append( part )
+	}
+	file.hidden = hidden
+	ShowGameParts( back, true )
+	string line = ""
+	foreach ( string part in hidden )
+		line += " " + part
+	ResourceHud_Log( 1, hidden.len() + " parts of the HUD of the game are replaced:" + line + "; " + back.len() + " are back" )
 }
 
 void function End()
@@ -378,6 +482,13 @@ void function Begin( string wanted, Role role, string who, entity player, entity
 	file.first = false
 	file.active = wanted
 	file.player = who
+	array<string> shown = [ wanted ]
+	foreach ( OtherSet other in file.others )
+	{
+		if ( other.role == role.name && wanted == "" )
+			shown.append( other.name )
+	}
+	ReplaceGameParts( shown )
 	foreach ( OtherSet other in file.others )
 	{
 		if ( other.role == role.name )

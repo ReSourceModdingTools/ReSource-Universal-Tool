@@ -700,7 +700,7 @@ class Classes(unittest.TestCase):
         self.assertGreater(float(core['mods'][1][configs.NPC_CORE_MOD][1]['charge_time'][1]), 0)
         for other in (made('0.5'), made('0.0', '')):
             self.assertNotIn(configs.NPC_CORE_MOD, other['mods'][1])
-        script = rut_paths.ROOT / 'modules/ReDeploy/bundled/tf2-titan-gameplay/payload/mods/ResourceTitansGameplay/scripts/vscripts/sh_resource_tf2_titans.gnut'
+        script = rut_paths.ROOT / 'modules/ReDeploy/bundled/titan-systems/payload/mods/ResourceTitansCore/scripts/vscripts/sh_resource_tf2_titans.gnut'
         self.assertIn(f'NPC_CORE_MOD = "{configs.NPC_CORE_MOD}"', script.read_text(encoding='utf-8'))
 
     def test_an_unknown_meaning_is_refused(self):

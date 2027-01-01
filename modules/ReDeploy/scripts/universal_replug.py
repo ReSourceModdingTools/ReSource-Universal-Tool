@@ -54,6 +54,7 @@ import sys
 import uuid
 
 from rut_pack import Packed, pack
+import universal_mod_packs as packs
 from universal_transactions import BACKUP_HELP, Store, asked, sha256 as _sha
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -679,7 +680,7 @@ def _voice_source(source=None):
 
 def _voices_present(root, rules):
     tool = _voice_tool()[0]
-    return (root / tool.load_rules(ROOT / rules)['install']['manifest']).is_file()
+    return packs.real(root, tool.load_rules(ROOT / rules)['install']['manifest']).is_file()
 
 
 def _add_voices(root, rules, source=None):
@@ -735,6 +736,7 @@ def _sync_voices(root, before, after):
     return results
 
 
+@packs.on_parts
 def voices(game, names, source=None):
     """Add the voices of installed plugins, or add them again."""
     layout = Layout(game)
@@ -928,6 +930,7 @@ def _take_out(layout, txn, row):
         txn.change(row['path'])
 
 
+@packs.on_parts
 def install(game, sources):
     layout = Layout(game)
     sources = [Path(s).expanduser().resolve() for s in sources]
@@ -1080,7 +1083,7 @@ def _removal_problem(layout, row, owned, leaving=()):
     if target.is_file() and _sha(target) != row['sha256']:
         return 'It was changed after RUT installed it.'
     for data in row['data']:
-        target = layout.root / data['path']
+        target = packs.real(layout.root, data['path'])
         if target.is_file() and _sha(target) != data['sha256']:
             return f"{data['path']} was changed after RUT installed it."
     for entry in row.get('replaced', []):
@@ -1102,6 +1105,7 @@ def _removal_problem(layout, row, owned, leaving=()):
     return None
 
 
+@packs.on_parts
 def remove(game, names):
     layout = Layout(game)
     owned = _receipt(layout)
@@ -1258,6 +1262,7 @@ def history(game):
     return dict(ok=True, game=str(root), transactions=HISTORY.history(root))
 
 
+@packs.on_parts
 def rollback(game, transaction):
     layout = Layout(game)
     before = set(_receipt(layout))
@@ -1266,6 +1271,7 @@ def rollback(game, transaction):
     return dict(ok=True, **value, voices=voices, restart_required=True)
 
 
+@packs.on_parts
 def restore(game, transaction):
     return dict(ok=True, **HISTORY.restore(Layout(game).root, transaction, _game_closed), restart_required=True)
 

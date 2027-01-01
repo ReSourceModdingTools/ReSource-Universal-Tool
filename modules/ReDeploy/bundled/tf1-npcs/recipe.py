@@ -18,4 +18,4 @@ def build(job):
     folder = job.output / FOLDER
     npc_mods.add_types(job.game, folder)
     npc_mods.port_with_counterparts(job, folder, PACK, HERE / 'edits/models.json', 'tf1', 'tf2')
-    npc_mods.sounds(job, folder, PACK, needs=['tf2_human_npcs_audio', 'tf2_robot_npcs_audio'], root=job.sources['tf2'])
+    npc_mods.sounds(job, folder, PACK, root=job.sources['tf2'])

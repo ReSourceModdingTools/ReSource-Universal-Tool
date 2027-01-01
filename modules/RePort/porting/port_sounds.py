@@ -18,6 +18,7 @@ import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 import package_listings  # noqa: E402
 import rut_job_log  # noqa: E402
 import rut_scratch  # noqa: E402
+import universal_mod_packs as packs  # noqa: E402
 
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -411,14 +412,22 @@ def source_tag(bank):
     return next(row['id'] for row in audio_profiles.profiles() if row.get('bank_version') == version)[:3]
 
 
+def _status_pairs(install):
+    import universal_redeploy as redeploy
+
+    return QUOTED_PAIR.findall(re.sub(r'//[^\n]*', '', redeploy.decoded(packs.status(install))))
+
+
 def loaded_banks(ship):
     """Banks the install loads: its own bank list plus the lists of its enabled mods."""
     install = Path(ship).parents[1]
     listed = [install / 'platform/scripts/audio/banks.rson']
     switches = install / 'mods/mods.vdf'
     if switches.is_file():
-        enabled = {k.casefold() for k, v in QUOTED_PAIR.findall(_uncommented(switches)) if v == '1'}
-        for path in sorted((install / 'mods').glob('*/mod.vdf')):
+        enabled = {k.casefold() for k, v in _status_pairs(install) if v == '1'}
+        for root in packs.entries(install / 'mods').values():
+            if not (path := root / 'mod.vdf').is_file():
+                continue
             try:
                 pairs = QUOTED_PAIR.findall(_uncommented(path))
             except OSError as error:

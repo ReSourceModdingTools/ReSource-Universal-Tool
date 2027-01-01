@@ -4,6 +4,11 @@ untyped
 
 global function ResourceHudMinimap_Init
 global function ResourceHudMinimap_AddWidget
+global function ResourceHudMinimap_AddOther
+global function ResourceHudMinimap_ChangeOther
+global function ResourceHudMinimap_RemoveOther
+
+global typedef ResourceHudMinimapStart void functionref( var rui, entity viewPlayer )
 
 struct Map
 {
@@ -15,12 +20,25 @@ struct Map
 	var base = null
 	var you = null
 	table<entity, var> others
+	table<int, var> marks          // {id of a mark: its RUI on this map}
+}
+
+// What a script of the game put on its map, such as a ring or a layer.
+struct Mark
+{
+	int id
+	var real                       // the RUI of the game
+	asset widget
+	float end                      // below 0: when the game ends it
+	array<ResourceHudMinimapStart> starts
 }
 
 struct
 {
 	table<string, asset> widgets   // {widget of the game: the same one in the middle of its surface}
 	array<entity> things           // all that the server wants on a map
+	array<Mark> marks
+	int lastMark = 0
 	table<int, Map> maps
 } file
 
@@ -40,6 +58,79 @@ void function AddThing( entity thing )
 {
 	if ( !file.things.contains( thing ) )
 		file.things.append( thing )
+}
+
+// The same RUI on every map in an element. lifeTime: 0 or less when ResourceHudMinimap_RemoveOther() ends it. start: gives a new RUI its values.
+void function ResourceHudMinimap_AddOther( var real, asset widget, float lifeTime, ResourceHudMinimapStart start )
+{
+	if ( !( string( widget ) in file.widgets ) )
+	{
+		printt( "[HUD] The map leaves out a mark: there is no copy of " + string( widget ) )
+		return
+	}
+	Mark mark
+	mark.id = ++file.lastMark
+	mark.real = real
+	mark.widget = widget
+	mark.end = lifeTime > 0 ? Time() + lifeTime : -1.0
+	mark.starts.append( start )
+	file.marks.append( mark )
+}
+
+// More values for a mark that is there.
+void function ResourceHudMinimap_ChangeOther( var real, ResourceHudMinimapStart start )
+{
+	foreach ( Mark mark in file.marks )
+	{
+		if ( mark.real != real )
+			continue
+		mark.starts.append( start )
+		foreach ( int element, Map map in file.maps )
+		{
+			if ( mark.id in map.marks )
+				start( map.marks[mark.id], map.viewer )
+		}
+	}
+}
+
+void function ResourceHudMinimap_RemoveOther( var real )
+{
+	for ( int i = file.marks.len() - 1; i >= 0; i-- )
+	{
+		if ( file.marks[i].real == real )
+			EndMark( i )
+	}
+}
+
+void function EndMark( int at )
+{
+	int id = file.marks[at].id
+	file.marks.remove( at )
+	foreach ( int element, Map map in file.maps )
+	{
+		if ( !( id in map.marks ) )
+			continue
+		Remove( map.marks[id] )
+		delete map.marks[id]
+	}
+}
+
+void function StepMarks( Map map )
+{
+	for ( int i = file.marks.len() - 1; i >= 0; i-- )
+	{
+		if ( file.marks[i].end >= 0.0 && Time() >= file.marks[i].end )
+			EndMark( i )
+	}
+	foreach ( Mark mark in file.marks )
+	{
+		if ( mark.id in map.marks )
+			continue
+		var rui = MakeWidget( map, mark.widget, 1 )
+		map.marks[mark.id] <- rui
+		foreach ( ResourceHudMinimapStart start in mark.starts )
+			start( rui, map.viewer )
+	}
 }
 
 var function MakeWidget( Map map, asset widget, int order )
@@ -111,6 +202,7 @@ void function StepMap( int element )
 		map.others[thing] <- rui
 		ResourceGameMinimap_StartThing( rui, thing, viewer )
 	}
+	StepMarks( map )
 }
 
 void function Remove( var rui )
@@ -130,6 +222,9 @@ void function Empty( Map map )
 	foreach ( entity thing, var rui in map.others )
 		Remove( rui )
 	map.others.clear()
+	foreach ( int id, var rui in map.marks )
+		Remove( rui )
+	map.marks.clear()
 }
 
 void function DropMap( int element )

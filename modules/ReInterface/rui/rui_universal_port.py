@@ -140,12 +140,13 @@ def _sheet_recipe(sheet, images, output, name):
 
 
 @rut_job_log.tracked('atlas pack', name=2, note=lambda r, *a, **k: f'{len(r)} packages')
-def pack_sheets(sheets, output, name):
-    """The paks with these pictures, {image name: DDS}, each with its own sheet, so that it can also repeat."""
+def pack_sheets(sheets, output, name, seen={}):
+    """The paks with these pictures, {image name: DDS}, each with its own sheet, so that it can also repeat.
+    seen: {image name: how much of its height is the picture, from the top}, all of it for the others."""
     recipes = []
     for at, (path, sheet) in enumerate(sheets.items()):
         height, width = struct.unpack_from('<2I', sheet, 12)
-        recipes.append(_sheet_recipe(sheet, [dict(path=path, posX=0, posY=0, width=width, height=height)], output, f'{name}_{at}'))
+        recipes.append(_sheet_recipe(sheet, [dict(path=path, posX=0, posY=0, width=width, height=max(1, round(height * seen.get(path, 1))))], output, f'{name}_{at}'))
     return [Path(output) / 'paks/Win64' / pak for pak in pack_atlases(recipes, Path(output), name)]
 
 

@@ -223,8 +223,8 @@ class Converter:
         self.found.append(part)
         return out
 
-    def layout(self, route, above=(), parent=None, size=(None, None)):
-        """Convert 1 layout and those in its panels. size: of the panel it is in. Gives the route of the new file."""
+    def layout(self, route, above=(), parent=None, size=(None, None), only=()):
+        """Convert 1 layout and those in its panels. size: of the panel it is in, only: the elements to take, none = all. Gives the route of the new file."""
         if route.casefold() in self.open:
             raise ValueError(f'{route} is inside itself')
         self.open.append(route.casefold())
@@ -235,6 +235,8 @@ class Converter:
         for node in self.scheme.sets.expand(read_layout(self.read, route)):
             if node.value is not None:
                 self.result.problem(f'The value {node.key} outside an element is left out', route)
+                continue
+            if only and node.key.casefold() not in only:
                 continue
             before = len(self.found)
             try:
@@ -250,14 +252,17 @@ class Converter:
         self.open.pop()
         return name
 
-    def screen(self, name, route, size=(None, None)):
-        """Convert the layout of 1 screen. size: its width and height in the units of the layout. A failure is reported and leaves the other screens as they are."""
+    def screen(self, name, route, size=(None, None), only=()):
+        """Convert the layout of 1 screen. size: its width and height in the units of the layout, only: the elements to take, none = all. A failure is reported and leaves the other screens as they are."""
         self.found, self.open = [], []
         try:
-            made = self.layout(route, size=size)
+            made = self.layout(route, size=size, only={part.casefold() for part in only})
         except (KeyError, ValueError, IndexError, FileNotFoundError) as error:
             self.result.problem(f'A screen could not be read: {error}', f'{name} ({route})')
             return None
+        for part in only:
+            if part.casefold() not in {found.path.casefold() for found in self.found}:
+                self.result.problem('The layout has no such element', f'{name}: {part}')
         self.result.parts[name] = self.found
         rut_job_log.step(f'{name}: {len(self.found)} parts')
         return made

@@ -11,6 +11,7 @@
 #include "../console_filter/plugin.hpp"
 #include "../console_filter/sink.hpp"
 #include "recorder.hpp"
+#include "../../foundation/plugin_mods.hpp"
 #include "engine/cmd.h"
 #include "vscript/languages/squirrel_re/include/sqarray.h"
 #include "vscript/languages/squirrel_re/include/sqtable.h"
@@ -160,6 +161,29 @@ enum class Part
 };
 Beats* g_beats = nullptr; // a view of the file, so writing it is writing memory, and it stays when the game crashes
 
+// A game that hangs on request, which is how the notice of a hang is tested: the game ends an endless loop in script by
+// itself. The thread of this part waits, or works without an end, for the given time.
+struct Stand
+{
+    std::atomic<std::int64_t> milliseconds{0};
+    std::atomic<bool> works{false};
+};
+Stand g_stand[2]; // by Part
+
+void stand(Part part)
+{
+    Stand& wanted = g_stand[static_cast<std::size_t>(part)];
+    if (!wanted.milliseconds.load(std::memory_order_relaxed))
+        return;
+    const std::int64_t time = wanted.milliseconds.exchange(0);
+    const bool works = wanted.works;
+    plugin::event("stands_on_request", {{"part", part == Part::main ? "main" : "server"}, {"milliseconds", time}, {"works", works}});
+    const double end = now_ms() + static_cast<double>(time);
+    while (now_ms() < end)
+        if (!works)
+            Sleep(static_cast<DWORD>((std::min)(end - now_ms() + 1, 100.0)));
+}
+
 void beat(Part part)
 {
     if (!g_beats)
@@ -171,6 +195,7 @@ void beat(Part part)
     row.thread = GetCurrentThreadId(); // the server runs on a thread of the job system, which changes
     row.last = now;
     ++row.count;
+    stand(part);
 }
 
 bool open_beats(std::uint64_t started)
@@ -698,6 +723,22 @@ void sides_item(Running& run)
 }
 
 // What is written down of the game, and switching it on and off.
+void stand_item(Running& run, const rapidjson::Value& item)
+{
+    const std::string name = text_of(item, "part");
+    const Part part = name == "server" ? Part::server : Part::main;
+    const bool good = item.HasMember("milliseconds") && item["milliseconds"].IsInt64() && item["milliseconds"].GetInt64() > 0;
+    // Its frames have to come through here, or nothing would ever stand.
+    const bool known = good && g_beats && g_beats->row[static_cast<std::size_t>(part)].count && (name == "server" || name == "main");
+    run.out.Key("known");
+    run.out.Bool(known);
+    if (!known)
+        return;
+    Stand& wanted = g_stand[static_cast<std::size_t>(part)];
+    wanted.works = item.HasMember("works") && item["works"].IsTrue();
+    wanted.milliseconds = item["milliseconds"].GetInt64(); // from the next frame on, so this answer still comes
+}
+
 void events_item(Running& run, const rapidjson::Value& item)
 {
     if (item.HasMember("source"))
@@ -810,6 +851,8 @@ void work()
             sides_item(run);
         else if (what == "events")
             events_item(run, item);
+        else if (what == "stand")
+            stand_item(run, item);
         else
         {
             run.out.Key("unknownItem");
@@ -861,59 +904,51 @@ void on_execute()
     g_execute();
 }
 
-// Where a pattern of bytes such as "E8 ?? 0C" first is in the code of the game. The pattern search of the SDK library
-// brings its cache file and with it protobuf into the plugin, which neither needs.
-std::uint8_t* find_code(std::string_view pattern)
+fs::path program_file()
 {
-    std::vector<int> bytes; // -1: any
-    for (std::size_t at = 0; at < pattern.size(); at += 3)
-        bytes.push_back(pattern[at] == '?' ? -1 : std::stoi(std::string(pattern.substr(at, 2)), nullptr, 16));
-    auto* const base = reinterpret_cast<std::uint8_t*>(plugin::host().game);
-    const auto* const head = reinterpret_cast<const IMAGE_NT_HEADERS*>(
-        base + reinterpret_cast<const IMAGE_DOS_HEADER*>(base)->e_lfanew);
-    const IMAGE_SECTION_HEADER* const sections = IMAGE_FIRST_SECTION(head);
-    for (WORD i = 0; i < head->FileHeader.NumberOfSections; ++i)
-    {
-        if (!(sections[i].Characteristics & IMAGE_SCN_MEM_EXECUTE))
-            continue;
-        std::uint8_t* const begin = base + sections[i].VirtualAddress;
-        std::uint8_t* const end = begin + sections[i].Misc.VirtualSize;
-        const auto found = std::search(begin, end, bytes.begin(), bytes.end(),
-                                       [](std::uint8_t code, int wanted) { return wanted < 0 || code == wanted; });
-        if (found != end)
-            return found;
-    }
-    return nullptr;
+    std::wstring file(32768, L'\0'); // the longest path Windows has
+    file.resize(GetModuleFileNameW(plugin::host().game, file.data(), static_cast<DWORD>(file.size())));
+    return file;
 }
 
-bool find_engine()
+// Empty, or what is missing. The code is looked up in the program file: in memory the SDK or another plugin may already
+// have put a jump over the start of any of these functions. Hooks go on top of such a jump.
+std::string find_engine()
 {
+    const modfiles::Code code(program_file());
+    std::string missing;
+    const auto find = [&](const char* name, std::string_view pattern) -> std::uint8_t* {
+        const auto place = code.find(pattern);
+        if (place)
+            return reinterpret_cast<std::uint8_t*>(plugin::host().game) + *place;
+        missing += (missing.empty() ? "" : ", ") + std::string(name);
+        return nullptr;
+    };
     // The SDK's own patterns, engine/cmd.h.
     g_add_text = reinterpret_cast<decltype(g_add_text)>(
-        find_code("48 89 5C 24 ?? 48 89 74 24 ?? 57 48 83 EC 20 48 63 D9 41 8B F8 48 8D 0D ?? ?? ?? ?? "
-                  "48 8B F2 FF 15 ?? ?? ?? ?? 48 8D 05 ?? ?? ?? ?? 41 B9 ?? ?? ?? ??"));
+        find("Cbuf_AddText", "48 89 5C 24 ?? 48 89 74 24 ?? 57 48 83 EC 20 48 63 D9 41 8B F8 48 8D 0D ?? ?? ?? ?? "
+                             "48 8B F2 FF 15 ?? ?? ?? ?? 48 8D 05 ?? ?? ?? ?? 41 B9 ?? ?? ?? ??"));
     g_execute = reinterpret_cast<decltype(g_execute)>(
-        find_code("48 89 5C 24 ?? 48 89 6C 24 ?? 48 89 74 24 ?? 57 48 83 EC 20 FF 15 ?? ?? ?? ??"));
+        find("Cbuf_Execute", "48 89 5C 24 ?? 48 89 6C 24 ?? 48 89 74 24 ?? 57 48 83 EC 20 FF 15 ?? ?? ?? ??"));
     // A call: 1 byte, then how far its target is from the end of the instruction.
-    if (std::uint8_t* const call = find_code("E8 ?? ?? ?? ?? 8B ?? 0C 49 FF C7"))
+    if (std::uint8_t* const call = find("Cmd_Dispatch", "E8 ?? ?? ?? ?? 8B ?? 0C 49 FF C7"))
         g_dispatch = reinterpret_cast<decltype(g_dispatch)>(call + 5 + *reinterpret_cast<const std::int32_t*>(call + 1));
-    // CSquirrelVM::Shutdown, which the SDK has no pattern for.
+    // CSquirrelVM::Shutdown and SV_Frame, which the SDK has no pattern for.
     g_shutdown = reinterpret_cast<Shutdown>(
-        find_code("40 57 48 83 EC 20 48 8B F9 48 8B 49 08 48 85 C9 0F 84 ?? ?? ?? ?? 48 89 5C 24 30 48 89 6C 24 38 "
-                  "48 89 74 24 40 E8"));
-    // SV_Frame, which the SDK has no pattern for. Without it only the frames of the server are not watched.
+        find("CSquirrelVM::Shutdown", "40 57 48 83 EC 20 48 8B F9 48 8B 49 08 48 85 C9 0F 84 ?? ?? ?? ?? 48 89 5C 24 30 "
+                                      "48 89 6C 24 38 48 89 74 24 40 E8"));
+    const std::string needed = missing;
+    // Without this one only the frames of the server are not watched.
     g_server_frame = reinterpret_cast<ServerFrame>(
-        find_code("48 89 6C 24 20 56 41 54 41 56 48 83 EC 70 48 63 0D ?? ?? ?? ?? 4C 8D 25"));
-    return g_add_text && g_execute && g_dispatch && g_shutdown;
+        find("SV_Frame", "48 89 6C 24 20 56 41 54 41 56 48 83 EC 70 48 63 0D ?? ?? ?? ?? 4C 8D 25"));
+    return needed;
 }
 
 std::string g_no_events; // why
 
 bool open_files()
 {
-    std::wstring game(32768, L'\0'); // the longest path Windows has
-    game.resize(GetModuleFileNameW(plugin::host().game, game.data(), static_cast<DWORD>(game.size())));
-    g_folder = fs::path(game).parent_path() / L"platform" / L"ReSourceLiveConsole";
+    g_folder = program_file().parent_path() / L"platform" / L"ReSourceLiveConsole";
     g_requests = g_folder / L"requests";
     std::error_code error;
     fs::create_directories(g_requests, error);
@@ -994,9 +1029,17 @@ bool console_load()
         plugin::warn("Off: %s", reason.c_str());
         return false;
     }
-    if (!find_engine())
+    try
     {
-        plugin::warn("Off: the console functions were not found in this game");
+        if (const std::string missing = find_engine(); !missing.empty())
+        {
+            plugin::warn("Off: not found in this game: %s", missing.c_str());
+            return false;
+        }
+    }
+    catch (const std::exception& error)
+    {
+        plugin::warn("Off: %s", error.what());
         return false;
     }
     // A line, a hook or the watching thread can be in this DLL at any time, so it stays in memory.

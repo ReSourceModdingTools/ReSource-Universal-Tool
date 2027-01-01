@@ -237,6 +237,7 @@ entities --class "prop_*" --near 1 --radius 500 --keys --first 10
 1. **The follower tells it by itself.** It says "THE GAME STANDS STILL" when the main thread or the server begins no new frame any more. With it come the last lines of the log, the calls each of these threads is in, and whether they wait or work without an end. Once frames come again, it says "THE GAME GOES ON".
 2. **A slow load is no hang.** The limit is what Windows itself calls not responding, or the longest pause this game already had in the same state, whichever is more. While a level loads, it also has to do nothing at all: no busy thread, nothing read from disk, no new line. Otherwise you get "Still loading". `--hang-seconds` sets a limit of your own.
 3. **See all threads at any time.** `stacks` shows where every thread of the running game is. `--thread` picks single ones, `--frames 8` shows only the innermost 8 calls. The follower writes the same list to `platform/ReSourceLiveConsole/stacks.txt`.
+4. **Test the notice.** `hang 15` lets the main thread wait for 15 seconds, `--part server` the server, and `--works` lets it work without an end. An endless loop in script is no test, because the game ends it with a script error.
 
 Addresses in the game count as in its program file, from `0x140000000`. Function names come from the tables under `functionTables` in `foundation/runtime_diagnostics/game-profiles.json`, and only where the program really has a function at that address. `stacks` reads only a game that RUT started.
 

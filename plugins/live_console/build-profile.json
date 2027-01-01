@@ -10,7 +10,8 @@
   "../console_filter/sdk.cpp",
   "../console_filter/sink.cpp",
   "live_console.cpp",
-  "recorder.cpp"
+  "recorder.cpp",
+  "../../foundation/plugin_mods.cpp"
  ],
  "includes": [
   "."
@@ -68,7 +69,8 @@
    "name": "live_recorder_tests",
    "sources": [
     "../../tests/live_recorder_tests.cpp",
-    "recorder.cpp"
+    "recorder.cpp",
+    "../../foundation/plugin_mods.cpp"
    ],
    "sdkIncludes": [
     "src/thirdparty"

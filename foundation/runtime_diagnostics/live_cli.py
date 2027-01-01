@@ -597,6 +597,17 @@ def stacks(args):
     return show(args, dict(pid=running['pid'], roles=roles, threads=found), live_stack.text(found, roles, args.frames))
 
 
+def hang(args):
+    """Let the game hang for a while, to see what the follower tells about it."""
+    console = console_of(args)
+    item = dict(do='stand', part=args.part, milliseconds=max(1, round(args.seconds * 1000)), works=args.works)
+    if not console.ask([item])[0][0].get('known'):
+        raise ValueError(f'The {args.part} frames of this game are not watched, so nothing hangs: no level runs, or the log of the plugin says why')
+    how = 'works without an end' if args.works else 'waits'
+    return show(args, dict(part=args.part, seconds=args.seconds, works=args.works),
+                f'The {args.part} thread {how} for {args.seconds:g} s from its next frame on. Whoever follows the game is told once that is longer than the limit')  # fmt: skip
+
+
 def step_text(step):
     """1 step on 1 line."""
     rest = ' '.join(str(v).strip().splitlines()[0] if str(v).strip() else '' for k, v in step.items() if k != 'do' and v is not None)
@@ -1053,6 +1064,12 @@ def add_commands(commands_parser, number, at_least, take_pictures, compare):
     owning(p)
     p.add_argument('--thread', action='append', type=at_least(1), metavar='ID', help='Only this thread')
     p.add_argument('--frames', type=at_least(1), metavar='COUNT', help='Only the innermost ones of each thread')
+
+    p = command('hang', hang, 'Let the running game hang for a while, to test the notice of it', 30.0)
+    owning(p)
+    p.add_argument('seconds', type=number, metavar='SECONDS')
+    p.add_argument('--part', choices=['main', 'server'], default='main', help='Which thread')
+    p.add_argument('--works', action='store_true', help='It works without an end. Without this it waits')
 
     p = command('now', now, 'What is going on in the running game: state, the last events, and what it was doing when it hangs or has crashed', 5.0, 'Give up on an answer of the game after this long; the recorded events come all the same')
     p.add_argument('--seconds', type=number, default=5.0, metavar='SECONDS', help='How far back')

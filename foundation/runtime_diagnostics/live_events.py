@@ -22,7 +22,7 @@ import time
 from . import live_fields
 from .live_log import FOLDER, GAMES, SCRIPT_ERROR, Reader
 
-PLAN, RING, MAGIC = 'events-plan.json', 'events.bin', b'RLCEVNT1'
+PLAN, RING, REFUSED, MAGIC = 'events-plan.json', 'events.bin', 'events-refused.json', b'RLCEVNT1'
 HEAD, COUNT, RECORD = struct.Struct('<8s9Q2d'), struct.Struct('<4QII24x'), struct.Struct('<QIHHddqqII')
 CONDITIONS = 'anyBit', 'equal', 'below', 'atLeast'
 STEP = re.compile(
@@ -227,6 +227,11 @@ class Ring:
             self.close()
             raise ValueError('This start of the game has no recorded events')
         _, self.pid, self.started, self.capacity, _, self.first_row, self.first, *_ = head
+        try:
+            refused = json.loads((folder / REFUSED).read_text(encoding='utf-8'))
+            self.refused = refused['sources'] if refused['started'] == self.started else {}
+        except (OSError, ValueError, KeyError):
+            self.refused = {}
         from . import live_facts
 
         known = live_facts.names(game, self.started)
@@ -345,7 +350,7 @@ class Ring:
             if 'problem' in one:
                 about['problem'] = one['problem']
             elif error:
-                about['problem'] = f'the game does not let it be hooked, Windows error {error}'
+                about['problem'] = self.refused.get(one['name'], f'the plugin did not take it and left no reason, error {error}')
             else:
                 about['fields'] = list(dict.fromkeys(field['name'] for field in one['fields']))
             if seconds > 0:

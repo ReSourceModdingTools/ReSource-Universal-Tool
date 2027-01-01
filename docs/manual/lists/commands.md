@@ -157,7 +157,7 @@ Exit codes: 0 success, 2 rejected input/unsupported route/failure. Raw export is
 | Action | What it does | Values |
 |---|---|---|
 | `bundled list` | What can be installed | [`--game`] [`--source`] |
-| `bundled install` | Install mods and what they need | [`--game`] [`--source`] `IDS` [`--other-mods update, keep`] [`--update`] [`--assets-only`] [`--addition`] |
+| `bundled install` | Install mods and what they need | [`--game`] [`--source`] `IDS` [`--other-mods update, keep`] [`--update`] [`--made`] [`--assets-only`] [`--addition`] |
 | `bundled remove` | Remove a mod | [`--game`] `ID` |
 
 ## camos
@@ -560,6 +560,7 @@ Exit codes: 0 success, 2 rejected input/unsupported route/failure. Raw export is
 | `runtime-diagnostics convar` | Read, set and restore console variables | [`--game-root`] [`--json`] [`--timeout`] [`NAMES`] [`--set`] [`--restore`] [`--holder`] [`--anyway`] | No |
 | `runtime-diagnostics script` | Run script code in the running game and get its value or error | [`--game-root`] [`--json`] [`--timeout`] [`CODE`] [`--file`] [`--side server, client, ui`] [`--expect-error`] [`--holder`] [`--anyway`] [`--tag`] [`--listen`] [`--until`] [`--until-pattern`] [`--expect`] [`--pictures`] [`--before`] [`--delay`] [`--still`] [`--slow`] [`--area`] [`--tile-width`] [`--output`] [`--mode auto, value, body, plain`] | No |
 | `runtime-diagnostics stacks` | Where every thread of the running game is, with the names of the functions: for a game that hangs | [`--game-root`] [`--json`] [`--holder`] [`--anyway`] [`--thread`] [`--frames`] | No |
+| `runtime-diagnostics hang` | Let the running game hang for a while, to test the notice of it | [`--game-root`] [`--json`] [`--timeout`] [`--holder`] [`--anyway`] `SECONDS` [`--part main, server`] [`--works`] | No |
 | `runtime-diagnostics now` | What is going on in the running game: state, the last events, and what it was doing when it hangs or has crashed | [`--game-root`] [`--json`] [`--timeout`] [`--seconds`] [`--lines`] | No |
 | `runtime-diagnostics events` | What happened in the running game or its last start: damage, deaths, entities, weapons, script threads, signals, RPAKs, script errors and what plugins report | [`--game-root`] [`--json`] [`--timeout`] [`--holder`] [`--anyway`] [`--list`] [`--kind`] [`--seconds`] [`--since`] [`--to`] [`--all`] [`--entity`] [`--mod`] [`--text`] [`--last`] [`--record`] [`--record-not`] [`--only`] | No |
 | `runtime-diagnostics explain` | Everything about 1 name or entity: the script, weapon, level and RPAK files of the game and its mods that have it, its state and what happened to it | [`--game-root`] [`--json`] [`--timeout`] `NAME` [`--last`] | No |

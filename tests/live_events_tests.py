@@ -192,6 +192,22 @@ class Questions(unittest.TestCase):
         self.ring.save()
         self.assertEqual([one['values']['pak'] for one in self.find()], ['a.rpak', 'b.rpak'])
 
+    def test_a_source_the_plugin_did_not_take_says_why(self):
+        self.fill(1)
+        path = self.ring.folder / live_events.RING
+        data = bytearray(path.read_bytes())
+        live_events.COUNT.pack_into(data, 128, 0, 0, 0, 0, 0, 13)
+        path.write_bytes(data)
+        why = 'a floating point register is no index'
+
+        def told(started):
+            (self.ring.folder / 'events-refused.json').write_text(json.dumps(dict(started=started, sources={'damage.dealt': why})))
+            with live_events.Ring(self.game) as ring:
+                return [one.get('problem') for one in ring.sources()]
+
+        self.assertEqual(told(1), [why] + [None] * (len(self.ring.sources) - 1))
+        self.assertIn('left no reason, error 13', told(2)[0])  # of an earlier start
+
     def test_a_text_for_people(self):
         self.fill(1)
         texts = [live_events.event_text(one) for one in self.find()]

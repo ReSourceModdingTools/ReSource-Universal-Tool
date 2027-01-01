@@ -10,6 +10,8 @@
 #include "detours/include/detours.h"
 
 #include <rapidjson/document.h>
+#include <rapidjson/stringbuffer.h>
+#include <rapidjson/writer.h>
 
 #include <algorithm>
 #include <atomic>
@@ -92,6 +94,10 @@ static_assert(sizeof(Registers) == 0x60);
 
 constexpr const char* kFrom[] = {"rcx", "rdx", "r8", "r9", "xmm0", "xmm1", "xmm2", "xmm3"};
 constexpr int kStack = 8; // from here on: argument 5, 6, ... on the stack; below 0: a place in the game
+constexpr bool is_whole(int from) // not in a floating point register
+{
+    return from < 4 || from >= kStack;
+}
 
 enum class Type : std::uint8_t
 {
@@ -237,15 +243,19 @@ struct Call
         return false;
     }
 
+    // The bits of an argument that is no floating point number in a register.
+    std::uint64_t argument(int from) const
+    {
+        return from < 4 ? regs.general[from] : stack[from - kStack + 5]; // behind 4 places for the registers
+    }
+
     // Where the steps lead to.
     bool follow(const Place& place, std::uint64_t& at)
     {
         if (place.fixed)
             at = reinterpret_cast<std::uint64_t>(place.fixed);
-        else if (place.from < 4)
-            at = regs.general[place.from];
-        else if (place.from >= kStack)
-            at = stack[place.from - kStack + 5]; // behind 4 places for the registers
+        else if (is_whole(place.from))
+            at = argument(place.from);
         else
             return false;
         for (const Step& step : place.steps)
@@ -254,7 +264,7 @@ struct Call
             switch (step.what)
             {
             case Step::Do::index:
-                value = regs.general[step.from];
+                value = argument(step.from);
                 if (step.inside && !read(value + step.serial, 4, value))
                     return false;
                 at += (static_cast<std::int32_t>(value) + step.add) * step.scale;
@@ -760,8 +770,8 @@ Place read_place(const Value& from)
         {
             step = {Step::Do::index, from_of(word(one, "from")), one.HasMember("inside"), whole_number(one, "add"),
                     whole_number(one, "scale")};
-            if (step.from > 3)
-                bad("an index comes from rcx, rdx, r8 or r9");
+            if (!is_whole(step.from))
+                bad("a floating point register is no index");
             if (step.inside)
                 step.serial = whole_number(one, "inside");
         }
@@ -769,7 +779,7 @@ Place read_place(const Value& from)
             bad("unknown step: " + what);
         place.steps.push_back(step);
     }
-    if (!place.fixed && place.from >= 4 && place.from < kStack && !place.steps.empty())
+    if (!place.fixed && !is_whole(place.from) && !place.steps.empty())
         bad("a floating point register is no address");
     return place;
 }
@@ -833,6 +843,27 @@ bool open_ring(const fs::path& path, std::uint64_t capacity, std::uint64_t start
     g_head->time0 = g_head->time1 = now_ms();
     std::memcpy(g_head->magic, "RLCEVNT1", 8); // last, so a reader never sees half of it
     return true;
+}
+
+// Why a source is not recorded, in words: a row of the ring has room for a number only.
+void write_refused(const fs::path& path, std::uint64_t started)
+{
+    rapidjson::StringBuffer buffer;
+    rapidjson::Writer<rapidjson::StringBuffer> out(buffer);
+    out.StartObject();
+    out.Key("started");
+    out.Uint64(started);
+    out.Key("sources");
+    out.StartObject();
+    for (const Source& one : g_sources)
+        if (!one.problem.empty())
+        {
+            out.Key(one.name.c_str());
+            out.String(one.problem.c_str());
+        }
+    out.EndObject();
+    out.EndObject();
+    std::ofstream(path, std::ios::binary).write(buffer.GetString(), static_cast<std::streamsize>(buffer.GetSize()));
 }
 
 // Each function in its own transaction, so 1 that cannot be hooked costs only itself.
@@ -926,6 +957,7 @@ bool open(const fs::path& folder, void* game, std::uint64_t started, Side side, 
                 g_counts[i].error = static_cast<std::uint32_t>(error);
             }
         }
+        write_refused(folder / L"events-refused.json", started);
         return true;
     }
     catch (const std::runtime_error& error)

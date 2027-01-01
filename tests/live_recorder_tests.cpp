@@ -1,6 +1,7 @@
 // The recorder of the Live Console plugin on functions of this program, without a game.
 //   powershell -File plugins/build_plugin.ps1 -Plugin live_console -Tests [-SdkRoot DIR] [FOLDER]
 // The events stay in FOLDER/platform/ReSourceLiveConsole when 1 is given, so live_events.py can be tried on them.
+#include "../foundation/plugin_mods.hpp"
 #include "../plugins/live_console/recorder.hpp"
 
 #ifndef NOMINMAX
@@ -45,6 +46,19 @@ __declspec(noinline) int quick(int value)
 {
     _ReadWriteBarrier();
     return value * 7 + g_made;
+}
+
+// As the game calls a script function: the values of the call are in the stack of the machine, from a place on that is
+// itself an argument on the stack.
+struct Machine
+{
+    char before[0x88]{};
+    std::int64_t (*values)[2] = nullptr;
+};
+__declspec(noinline) std::int64_t call(Machine* machine, int a, int b, int count, std::int64_t base, std::int64_t other)
+{
+    ++g_made;
+    return machine->values[base][1] + a + b + count + other;
 }
 
 int g_crashes = 0;
@@ -105,10 +119,19 @@ int main(int count, char** given)
    {"name":"rare","from":"r8","type":"int32","when":[{"from":"r8","type":"int32","is":"atLeast","value":5}]}]},
   {"name":"test.quick","about":"","owner":"test","on":true,"at":%lld,"fields":[{"name":"value","from":"rcx","type":"int32"}]},
   {"name":"test.broken","about":"","owner":"test","on":true,"at":1,"fields":[{"name":"value","from":"rex","type":"int32"}]},
+  {"name":"test.call","about":"","owner":"test","on":true,"at":%lld,"fields":[
+   {"name":"argument1","from":"rcx","steps":[{"do":"add","add":136},{"do":"load"},{"do":"index","from":"stack5","add":1,"scale":16},{"do":"add","add":8}],"type":"int64"},
+   {"name":"other","from":"rcx","steps":[{"do":"add","add":136},{"do":"load"},{"do":"index","from":"stack6","add":0,"scale":16},{"do":"add","add":8}],"type":"int64"}]},
+  {"name":"test.float","about":"","owner":"test","on":true,"at":1,"fields":[{"name":"value","from":"rcx","steps":[{"do":"index","from":"xmm1","add":0,"scale":16}],"type":"int32"}]},
   {"name":"test.missing","about":"","owner":"test","on":true,"problem":"its pattern is not there"}]})",
                   static_cast<unsigned>(head->FileHeader.TimeDateStamp), static_cast<unsigned>(head->OptionalHeader.SizeOfImage),
                   place(&g_time), place(reinterpret_cast<const void*>(&hurt)), load_name, offsetof(Thing, origin),
-                  offsetof(Thing, enemy), place(g_table), load_name, load_name, place(reinterpret_cast<const void*>(&quick)));
+                  offsetof(Thing, enemy), place(g_table), load_name, load_name, place(reinterpret_cast<const void*>(&quick)),
+                  place(reinterpret_cast<const void*>(&call)));
+    // The start of a function, as a plugin has it in its source, from before anybody hooks it.
+    std::string pattern;
+    for (std::size_t i = 0; i < 48; ++i)
+        std::snprintf(pattern.data() + (pattern.resize(pattern.size() + 3), i * 3), 4, "%02X ", base[place(reinterpret_cast<const void*>(&hurt)) + i]);
     std::ofstream(folder / "events-plan.json", std::ios::binary) << plan;
 
     // What it costs without the recorder, for the comparison below.
@@ -125,9 +148,33 @@ int main(int count, char** given)
 
     std::string reason;
     check(recorder::open(folder, base, 1, [](const void*) { return -1; }, reason), reason.empty() ? "the recorder starts" : reason.c_str());
-    check(recorder::sources().size() == 4, "every source is listed");
+    check(recorder::sources().size() == 6, "every source is listed");
     check(recorder::sources()[0].problem.empty() && recorder::sources()[1].problem.empty(), "the good sources are hooked");
-    check(!recorder::sources()[2].problem.empty() && !recorder::sources()[3].problem.empty(), "the bad ones say why");
+    check(!recorder::sources()[2].problem.empty() && !recorder::sources()[4].problem.empty() && !recorder::sources()[5].problem.empty(), "the bad ones say why");
+    std::ifstream refused_file(folder / "events-refused.json", std::ios::binary);
+    const std::string refused{std::istreambuf_iterator<char>(refused_file), {}};
+    check(refused.find("unknown: rex") != refused.npos && refused.find("test.call") == refused.npos, "RUT can read why");
+    check(recorder::sources()[3].problem.empty(), "an index can be an argument on the stack");
+
+    wchar_t file_name[32768];
+    GetModuleFileNameW(nullptr, file_name, static_cast<DWORD>(std::size(file_name)));
+    const long long hooked = place(reinterpret_cast<const void*>(&hurt));
+    const auto found = modfiles::Code(file_name).find(pattern);
+    check(base[hooked] == 0xE9, "somebody has hooked the function");
+    check(found && *found == hooked, "a function that is hooked already is found");
+
+    constexpr std::int64_t first = 0x5EC0DE0000000077, second = 0x5EC0DE0000000088;
+    std::int64_t values[8][2]{};
+    values[4][1] = first, values[6][1] = second;
+    Machine machine;
+    machine.values = values;
+    check(call(&machine, 1, 2, 2, 3, 6) == 11, "a function with arguments on the stack gets them");
+    const auto written = [&](std::int64_t value) {
+        std::ifstream now(folder / "events.bin", std::ios::binary);
+        const std::string all{std::istreambuf_iterator<char>(now), {}};
+        return all.find(std::string(reinterpret_cast<const char*>(&value), 8)) != all.npos;
+    };
+    check(written(first) && written(second), "what an argument on the stack points at is written down");
 
     check(hurt(&soldier, 25, 3, "first", 0.25) == 25 * 2 + 3 + 0.25 + 5, "the function gets its values and gives its result");
     check(soldier.health == 75, "the function did its work");
@@ -156,5 +203,6 @@ int main(int count, char** given)
     check(number(file, rows) == 4 && number(file, rows + 8) == 4, "4 calls, 4 events");
     // 11 of 0 ... 999 begin with 77
     check(number(file, rows + 64 + 8) == kCalls + 20000 + 11, "every event of 2 threads is there, and only those that fit the filter");
+    check(number(file, rows + 3 * 64 + 8) == 1, "the call with its arguments on the stack is there");
     return 0;
 }

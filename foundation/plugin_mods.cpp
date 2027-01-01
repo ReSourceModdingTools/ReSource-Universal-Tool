@@ -108,7 +108,7 @@ std::map<std::string, std::string> readVdf(const fs::path &path, std::string_vie
         }
         if (input.compare(i, 2, "//") == 0)
         {
-            i = std::min(input.find('\n', i), input.size());
+            i = (std::min)(input.find('\n', i), input.size());
             continue;
         }
         if (input[i] == '{' || input[i] == '}')

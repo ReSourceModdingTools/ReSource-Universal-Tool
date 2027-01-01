@@ -1,0 +1,86 @@
+{
+  "format": "resource-installed-map-v1",
+  "text": [["Titanfall 2", "TF|2"], ["Titanfall 1", "TF|1"]],
+  "groups": [
+    {"id": "titans", "label": "Titans", "color": "#e0773c"},
+    {"id": "pilots", "label": "Pilots", "color": "#58c4dc"},
+    {"id": "npcs", "label": "Soldiers, robots and other NPCs", "color": "#e2503f"},
+    {"id": "weapons", "label": "Weapons, ordnance and melee", "color": "#f0bd4a"},
+    {"id": "hud", "label": "HUD and menus", "color": "#a1c4ff"},
+    {"id": "sound", "label": "Sound", "color": "#d68fe0"},
+    {"id": "models", "label": "Other models", "color": "#c9b48a"},
+    {"id": "maps", "label": "Maps", "color": "#4fc383"},
+    {"id": "gameplay", "label": "Own game modes and gameplay", "color": "#a8d13a"},
+    {"id": "engine", "label": "Engine limits and what other mods run on", "color": "#ff7a1a"},
+    {"id": "debug", "label": "Debugging and test tools", "color": "#3fb8a8"},
+    {"id": "tests", "label": "Test mods", "color": "#8d9096"},
+    {"id": "other", "label": "Not sorted", "color": "#6b7078"}
+  ],
+  "bundled_groups": {
+    "asset-limits": "engine", "core-script-overrides": "engine", "plugin-loader": "engine", "repaint-companion": "engine",
+    "rpak-only-maps": "engine", "runtime-networking": "engine", "vmt-materials": "engine", "loose-assets": "engine", "on-disk-datatables": "engine",
+    "cpu-debugger": "debug", "gpu-debugger": "debug",
+    "npc-intellect": "npcs", "tf1-npcs": "npcs", "tf2-human-npcs": "npcs", "tf2-leeching": "npcs", "tf2-robot-behavior": "npcs",
+    "tf2-robot-npcs": "npcs", "tf2-spectre-racks": "npcs", "tf2-turrets": "npcs",
+    "tf1-models": "models",
+    "tf1-titan-gameplay": "titans", "tf1-titans": "titans", "tf2-titan-gameplay": "titans", "tf2-titan-weapons": "titans", "tf2-titans": "titans",
+    "tf2-fonts": "hud", "tf2-hud": "hud", "tf2-hud-parts": "hud", "tf2-lobby-loadouts": "hud",
+    "tf2-utility-wheel": "hud", "tf2-utility-wheel-battery": "hud", "tf2-utility-wheel-melee": "hud",
+    "tf2-melee": "weapons", "tf2-ordnance": "weapons", "tf2-weapons": "weapons",
+    "tf2-movement": "pilots", "tf2-pilot-health": "pilots", "tf2-pilots": "pilots"
+  },
+  "content": [
+    {"files": ["maps/*.bsp", "vpk/*mp_*"], "one": "map", "many": "maps", "group": "maps", "list": true},
+    {"files": ["scripts/weapons/*.txt", "overrides/scripts/weapons/*.txt"], "one": "weapon file", "many": "weapon files", "group": "weapons"},
+    {"files": ["scripts/aisettings/*.txt", "overrides/scripts/aisettings/*.txt"], "one": "NPC settings file", "many": "NPC settings files", "group": "npcs"},
+    {"files": ["scripts/audio/banks*.rson"], "one": "sound bank list", "many": "sound bank lists", "group": "sound"},
+    {"files": ["scripts/vscripts/*.nut", "scripts/vscripts/*.gnut", "overrides/scripts/vscripts/*nut"], "one": "script", "many": "scripts", "group": "gameplay"},
+    {"files": ["*.menu", "*.res"], "one": "menu file", "many": "menu files", "group": "hud"},
+    {"files": ["paks/Win64/*.rpak"], "one": "asset pak", "many": "asset paks"},
+    {"files": ["paks/Win64/*.dll"], "one": "HUD widget code file", "many": "HUD widget code files"},
+    {"files": ["*.mbnk"], "one": "sound bank", "many": "sound banks", "group": "sound"}
+  ],
+  "authors": {
+    "ReSource": "Made with RUT",
+    "ReAudition": "Made with RUT's sound module",
+    "ReVerberate": "Made with RUT's sound module",
+    "S3 Apex Audio Tool": "Made with RUT's sound module, older version",
+    "MRVN-Radiant contributors": "MRVN-Radiant, the map compiler",
+    "Blender": "Exported from Blender"
+  },
+  "mods": {
+    "SDK.Core": {"label": "SDK core mod", "group": "engine", "origin": "The SDK", "about": "The base mod of the SDK: its scripts, menus and settings. The game needs it to start."},
+    "ReSource.SharedAudio": {"group": "sound", "origin": "Made by ReDeploy, by itself", "about": "1 sound bank with the sounds of several mods together, because the game has few places for banks. ReDeploy makes it again when those mods change."},
+    "ReSource.MergedOverrides": {"group": "engine", "origin": "Made by ReDeploy, by itself", "plugins": ["ResourceCoreScriptOverrides.dll"], "about": "Game files that several mods change, combined into 1 version with all the changes. ReDeploy makes it again when those mods change; without it only 1 mod would win each file."},
+    "ResourceMaterial": {"group": "engine", "about": "The scripts of the ReSource Material plugin. They make the weak spots of ported robots and Titans glow for the player who aims at them."},
+    "ResourceRuntimeNetwork": {"group": "engine", "about": "The scripts of the ReSource Network plugin. They let other mods share their own values between the server and the players."},
+    "ResourceNpcIntellect": {"group": "npcs", "about": "The scripts of the NPC Intellect plugin. They give it the gestures, radio calls, gadgets, breaches, backup and scenes of the soldiers."},
+    "ReSource.Audio.npc_intellect_voice": {"group": "npcs", "plugins": ["ResourceNpcIntellect.dll"], "about": "The voices of the soldiers of NPC Intellect, taken from your TF|2. Without it they stay silent."},
+    "IMCRifleGrunt": {"about": "The Grunts of TF|2 as soldiers: Rifle, SMG, LMG, Shotgun and Shield Captain, with their animations. Also the drop pod and the dropship that bring them."},
+    "TFWeapons": {"about": "The weapons of TF|2 with their models, animations, materials and sounds on the weapons of Season 3, and the Flatline and Devotion of TF|2."},
+    "ResourceRetailLstar": {"about": "The complete L-STAR of TF|2, with its heat, effects, sounds and screens."}
+  },
+  "plugins": {
+    "PluginSDK.dll": {"label": "SDK sample plugin", "group": "debug", "origin": "The SDK", "about": "The example that the SDK ships for people who write plugins. It adds 1 example command, 1 example setting and 4 example script functions, and nothing for the player."},
+    "PluginList.dll": {"label": "Plugin list command", "group": "debug", "about": "Adds the console command pluginsystem_listplugins, which shows the plugins that were found and whether they loaded."},
+    "ResourceDebugRestore.dll": {"label": "Debug Restore", "group": "debug", "about": "Brings back 77 developer console commands and the debug drawing, debug text and logging that were taken out of this game version. For testing only, it changes nothing in normal play."},
+    "ResourceLiveConsole.dll": {"label": "Live Console", "group": "debug", "about": "Lets RUT follow the console of the running game line by line and send it commands and script code. It works only in a developer game and opens no network port."}
+  },
+  "plugin_groups": {
+    "ResourceCoreScriptOverrides.dll": "engine", "ResourceRuiCapture.dll": "debug", "ResourceConsoleFilter.dll": "debug", "ResourcePakFileProbe.dll": "debug",
+    "ResourceTitanfallOrdnanceInput.dll": "weapons", "ResourceMenuLight.dll": "hud", "ResourceTitanWeaponUse.dll": "titans",
+    "ResourceNpcFacing.dll": "npcs", "ResourceNpcNavRay.dll": "npcs", "LinkedPatrolNavigation.dll": "npcs"
+  },
+  "plugin_default_group": "engine",
+  "unknown_group": "other",
+  "leftovers": {
+    "names": ["*.bak", "*.bak-*", "*.before-*", "*.rebuilt-*"],
+    "places": [
+      {"folder": "mods", "deep": true},
+      {"folder": "bin/x64_retail", "deep": true},
+      {"folder": "", "deep": false, "game_files": true},
+      {"folder": "paks", "deep": true, "game_files": true},
+      {"folder": "platform/scripts", "deep": true, "game_files": true}
+    ]
+  }
+}

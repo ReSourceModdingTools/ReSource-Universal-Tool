@@ -429,7 +429,7 @@ class Bundles(unittest.TestCase):
         words = rows['scripts/vscripts/weapons/mp_ability_holopilot.nut']['words']
         new = words['weapon.GetWeaponClassName() != "mp_ability_holopilot"']
         self.assertIn('!= "mp_ability_holopilot" &&', new)
-        self.assertIn('!= "mp_ability_resource_tf2_holopilot"', new)
+        self.assertIn('!= "mp_ability_resource_r2_holopilot"', new)
 
     def test_a_renamed_npc_type_keeps_its_entity_class(self):
         # BaseClass names an entity of the engine, not a type; scripts make the entity from it.

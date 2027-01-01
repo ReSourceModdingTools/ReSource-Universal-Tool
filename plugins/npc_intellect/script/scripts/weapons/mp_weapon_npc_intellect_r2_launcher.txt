@@ -1,4 +1,4 @@
-#base "mp_weapon_tf2_rocket_launcher.txt"
+#base "mp_weapon_r2_rocket_launcher.txt"
 
 WeaponData
 {

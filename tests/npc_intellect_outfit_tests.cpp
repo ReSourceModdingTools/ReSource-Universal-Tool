@@ -142,7 +142,7 @@ void draw_tests()
     check(!book.draw(recruit(100, 0, true), everything, kernel.stream("outfit", 100), outfit, look) &&
               book.decided(100) && !book.of(100, outfit),
           "outfit: a machine has no role and is not asked again");
-    const auto of_this_game = [](const std::string& weapon) { return !weapon.starts_with("mp_weapon_tf2_"); };
+    const auto of_this_game = [](const std::string& weapon) { return !weapon.starts_with("mp_weapon_r2_"); };
     check(book.draw(recruit(101, 3), of_this_game, kernel.stream("outfit", 101), outfit, look) &&
               outfit.role == "captain" && outfit.weapon.empty(),
           "outfit: a captain without a ported weapon keeps his own");
@@ -193,7 +193,7 @@ void loadout_tests()
         std::set<std::string> carried;
         if (row != settings.roles.end() && !row->weapons.empty())
             for (const std::string& weapon : row->weapons.front())
-                carried.insert(weapon.substr(std::string("mp_weapon_tf2_").size()));
+                carried.insert(weapon.substr(std::string("mp_weapon_r2_").size()));
         check(carried == names, "outfit: every role carries what it was given");
         if (carried != names)
             std::printf("  %s\n", id.c_str());
@@ -867,7 +867,7 @@ void second_weapon_tests()
     check(given == 5, "outfit: each man of the number of the row gets a second weapon, over all squads");
 
     book.clear();
-    const auto old_only = [](const std::string& weapon) { return weapon != "mp_weapon_npc_intellect_tf2_launcher"; };
+    const auto old_only = [](const std::string& weapon) { return weapon != "mp_weapon_npc_intellect_r2_launcher"; };
     const std::string fallback = draw(1, "rifleman", old_only);
     check(!fallback.empty() && old_only(fallback), "outfit: without the ported launcher that of this game is carried");
     Outfit outfit;

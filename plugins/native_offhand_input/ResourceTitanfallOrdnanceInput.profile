@@ -14,4 +14,7 @@ offhand0_handle=0x16dc
 offhand1_handle=0x16e0
 weapon_class_name=0x16c0
 weapon_class_name_bytes=128
+# The weapon_type_flags setting of a weapon, and the bit WPT_GRENADE in it.
+weapon_type_flags=0x1a40
+grenade_type_flag=0x40
 held_button_count=512

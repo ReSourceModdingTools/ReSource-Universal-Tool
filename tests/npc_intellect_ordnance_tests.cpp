@@ -66,9 +66,9 @@ struct Range
         OrdnancePorts out;
         out.loaded = out.can_run = [this](const std::string& name) {
             static const std::set<std::string> ports{
-                "mp_weapon_resource_tf2_frag_grenade", "mp_weapon_resource_tf2_satchel",
-                "mp_weapon_resource_tf2_thermite_grenade", "mp_weapon_resource_tf2_grenade_gravity",
-                "mp_weapon_resource_tf2_grenade_emp"};
+                "mp_weapon_resource_r2_frag_grenade", "mp_weapon_resource_r2_satchel",
+                "mp_weapon_resource_r2_thermite_grenade", "mp_weapon_resource_r2_grenade_gravity",
+                "mp_weapon_resource_r2_grenade_emp"};
             return missing.count(name) == 0 && (ported || ports.count(name) == 0);
         };
         out.left = [this](Handle, const OrdnanceKind& kind, const Vec3&) { left.push_back(kind.id); };
@@ -198,7 +198,7 @@ void ported_tests()
           "ordnance: a satchel nobody can set off is not carried");
     range.missing.clear();
     range.core.clear();
-    range.likes = {"mp_weapon_resource_tf2_satchel"};
+    range.likes = {"mp_weapon_resource_r2_satchel"};
     std::string error;
     check(range.asked("kill") == "satchel" && range.core.use({kMan, "kill", kThere, kFoe}, error) && range.left.empty(),
           "ordnance: a satchel in the hand is left alone");
@@ -241,7 +241,7 @@ void safety_tests()
     range.core.clear();
     check(range.asked("kill") == "frag", "ordnance: with him gone the blast is allowed");
     check(range.asked("screen") == "electric_smoke_tf2", "ordnance: and the screen is electric smoke");
-    range.missing.insert("mp_weapon_resource_tf2_grenade_electric_smoke");
+    range.missing.insert("mp_weapon_resource_r2_grenade_electric_smoke");
     range.core.clear();
     check(range.asked("screen") == "electric_smoke", "ordnance: without the port it is the game's own");
     range.missing.insert("mp_weapon_grenade_electric_smoke");

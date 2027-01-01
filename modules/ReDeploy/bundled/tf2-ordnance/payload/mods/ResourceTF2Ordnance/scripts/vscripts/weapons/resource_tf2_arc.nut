@@ -8,7 +8,7 @@ struct { int sourceID = -1 } file
 
 void function ResourceTF2Arc_Init()
 {
-    int sourceID = ResourceTF2OrdnanceOther_DamageSource( "mp_weapon_resource_tf2_grenade_emp", "Arc Grenade" )
+    int sourceID = ResourceTF2OrdnanceOther_DamageSource( "mp_weapon_resource_r2_grenade_emp", "Arc Grenade" )
     file.sourceID = sourceID
 #if SERVER
     if ( sourceID != eDamageSourceId.mp_weapon_grenade_emp )

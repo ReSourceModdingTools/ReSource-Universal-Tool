@@ -6,7 +6,7 @@ const asset RACK_MODEL = $"@models/commercial/rack_spectre_wall.mdl@"
 const asset RACK_GLOW_FX = $"P_spectre_rack_glow_idle"
 const string RACK_SPECTRE_SETTINGS = "npc_spectre_tf2_port"
 // The first the level has loaded. Titanfall 2 gives its Spectres the R-201, here a port of another mod.
-const array<string> RACK_SPECTRE_WEAPONS = [ "mp_weapon_tf2_rspn101", "mp_weapon_rspn101" ]
+const array<string> RACK_SPECTRE_WEAPONS = [ "mp_weapon_r2_rspn101", "mp_weapon_rspn101" ]
 const string RACK_IDLE_ANIM = "sp_med_bay_dropidle_A"
 const string RACK_DEPLOY_ANIM = "sp_med_bay_drop_A"
 

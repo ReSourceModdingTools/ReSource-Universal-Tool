@@ -201,6 +201,50 @@ class SourceSet:
         path.write_bytes(set_includes(path.read_bytes(), [*libraries, *added]))
         return added
 
+    def make_private(self, owner, files, change=None):
+        """Names of their own for every model of the set, for the animation models they name and for their materials, after add_animations.
+        Other games have models and materials of the same name that are others.
+
+        owner: the mod, as the start of the names of the models and materials. Nothing but the owner and the name in the game
+        decides a name, so a script that names one works on every PC. files: the SourceFiles of the game.
+        change: see rename_events; with it the sequences get other texts.
+        Returns ({name in the game: name in the set}, materials that the game lacks).
+        """
+        from port_models import included_routes
+        from resource_model.companions import companion_files
+        from resource_model.model import parse_model
+        from resource_model.source_sequences import rename_events, rename_model, set_includes
+
+        paths = sorted((self.folder / 'models').rglob('*.mdl'))
+        names = {path.relative_to(self.folder).as_posix().casefold(): path for path in paths}
+        new, drawn, absent = {}, {}, set()
+        for name, path in names.items():
+            folder, _, file = name.removeprefix('models/').rpartition('/')
+            new[name] = '/'.join(filter(None, ('models', owner, folder, f'{owner}_{file}')))
+            model, drawn[name] = parse_model(path.read_bytes()), {}
+            for material in model.materials:
+                tries = (re.sub('/+', '/', _plain(f'materials/{_plain(d)}/{material}.vmt')) for d in model.material_dirs or [''])
+                if route := next((route for route in tries if route in files.names), None):
+                    drawn[name][material] = route
+                else:
+                    absent.add(material)
+        made = files.materials(sorted({route for row in drawn.values() for route in row.values()}), self.folder, owner)
+        place = {route: path.relative_to(self.folder / 'materials').with_suffix('').as_posix() for route, path in made.items()}
+        for name, path in names.items():
+            data = path.read_bytes()
+            if included := list(map(_plain, included_routes(data))):
+                data = set_includes(data, [new.get(n, n) for n in included])
+            if change:
+                data = rename_events(data, change)
+            data = rename_model(data, new[name].removeprefix('models/'), {material: place[route] for material, route in drawn[name].items()})
+            target = self.folder / new[name]
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+            for extra in companion_files(path):
+                extra.rename(target.with_name(f'{owner}_{extra.name}'))
+            path.unlink()
+        return new, sorted(absent)
+
     def drive_bones(self, driven, other):
         """Move the bones that only the bodies of this game have in the clips they took from their counterparts, after animate_like.
 

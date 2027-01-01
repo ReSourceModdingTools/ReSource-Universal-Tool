@@ -1,0 +1,627 @@
+untyped
+
+// The shots of Titanfall 1. What a weapon does stands in its weapon file:
+//   resource_shot            the kind of shot, a name in file.shots; another mod adds 1 with ResourceTF1_AddShot
+//   resource_shot_<name>     a number of that shot
+//   <key>__npc, <key>__<mod> the value for an NPC or with a weapon mod; the first that is there counts
+// Speed, gravity, fuse and lifetime are the settings of the engine: projectile_launch_speed, projectile_gravity_scale and so on.
+
+global function ResourceTF1_RegisterShots
+global function ResourceTF1_AddShot
+global function ResourceTF1_Text
+global function ResourceTF1_Number
+global function ResourceTF1_Has
+global function ResourceTF1_PlayShotSound
+global function ResourceTF1_Fire
+global function ResourceTF1_NpcFire
+global function ResourceTF1_SmartSetup
+global function ResourceTF1_TankBusterCollision
+global function ResourceTF1_TripleThreatCollision
+global function ResourceTF1_ClusterCollision
+global function ResourceTF1_RocketCollision
+
+struct
+{
+	table< string, int functionref( entity, WeaponPrimaryAttackParams, bool ) > shots
+	table< string, bool > told
+	#if SERVER
+		table< entity, array<entity> > mines
+	#endif
+} file
+
+void function ResourceTF1_RegisterShots()
+{
+	RegisterSignal( "ResourceTF1_MineTrigger" )
+	PrecacheParticleSystem( $"wpn_grenade_TT_activate" )
+	ResourceTF1_AddShot( "bullet", Shot_Bullet )
+	ResourceTF1_AddShot( "pellets", Shot_Pellets )
+	ResourceTF1_AddShot( "bolt", Shot_Bolt )
+	ResourceTF1_AddShot( "missile", Shot_Missile )
+	ResourceTF1_AddShot( "grenade", Shot_Grenade )
+	ResourceTF1_AddShot( "spread_grenades", Shot_SpreadGrenades )
+	ResourceTF1_AddShot( "spiral", Shot_Spiral )
+	ResourceTF1_AddShot( "ring_missile", Shot_RingMissile )
+	ResourceTF1_AddShot( "expand", Shot_Expand )
+	ResourceTF1_AddShot( "smart", Shot_Smart )
+}
+
+void function ResourceTF1_AddShot( string kind, int functionref( entity, WeaponPrimaryAttackParams, bool ) shot )
+{
+	file.shots[ kind ] <- shot
+}
+
+// ---- What the weapon file says
+
+string function ResourceTF1_Text( entity weapon, string key, string standard = "" )
+{
+	entity owner = weapon.GetWeaponOwner()
+	if ( IsValid( owner ) && owner.IsNPC() )
+	{
+		var ofNpc = weapon.GetWeaponInfoFileKeyField( key + "__npc" )
+		if ( ofNpc != null )
+			return string( ofNpc )
+	}
+	foreach ( string mod in weapon.GetMods() )
+	{
+		var ofMod = weapon.GetWeaponInfoFileKeyField( key + "__" + mod )
+		if ( ofMod != null )
+			return string( ofMod )
+	}
+	var value = weapon.GetWeaponInfoFileKeyField( key )
+	return value == null ? standard : string( value )
+}
+
+float function ResourceTF1_Number( entity weapon, string key, float standard = 0.0 )
+{
+	string text = ResourceTF1_Text( weapon, key )
+	return text == "" ? standard : text.tofloat()
+}
+
+bool function ResourceTF1_Has( entity weapon, string key )
+{
+	return ResourceTF1_Number( weapon, key ) != 0.0
+}
+
+// ---- All shots
+
+var function ResourceTF1_Fire( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+	return FireShot( weapon, attackParams, true )
+}
+
+var function ResourceTF1_NpcFire( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+	return FireShot( weapon, attackParams, false )
+}
+
+int function FireShot( entity weapon, WeaponPrimaryAttackParams attackParams, bool predicted )
+{
+	string kind = ResourceTF1_Text( weapon, "resource_shot" )
+	if ( !( kind in file.shots ) )
+	{
+		Tell( weapon.GetWeaponClassName() + " asks for the shot '" + kind + "', which no script has" )
+		return 0
+	}
+	if ( ResourceTF1_Has( weapon, "resource_shot_full_charge" ) && weapon.GetWeaponChargeFraction() < 1.0 )
+		return 0
+
+	weapon.EmitWeaponNpcSound( LOUD_WEAPON_AI_SOUND_RADIUS_MP, 0.2 )
+	return file.shots[ kind ]( weapon, attackParams, predicted )
+}
+
+// Once for each text, so that the console stays readable.
+void function Tell( string text )
+{
+	if ( text in file.told )
+		return
+	file.told[ text ] <- true
+	printt( "[Titanfall 1 Weapons]", text )
+}
+
+int function AmmoOf( entity weapon )
+{
+	return int( ResourceTF1_Number( weapon, "resource_shot_ammo", float( weapon.GetWeaponSettingInt( eWeaponVar.ammo_per_shot ) ) ) )
+}
+
+bool function CanShoot( entity weapon, bool predicted )
+{
+	#if CLIENT
+		return weapon.ShouldPredictProjectiles()
+	#else
+		return true
+	#endif
+}
+
+void function ResourceTF1_PlayShotSound( entity weapon, string key = "resource_shot_sound" )
+{
+	string first = ResourceTF1_Text( weapon, key + "_1p" )
+	string third = ResourceTF1_Text( weapon, key + "_3p" )
+	if ( first != "" || third != "" )
+		weapon.EmitWeaponSound_1p3p( first, third )
+}
+
+void function SetUpProjectile( entity weapon, entity projectile )
+{
+	entity owner = weapon.GetWeaponOwner()
+	if ( IsValid( owner ) )
+		SetTeam( projectile, owner.GetTeam() )
+	#if SERVER
+		string loop = ResourceTF1_Text( weapon, "resource_shot_loop_sound" )
+		if ( loop != "" )
+			EmitSoundOnEntity( projectile, loop )
+	#endif
+}
+
+int function Shot_Bullet( entity weapon, WeaponPrimaryAttackParams attackParams, bool predicted )
+{
+	ResourceTF1_PlayShotSound( weapon )
+	weapon.FireWeaponBullet( attackParams.pos, attackParams.dir, int( ResourceTF1_Number( weapon, "resource_shot_count", 1.0 ) ), weapon.GetWeaponDamageFlags() )
+	return AmmoOf( weapon )
+}
+
+int function Shot_Pellets( entity weapon, WeaponPrimaryAttackParams attackParams, bool predicted )
+{
+	ResourceTF1_PlayShotSound( weapon )
+	int count = int( ResourceTF1_Number( weapon, "resource_shot_count", 1.0 ) )
+	count += int( ResourceTF1_Number( weapon, "resource_shot_count_per_ammo" ) ) * maxint( weapon.GetWeaponPrimaryClipCount() - 1, 0 )
+	FireHitscanShotgunBlast( weapon, attackParams.pos, attackParams.dir, count, weapon.GetWeaponDamageFlags() )
+	return AmmoOf( weapon )
+}
+
+int function Shot_Bolt( entity weapon, WeaponPrimaryAttackParams attackParams, bool predicted )
+{
+	ResourceTF1_PlayShotSound( weapon )
+	if ( !CanShoot( weapon, predicted ) )
+		return AmmoOf( weapon )
+	WeaponFireBoltParams params
+	params.pos = attackParams.pos
+	params.dir = attackParams.dir
+	params.speed = ResourceTF1_Number( weapon, "resource_shot_speed_scale", 1.0 )
+	params.scriptTouchDamageType = weapon.GetWeaponDamageFlags()
+	params.scriptExplosionDamageType = weapon.GetWeaponDamageFlags()
+	params.clientPredicted = predicted
+	params.additionalRandomSeed = 0
+	entity bolt = weapon.FireWeaponBoltAndReturnEntity( params )
+	if ( bolt != null )
+		SetUpProjectile( weapon, bolt )
+	return AmmoOf( weapon )
+}
+
+entity function FireMissile( entity weapon, vector pos, vector dir, bool predicted )
+{
+	WeaponFireMissileParams params
+	params.pos = pos
+	params.dir = dir
+	params.speed = ResourceTF1_Number( weapon, "resource_shot_speed_scale", 1.0 )
+	params.scriptTouchDamageType = weapon.GetWeaponDamageFlags()
+	params.scriptExplosionDamageType = weapon.GetWeaponDamageFlags()
+	params.doRandomVelocAndThinkVars = false
+	params.clientPredicted = predicted
+	entity missile = weapon.FireWeaponMissile( params )
+	if ( missile != null )
+	{
+		SetUpProjectile( weapon, missile )
+		float lifetime = ResourceTF1_Number( weapon, "resource_shot_missile_lifetime" )
+		if ( lifetime > 0 )
+			missile.kv.lifetime = lifetime
+	}
+	return missile
+}
+
+int function Shot_Missile( entity weapon, WeaponPrimaryAttackParams attackParams, bool predicted )
+{
+	ResourceTF1_PlayShotSound( weapon )
+	if ( !CanShoot( weapon, predicted ) )
+		return AmmoOf( weapon )
+	vector pos = attackParams.pos
+	float side = ResourceTF1_Number( weapon, "resource_shot_barrel_right" )
+	float up = ResourceTF1_Number( weapon, "resource_shot_barrel_up" )
+	if ( side != 0 || up != 0 )
+	{
+		// 4 barrels: left and right, above and below.
+		vector angles = VectorToAngles( attackParams.dir )
+		pos += AnglesToRight( angles ) * ( attackParams.barrelIndex % 2 == 0 ? side : -side )
+		pos += AnglesToUp( angles ) * ( attackParams.barrelIndex < 2 ? up : -up )
+	}
+	entity missile = FireMissile( weapon, pos, attackParams.dir, predicted )
+	if ( missile != null && ResourceTF1_Has( weapon, "resource_shot_drift" ) )
+		missile.InitMissileForRandomDriftFromWeaponSettings( pos, attackParams.dir )
+	return AmmoOf( weapon )
+}
+
+entity function FireGrenade( entity weapon, vector pos, vector velocity, vector spin, float fuse, bool predicted )
+{
+	WeaponFireGrenadeParams params
+	params.pos = pos
+	params.vel = velocity
+	params.angVel = spin
+	params.fuseTime = fuse
+	params.scriptTouchDamageType = weapon.GetWeaponDamageFlags()
+	params.scriptExplosionDamageType = weapon.GetWeaponDamageFlags()
+	params.clientPredicted = predicted
+	params.lagCompensated = true
+	params.useScriptOnDamage = true
+	entity nade = weapon.FireWeaponGrenade( params )
+	if ( nade == null )
+		return null
+	#if SERVER
+		Grenade_Init( nade, weapon )
+	#endif
+	SetUpProjectile( weapon, nade )
+	float force = ResourceTF1_Number( weapon, "resource_shot_magnetic" )
+	if ( force > 0 )
+		nade.InitMagnetic( force, ResourceTF1_Text( weapon, "resource_shot_magnetic_sound" ) )
+	return nade
+}
+
+int function Shot_Grenade( entity weapon, WeaponPrimaryAttackParams attackParams, bool predicted )
+{
+	ResourceTF1_PlayShotSound( weapon )
+	if ( !CanShoot( weapon, predicted ) )
+		return AmmoOf( weapon )
+	vector spin = <RandomFloatRange( -1200, 1200 ), 100, 0>
+	vector angles = VectorToAngles( attackParams.dir )
+	float more = ResourceTF1_Number( weapon, "resource_shot_pitch_random" )
+	angles.x += ResourceTF1_Number( weapon, "resource_shot_pitch" ) + RandomFloatRange( -more, more + 0.001 )
+	entity nade = FireGrenade( weapon, attackParams.pos, AnglesToForward( angles ), spin, weapon.GetGrenadeFuseTime(), predicted )
+	if ( nade != null && ResourceTF1_Has( weapon, "resource_shot_sticks" ) )
+		nade.kv.CollideWithOwner = false
+	return AmmoOf( weapon )
+}
+
+// ---- The grenades of the Triple Threat
+
+int function Shot_SpreadGrenades( entity weapon, WeaponPrimaryAttackParams attackParams, bool predicted )
+{
+	ResourceTF1_PlayShotSound( weapon )
+	int count = minint( weapon.GetWeaponPrimaryClipCount(), int( ResourceTF1_Number( weapon, "resource_shot_count", 1.0 ) ) )
+	if ( !CanShoot( weapon, predicted ) )
+		return count
+
+	bool aimed = weapon.IsWeaponAdsButtonPressed()
+	array<vector> offsets
+	array<float> speeds
+	if ( aimed )
+	{
+		offsets = [ <-2, RandomFloatRange( -0.15, 0.15 ), 0>, <-4, RandomFloatRange( -0.15, 0.15 ), 0>, <-7, RandomFloatRange( -0.15, 0.15 ), 0> ]
+		speeds = [ 1.0, 1.4, 1.8 ]
+	}
+	else
+	{
+		offsets = [ <RandomFloatRange( 0.5, 0.75 ), 0, 0>, <RandomFloatRange( 0.5, 0.75 ), 3, 0>, <RandomFloatRange( 0.5, 0.75 ), -3, 0> ]
+		speeds = [ 1.0, 1.0, 1.0 ]
+	}
+
+	float yaw = ResourceTF1_Number( weapon, "resource_shot_yaw" )
+	float yawScale = ResourceTF1_Number( weapon, "resource_shot_yaw_scale", 1.0 )
+	float charge = ResourceTF1_Has( weapon, "resource_shot_charge_speed" ) ? 1.0 + weapon.GetWeaponChargeFraction() : 1.0
+	float fuse = weapon.GetGrenadeFuseTime()
+	float fuseMore = ResourceTF1_Number( weapon, "resource_shot_fuse_more" )
+	for ( int i = 0; i < count; i++ )
+	{
+		vector angles = VectorToAngles( attackParams.dir )
+		if ( !aimed )
+		{
+			angles.x += ResourceTF1_Number( weapon, "resource_shot_pitch" )
+			yaw *= yawScale
+			if ( i % 2 != 0 )
+			{
+				angles.y += yaw
+			}
+			else if ( i > 0 )
+			{
+				angles.y -= yaw
+				yaw *= 2
+			}
+		}
+		int place = i % offsets.len()
+		vector velocity = AnglesToForward( angles + offsets[ place ] ) * ( speeds[ place ] * charge )
+		vector spin = <RandomFloatRange( -1100, 1100 ), 100, 0>
+		float time = fuse + RandomFloatRange( 0, fuseMore + 0.001 )
+		entity nade = FireGrenade( weapon, attackParams.pos, velocity, spin, time, predicted )
+		if ( nade == null )
+			continue
+		nade.kv.CollideWithOwner = false
+		#if SERVER
+			thread CollideWithOwnerLater( nade )
+			thread RiseAndExplode( weapon, nade, time )
+			bool isMine = ResourceTF1_Has( weapon, "resource_shot_mines" )
+			if ( isMine )
+				TrackMine( weapon, nade )
+			nade.proj.onlyAllowSmartPistolDamage = false
+			thread TrapExplodeOnDamage( nade, isMine ? 500 : 50, 0.0, 0.1 )
+		#endif
+	}
+	return count
+}
+
+#if SERVER
+void function CollideWithOwnerLater( entity nade )
+{
+	nade.EndSignal( "OnDestroy" )
+	wait 1.0
+	nade.kv.CollideWithOwner = true
+}
+
+// A short time before its end the grenade jumps up a bit and bursts in the air.
+void function RiseAndExplode( entity weapon, entity nade, float fuse )
+{
+	nade.EndSignal( "OnDestroy" )
+	float before = ResourceTF1_Number( weapon, "resource_shot_rise_before" )
+	float pop = RandomFloatRange( before, before + ResourceTF1_Number( weapon, "resource_shot_rise_before_more" ) + 0.001 )
+	float rise = ResourceTF1_Number( weapon, "resource_shot_rise" )
+	rise = RandomFloatRange( rise, rise + ResourceTF1_Number( weapon, "resource_shot_rise_more" ) + 0.001 )
+	string sound = ResourceTF1_Text( weapon, "resource_shot_rise_sound" )
+
+	waitthread WaitSignalOrTimeout( nade, max( fuse - pop - 0.2, 0.01 ), "ResourceTF1_MineTrigger" )
+	if ( sound != "" )
+		EmitSoundOnEntity( nade, sound )
+	PlayLoopFXOnEntity( $"wpn_grenade_TT_activate", nade )
+	vector normal = "resourceNormal" in nade.s ? expect vector( nade.s.resourceNormal ) : <0, 0, 1>
+	nade.SetVelocity( GetVelocityForDestOverTime( nade.GetOrigin(), nade.GetOrigin() + normal * rise, pop ) )
+	wait pop
+	nade.GrenadeExplode( normal )
+}
+
+void function TrackMine( entity weapon, entity nade )
+{
+	entity owner = weapon.GetWeaponOwner()
+	nade.s.resourceMineDelay <- ResourceTF1_Number( weapon, "resource_shot_mine_delay" )
+	nade.s.resourceMineRange <- ResourceTF1_Number( weapon, "resource_shot_mine_range" )
+	if ( !IsValid( owner ) )
+		return
+	if ( !( owner in file.mines ) )
+		file.mines[ owner ] <- []
+	ArrayRemoveInvalid( file.mines[ owner ] )
+	while ( file.mines[ owner ].len() >= int( ResourceTF1_Number( weapon, "resource_shot_mines" ) ) )
+		file.mines[ owner ].remove( 0 ).Destroy()
+	file.mines[ owner ].append( nade )
+}
+
+void function WatchMine( entity nade )
+{
+	nade.EndSignal( "OnDestroy" )
+	EmitSoundOnEntity( nade, "Wpn_TripleThreat_Grenade_MineAttach" )
+	wait expect float( nade.s.resourceMineDelay )
+	EmitSoundOnEntity( nade, "Weapon_Vortex_Gun.ExplosiveWarningBeep" )
+	float range = expect float( nade.s.resourceMineRange )
+	while ( true )
+	{
+		array<entity> near = GetPlayerArrayEx( "any", TEAM_ANY, nade.GetTeam(), nade.GetOrigin(), range )
+		near.extend( GetNPCArrayEx( "any", TEAM_ANY, nade.GetTeam(), nade.GetOrigin(), range ) )
+		foreach ( entity ent in near )
+		{
+			if ( IsAlive( ent ) )
+			{
+				nade.Signal( "ResourceTF1_MineTrigger" )
+				return
+			}
+		}
+		WaitFrame()
+	}
+}
+#endif
+
+void function ResourceTF1_TripleThreatCollision( entity projectile, vector pos, vector normal, entity hitEnt, int hitbox, bool isCritical )
+{
+	if ( !IsValid( hitEnt ) )
+		return
+	array<string> mods = projectile.ProjectileGetMods()
+	if ( mods.contains( "impact_fuse" ) )
+	{
+		projectile.ExplodeForCollisionCallback( normal )
+		return
+	}
+	if ( hitEnt.IsPlayer() && !hitEnt.IsTitan() )
+		return
+	if ( IsMagneticTarget( hitEnt ) )
+	{
+		if ( hitEnt.GetTeam() != projectile.GetTeam() )
+			projectile.ExplodeForCollisionCallback( normal )
+	}
+	else if ( mods.contains( "mine_field" ) )
+	{
+		if ( "resourceNormal" in projectile.s )
+			return
+		table collision = { pos = pos, normal = normal, hitEnt = hitEnt, hitbox = hitbox }
+		projectile.s.resourceNormal <- normal
+		bool planted = PlantStickyEntity( projectile, collision )
+		#if SERVER
+			if ( planted )
+				thread WatchMine( projectile )
+		#endif
+	}
+	else if ( mods.contains( "rolling_rounds" ) )
+	{
+		projectile.SetVelocity( projectile.GetVelocity() * 1.5 )
+	}
+}
+
+// ---- The 40mm with Tank Buster: the shell sticks and bursts after a while
+
+void function ResourceTF1_TankBusterCollision( entity projectile, vector pos, vector normal, entity hitEnt, int hitbox, bool isCritical )
+{
+	if ( !IsValid( hitEnt ) || !projectile.ProjectileGetMods().contains( "tank_buster" ) )
+		return
+	table collision = { pos = pos, normal = normal, hitEnt = hitEnt, hitbox = hitbox }
+	if ( !EntityShouldStick( projectile, hitEnt ) )
+	{
+		projectile.ExplodeForCollisionCallback( normal )
+		return
+	}
+	bool planted = PlantStickyEntity( projectile, collision )
+	#if SERVER
+		if ( planted )
+			thread ExplodeLater( projectile, normal, 1.5 )
+	#endif
+}
+
+#if SERVER
+void function ExplodeLater( entity projectile, vector normal, float delay )
+{
+	projectile.EndSignal( "OnDestroy" )
+	wait delay
+	projectile.GrenadeExplode( normal )
+}
+#endif
+
+// ---- Rockets
+
+// Rockets that turn around each other. Afterburners: aiming makes them fast instead of wide.
+int function Shot_Spiral( entity weapon, WeaponPrimaryAttackParams attackParams, bool predicted )
+{
+	bool afterburn = ResourceTF1_Has( weapon, "resource_shot_afterburn" )
+	bool aimed = weapon.IsWeaponAdsButtonPressed()
+	bool boosted = afterburn && aimed
+	ResourceTF1_PlayShotSound( weapon, boosted ? "resource_shot_boost_sound" : ( aimed ? "resource_shot_aimed_sound" : "resource_shot_sound" ) )
+	int ammo = boosted ? minint( 2, maxint( weapon.GetWeaponPrimaryClipCount(), 1 ) ) : 1
+	if ( !CanShoot( weapon, predicted ) )
+		return ammo
+
+	int count = int( ResourceTF1_Number( weapon, "resource_shot_count", 1.0 ) )
+	if ( boosted && weapon.GetWeaponPrimaryClipCount() == 1 )
+		count = minint( count, 2 )
+	vector pos = attackParams.pos - <0, 0, ResourceTF1_Number( weapon, "resource_shot_down" )>
+	array<entity> missiles
+	for ( int i = 0; i < count; i++ )
+	{
+		entity missile = FireMissile( weapon, pos, attackParams.dir, predicted )
+		if ( missile == null )
+			continue
+		// 2 rockets lie beside each other, more are spread around the circle.
+		missile.InitMissileSpiral( pos, attackParams.dir, count == 2 ? i * 2 + 1 : i, afterburn ? !aimed : aimed, afterburn )
+		missile.s.launchTime <- Time()
+		missiles.append( missile )
+	}
+	foreach ( entity missile in missiles )
+		missile.s.spiralMissiles <- missiles
+	return ammo
+}
+
+// 1 rocket for each shot, from 4 places around the muzzle in turn.
+int function Shot_RingMissile( entity weapon, WeaponPrimaryAttackParams attackParams, bool predicted )
+{
+	ResourceTF1_PlayShotSound( weapon )
+	if ( !CanShoot( weapon, predicted ) )
+		return AmmoOf( weapon )
+	vector angles = VectorToAngles( attackParams.dir )
+	float ring = ResourceTF1_Number( weapon, "resource_shot_ring" )
+	int turn = weapon.GetWeaponPrimaryClipCount() % 4
+	vector pos = attackParams.pos - <0, 0, ResourceTF1_Number( weapon, "resource_shot_down" )>
+	pos += AnglesToUp( angles ) * ( turn < 2 ? ring : -ring )
+	pos += AnglesToRight( angles ) * ( turn % 2 == 0 ? ring : -ring )
+	FireMissile( weapon, pos, ApplyVectorSpread( attackParams.dir, max( weapon.GetAttackSpreadAngle() - 1.0, 0.0 ) ), predicted )
+	return AmmoOf( weapon )
+}
+
+int function Shot_Expand( entity weapon, WeaponPrimaryAttackParams attackParams, bool predicted )
+{
+	ResourceTF1_PlayShotSound( weapon )
+	if ( !CanShoot( weapon, predicted ) )
+		return AmmoOf( weapon )
+	int flags = weapon.GetWeaponDamageFlags()
+	array<entity> missiles = FireExpandContractMissiles( weapon, attackParams, attackParams.pos, attackParams.dir, flags, flags, predicted,
+		int( ResourceTF1_Number( weapon, "resource_shot_count", 1.0 ) ), 1.0,
+		ResourceTF1_Number( weapon, "resource_shot_out" ), ResourceTF1_Number( weapon, "resource_shot_out_time" ),
+		ResourceTF1_Number( weapon, "resource_shot_in" ), ResourceTF1_Number( weapon, "resource_shot_in_time" ),
+		ResourceTF1_Number( weapon, "resource_shot_lerp" ), ResourceTF1_Number( weapon, "resource_shot_straight" ), true )
+	float lifetime = ResourceTF1_Number( weapon, "resource_shot_missile_lifetime" )
+	foreach ( entity missile in missiles )
+	{
+		SetUpProjectile( weapon, missile )
+		if ( lifetime > 0 )
+			missile.kv.lifetime = lifetime
+	}
+	return AmmoOf( weapon )
+}
+
+// ---- Weapons that lock on by themselves
+
+void function ResourceTF1_SmartSetup( entity weapon )
+{
+	if ( "resourceSmart" in weapon.s )
+		return
+	weapon.s.resourceSmart <- true
+	if ( ResourceTF1_Has( weapon, "resource_shot_unlocked" ) )
+		SmartAmmo_SetAllowUnlockedFiring( weapon, true )
+	float homing = ResourceTF1_Number( weapon, "resource_shot_homing" )
+	if ( homing > 0 )
+	{
+		SmartAmmo_SetMissileSpeed( weapon, 1.0 )
+		SmartAmmo_SetMissileHomingSpeed( weapon, homing )
+		SmartAmmo_SetUnlockAfterBurst( weapon, true )
+		SmartAmmo_SetDisplayKeybinding( weapon, false )
+	}
+	if ( ResourceTF1_Has( weapon, "resource_shot_out_time" ) )
+		SmartAmmo_SetExpandContract( weapon, int( ResourceTF1_Number( weapon, "resource_shot_count", 1.0 ) ), true,
+			ResourceTF1_Number( weapon, "resource_shot_out" ), ResourceTF1_Number( weapon, "resource_shot_out_time" ), ResourceTF1_Number( weapon, "resource_shot_lerp" ),
+			ResourceTF1_Number( weapon, "resource_shot_in" ), ResourceTF1_Number( weapon, "resource_shot_in_time" ), ResourceTF1_Number( weapon, "resource_shot_straight" ) )
+}
+
+int function Shot_Smart( entity weapon, WeaponPrimaryAttackParams attackParams, bool predicted )
+{
+	ResourceTF1_SmartSetup( weapon )
+	int flags = weapon.GetWeaponDamageFlags()
+	int fired = SmartAmmo_FireWeapon( weapon, attackParams, flags, flags )
+	if ( fired > 0 )
+		ResourceTF1_PlayShotSound( weapon )
+	if ( !ResourceTF1_Has( weapon, "resource_shot_charged" ) )
+		return fired
+	if ( fired <= 0 )
+		return -1
+	float most = float( maxint( weapon.GetWeaponSettingInt( eWeaponVar.smart_ammo_max_targeted_burst ), 1 ) )
+	weapon.SetWeaponChargeFractionForced( min( weapon.GetWeaponChargeFraction() + 1.0 / most, 1.0 ) )
+	return 1
+}
+
+// ---- Small explosions after the big one
+
+void function ResourceTF1_ClusterCollision( entity projectile, vector pos, vector normal, entity hitEnt, int hitbox, bool isCritical )
+{
+	#if SERVER
+		bool burn = projectile.ProjectileGetMods().contains( "burn_mod_titan_dumbfire_rockets" )
+		StartCluster( projectile, normal, burn ? 32 : 20, 5, burn ? 7.0 : 5.0 )
+	#endif
+}
+
+void function ResourceTF1_RocketCollision( entity projectile, vector pos, vector normal, entity hitEnt, int hitbox, bool isCritical )
+{
+	#if SERVER
+		array<string> mods = projectile.ProjectileGetMods()
+		if ( mods.contains( "burn_mod_titan_rocket_launcher" ) || mods.contains( "mini_clusters" ) )
+			StartCluster( projectile, normal, 2, 2, 1.0 )
+	#endif
+
+	// The rockets of 1 shot burst together on a Titan.
+	if ( !( "spiralMissiles" in projectile.s ) || !IsAlive( hitEnt ) || !hitEnt.IsTitan() || Time() - projectile.s.launchTime < 0.02 )
+		return
+	foreach ( missile in projectile.s.spiralMissiles )
+	{
+		if ( !IsValid( missile ) || missile == projectile )
+			continue
+		missile.s.spiralMissiles = []
+		missile.MissileExplode()
+	}
+}
+
+#if SERVER
+void function StartCluster( entity projectile, vector normal, int count, int groupSize, float duration )
+{
+	entity owner = projectile.GetOwner()
+	if ( !IsValid( owner ) )
+		return
+	PopcornInfo info
+	info.weaponName = projectile.ProjectileGetWeaponClassName()
+	info.weaponMods = projectile.ProjectileGetMods()
+	info.damageSourceId = projectile.ProjectileGetDamageSourceID()
+	info.count = count
+	info.delay = 0.5
+	info.offset = 0.3
+	info.range = 250
+	info.normal = normal
+	info.duration = duration
+	info.groupSize = groupSize
+	info.hasBase = false
+	thread StartClusterExplosions( projectile, owner, info, CLUSTER_ROCKET_FX_TABLE )
+}
+#endif

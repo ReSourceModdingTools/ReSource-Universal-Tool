@@ -128,14 +128,18 @@ class SourceFiles:
             out[first] = hashlib.sha256('\n'.join(f'{route} {data[route]}' for route in [first, *sorted(needed[1:])]).encode()).hexdigest()
         return out
 
-    def materials(self, routes, folder):
+    def materials(self, routes, folder, owner=None):
         """Write materials, and the textures and materials they name, below folder/materials/<prefix of the source game>.
 
         Every name in them gets that prefix, so they never replace a file of either game. A material also gets its digest: mods that
-        bring the same one bring it under the same name. Returns {route: path}.
+        bring the same one bring it under the same name. owner: what the names begin with instead, for a mod that keeps its names to
+        itself. They have no digest then, so a script can name one and finds it with every version of the game files.
+        Returns {route: path}.
         """
-        tree, begin = self.material_tree(routes), prefix(self.source)
-        placed = {route: f'{begin}/{route.removeprefix("materials/").removesuffix(".vmt")}_{digest[:DIGITS]}.vmt' for route, digest in self.digests(tree).items()}
+        tree, begin = self.material_tree(routes), owner or prefix(self.source)
+        placed = {} if owner else {route: f'{begin}/{route.removeprefix("materials/").removesuffix(".vmt")}_{digest[:DIGITS]}.vmt'
+                                   for route, digest in self.digests(tree).items()}
+        placed |= {route: f'{begin}/{route.removeprefix("materials/")}' for route in tree if route not in placed}
         placed |= {r: f'{begin}/{r.removeprefix("materials/")}' for named in tree.values() for r in named.values() if r not in placed}
         paths = {route: Path(folder) / 'materials' / place for route, place in placed.items()}
         for route, source in self.unpack(paths).items():

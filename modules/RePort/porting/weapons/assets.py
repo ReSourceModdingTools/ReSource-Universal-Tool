@@ -161,8 +161,8 @@ def native_materials(names, work, name, *, tools, source, profile, game):
     return pak
 
 
-def effect_materials(routes, files, work, *, name, tools, source, profile, game):
-    """({source route: (name, [asset route])}, paks). routes: {source route: the forms (ptcu, ptcs) in which effects draw it}.
+def effect_materials(routes, files, work, *, name, tools, source, profile, game, owner=None):
+    """({source route: (name, [asset route])}, paks). owner: see SourceFiles.materials. routes: {source route: the forms (ptcu, ptcs) in which effects draw it}.
 
     A Subrect only cuts a part out of a native material, which is converted.
     """
@@ -178,7 +178,7 @@ def effect_materials(routes, files, work, *, name, tools, source, profile, game)
         else:
             placed.append(route)
     def convert_placed():
-        found = files.materials(placed, work / 'source')
+        found = files.materials(placed, work / 'source', owner)
         wanted.update({route: path.relative_to(work / 'source/materials').with_suffix('').as_posix() for route, path in found.items()})
         forms = work / 'particle_types.json'
         write_json(forms, {path.relative_to(work / 'source').as_posix(): routes[route] for route, path in found.items() if routes[route]})

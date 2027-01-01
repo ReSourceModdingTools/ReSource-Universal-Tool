@@ -1,5 +1,6 @@
 """Choose which animations a Source model has: the models it takes them from, and the sequences of an animation library."""
 
+import hashlib
 import struct
 
 from .binary import FormatError
@@ -195,3 +196,47 @@ def relabel_sequences(data, labels, events=None):
             struct.pack_into('<2i', out, base + 24, total, copy - base)
     struct.pack_into('<2i', out, pair, len(rows), place)
     return _finish(out, 0)
+
+
+def rename_events(data, change):
+    """The model with other texts in the events of its sequences. change(event name, event number, text) returns the new text."""
+    version = unpack(data, 'i', 4)[0]
+    count, table = unpack(data, '2i', studio('localseq_pair', version))
+    stride, size = studio('seqdesc_event_stride', version), studio('seqdesc_event_name_size', version)
+    out = bytearray(data)
+    for base in range(table, table + count * studio('seqdesc_stride', version), studio('seqdesc_stride', version)):
+        number, at = unpack(data, '2i', base + 24)
+        for place in range(base + at, base + at + number * stride, stride):
+            old = bytes(data[place + 12 : place + 12 + size]).split(b'\0', 1)[0].decode('utf-8', 'surrogateescape')
+            name = unpack(data, 'i', place + 12 + size)[0]
+            new = change(_text(data, place + name) if name else '', unpack(data, 'i', place + 4)[0], old)
+            if new != old:
+                raw = new.encode('utf-8', 'surrogateescape')
+                if len(raw) >= size:
+                    raise FormatError(f'The text {new} of an event has room for {size - 1} characters')
+                out[place + 12 : place + 12 + size] = raw.ljust(size, b'\0')
+    return bytes(out)
+
+
+def rename_model(data, name, materials):
+    """The model with this name of its own and with its materials under other names: {name in the model: path without folder and ending}."""
+    version = unpack(data, 'i', 4)[0]
+    if version not in (*VERSIONS, 53):
+        raise FormatError(f'A version {version} model cannot get a name of its own')
+    shift, out = 4 if version == 53 else 0, bytearray(data)
+    raw, place, size = name.encode('utf-8'), 12 + shift, 64
+    if len(raw) >= size:  # The header has no room for it. A cut name could be that of another model, a digest of it cannot.
+        raw = f'{hashlib.sha256(raw).hexdigest()[:32]}.mdl'.encode()
+    out[place : place + size] = raw.ljust(size, b'\0')
+    if shift:
+        struct.pack_into('<i', out, 12, _append(out, name.encode('utf-8') + b'\0'))
+    count, table = unpack(data, '2i', 204 + shift)
+    stride = studio('texture_stride', version)
+    for at in range(table, table + count * stride, stride):
+        if new := materials.get(_text(data, at + unpack(data, 'i', at)[0])):
+            struct.pack_into('<i', out, at, _append(out, new.encode('utf-8') + b'\0') - at)
+    # The new names say the whole path. The old folders stay behind it for a material that the game itself lacks.
+    old = list(unpack(data, f'{unpack(data, "i", 212 + shift)[0]}i', unpack(data, 'i', 216 + shift)[0]))
+    folders = [_append(out, b'\0'), *old]
+    struct.pack_into('<2i', out, 212 + shift, len(folders), _append(out, struct.pack(f'<{len(folders)}i', *folders)))
+    return _finish(out, shift)

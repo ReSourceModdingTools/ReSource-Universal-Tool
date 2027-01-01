@@ -464,6 +464,45 @@ class HudTests(unittest.TestCase):
         program = b'\0%i`1%%%%`0%%$rui/hud/marker%%\0' + b'100`1%%`0%$rui/hud/other%\0%s%.0f%%%%\0'
         self.assertEqual(text_images(program), {'rui/hud/marker', 'rui/hud/other'})
 
+    def test_a_picture_picked_in_a_branch_is_named(self):
+        """Every picture that any path through a callback asks for is part of the port, not only the one of the last path."""
+        from rui_preview_bindings import _named_images
+
+        texts = {0x100: 'bar', 0x200: 'bar_3', 0x300: 'bar_3_bg', 0x400: 'bar_bg', 0x500: 'other table'}
+        binary = types.SimpleNamespace(cstring=texts.__getitem__, pe=types.SimpleNamespace(image_base=0))
+        rows = [
+            ('mov', 'rdi, rcx'), ('mov', 'rbx, r9'), ('cmp', 'eax, 3'), ('jne', '@9'),
+            ('lea', 'rdx, $200'), ('jne', '@7'), ('lea', 'rdx, $100'), ('call', 'qword ptr [rdi + {slot}]'),
+            ('jmp', '@11'),
+            ('lea', 'rdx, $400'), ('jmp', '@12'),
+            ('lea', 'rdx, $300'), ('call', 'qword ptr [rdi + {slot}]'), ('mov', 'dword ptr [rbx + 0x228], eax'),
+            ('mov', 'rdx, qword ptr [rbx + 0x40]'), ('call', 'qword ptr [rdi + {slot}]'),
+            ('lea', 'rdx, $500'), ('call', 'qword ptr [rax + {slot}]'), ('ret', ''),
+        ]
+        for retail, slot in (True, '0x78'), (False, '0x90'):
+            lines = []
+            for at, (operation, operands) in enumerate(rows):
+                operands = re.sub('@([0-9]+)', lambda m: hex(int(m[1]) * 4), operands.format(slot=slot))
+                operands = re.sub('[$]([0-9]+)', lambda m: f'[rip + {hex(int(m[1], 16) - at * 4 - 4)}]', operands)
+                lines.append(f'{at * 4:016x}: 90909090  {operation} {operands}')
+            named = _named_images('\n'.join(lines), binary, {0x40: 'from the defaults'}, retail)
+            self.assertEqual(named, {'bar', 'bar_3', 'bar_3_bg', 'bar_bg', 'from the defaults'})
+
+    def test_the_bar_of_every_titan_brings_its_pictures(self):
+        """The Titan's bar has a picture set for 3 and 4 health segments and a doomed one, each picked in a branch."""
+        import universal_tf2port as tf2port
+
+        root = tf2port.find_source(tf2port.load_profile(), 'tf2')
+        host = rui_universal_port.HOME / 'build/resource_universal.exe'
+        if root is None or not host.is_file():
+            self.skipTest('needs Titanfall 2 and a built RUT')
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        ((_, project),) = rui_universal_port.retail_projects(root / 'r2/paks/Win64/ui.rpak', ['ajax_cockpit_base'], folder, host)
+        named = {name.rpartition('rui_')[2] for name in project['preview_bindings']['image_dependencies']}
+        wanted = {f'{kind}_bar{count}' for kind in ('health', 'shield', 'doomed') for count in ('', '_3', '_4')}
+        self.assertLessEqual(wanted | {'health_bar_bg', 'health_bar_3_bg', 'health_bar_4_bg'}, named)
+
     def test_earn_data(self):
         text = (self.build() / 'scripts/vscripts/sh_resource_tf2_earn_data.gnut').read_text()
         gun = '$"resource_titanfall_hud/rui/hud/gun"'

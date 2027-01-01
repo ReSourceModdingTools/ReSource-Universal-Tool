@@ -1,0 +1,105 @@
+"""The converter of VGUI HUDs (modules/ReInterface/vgui). Small fixtures, no game needed."""
+
+import json
+import re
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / 'modules/ReInterface/vgui'), str(ROOT / 'foundation/scripts')]
+import vgui_hud  # noqa: E402
+import vgui_port  # noqa: E402
+
+SCHEME = '''Scheme
+{
+	Colors { "Blue" "0 0 255 255" }
+	Fonts { HudFont { "1" { "name" "My Font" "tall" "20" } } }
+}'''
+LAYOUT = '''"scripts/screens/any.res"
+{
+	Bar { ControlName ImagePanel xpos 4 ypos 5 wide 10 tall 10 visible 1 image "HUD/bar" }
+	Name { ControlName Label xpos 1 ypos 1 wide 50 tall 20 visible 1 labelText "#READY" font HudFont fgcolor_override "Blue" textAlignment center }
+	Map { ControlName SomeOtherMap xpos 1 ypos 1 wide 9 tall 9 }
+	Broken { ControlName Label font NoSuchFont labelText "x" }
+}'''
+KEYS = {'controlname', 'imagepanel', 'label', 'xpos', 'ypos', 'wide', 'tall', 'visible', 'image', 'labeltext', 'font', 'fgcolor_override', 'textalignment'}
+
+
+class Hud(unittest.TestCase):
+    def setUp(self):
+        files = {'scripts/screens/any.res': LAYOUT}
+        self.converter = vgui_hud.Converter(files.__getitem__, vgui_hud.SourceScheme(SCHEME), lambda t: t.casefold() in KEYS, 'old')
+        self.route = self.converter.screen('any', 'scripts/screens/any.res')
+        self.result = self.converter.result
+
+    def test_parts_pictures_and_texts(self):
+        parts = {p.path: p for p in self.result.parts['any']}
+        self.assertEqual(set(parts), {'Bar', 'Name', 'Map'})
+        self.assertEqual(self.result.images, {'vgui/old/hud/bar': 'vgui/hud/bar'})
+        self.assertEqual(parts['Name'].text['color'], [0, 0, 255, 255])
+
+    def test_what_fails_is_named_and_left_out(self):
+        problems = ' '.join(f'{what} {where}' for what, where in self.result.problems.items())
+        self.assertIn('NoSuchFont', problems)
+        self.assertIn('SomeOtherMap', problems)
+        self.assertIsNone(self.converter.screen('gone', 'scripts/screens/gone.res'))
+        self.assertIn('any', self.result.parts)
+
+    def test_no_label_shows_itself(self):
+        self.assertEqual(vgui_hud.visible_labels(self.result.layouts[self.route]), [])
+        self.assertEqual(vgui_hud.visible_labels(LAYOUT), ['Name', 'Broken'])
+
+    def test_a_hud_is_a_row_of_data(self):
+        problems = []
+        sets = {'third': {'screens': ['any'], 'start': {'Name': {'text': '#READY', 'color': [1, 2, 3]}, 'Bar': {'image': 'HUD/other'}},
+                          'parts': {'Bar': {'bar': ['health', 0, 1, 0.05, 1]}, 'Gone': {}}, 'drivers': ['Move']}}
+        calls = list(vgui_port.set_calls('old', sets, self.result.parts, {'ready': 'OLD_READY'}, self.converter.image, lambda *a: problems.append(a)))
+        self.assertEqual(calls, [
+            'ResourceHud_AddSet( "third", "old/any", [] )',
+            'ResourceHud_SetInput( "third", "Name", "text", "#OLD_READY" )',
+            'ResourceHud_SetInput( "third", "Name", "color", <1, 2, 3> )',
+            'ResourceHud_SetInput( "third", "Bar", "image", $"vgui/old/hud/other" )',
+            'ResourceHud_SetPart( "third", "Bar", "bar", "health", 0.0, 1.0, 0.05, 1.0 )',
+            'ResourceHud_AddDriver( "third", "Move", Move )'])
+        self.assertEqual(problems, [('A HUD names a part that no layout has', 'third: Gone')])
+
+
+class Fonts(unittest.TestCase):
+    def test_the_most_used_fonts_get_the_free_places(self):
+        game = {0: {65: 1.0}, 1: {65: 2.0}}
+        places, made, replaced = vgui_port.give_places({'A': 1, 'B': 5, 'None': 2}, {'A': {65: 1.9}, 'B': {65: 0.5}}, game, [3])
+        self.assertEqual((places, made), ({'B': 3, 'None': 0, 'A': 1}, ['B']))
+        self.assertEqual([name for name, _ in replaced], ['None', 'A'])
+
+
+class Screens(unittest.TestCase):
+    def test_the_list_of_the_game_keeps_its_rows(self):
+        text = vgui_port.screen_rows('"VGUI_Screens"\n{\n\told\n\t{\n\t\tpixelswide\t1\n\t\tpixelshigh\t2\n\t\tresfile\t"a.res"\n\t}\n}\n', {'new': (3, 4, 'b.res')})
+        self.assertEqual(vgui_hud.screens_of(text), {'old': (1, 2, 'a.res'), 'new': (3, 4, 'b.res')})
+
+
+class TitanfallOne(unittest.TestCase):
+    """The data of the mod tf1-hud against its script, and the Titans that use its HUD."""
+
+    MODS = ROOT / 'modules/ReDeploy/bundled'
+    DATA = json.loads((MODS / 'tf1-hud/hud.json').read_text(encoding='utf-8'))
+    SCRIPT = next((MODS / 'tf1-hud/payload').rglob('cl_resource_tf1_hud.gnut')).read_text(encoding='utf-8')
+
+    def test_each_function_of_a_set_is_in_the_script(self):
+        named = [name for row in self.DATA['sets'].values() for name in row['drivers']]
+        found = re.findall(r'(?m)^void function (ResourceTF1HUD_\w+)\( entity player, entity cockpit \)', self.SCRIPT)
+        self.assertEqual(set(named), set(found))
+
+    def test_each_text_and_number_of_the_script_is_asked_for(self):
+        texts = {t.removeprefix('#TF1_') for t in re.findall(r'"(#TF1_\w+)"', self.SCRIPT)}
+        self.assertEqual(texts, set(self.DATA['script_texts']))
+        self.assertEqual(set(re.findall(r'\bTF1_(\w+)', self.SCRIPT)) - texts, set(self.DATA['constants']))
+
+    def test_the_titans_of_titanfall_1_have_a_hud_that_exists(self):
+        huds = json.loads((self.MODS / 'tf1-titan-gameplay/titans.json').read_text(encoding='utf-8'))['huds']
+        self.assertLessEqual(set(huds.values()), set(self.DATA['sets']))
+
+
+if __name__ == '__main__':
+    unittest.main()

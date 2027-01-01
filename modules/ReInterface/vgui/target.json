@@ -1,0 +1,16 @@
+{
+  "about": "What the layouts of Season 3 write in another way than older Source games. What it does not know at all is looked up in the game program itself.",
+  "corners": ["TOP_LEFT", "TOP_RIGHT", "BOTTOM_LEFT", "BOTTOM_RIGHT", "TOP", "RIGHT", "BOTTOM", "LEFT", "CENTER"],
+  "corner_keys": ["pin_corner_to_sibling", "pin_to_sibling_corner"],
+  "align_of_corner": [0, 1, 0, 1, 0.5, 1, 0.5, 0, 0.5],
+  "true_conditions": ["$WINDOWS", "$WIN32"],
+  "image_keys": ["image", "fg_image", "bg_image", "change_image", "segment_bg_image"],
+  "color_keys": ["fgcolor_override", "bgcolor_override", "drawcolor", "fillcolor"],
+  "layout_keys": ["controlsettingsfile"],
+  "text_controls": ["Label"],
+  "text_align": {"west": [0, "center"], "east": [1, "center"], "center": [0.5, "center"], "north": [0.5, "top"], "south": [0.5, "bottom"],
+                 "north-west": [0, "top"], "north-east": [1, "top"], "south-west": [0, "bottom"], "south-east": [1, "bottom"]},
+  "layouts": "scripts/screens",
+  "label_font": "DefaultRegularFont",
+  "place_control": "ImagePanel"
+}

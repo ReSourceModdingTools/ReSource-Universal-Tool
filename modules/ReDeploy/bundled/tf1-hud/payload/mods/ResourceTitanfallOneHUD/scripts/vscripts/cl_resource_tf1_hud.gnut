@@ -1,0 +1,524 @@
+// What moves the Titan and the Pilot HUD of Titanfall 1. Plain values are rows in hud.json; each function here runs in a thread of its own while
+// the HUD is shown, so one that fails leaves the others alone. Times, colors and ranges are those of the scripts of Titanfall 1.
+untyped
+
+global function ClientCodeCallback_ResourceTitanfallOneHUD_ModInit
+
+global function ResourceTF1HUD_Screen
+global function ResourceTF1HUD_Damage
+global function ResourceTF1HUD_Eject
+global function ResourceTF1HUD_Core
+global function ResourceTF1HUD_Earned
+global function ResourceTF1HUD_TitanMeter
+global function ResourceTF1HUD_Weapon
+global function ResourceTF1HUD_Ordnance
+global function ResourceTF1HUD_Special
+global function ResourceTF1HUD_Rodeo
+
+const string CRITICAL_HIT = "ResourceTF1HUD_CriticalHit"
+const float TURN_TIME = 1.0
+const float PULSE_TIME = 0.6
+const float DIM = 0.25             // a hint or bar that cannot be used: 64 of 255
+const vector WHITE = <255, 255, 255>
+const vector GREY = <128, 128, 128>
+const vector SHIELD_COLOR = <176, 227, 227>
+const vector CHARGE_COLOR = <255, 120, 120>
+const vector EARNED_COLOR = <173, 226, 255>
+
+void function ClientCodeCallback_ResourceTitanfallOneHUD_ModInit()
+{
+	// 0.1 seconds there and 0.1 seconds back, both straight.
+	ResourceHud_AddCurve( "there_and_back", float function( float done ) { return fabs( 1.0 - 2.0 * done ) } )
+	ResourceTitanfallOneHUD_Parts()
+	RegisterSignal( CRITICAL_HIT )
+	AddLocalPlayerTookDamageCallback( TellCriticalHit )
+}
+
+vector function BoostColor()
+{
+	return <TF1_SHIELD_BOOST_R, TF1_SHIELD_BOOST_G, TF1_SHIELD_BOOST_B>
+}
+
+// ---------------------------------------------------------------- the screen
+
+bool function IsHudWanted( entity player )
+{
+	if ( IsScoreboardShown() )
+		return false
+	if ( player.GetCinematicEventFlags() & ( CE_FLAG_EMBARK | CE_FLAG_DISEMBARK | CE_FLAG_INTRO | CE_FLAG_CLASSIC_MP_SPAWNING | CE_FLAG_EOG_STAT_DISPLAY ) )
+		return false
+	// A level without a match stays in the first state.
+	int state = GetGameState()
+	return state == eGameState.WaitingForCustomStart || ( state >= eGameState.Playing && state <= eGameState.Epilogue )
+}
+
+// It opens from a line, and closes the other way around.
+void function ResourceTF1HUD_Screen( entity player, entity cockpit )
+{
+	array<string> screens = ResourceHud_GetScreens( ResourceHud_GetSet() )
+	bool open = false
+	float since = -TURN_TIME
+	float duration = 0.0
+	int state = GetGameState()
+	while ( true )
+	{
+		bool wanted = IsHudWanted( player )
+		if ( wanted != open )
+		{
+			bool stateChanged = state != GetGameState()
+			bool embarks = ( player.GetCinematicEventFlags() & CE_FLAG_EMBARK ) != 0
+			open = wanted
+			since = Time()
+			duration = open || stateChanged || embarks ? TURN_TIME : 0.0
+		}
+		state = GetGameState()
+
+		float passed = Time() - since
+		float across = open ? 1.0 : 0.0
+		float down = across
+		if ( passed < duration && open )
+		{
+			across = EaseIn( GraphCapped( passed, 0.0, duration / 2.0, 0.0, 1.0 ) )
+			down = EaseIn( GraphCapped( passed, duration / 4.0, duration, 0.01, 1.0 ) )
+		}
+		else if ( passed < duration )
+		{
+			across = EaseOut( GraphCapped( passed, duration * 0.1, duration, 1.0, 0.0 ) )
+			down = EaseOut( GraphCapped( passed, 0.0, duration / 2.0, 1.0, 0.01 ) )
+		}
+		// Only the cockpit of a Titan has the noise of an EMP.
+		float alpha = "empInfo" in cockpit.s ? 1.0 - ResourceHud_Number( TitanCockpit_EMPFadeScale( cockpit ) ) : 1.0
+		foreach ( string screen in screens )
+		{
+			ResourceHud_SetScreenOpen( screen, across, down )
+			ResourceHud_SetScreenAlpha( screen, alpha )
+		}
+		WaitFrame()
+	}
+}
+
+// ---------------------------------------------------------------- shield and health
+
+// Without the mod that has it in its scripts there is no such passive.
+bool function HasShieldBoost( entity player )
+{
+	table passives = expect table( getconsttable().ePassives )
+	return "PAS_SHIELD_BOOST" in passives && PlayerHasPassive( player, expect int( passives.PAS_SHIELD_BOOST ) )
+}
+
+// The hull flashes between stripes as long as the shield is down.
+void function ResourceTF1HUD_Damage( entity player, entity cockpit )
+{
+	int health = ResourceHud_Part( "HealthBar" )
+	int shield = ResourceHud_Part( "ShieldBar" )
+	array<int> strips = [ ResourceHud_Part( "HazardStripTop" ), ResourceHud_Part( "HazardStripBottom" ) ]
+	thread WatchCriticalHits( player, health )
+	bool boosted = false
+	bool flashing = false
+	float nextPulse = 0.0
+	while ( true )
+	{
+		bool boost = HasShieldBoost( player )
+		if ( boost != boosted )
+			ResourceHud_Animate( shield, "color", boost ? BoostColor() : SHIELD_COLOR, 0.5, 0.0, "deaccel" )
+		boosted = boost
+
+		bool down = GetShieldHealthFrac( player ) <= 0.0
+		if ( down != flashing )
+		{
+			foreach ( int strip in strips )
+				ResourceHud_SetShown( strip, down )
+			if ( !down )
+				ResourceHud_Feed( health, "color", WHITE )
+			nextPulse = 0.0
+		}
+		flashing = down
+		if ( down && Time() >= nextPulse )
+		{
+			nextPulse = Time() + PULSE_TIME
+			ResourceHud_Animate( health, "color", WHITE, PULSE_TIME, 0.0, "pulse", <255, 128, 128> )
+			foreach ( int strip in strips )
+				ResourceHud_Animate( strip, "color", GREY, PULSE_TIME, 0.0, "pulse", <32, 32, 32> )
+		}
+		WaitFrame()
+	}
+}
+
+void function TellCriticalHit( float damage, vector origin, int damageType, int damageSourceId, entity attacker )
+{
+	entity player = GetLocalViewPlayer()
+	if ( ( damageType & DF_CRITICAL ) && IsValid( player ) )
+		player.Signal( CRITICAL_HIT )
+}
+
+void function WatchCriticalHits( entity player, int health )
+{
+	clGlobal.levelEnt.EndSignal( "ResourceHud_SetEnds" )
+	player.EndSignal( "OnDestroy" )
+	while ( true )
+	{
+		player.WaitSignal( CRITICAL_HIT )
+		ResourceHud_Animate( health, "color", WHITE, 0.25, 0.0, "pulse", <255, 128, 128> )
+	}
+}
+
+// ---------------------------------------------------------------- ejecting
+
+void function ResourceTF1HUD_Eject( entity player, entity cockpit )
+{
+	array<int> hint = [ ResourceHud_Part( "CrosshairHealthBarBackground" ), ResourceHud_Part( "CrosshairHealthLabel" ), ResourceHud_Part( "CrosshairEjectHintIcon" ) ]
+	// The round button around the key is there for a gamepad only.
+	array<int> button = [ ResourceHud_Part( "CrosshairEjectHintIconBG" ), ResourceHud_Part( "CrosshairEjectRingBG" ) ]
+	array<int> rings = [ ResourceHud_Part( "CrosshairEjectRingA" ), ResourceHud_Part( "CrosshairEjectRingB" ), ResourceHud_Part( "CrosshairEjectRingC" ) ]
+	int icon = hint[2]
+	float nextMove = 0.0
+	while ( true )
+	{
+		bool doomed = GetDoomedState( player )
+		float since = Time() - max( player.p.ejectEnableTime, player.p.ejectPressTime )
+		bool asked = max( player.p.ejectEnableTime, player.p.ejectPressTime ) > 0.0 && since < TF1_EJECT_FADE_TIME
+		bool shown = doomed || asked
+		float alpha = doomed ? 1.0 : 1.0 - since / TF1_EJECT_FADE_TIME
+		bool gamepad = IsControllerModeActive()
+		foreach ( int part in hint )
+			ShowAt( part, shown, alpha )
+		foreach ( int part in button )
+			ShowAt( part, shown && gamepad, alpha )
+		bool pressed = Time() - player.p.ejectPressTime < TITAN_EJECT_MAX_PRESS_DELAY
+		foreach ( int i, int ring in rings )
+			ShowAt( ring, shown && gamepad && pressed && player.p.ejectPressCount > i, alpha )
+
+		// The key jumps like a finger on it.
+		if ( shown && Time() >= nextMove )
+		{
+			nextMove = Time() + 0.2
+			ResourceHud_Animate( icon, "place", <0, 0, 0>, 0.2, 0.0, "there_and_back", <0, -8, 0> )
+		}
+		WaitFrame()
+	}
+}
+
+void function ShowAt( int part, bool shown, float alpha )
+{
+	ResourceHud_SetShown( part, shown )
+	if ( shown )
+		ResourceHud_Feed( part, "alpha", alpha )
+}
+
+// ---------------------------------------------------------------- the core
+
+// The meter in the middle, and the one that runs while the core loads and runs.
+void function ResourceTF1HUD_Core( entity player, entity cockpit )
+{
+	int bar = ResourceHud_Part( "TitanBar" )
+	int label = ResourceHud_Part( "TitanBarLabel" )
+	int running = ResourceHud_Part( "CoreBar" )
+	while ( true )
+	{
+		float core = ResourceHud_Number( ResourceHud_GetValue( "core", player ) )
+		float left = ResourceHud_Number( ResourceHud_GetValue( "core_left", player ) )
+		bool shown = !GetDoomedState( player )
+		bool ready = core >= 1.0
+		ResourceHud_SetShown( bar, shown )
+		ResourceHud_SetShown( label, shown )
+		ResourceHud_Feed( bar, "bar", GraphCapped( core, 0.0, 1.0, 0.05, 0.88 ) )
+		ResourceHud_Feed( label, "text", ready ? "#TF1_HUD_TITAN_CORE_READY" : "#TF1_HUD_TITAN_CORE_CHARGING" )
+		ResourceHud_Feed( label, "color", ready ? WHITE : <192, 192, 192> )
+
+		float charge = ChargeOfCore( player )
+		ResourceHud_SetShown( running, left > 0.0 || charge > 0.0 )
+		ResourceHud_Feed( running, "color", left > 0.0 ? BoostColor() : CHARGE_COLOR )
+		ResourceHud_Feed( running, "bar", left > 0.0 ? left : charge )
+		WaitFrame()
+	}
+}
+
+// How far the core is, between the key and its start.
+float function ChargeOfCore( entity player )
+{
+	entity weapon = player.GetOffhandWeapon( OFFHAND_EQUIPMENT )
+	return IsValid( weapon ) && weapon.IsChargeWeapon() ? weapon.GetWeaponChargeFraction() : 0.0
+}
+
+// What a hit takes off the time until the core is there. Hits within 3 seconds count together.
+void function ResourceTF1HUD_Earned( entity player, entity cockpit )
+{
+	int label = ResourceHud_Part( "TitanBarEarnedLabel" )
+	int icon = ResourceHud_Part( "TitanBarEarnedIcon" )
+	float last = ResourceHud_Number( ResourceHud_GetValue( "core", player ) )
+	float lastTime = Time()
+	float shownAt = -3.0
+	float sum = 0.0
+	while ( true )
+	{
+		WaitFrame()
+		float core = ResourceHud_Number( ResourceHud_GetValue( "core", player ) )
+		if ( GetDoomedState( player ) )
+		{
+			ResourceHud_Hide( label )
+			ResourceHud_Hide( icon )
+		}
+		else if ( core > last )
+		{
+			float earned = ( core - last ) * GetCoreBuildTime( player ) - ( Time() - lastTime )
+			if ( core >= 1.0 )
+			{
+				ShowEarned( label, icon, "#TF1_HUD_READY", ResourceHud_GetValue( "core_ready_icon", player ) )
+			}
+			else if ( earned > 0.0 && core > 0.02 )
+			{
+				sum = Time() - shownAt < 3.0 ? sum + earned : earned
+				shownAt = Time()
+				if ( sum > 1.0 )
+					ShowEarned( label, icon, Localize( "#TF1_HUD_TIME_EARNED", format( "%d", int( sum ) ) ), ResourceHud_GetValue( "core_building_icon", player ) )
+			}
+		}
+		if ( core != last )
+			lastTime = Time()
+		last = core
+	}
+}
+
+// The Titan of a Pilot, until it is called. Which mod counts for it is open: it gives the value "titan_meter".
+void function ResourceTF1HUD_TitanMeter( entity player, entity cockpit )
+{
+	if ( !ResourceHud_HasValue( "titan_meter" ) )
+	{
+		printt( "[HUD] No mod has a Titan meter, so the Pilot HUD of Titanfall 1 is without one" )
+		return
+	}
+	int bar = ResourceHud_Part( "TitanBar" )
+	int label = ResourceHud_Part( "TitanBarLabel" )
+	int earned = ResourceHud_Part( "TitanBarEarnedLabel" )
+	bool wasReady = true
+	while ( true )
+	{
+		float done = ResourceHud_Number( ResourceHud_GetValue( "titan_meter", player ) )
+		bool shown = !IsAlive( player.GetPetTitan() )
+		bool ready = done >= 1.0
+		ResourceHud_SetShown( bar, shown )
+		ResourceHud_SetShown( label, shown )
+		ResourceHud_Feed( bar, "bar", GraphCapped( done, 0.0, 1.0, 0.05, 0.88 ) )
+		ResourceHud_Feed( label, "text", ready ? "#TF1_HUD_TITAN_READY" : "#TF1_HUD_TITAN_BUILDING" )
+		ResourceHud_Feed( label, "color", ready ? WHITE : <192, 192, 192> )
+		if ( !shown )
+			ResourceHud_Hide( earned )
+		else if ( ready && !wasReady )
+			ShowEarnedText( earned, "#TF1_HUD_READY" )
+		wasReady = ready
+		WaitFrame()
+	}
+}
+
+void function ShowEarned( int label, int icon, string text, var picture )
+{
+	ShowEarnedText( label, text )
+	ResourceHud_Feed( icon, "image", picture )
+	ResourceHud_Feed( icon, "color", WHITE )
+	ResourceHud_Show( icon )
+	ResourceHud_Animate( icon, "color", <0, 0, 0>, 1.0, 1.0 )
+}
+
+void function ShowEarnedText( int label, string text )
+{
+	ResourceHud_Feed( label, "text", text )
+	ResourceHud_Feed( label, "color", EARNED_COLOR )
+	ResourceHud_Show( label )
+	ResourceHud_Feed( label, "alpha", 1.0 )
+	ResourceHud_Animate( label, "alpha", 0.0, 1.0, 1.0 )
+}
+
+// ---------------------------------------------------------------- weapons
+
+// A weapon that is charged shows its charge in the place of its ammo.
+void function ResourceTF1HUD_Weapon( entity player, entity cockpit )
+{
+	int ammo = ResourceHud_Part( "weaponAmmoBar" )
+	int charge = ResourceHud_Part( "chargeAmmoBar" )
+	while ( true )
+	{
+		entity weapon = player.GetActiveWeapon( eActiveInventorySlot.mainHand )
+		bool charges = IsValid( weapon ) && weapon.IsChargeWeapon()
+		ResourceHud_SetShown( charge, charges )
+		ResourceHud_SetShown( ammo, IsValid( weapon ) && !charges )
+		if ( charges )
+			ResourceHud_Feed( charge, "bar", 1.0 - weapon.GetWeaponChargeFraction() )
+		else
+			ResourceHud_Feed( ammo, "bar", ResourceHud_GetValue( "weapon_clip", player ) )
+		WaitFrame()
+	}
+}
+
+void function ResourceTF1HUD_Ordnance( entity player, entity cockpit )
+{
+	WatchSlot( player, OFFHAND_ORDNANCE, "Offhand0", "titan_rocket_ready" )
+}
+
+void function ResourceTF1HUD_Special( entity player, entity cockpit )
+{
+	WatchSlot( player, OFFHAND_SPECIAL, "Offhand1", player.IsTitan() ? "titan_shield_ready" : "Pilot_SpecialAbility_Replenished" )
+}
+
+// The picture of Titanfall 1 for a weapon that it has. Every other one shows its own.
+asset function IconOf( entity weapon )
+{
+	string name = weapon.GetWeaponClassName()
+	if ( ResourceHud_HasPicture( "tf1_weapons", name ) )
+		return ResourceHud_GetPicture( "tf1_weapons", name )
+	return weapon.GetWeaponSettingAsset( eWeaponVar.hud_icon )
+}
+
+void function WatchSlot( entity player, int slot, string name, string sound )
+{
+	int icon = ResourceHud_Part( name + "Icon" )
+	int hint = ResourceHud_Part( name + "Hint" )
+	int back = ResourceHud_Part( name + "BG" )
+	int bar = ResourceHud_Part( name + "Bar" )
+	int count = ResourceHud_Part( name + "Count" )
+	int alert = ResourceHud_Part( name + "Alert" )
+	array<int> all = [ icon, hint, back, bar, count, alert ]
+	entity last = null
+	int lastMods = -1
+	bool wasReady = true
+	float pingStart = -1.0
+	while ( true )
+	{
+		entity weapon = player.GetOffhandWeapon( slot )
+		if ( !IsValid( weapon ) )
+		{
+			foreach ( int part in all )
+				ResourceHud_Hide( part )
+			last = null
+			WaitFrame()
+			continue
+		}
+
+		bool refills = weapon.GetWeaponSettingFloat( eWeaponVar.regen_ammo_refill_rate ) > 0.0
+		bool charges = !refills && weapon.GetWeaponSettingFloat( eWeaponVar.charge_time ) > 0.0
+		bool counts = !refills && !charges && weapon.GetWeaponSettingEnum( eWeaponVar.fire_mode, eWeaponFireMode ) == eWeaponFireMode.offhand
+		array<string> named = weapon.GetMods()
+		int mods = named.len()
+		if ( weapon != last || mods != lastMods )
+		{
+			ResourceHud_Feed( icon, "image", IconOf( weapon ) )
+			ResourceHud_Show( icon )
+			ResourceHud_Show( hint )
+			ResourceHud_Show( back )
+			ResourceHud_SetShown( bar, !counts )
+			ResourceHud_SetShown( count, counts )
+			if ( charges )
+				ResourceHud_Feed( bar, "source", [ PROGRESS_SOURCE_WEAPON_CHARGE_FRACTION, weapon, 0.0, 1.0, 1.0, 0.0 ] )
+			else if ( refills )
+				ResourceHud_Feed( bar, "source", [ PROGRESS_SOURCE_WEAPON_CLIP_AMMO_FRACTION, weapon, 0.0, 1.0, 0.0, 1.0 ] )
+			else
+				ResourceHud_Feed( bar, "source", [ PROGRESS_SOURCE_WEAPON_READY_TO_FIRE_FRACTION, weapon, 0.0, 1.0, 0.0, 1.0 ] )
+			ResourceHud_Log( 1, name + " shows " + weapon.GetWeaponClassName() + ( counts ? ", its ammo" : charges ? ", its charge" : refills ? ", its refill" : ", its cooldown" ) )
+			wasReady = true
+			last = weapon
+			lastMods = mods
+		}
+		if ( counts )
+			ResourceHud_Feed( count, "text", string( weapon.GetWeaponPrimaryClipCount() ) )
+
+		bool loaded = weapon.GetWeaponPrimaryClipCountMax() <= 0 || weapon.GetWeaponPrimaryClipCount() > 0
+		bool ready = IsFull( weapon, charges, refills )
+		if ( ready && !wasReady )
+		{
+			if ( DoesAliasExist( sound ) )
+				EmitSoundOnEntity( player, sound )
+			ResourceHud_Reset( icon, "color" )
+			if ( loaded )
+				pingStart = Time()
+		}
+		else if ( !ready && wasReady )
+		{
+			pingStart = -1.0
+		}
+		wasReady = ready
+
+		// The slot is dim until it can be used.
+		bool usable = ready || ( loaded && weapon.IsReadyToFire() )
+		if ( pingStart < 0.0 )
+		{
+			ResourceHud_Hide( alert )
+			ResourceHud_Feed( icon, "color", usable ? WHITE : GREY )
+			ResourceHud_Feed( icon, "alpha", 1.0 )
+		}
+		else
+		{
+			pingStart = Ping( icon, alert, pingStart )
+		}
+		ResourceHud_Feed( bar, "alpha", usable ? 1.0 : DIM )
+		ResourceHud_Feed( hint, "alpha", usable ? 1.0 : DIM )
+		WaitFrame()
+	}
+}
+
+bool function IsFull( entity weapon, bool charges, bool refills )
+{
+	if ( charges )
+		return weapon.GetWeaponChargeFraction() <= 0.01
+	if ( refills )
+		return weapon.GetWeaponPrimaryClipCount() >= weapon.GetWeaponPrimaryClipCountMax()
+	return weapon.IsReadyToFire()
+}
+
+// 3 times the picture grows out of its place while it comes back in. Gives the time the pings began, or -1 when they are over.
+float function Ping( int icon, int alert, float start )
+{
+	const float STEP = 0.45
+	const float GROW = 0.35
+	float passed = Time() - start
+	if ( passed >= 3.0 * STEP )
+		return -1.0
+	float done = sin( min( 1.0, ( passed % STEP ) / GROW ) * PI / 2.0 )
+	float size = 1.0 + 2.0 * done
+	ResourceHud_Show( alert )
+	ResourceHud_Feed( alert, "scale", <size, size, 0> )
+	ResourceHud_Feed( alert, "color", WHITE * ( 1.0 - done ) )
+	ResourceHud_Feed( alert, "alpha", 1.0 - done )
+	ResourceHud_Feed( icon, "color", WHITE * done )
+	ResourceHud_Feed( icon, "alpha", done )
+	return start
+}
+
+// ---------------------------------------------------------------- riders
+
+entity function RiderOf( entity titan )
+{
+	foreach ( entity player in GetPlayerArray() )
+	{
+		if ( player != titan && !player.IsTitan() && player.GetParent() == titan && player != titan.GetBossPlayer() )
+			return player
+	}
+	return null
+}
+
+void function ResourceTF1HUD_Rodeo( entity player, entity cockpit )
+{
+	int icon = ResourceHud_Part( "RodeoAlertIcon" )
+	int label = ResourceHud_Part( "RodeoAlertLabel" )
+	int hint = ResourceHud_Part( "AntiRodeoHint" )
+	entity last = null
+	while ( true )
+	{
+		entity rider = RiderOf( player )
+		if ( rider != last )
+		{
+			last = rider
+			bool there = IsValid( rider )
+			bool enemy = there && rider.GetTeam() != player.GetTeam()
+			ResourceHud_SetShown( icon, there )
+			ResourceHud_SetShown( label, there )
+			ResourceHud_SetShown( hint, enemy )
+			if ( there )
+			{
+				ResourceHud_Feed( icon, "image", ResourceHud_GetPicture( "tf1", enemy ? "HUD/rodeo_icon_enemy" : "HUD/rodeo_icon_friendly" ) )
+				ResourceHud_Feed( label, "text", Localize( enemy ? "#TF1_HUD_RODEO_RIDER_ENEMY" : "#TF1_HUD_RODEO_RIDER_FRIENDLY", rider.GetPlayerName() ) )
+				ResourceHud_Feed( label, "color", enemy ? <255, 128, 0> : <61, 211, 255> )
+				ResourceHud_Feed( label, "alpha", 200.0 / 255.0 )
+			}
+		}
+		wait 0.1
+	}
+}

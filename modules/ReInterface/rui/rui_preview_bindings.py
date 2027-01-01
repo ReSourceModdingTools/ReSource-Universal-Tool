@@ -402,6 +402,95 @@ def _bindings(lines, binary, strings, arguments, integer, size_input=None, retai
     )
 
 
+def _named_images(lines, binary, strings, retail=False):
+    """Every picture name that can reach the image lookup on any path through the callback.
+
+    `_bindings` follows 1 path, so at a place where paths meet it keeps 1 of the names. Here each lookup is traced back
+    over all paths that lead to it: a widget that picks its picture in an `if` or a `switch` names them all.
+    """
+    decoded = [match.groups() for line in lines.splitlines() if (match := _INSTRUCTION.match(line))]
+    positions = {int(row[0], 16): at for at, row in enumerate(decoded)}
+    before = [[] for _ in decoded]
+    tables = []
+    for at, (_, _, operation, operands) in enumerate(decoded):
+        if at + 1 < len(decoded) and operation not in ('jmp', 'ret', 'int3', 'ud2'):
+            before[at + 1].append(at)
+        if operation.startswith('j'):
+            target = positions.get(_forward_target(operands or ''))
+            if target is not None:
+                before[target].append(at)
+            elif operation == 'jmp':
+                tables.append(at)
+    # The blocks of a jump table are reached from its jump, which does not name them.
+    for at in range(1, len(decoded)):
+        before[at] = before[at] or tables
+
+    def place(operand):
+        """A register, or a slot of the stack frame that keeps one."""
+        if operand in _ALIASES:
+            return _ALIASES[operand]
+        memory = _MEMORY.fullmatch(operand)
+        return ('stack', int(memory[2] or '0', 0)) if memory and _ALIASES.get(memory[1]) == 'rsp' else None
+
+    def reaching(at, wanted):
+        """What `wanted` can hold when instruction `at` starts."""
+        found, seen = set(), set()
+        todo = [(previous, wanted) for previous in before[at]]
+        if not at:
+            found.add(('entry', wanted))
+        while todo:
+            step = todo.pop()
+            if step in seen:
+                continue
+            seen.add(step)
+            index, name = step
+            address, raw, operation, operands = decoded[index]
+            operands = (operands or '').split(', ')
+            keeps = True
+            if operation == 'call':
+                keeps = name not in _VOLATILE
+            elif operation not in ('cmp', 'test', 'push') and not operation.startswith('j') and place(operands[0]) == name:
+                keeps = operation.startswith('cmov')
+                if len(operands) == 2 and (keeps or operation in ('mov', 'lea')):
+                    source = operands[1]
+                    memory = _MEMORY.fullmatch(source)
+                    if operation == 'lea':
+                        if memory and memory[1] == 'rip':
+                            end = int(address, 16) + len(raw) // 2
+                            try:
+                                found.add(('string', binary.cstring(end + int(memory[2] or '0', 0) - binary.pe.image_base)))
+                            except (ValueError, UnicodeError):
+                                pass
+                    elif (other := place(source)) is not None:
+                        todo.extend((previous, other) for previous in before[index])
+                        if not index:
+                            found.add(('entry', other))
+                    elif memory and memory[1] in _ALIASES:
+                        found.add(('field', index, _ALIASES[memory[1]], int(memory[2] or '0', 0)))
+            if keeps:
+                todo.extend((previous, name) for previous in before[index])
+                if not index:
+                    found.add(('entry', name))
+        return found
+
+    lookup = 0x78 if retail else 0x90
+    names = set()
+    for at, (_, _, operation, operands) in enumerate(decoded):
+        memory = _MEMORY.fullmatch(operands or '')
+        if operation not in ('call', 'jmp') or not memory or int(memory[2] or '0', 0) != lookup:
+            continue
+        found = reaching(at, 'rdx')
+        # Slot numbers repeat in other tables; only the widget's own engine interface has pictures here.
+        if not found or ('entry', 'rcx') not in reaching(at, _ALIASES.get(memory[1])):
+            continue
+        for kind, *value in found:
+            if kind == 'string':
+                names.add(value[0])
+            elif kind == 'field' and ('entry', 'r9') in reaching(value[0], value[1]):
+                names.add(strings.get(value[2], ''))
+    return {name for name in names if name and not any(ord(c) < 32 for c in name)}
+
+
 def _evaluate(bindings, discovered, source, argument_rows, strings, defaults, overrides):
     inputs = {}
 
@@ -908,6 +997,7 @@ def collect_preview_bindings(
                         for expr in expressions
                         if expr and expr[0] == 'string' and expr[1]
                     }
+                    | _named_images(listing, binary, strings, retail)
                 )
                 in_text = text_images(_program_strings(binary, listing))
                 if allow_samples or samples_by_offset:

@@ -621,10 +621,10 @@ def build(job, bundle, folders, name):
     return mods
 
 
-def weapon_spec(names, folder):
+def weapon_spec(names, mod_id):
     """The operations for weapons both games have: their models in place of the ones in the user's files."""
     rows = {f'scripts/weapons/{n}.txt': {'from': f'scripts/weapons/{n}.txt', 'copy': ['viewmodel', 'playermodel']} for n in names}
-    return {'name': folder.casefold(), 'namespace': folder.casefold(), 'weapons': rows}
+    return {'name': mod_id.casefold(), 'namespace': mod_id.casefold(), 'weapons': rows}
 
 
 def main(argv=None):
@@ -634,7 +634,7 @@ def main(argv=None):
     parser.add_argument('--game', type=Path, required=True, help='the Season 3 folder')
     parser.add_argument('--source', type=Path, help='the Titanfall 2 folder; found by itself when left out')
     parser.add_argument('--out', type=Path, required=True, help='a new folder')
-    parser.add_argument('--name', default='resource_weapons', help='the name of the mod')
+    parser.add_argument('--name', required=True, help='the ID of the mod; its own effect and impact names begin with it')
     parser.add_argument('--reuse', action='store_true', help='do not convert the models again that the mods in use already load')
     options = parser.parse_args(argv)
     if bool(options.weapons) == bool(options.spec):

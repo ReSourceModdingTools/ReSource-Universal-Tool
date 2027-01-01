@@ -117,11 +117,50 @@ class Generators(unittest.TestCase):
         self.assertEqual(other.keys(), first.keys())
         self.assertEqual([key for key in first if first[key] == other[key]], [])
 
+    def material(self, home, files, **row):
+        import port_preflight
+        import porting_core
+
+        for name, data in files.items():
+            path = home / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        row = {'id': '1', '_root': str(home), 'path': str(home / 'materials/models/gun.vmt'), 'action': 'Convert material', '_drawn_by_model': True, **row}
+        named = [port_preflight.deduplicate_conversion_rows([row], {'deduplicate': on})[0][0] for on in (True, False)]
+        found = {porting_core.own_material_name('models/gun', row) for row in named}
+        self.assertEqual(len(found), 1, 'the name depends on a switch of the run')
+        return found.pop()
+
+    def test_materials_of_models_with_other_files_under_one_route(self):
+        import porting_core
+
+        files = {'materials/models/gun.vmt': b'"VertexLitGeneric"\n{\n"$basetexture" "models/gun_col"\n}\n', 'materials/models/gun_col.vtf': b'VTF one'}
+        with tempfile.TemporaryDirectory() as home:
+            home = Path(home).resolve()
+            first = self.material(home / 'one', files)
+            self.assertRegex(first, r'^models/gun_[0-9a-f]{8}$')
+            self.assertEqual(self.material(home / 'another user/deep er', dict(reversed(files.items()))), first)
+            others = [self.material(home / 'two', files | {'materials/models/gun_col.vtf': b'VTF two'}),
+                      self.material(home / 'three', {name: data for name, data in files.items() if name.endswith('.vmt')}),
+                      self.material(home / 'four', files | {'materials/models/gun.vmt': files['materials/models/gun.vmt'] + b' '})]
+            self.assertEqual(len({first, *others}), 4)
+            # What scripts, effects or a plugin find by its route keeps it.
+            self.assertEqual(self.material(home / 'five', files, _drawn_by_model=False), 'models/gun')
+            self.assertEqual(self.material(home / 'six', files, _runtime_proxy_contract='c'), 'models/gun')
+        driven = sorted(porting_core.plugin_materials())
+        self.assertTrue(driven)
+        for route in driven:
+            self.assertEqual(porting_core.own_material_name(route, {'_material_source_digest': 'f' * 64}), route)
+
     def test_a_shared_folder_name_is_never_a_default(self):
         """A tool that needs an owner for its names asks for it."""
         import private_guid
         import source_customization
+        from weapons import build as weapons
 
+        with unittest.mock.patch('sys.stderr') as said:
+            self.assertRaises(SystemExit, weapons.main, ['mp_weapon_r97', '--game', 'a', '--out', 'b'])
+            self.assertIn('--name', ''.join(str(call) for call in said.method_calls))
         for main, args in ((private_guid.main, [['--input', 'a', '--output', 'b', '--rut-root', 'c']]),
                            (source_customization.main, [])):
             with self.subTest(main.__module__), unittest.mock.patch.object(

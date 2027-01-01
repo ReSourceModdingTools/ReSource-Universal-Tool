@@ -18,6 +18,7 @@ import re
 
 import port_packages
 from porting_core import material_route_key
+from private_names import digest
 from resource_model.companions import SUFFIXES
 
 _MATERIAL_ACTIONS = {'Convert material', 'Convert hologram', 'Use target equivalent'}
@@ -263,6 +264,48 @@ class _Proof:
             self.pass_profiles[path, root] = _regenerated_pass_profile(doc, root)
         return self.pass_profiles[path, root]
 
+    def source_digest(self, path, root, *options):
+        """What a material is made from: every file it names with its content, what is missing by its name, and the options."""
+        from port_materials import shown_vmt, vmt_material_references, vmt_references
+
+        files, missing, waiting = {}, set(), [path]
+        for file in waiting:
+            route = file.relative_to(root).as_posix().casefold()
+            if route in files:
+                continue
+            files[route] = self.digest(file)
+            if file.suffix.casefold() == '.vmt':
+                text = file.read_text(encoding='utf-8-sig')
+                named = [('texture', ref) for ref in vmt_references(text)] + [('material', ref) for ref in vmt_material_references(text)]
+                if (shown := shown_vmt(file, root)) != file:
+                    waiting.append(_bounded(shown, root))
+            elif file.suffix.casefold() == '.json':
+                doc = self.metadata(file)
+                named = [('texture', ref) for ref in (doc.get('$textures') or {}).values()]
+                named += [('shader', doc.get('shaderSet')), *(('material', doc.get(field)) for field in sorted(_MATERIAL_LINKS))]
+                uber = file.with_suffix('.uber')
+                if uber.is_file():
+                    waiting.append(_bounded(uber, root))
+            else:
+                continue
+            for kind, ref in named:
+                if str(ref or '').casefold() in _ZERO:
+                    continue
+                try:
+                    waiting.append(self.find(root, str(ref), kind))
+                except (LookupError, ValueError):
+                    missing.add(f'{kind} {ref}'.casefold())
+        return digest(files, sorted(missing), *options)
+
+    def name_materials(self, rows):
+        """Give the materials that models draw what makes their names their own (porting_core.own_material_name)."""
+        for row in rows:
+            if row.get('_drawn_by_model') and row.get('action') in _MATERIAL_ACTIONS:
+                root = Path(row['_root']).resolve(strict=True)
+                row['_material_source_digest'] = self.source_digest(
+                    _bounded(Path(row['path']), root), root, self.options.get('material_policy', 'compatible'),
+                    {key: row.get(key) for key in ('_material_geometry_target', '_vmt_vertex_color_stream')})
+
     def closure(self, path, root, *, converted=False):
         files = {}
         textures = []
@@ -454,6 +497,7 @@ def deduplicate_conversion_rows(rows, options=None, *, cancel=None):
     }
     if not options.get('deduplicate', True):
         report['enabled'] = False
+        _Proof(options, cancel).name_materials(copied)
         return copied, report
     report['enabled'] = True
     proof = _Proof(options, cancel)
@@ -462,6 +506,7 @@ def deduplicate_conversion_rows(rows, options=None, *, cancel=None):
     roots = {}
     _prewarm_digests(proof, copied, roots, cancel)
     _prewarm_pass_profiles(proof, copied, roots)
+    proof.name_materials(copied)
     for row in copied:
         proof.check()
         raw_root = row['_root']

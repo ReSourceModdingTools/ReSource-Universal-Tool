@@ -8,6 +8,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <windows.h>
 #include "foundation/engine_files.hpp"
 #include "foundation/plugin_mods.hpp"
 #include "plugins/rpak_only_maps/rpak_only_maps_core.hpp"
@@ -22,9 +23,43 @@ void check(bool ok, const std::string &what)
 }
 }
 
+// Mods are found wherever they are, and say in their own data what a plugin does for them.
+void mods_by_their_data()
+{
+    namespace fs = std::filesystem;
+    const auto root = fs::temp_directory_path() / ("rut-mods-" + std::to_string(GetCurrentProcessId()));
+    const auto write = [&](const char *name, const std::string &value) {
+        fs::create_directories((root / name).parent_path());
+        std::ofstream(root / name, std::ios::binary) << value;
+    };
+    std::vector<std::string> problems;
+    const auto note = [&](const std::string &text) { problems.push_back(text); };
+    write("one/mod.vdf", "");
+    write("one/kept/mod.vdf", "");
+    write("group/deeper/two/mod.vdf", "");
+    write("no mod/readme.txt", "");
+    write("mods.vdf", "");
+    const auto found = modfiles::modFolders(root, note);
+    check(found == std::vector<fs::path>{root / "group/deeper/two", root / "one"} && problems.empty(),
+          "mods at any depth, without the copies inside a mod");
+    const std::string format = "{\"format\":\"resource-mod-requirements-v1\"";
+    write("one/resource_requirements.json", format + ",\"ordnanceWeapons\":[\"Mp_A\",\"mp_b\"]}");
+    write("group/deeper/two/resource_requirements.json", format + ",\"ordnanceWeapons\":[\"mp_b\",\"mp_c\"]}");
+    check(mod_packages::readWords(found, "ordnanceWeapons", note) == std::set<std::string>{"mp_a", "mp_b", "mp_c"} &&
+              problems.empty(),
+          "the lists of all mods together");
+    check(mod_packages::readWords(found, "other", note).empty() && problems.empty(), "a list no mod has");
+    write("one/resource_requirements.json", format + ",\"ordnanceWeapons\":1}");
+    check(mod_packages::readWords(found, "ordnanceWeapons", note).size() == 2 && problems.size() == 1,
+          "a broken list costs only its own mod and is said");
+    std::error_code ignored;
+    fs::remove_all(root, ignored);
+}
+
 int main(int argc, char **argv)
 {
     using namespace rpak_only_maps;
+    mods_by_their_data();
     const std::vector<std::string> roots{"c:/game", "d:/other"};
     const auto one = [&](std::string_view request) { return candidates(request, roots); };
     check(one("maps/MP_X.bsp") == std::vector<std::string>{"maps/mp_x.bsp"}, "relative request is 1 lower-case name");

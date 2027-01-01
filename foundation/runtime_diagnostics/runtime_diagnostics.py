@@ -258,6 +258,12 @@ def install(args):
         raise ValueError(
             f"{game['label']} does not support {', '.join(unsupported)}; choose from {', '.join(game['components'])}"
         )
+    import universal_replug
+
+    layout = universal_replug.Layout(root)
+    for name in names:
+        if pack := layout.carrier(COMPONENTS[name][2]):
+            raise ValueError(f'{COMPONENTS[name][2]} is inside {pack}, which the game loads. Install that one with RePlug.')
     if 'capacity' in names:
         profile = (Path(__file__).resolve().parents[2] / 'plugins/engine_capacity/profile.inl').read_text(encoding='utf-8')
         for variable, relative in game['capacityHashFiles'].items():

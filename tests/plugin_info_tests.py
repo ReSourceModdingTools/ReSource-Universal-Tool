@@ -138,6 +138,8 @@ class PluginInfo(unittest.TestCase):
                 return next(b for b in replug.listing(root)['bundled'] if b['label'] == label)
 
             before, offered = files(), offer()
+            if offered.get('pack'):
+                self.skipTest('it comes with the plugin it is a part of')
             if not offered['sources']:
                 self.skipTest('its DLL is not built, or it is not for this game')
             layout = replug.Layout(root)
@@ -161,8 +163,8 @@ class PluginInfo(unittest.TestCase):
             self.assertEqual(files(), before)
 
 
-class Loader(unittest.TestCase):
-    """The plugin loader RUT comes with, on game folders made for the test. The DLLs of others are stand-ins."""
+class GameFolder(unittest.TestCase):
+    """Game folders made for the test. The DLLs of others are stand-ins."""
 
     def setUp(self):
         games = json.loads(replug.PROFILES.read_text(encoding='utf-8'))['games'].values()
@@ -200,6 +202,10 @@ class Loader(unittest.TestCase):
 
     def active(self):
         return replug.Layout(self.root).active()
+
+
+class Loader(GameFolder):
+    """The plugin loader RUT comes with."""
 
     def test_empty_game(self):
         before = self.files()
@@ -300,6 +306,139 @@ class Loader(unittest.TestCase):
         self.assertEqual(made.read_bytes(), b'made')
         replug.remove(self.root, ['Other.dll'])
         self.assertFalse(made.is_file())
+
+
+class Packs(GameFolder):
+    """A plugin made of others takes their place. Every pack that comes with RUT, with stand-ins for the DLLs."""
+
+    @classmethod
+    def packs(cls):
+        return [i for i in replug.bundled_plugins()[0] if i['parts']]
+
+    def setUp(self):
+        super().setUp()
+        for name, value in (('_add_voices', None), ('_remove_voices', None)):
+            patcher = mock.patch.object(replug, name, lambda *a, value=value, **k: value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.write(self.layout.loader, b'loader')
+        self.layout = replug.Layout(self.root)
+
+    def dll_of(self, name, body=None):
+        path = self.other.with_name(name)
+        self.write(path, body or name.encode())
+        return path
+
+    def each(self):
+        for info in self.packs():
+            for path in sorted(self.root.rglob('*'), reverse=True):
+                path.unlink() if path.is_file() else path.rmdir()
+            self.write(self.root / self.profile['executable'], b'')
+            self.write(self.layout.loader, b'loader')
+            self.layout = replug.Layout(self.root)
+            yield info
+
+    def made(self):
+        """Data files that are made from the user's games are not made here."""
+        def without(name, data, work):
+            for entry in data:
+                if entry['make'] or not entry['source'].is_file():
+                    entry['source'] = None
+            return []
+        return mock.patch.object(replug, '_make_data', without)
+
+    @keeping(True)
+    def test_takes_the_place_of_its_parts(self):
+        for info in self.each():
+            with self.made():
+                self.write(self.layout.listing, b'# order\nBefore.dll\n')
+                self.write(self.layout.managed / 'Before.dll', b'x')
+                names = self.old_listed(info)
+                off = names[-1]
+                # The last one is switched off: in the folder, not in the list.
+                text = self.layout.listing_text().replace(off + '\n', '')
+                self.write(self.layout.listing, (text + 'After.dll\n').encode())
+                self.write(self.layout.managed / 'After.dll', b'x')
+                for name in info['replaces']:
+                    self.write(self.layout.managed / name, b'older')
+                before, data = self.files(), set(self.data())
+                value = replug.install(self.root, [self.dll_of(info['files'][0])])
+            pack = info['files'][0]
+            first = self.layout.lists_first(pack)
+            self.assertEqual(self.active(), [pack, 'Before.dll', 'After.dll'] if first else ['Before.dll', pack, 'After.dll'])
+            left = {p.name for p in self.layout.managed.glob('*.dll')}
+            self.assertEqual(left, {pack, 'Before.dll', 'After.dll'})
+            self.assertEqual(set(self.data()), data)
+            states = {p['name']: p['on'] for p in replug._parts_of(replug.Layout(self.root), pack)}
+            self.assertEqual(states, {name: name != off for name in names})
+            layout = replug.Layout(self.root)
+            self.assertEqual([layout.loads(name) for name in names], [name != off for name in names])
+            receipt = replug._receipt(layout)
+            self.assertEqual(set(receipt), {pack.lower()})
+            with self.assertRaisesRegex(replug.Refused, 'inside'):
+                replug.install(self.root, [self.dll_of(names[0])])
+            replug.set_parts(self.root, pack, [names[0] + '=off', off + '=on'])
+            states = {p['name']: p['on'] for p in replug._parts_of(layout, pack)}
+            self.assertEqual((states[names[0]], states[off]), (False, True))
+            again = self.files()
+            with self.made():
+                replug.install(self.root, [self.dll_of(pack)])
+            self.assertEqual(self.files(), again)
+            for row in replug.history(self.root)['transactions']:  # the newest first
+                replug.rollback(self.root, row['id'])
+                if row['id'] == value['transaction']:
+                    break
+            self.assertEqual(self.files(), before)
+
+    def old_listed(self, info):
+        names = [part['file'] for part in info['parts']]
+        # A plugin that needs another one comes after it.
+        for name in sorted(names, key=lambda name: len(self.layout.needs(name))):
+            replug.install(self.root, [self.dll_of(name)])
+        return names
+
+    def data(self):
+        return [name for name in self.files() if not name.endswith(('.dll', '.txt', '.exe'))]
+
+    def test_what_rut_did_not_install_comes_back(self):
+        for info in self.each():
+            names = [part['file'] for part in info['parts']]
+            for name in [*names, *info['replaces']]:
+                self.write(self.layout.target(name), b'by hand ' + name.encode())
+            listed = [name for name in names if self.layout.lists(name)]
+            self.write(self.layout.listing, ''.join(name + '\r\n' for name in ['Mine.dll', *listed, 'Last.dll']).encode())
+            before = self.files()
+            with self.made():
+                replug.install(self.root, [self.dll_of(info['files'][0])])
+            self.assertFalse(any(self.layout.target(name).exists() for name in names))
+            states = replug.Layout(self.root).part_states()
+            self.assertEqual([name for name in names if states.get(replug._part_name(name)) is False], [])
+            value = replug.remove(self.root, [info['files'][0]])
+            self.assertEqual(set(value['restored']), {*names, *info['replaces']})
+            after = self.files()
+            listing = self.layout.rel(self.layout.listing)
+            self.assertEqual(sorted(after.pop(listing).split()), sorted(before.pop(listing).split()))
+            self.assertEqual(after, before)
+
+    def test_new_install_and_removal_leave_nothing(self):
+        for info in self.each():
+            before = self.files()
+            with self.made():
+                value = replug.install(self.root, [self.dll_of(info['files'][0])])
+            self.assertEqual(value['replaced'], [])
+            self.assertFalse((self.layout.managed / replug.PART_STATES).exists())
+            replug.remove(self.root, info['files'])
+            self.assertEqual(self.files(), before)
+
+    def test_a_changed_part_stops_the_change(self):
+        for info in self.each():
+            with self.made():
+                name = self.old_listed(info)[0]
+            self.write(self.layout.target(name), b'changed')
+            before = self.files()
+            with self.made(), self.assertRaisesRegex(replug.Refused, 'changed after'):
+                replug.install(self.root, [self.dll_of(info['files'][0])])
+            self.assertEqual(self.files(), before)
 
 
 class Reading(unittest.TestCase):

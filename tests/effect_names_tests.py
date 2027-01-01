@@ -93,7 +93,7 @@ class Refusal(Case):
 
         def limit(data, loads):
             file.write_bytes(data)
-            layout = mock.Mock(loads=lambda _: loads, target=lambda _: file)
+            layout = mock.Mock(loads=lambda _: loads, target=lambda _: file, file=lambda _: file)
             info = [{'label': 'Room Maker', 'files': [row['plugin']]}]
             with mock.patch.object(universal_replug, 'Layout', return_value=layout), \
                     mock.patch.object(universal_replug, 'bundled_plugins', return_value=(info, [])):

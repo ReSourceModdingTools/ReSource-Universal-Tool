@@ -56,6 +56,8 @@ bool find_host(const char* sdk_module)
 
 namespace plugin
 {
+inline namespace RUT_PART
+{
 const Host& host()
 {
     return g_host;
@@ -88,6 +90,7 @@ void keep_loaded()
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
                        reinterpret_cast<const wchar_t*>(&find_host), &ignored);
 }
+} // namespace RUT_PART
 } // namespace plugin
 
 extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char* /*self_module*/, const char* sdk_module)

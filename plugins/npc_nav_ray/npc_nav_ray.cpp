@@ -200,12 +200,9 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
         plugin_output::log("Nothing to do: this program is not the game's client");
         return true;
     }
-    HMODULE self = nullptr;
-    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                       reinterpret_cast<LPCWSTR>(&loadProfile), &self);
     sites.clear();
     profileRow.clear();
-    const auto profile = gameRoot / "platform" / modulePath(self).filename().replace_extension(L".profile");
+    const auto profile = gameRoot / "platform" / std::filesystem::path(plugin_output::file()).replace_extension(L".profile");
     if (!loadProfile(profile))
     {
         fail(std::filesystem::exists(profile)

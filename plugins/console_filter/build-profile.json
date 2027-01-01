@@ -10,7 +10,8 @@
   "sdk.cpp",
   "rules.cpp",
   "sink.cpp",
-  "console_filter.cpp"
+  "console_filter.cpp",
+  "../../foundation/plugin_output.cpp"
  ],
  "sdk": true,
  "sdkMarker": "src/pluginsystem/ipluginsystem.h",

@@ -23,7 +23,7 @@ def limit(game):
     import universal_replug as replug
 
     profile, layout = effect_registration.profile(), replug.Layout(game)
-    rows = [row['names'] for row in profile['raised'] if layout.loads(row['plugin']) and (file := layout.target(row['plugin'])).is_file()
+    rows = [row['names'] for row in profile['raised'] if layout.loads(row['plugin']) and (file := layout.file(row['plugin'])).is_file()
             and row['text'].encode() in file.read_bytes()]
     room = max([profile['names'], *rows])
     labels = {file.casefold(): info['label'] for info in replug.bundled_plugins()[0] for file in info['files']}

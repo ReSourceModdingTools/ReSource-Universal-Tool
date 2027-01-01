@@ -192,6 +192,8 @@ Game read_game(const V &d)
     if (const V *rows = member(d, "bundled"); rows && rows->IsArray())
         for (const auto &row : rows->GetArray())
         {
+            if (!field(row, "pack").empty()) // it comes with the plugin it is a part of
+                continue;
             Bundled b{field(row, "label"), field(row, "about"), strings(row, "files"), flag(row, "installed"),
                       flag(row, "not_built"), flag(row, "can_build"), strings(row, "sources")};
             if (const V *v = member(row, "voices"); v && v->IsObject())
@@ -225,6 +227,7 @@ std::vector<Change> read_changes(const V &d)
         c.title = (action == "install"    ? "Install "
                    : action == "remove"   ? "Remove "
                    : action == "rollback" ? "Roll back "
+                   : action == "parts"    ? "Switch parts of "
                    : action == "restore"  ? "Put back originals of "
                                           : action + " ") +
                   field(row, "target");

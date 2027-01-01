@@ -1,0 +1,21 @@
+{
+  "format": "resource-plugin-info-v1",
+  "label": "ReSource Debug",
+  "about": "Shows what the running game does: pictures and draw calls of frames, what the processor is busy with, and captures of the 3D scene of the interface. Each part can be switched off on its own.",
+  "packName": "ReSource Debug",
+  "files": [
+    "ResourceDebug.dll"
+  ],
+  "binaries": "plugins/resource_debug",
+  "parts": [
+    {
+      "plugin": "rscpud"
+    },
+    {
+      "plugin": "ReSourceGraphicsDebug"
+    },
+    {
+      "plugin": "rui_scene_capture"
+    }
+  ]
+}

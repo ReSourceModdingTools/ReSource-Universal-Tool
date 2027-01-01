@@ -16,6 +16,7 @@
 #include <deque>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <vector>
 
@@ -55,32 +56,47 @@ struct Hook
     std::string reason;
 };
 
-struct Data
+// What the DLL has once, for all its parts.
+struct Shared
 {
     std::mutex mutex;
-    std::string name;
     std::string file;
     std::string build;
-    ULONGLONG started = 0;
     std::deque<Line> held;
     bool handing_over = false;
     std::atomic<PluginSystem *> console{nullptr};
+    std::vector<std::pair<std::wstring, std::unique_ptr<plugin_output::Part>>> parts; // the whole is the one without a name
+    std::map<std::uintptr_t, std::vector<unsigned char>> originals;
+};
+} // namespace
+
+struct plugin_output::Part
+{
+    std::wstring own_file; // of the DLL it is on its own, empty for the whole
+    std::string name;
+    ULONGLONG started = 0;
     std::atomic<bool> verbose{false};
     std::atomic<std::uint64_t> warnings{0};
     std::string last_error;
     std::atomic<void (*)(const char *)> warning_reader{nullptr};
     std::vector<std::pair<std::string, Hook>> hooks;
-    std::vector<std::pair<std::string, const plugin_output::Counter *>> counters;
+    std::vector<std::pair<std::string, const plugin_output::core::Counter *>> counters;
     std::map<std::string, std::uint64_t, std::less<>> events;
     std::vector<std::pair<std::string, std::function<std::string()>>> values;
 };
 
-// Never destroyed: the game can still call a hook of the plugin while the process ends.
-Data &data()
+namespace
 {
-    static Data &made = *new Data;
+using plugin_output::Part;
+
+// Never destroyed: the game can still call a hook of the plugin while the process ends.
+Shared &shared()
+{
+    static Shared &made = *new Shared;
     return made;
 }
+
+thread_local Part *entered = nullptr;
 
 HMODULE self()
 {
@@ -120,11 +136,11 @@ std::wstring file_name(const std::wstring &path)
 }
 
 // The name when start was not called yet, so that a line from before it is not without one.
-const std::string &name_locked(Data &d)
+const std::string &name_locked(Part &d)
 {
     if (d.name.empty())
     {
-        const std::wstring name = file_name(path_of(self()));
+        const std::wstring name = d.own_file.empty() ? file_name(path_of(self())) : d.own_file;
         d.name = utf8(name.substr(0, name.find_last_of(L'.')));
     }
     return d.name;
@@ -250,7 +266,7 @@ void send(PluginSystem &console, const Line &line)
 
 // Sends what is held, in order. The lock is not kept while the SDK writes: another thread can be inside the SDK's log
 // and on its way to here.
-void hand_over(std::unique_lock<std::mutex> &lock, Data &d)
+void hand_over(std::unique_lock<std::mutex> &lock, Shared &d)
 {
     if (d.handing_over)
         return;
@@ -272,34 +288,34 @@ void hand_over(std::unique_lock<std::mutex> &lock, Data &d)
 }
 
 // Prints 1 event. "problem" is what went wrong in plain text, empty when nothing did.
-void emit(const std::string &event_and_fields, const std::string &problem = {})
+void emit(Part &d, const std::string &event_and_fields, const std::string &problem = {})
 {
-    Data &d = data();
+    Shared &all = shared();
     const bool warning = !problem.empty();
-    std::unique_lock lock(d.mutex);
+    std::unique_lock lock(all.mutex);
     if (warning)
     {
         ++d.warnings;
         d.last_error = problem;
     }
     Line line{warning, "[" + name_locked(d) + "] " + event_and_fields};
-    if (!d.console || IsDebuggerPresent())
+    if (!all.console || IsDebuggerPresent())
         OutputDebugStringA((line.text + "\n").c_str());
-    d.held.push_back(std::move(line));
-    hand_over(lock, d);
+    all.held.push_back(std::move(line));
+    hand_over(lock, all);
     lock.unlock();
     if (const auto reader = warning ? d.warning_reader.load() : nullptr)
         reader(problem.c_str());
 }
 
-void write(Level level, std::string_view text)
+void write_line(Part &part, Level level, std::string_view text)
 {
     while (!text.empty() && (text.back() == '\n' || text.back() == '\r'))
         text.remove_suffix(1);
     if (level == Level::warn)
-        emit("warning " + Field("problem", text).text_, text.empty() ? "unknown" : std::string(text));
+        emit(part, "warning " + Field("problem", text).text_, text.empty() ? "unknown" : std::string(text));
     else
-        emit((level == Level::log ? "log " : "detail ") + Field("text", text).text_);
+        emit(part, (level == Level::log ? "log " : "detail ") + Field("text", text).text_);
 }
 
 std::string formatted(const char *format, va_list args)
@@ -336,10 +352,9 @@ std::string hex(const std::vector<int> &bytes)
     return text;
 }
 
-void put_hook(std::string_view name, Hook hook)
+void put_hook(Part &d, std::string_view name, Hook hook)
 {
-    Data &d = data();
-    const std::lock_guard lock(d.mutex);
+    const std::lock_guard lock(shared().mutex);
     for (auto &row : d.hooks)
         if (row.first == name)
         {
@@ -359,14 +374,14 @@ std::string line_of(const std::string &name, const Hook &hook)
     return text;
 }
 
-std::vector<std::string> state()
+std::vector<std::string> state(Part &d)
 {
-    Data &d = data();
-    std::unique_lock lock(d.mutex);
+    const Shared &all = shared();
+    std::unique_lock lock(shared().mutex);
     const auto active = std::count_if(d.hooks.begin(), d.hooks.end(), [](const auto &row) { return row.second.active; });
     std::vector<std::string> rows{
-        Field("file", d.file).text_,
-        Field("build", d.build).text_,
+        Field("file", all.file).text_,
+        Field("build", all.build).text_,
         "running_seconds=" + std::to_string(d.started ? (GetTickCount64() - d.started) / 1000 : 0),
         std::string("verbose=") + (d.verbose ? "true" : "false"),
         "hooks_active=" + std::to_string(active),
@@ -433,98 +448,121 @@ std::string Field::real(std::string_view name, double number)
     return Field(name, std::string_view(text, static_cast<std::size_t>(end - text))).text_;
 }
 
-void start(const char *name)
+namespace core
 {
-    Data &d = data();
-    const std::wstring path = path_of(self());
-    const std::string build = file_build(path);
-    {
-        const std::lock_guard lock(d.mutex);
-        if (name)
-            d.name = name;
-        d.file = utf8(file_name(path));
-        d.build = build;
-        d.started = GetTickCount64();
-        d.verbose = verbose_by_file(path, name_locked(d)) || verbose_by_file(path, d.file);
-    }
-    emit("started " + Field("build", build).text_ + " " + Field("file", d.file).text_ + " " +
-         Field("verbose", d.verbose.load()).text_);
+Part &part(const wchar_t *file)
+{
+    Shared &all = shared();
+    const std::wstring_view wanted = file ? file : L"";
+    const std::lock_guard lock(all.mutex);
+    for (const auto &row : all.parts)
+        if (row.first == wanted)
+            return *row.second;
+    auto made = std::make_unique<Part>();
+    made->own_file = wanted;
+    return *all.parts.emplace_back(std::wstring(wanted), std::move(made)).second;
 }
 
-void stop()
+Part &current()
 {
-    Data &d = data();
+    static Part &whole = part(nullptr);
+    return entered ? *entered : whole;
+}
+
+Part *enter(Part *part)
+{
+    return std::exchange(entered, part);
+}
+
+void start(Part &d, const char *name)
+{
+    Shared &all = shared();
+    const std::wstring path = path_of(self());
+    std::unique_lock lock(all.mutex);
+    if (all.build.empty())
     {
-        const std::lock_guard lock(d.mutex);
+        all.file = utf8(file_name(path));
+        all.build = file_build(path);
+    }
+    if (name)
+        d.name = name;
+    d.started = GetTickCount64();
+    d.verbose = verbose_by_file(path, name_locked(d)) || verbose_by_file(path, all.file) ||
+                (!d.own_file.empty() && verbose_by_file(path, utf8(d.own_file)));
+    const std::string text = "started " + Field("build", all.build).text_ + " " + Field("file", all.file).text_ + " " +
+                             Field("verbose", d.verbose.load()).text_;
+    lock.unlock();
+    emit(d, text);
+}
+
+void stop(Part &d)
+{
+    {
+        const std::lock_guard lock(shared().mutex);
         d.hooks.clear();
         d.values.clear();
     }
-    emit("unloaded");
+    emit(d, "unloaded");
 }
 
-const std::string &name()
+const std::string &name(Part &d)
 {
-    Data &d = data();
-    const std::lock_guard lock(d.mutex);
+    const std::lock_guard lock(shared().mutex);
     return name_locked(d);
 }
 
-bool verbose()
+std::wstring file(Part &d)
 {
-    return data().verbose;
+    return d.own_file.empty() ? file_name(path_of(self())) : d.own_file;
 }
 
-void say(Level level, std::string_view text)
+bool verbose(Part &d)
 {
-    if (level != Level::detail || verbose())
-        write(level, text);
+    return d.verbose;
 }
 
-void report(std::string_view text)
+void write(Part &d, Level level, std::string_view text)
 {
-    say(text.rfind("FAIL", 0) == 0 ? Level::warn : Level::log, text);
+    write_line(d, level, text);
 }
 
-void log(const char *format, ...)
+void write(Part &d, Level level, const char *format, va_list args)
 {
-    va_list args;
-    va_start(args, format);
-    write(Level::log, formatted(format, args));
-    va_end(args);
+    write_line(d, level, formatted(format, args));
 }
 
-void warn(const char *format, ...)
-{
-    va_list args;
-    va_start(args, format);
-    write(Level::warn, formatted(format, args));
-    va_end(args);
-}
-
-void detail(const char *format, ...)
-{
-    if (!verbose())
-        return;
-    va_list args;
-    va_start(args, format);
-    write(Level::detail, formatted(format, args));
-    va_end(args);
-}
-
-void line(const char *name, std::initializer_list<Field> fields, std::string_view problem)
+void line(Part &d, const char *name, std::initializer_list<Field> fields, std::string_view problem)
 {
     std::string text = name;
     for (const Field &field : fields)
         text += " " + field.text_;
     if (!problem.empty())
         text += " " + Field("problem", problem).text_;
-    emit(text, std::string(problem));
+    emit(d, text, std::string(problem));
 }
 
-void warnings_to(void (*reader)(const char *text))
+void warnings_to(Part &d, void (*reader)(const char *text))
 {
-    data().warning_reader = reader;
+    d.warning_reader = reader;
 }
+
+bool has_hook(std::string_view name)
+{
+    Shared &all = shared();
+    const std::lock_guard lock(all.mutex);
+    for (const auto &part : all.parts)
+        for (const auto &row : part.second->hooks)
+            if (row.second.active && row.first == name)
+                return true;
+    return false;
+}
+
+std::string last_error(Part &d)
+{
+    const std::lock_guard lock(shared().mutex);
+    return d.last_error;
+}
+} // namespace core
 
 std::string place(const void *address)
 {
@@ -550,11 +588,11 @@ std::string difference(const void *address, const void *expected, std::size_t si
     return difference(address, std::vector<int>(bytes, bytes + size));
 }
 
-std::string difference(const void *address, const std::vector<int> &expected)
+namespace
 {
-    std::vector<unsigned char> found(expected.size());
-    SIZE_T read = 0;
-    if (!ReadProcessMemory(GetCurrentProcess(), address, found.data(), found.size(), &read) || read != found.size())
+std::string compared(const std::vector<unsigned char> &found, const std::vector<int> &expected)
+{
+    if (found.size() != expected.size())
         return "expected " + hex(expected) + ", but the memory cannot be read";
     bool same = true;
     for (std::size_t i = 0; i < found.size(); ++i)
@@ -563,41 +601,85 @@ std::string difference(const void *address, const std::vector<int> &expected)
                 : "expected " + hex(expected) + ", found " + hex(std::vector<int>(found.begin(), found.end()));
 }
 
-void hook_set(std::string_view name, const void *address, const char *kind)
+std::vector<unsigned char> bytes_now(const void *address, std::size_t size)
+{
+    std::vector<unsigned char> found(size);
+    SIZE_T read = 0;
+    if (!ReadProcessMemory(GetCurrentProcess(), address, found.data(), found.size(), &read) || read != found.size())
+        found.clear();
+    return found;
+}
+} // namespace
+
+std::string difference(const void *address, const std::vector<int> &expected)
+{
+    return compared(original_bytes(address, expected.size()), expected);
+}
+
+std::vector<unsigned char> original_bytes(const void *address, std::size_t size)
+{
+    std::vector<unsigned char> found = bytes_now(address, size);
+    const auto at = reinterpret_cast<std::uintptr_t>(address);
+    Shared &all = shared();
+    const std::lock_guard lock(all.mutex);
+    for (const auto &[start, bytes] : all.originals)
+        for (std::size_t i = 0; i < bytes.size(); ++i)
+            if (start + i >= at && start + i - at < found.size())
+                found[start + i - at] = bytes[i];
+    return found;
+}
+
+void remember_original(const void *address, std::vector<unsigned char> bytes)
+{
+    Shared &all = shared();
+    const std::lock_guard lock(all.mutex);
+    if (bytes.empty())
+        all.originals.erase(reinterpret_cast<std::uintptr_t>(address));
+    else
+        all.originals[reinterpret_cast<std::uintptr_t>(address)] = std::move(bytes);
+}
+
+namespace core
+{
+void hook_set(Part &d, std::string_view name, const void *address, const char *kind)
 {
     const Hook hook{kind, address, true, {}};
-    emit("hook_set " + line_of(std::string(name), hook));
-    put_hook(name, hook);
+    emit(d, "hook_set " + line_of(std::string(name), hook));
+    put_hook(d, name, hook);
 }
 
-void hook_failed(std::string_view name, const void *address, std::string_view reason, const char *kind)
+void hook_failed(Part &d, std::string_view name, const void *address, std::string_view reason, const char *kind)
 {
     const Hook hook{kind, address, false, std::string(reason)};
-    emit("hook_not_set " + line_of(std::string(name), hook),
+    emit(d, "hook_not_set " + line_of(std::string(name), hook),
          std::string(kind) + " " + std::string(name) + " not set: " + std::string(reason));
-    put_hook(name, hook);
+    put_hook(d, name, hook);
 }
 
-void hook_removed(std::string_view name)
+void hook_removed(Part &d, std::string_view name)
 {
-    Data &d = data();
-    const std::lock_guard lock(d.mutex);
+    const std::lock_guard lock(shared().mutex);
     d.hooks.erase(std::remove_if(d.hooks.begin(), d.hooks.end(), [&](const auto &row) { return row.first == name; }),
                   d.hooks.end());
 }
 
-bool matches(std::string_view name, const void *address, const std::vector<unsigned char> &expected, const char *kind)
+bool matches(Part &d, std::string_view name, const void *address, const std::vector<unsigned char> &expected,
+             const char *kind)
 {
-    const std::string problem = difference(address, expected.data(), expected.size());
+    const std::vector<int> wanted(expected.begin(), expected.end());
+    std::string problem = difference(address, wanted);
+    // A patch writes over what is there now, so it needs the bytes themselves, not what is under a hook.
+    if (problem.empty() && std::string_view(kind) == "patch" &&
+        !(problem = compared(bytes_now(address, wanted.size()), wanted)).empty())
+        problem += ", a hook of another part of this plugin";
     if (!problem.empty())
-        hook_failed(name, address, problem, kind);
+        hook_failed(d, name, address, problem, kind);
     return problem.empty();
 }
 
-Counter::Counter(const char *name)
+Counter::Counter(Part &d, const char *name)
 {
-    Data &d = data();
-    const std::lock_guard lock(d.mutex);
+    const std::lock_guard lock(shared().mutex);
     d.counters.emplace_back(name, this);
 }
 
@@ -606,15 +688,14 @@ bool Counter::hit()
     return worth_a_line(++count_);
 }
 
-void event(const char *name, std::initializer_list<Field> fields, std::string_view problem)
+void event(Part &d, const char *name, std::initializer_list<Field> fields, std::string_view problem)
 {
-    Data &d = data();
     std::uint64_t count;
     {
-        const std::lock_guard lock(d.mutex);
+        const std::lock_guard lock(shared().mutex);
         count = ++d.events[name];
     }
-    if (!worth_a_line(count) && !verbose())
+    if (!worth_a_line(count) && !d.verbose)
         return;
     std::string text = name;
     for (const Field &field : fields)
@@ -622,13 +703,12 @@ void event(const char *name, std::initializer_list<Field> fields, std::string_vi
     text += " " + Field("count", count).text_;
     if (!problem.empty())
         text += " " + Field("problem", problem).text_;
-    emit(text, std::string(problem));
+    emit(d, text, std::string(problem));
 }
 
-void value(std::string_view name, std::function<std::string()> read)
+void value(Part &d, std::string_view name, std::function<std::string()> read)
 {
-    Data &d = data();
-    const std::lock_guard lock(d.mutex);
+    const std::lock_guard lock(shared().mutex);
     for (auto &row : d.values)
         if (row.first == name)
         {
@@ -637,43 +717,57 @@ void value(std::string_view name, std::function<std::string()> read)
         }
     d.values.emplace_back(std::string(name), std::move(read));
 }
-
-void value(std::string_view name, std::string text)
-{
-    value(name, std::function<std::string()>([text = std::move(text)] { return text; }));
-}
+} // namespace core
 } // namespace plugin_output
 
 extern "C" __declspec(dllexport) int ResourcePluginControl(const char *request, const char *part,
                                                            void (*answer)(void *to, const char *line), void *to)
 {
-    Data &d = data();
-    const std::string name = plugin_output::name();
-    if (!request || (part && *part && !contains(name, part) && !contains(d.file, part)))
+    if (!request)
         return 0;
+    Shared &all = shared();
     const std::string_view wanted = request;
-    const auto reply = [&](const std::string &text) {
-        if (answer)
-            answer(to, ("[" + name + "] " + text).c_str());
-    };
-    if (wanted == "connect")
-    {
-        std::unique_lock lock(d.mutex);
-        hand_over(lock, d);
-    }
-    else if (wanted == "state")
-    {
-        const auto rows = state();
-        for (const std::string &row : rows)
-            reply("state " + row);
-        reply("state_end count=" + std::to_string(rows.size()));
-    }
-    else if (wanted == "verbose_on" || wanted == "verbose_off")
-    {
-        d.verbose = wanted == "verbose_on";
-        reply(d.verbose ? "verbose on=true" : "verbose on=false");
-    }
-    else
+    if (wanted != "connect" && wanted != "state" && wanted != "verbose_on" && wanted != "verbose_off")
         return 0;
-    return 1;
+    plugin_output::core::current(); // the whole is always there
+    std::vector<Part *> parts;
+    {
+        const std::lock_guard lock(all.mutex);
+        const bool whole_speaks =
+            std::none_of(all.parts.begin(), all.parts.end(), [](const auto &row) { return row.second->started; });
+        for (const auto &row : all.parts)
+            if (row.second->started || (whole_speaks && row.first.empty()))
+                parts.push_back(row.second.get());
+    }
+    int count = 0;
+    for (Part *const one : parts)
+    {
+        Part &d = *one;
+        const std::string name = plugin_output::core::name(d);
+        if (part && *part && !contains(name, part) && !contains(all.file, part) && !contains(utf8(d.own_file), part))
+            continue;
+        ++count;
+        const auto reply = [&](const std::string &text) {
+            if (answer)
+                answer(to, ("[" + name + "] " + text).c_str());
+        };
+        if (wanted == "connect")
+        {
+            std::unique_lock lock(all.mutex);
+            hand_over(lock, all);
+        }
+        else if (wanted == "state")
+        {
+            const auto rows = state(d);
+            for (const std::string &row : rows)
+                reply("state " + row);
+            reply("state_end count=" + std::to_string(rows.size()));
+        }
+        else
+        {
+            d.verbose = wanted == "verbose_on";
+            reply(d.verbose ? "verbose on=true" : "verbose on=false");
+        }
+    }
+    return count;
 }

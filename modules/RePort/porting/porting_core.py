@@ -17,12 +17,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 import rut_scratch  # noqa: E402
 import rut_job_log  # noqa: E402
+import material_identity  # noqa: E402
 from vtf_mips import drawn_mips  # noqa: E402
 
 
 from pathlib import Path
 
 import concurrent.futures as futures
+
+import functools
 
 import hashlib
 
@@ -213,6 +216,19 @@ def material_name(relative):
             value += '_' + hashlib.sha256(raw.encode()).hexdigest()[:8]
         parts.append(value)
     return '/'.join(parts)
+
+
+def own_material_name(relative, row):
+    """The name of a converted material: its route and a digest of its source, so mods with other files under 1 route each keep their
+    own. Models find it by the link that the port writes, texts of a mod through material_identity."""
+    name = material_name(relative) + ('_frame_float32' if row.get('_material_frame_encoding') == 'float32' else '') + row.get('_material_variant', '')
+    return material_identity.own_name(name, row.get('_material_source_digest'))
+
+
+def own_target_name(row):
+    """The name of a copy of a target material that stands in for one of the source, or None for the target material itself."""
+    rename = row.get('_target_rename')
+    return rename and material_identity.own_name(rename, row.get('_material_source_digest'))
 
 
 def validate_dds(path):
@@ -1373,6 +1389,7 @@ def prepare_model_dependencies(rows, run, target, dependencies, options, emit, c
     shared.mkdir(parents=True)
     origins = {}
     selection_ids = {}
+    asked_by_name = set()
     evidence = {}
     copied = {}
     model_paths = []
@@ -1413,6 +1430,8 @@ def prepare_model_dependencies(rows, run, target, dependencies, options, emit, c
             refusals.refuse(row, error)
             continue
         selection_ids.setdefault(str(staged), set()).update(owners)
+        if row.get('_asked_by_name'):
+            asked_by_name.add(str(staged))
         if row['action'] == 'Convert model':
             model_paths.append(staged)
         report = root / '.port-reports/source-evidence.json'
@@ -1513,6 +1532,7 @@ def prepare_model_dependencies(rows, run, target, dependencies, options, emit, c
             apply_map_material_fallback(row, model_results[row['path']], absent)
         row['_origin_ids'] = sorted(origins.get(row['path'], set())) or [row['id']]
         row['_selection_ids'] = sorted(selection_ids.get(row['path'], set()))
+        row['_drawn_by_model'] = row['path'] in direct_materials and row['path'] not in asked_by_name
         if (
             row['path'] not in selection_ids
             and row['path'] not in direct_materials
@@ -1822,11 +1842,7 @@ def _convert_material_row(index, row, job, options):
             root,
             job,
             f'port_material_{index}',
-            material_name(
-                relative
-                + ('_frame_float32' if row.get('_material_frame_encoding') == 'float32' else '')
-                + row.get('_material_variant', '')
-            ),
+            own_material_name(relative, row),
             row['_owner_family'],
             row.get('_material_frame_encoding', 'packed'),
         )
@@ -1834,14 +1850,9 @@ def _convert_material_row(index, row, job, options):
     relative = source.relative_to(row['_root']).with_suffix('').as_posix()
     relative = material_route_key(relative, fold=False)
     source_relative = relative
-    relative = material_name(relative)
+    relative = own_material_name(relative, row)
     if row.get('_material_frame_encoding', 'packed') == 'float32':
-        # Material and shader identities must differ from the packed
-        # frame variant, including across independently merged batches.
-        relative = material_name(relative + '_frame_float32')
         report['normal_tangent_profile'] = 'float32'
-    if row.get('_material_variant'):
-        relative = material_name(relative + row['_material_variant'])
     selected_route = None
     if row['action'] == 'Convert hologram':
         import port_materials
@@ -1884,10 +1895,10 @@ def _convert_material_row(index, row, job, options):
         original = row.get('_target_name') or json.loads(source.read_text(encoding='utf-8-sig'))['name']
         template = row['_resolved_target']
         port_materials.stage_target_material(
-            template, job, f'port_material_{index}', rename=row.get('_target_rename'), emit=emit, cancel=cancel
+            template, job, f'port_material_{index}', rename=own_target_name(row), emit=emit, cancel=cancel
         )
         selected = Path(template['material_json']).relative_to(template['assets_root'])
-        if renamed := row.get('_target_rename'):
+        if renamed := own_target_name(row):
             selected = port_materials.renamed_material(selected, renamed)
         selected_route = selected.with_suffix('.rpak').as_posix()
         if row.get('_source_material'):
@@ -2552,6 +2563,8 @@ def run_port(rows, options, emit=None, cancel=None):
                         )
                     for made in found:
                         made['_origin_ids'] = [row['id']]
+                        if row['_asset'].get('type') == 'matl':
+                            made['_asked_by_name'] = True
                     return found
                 if fingerprint(Path(row['path'])) != row.get('fingerprint'):
                     raise ValueError('Source changed since inspection; inspect again: ' + row['path'])

@@ -137,7 +137,7 @@ class Merge(unittest.TestCase):
 
         root, job, data = self.top / 'cache', self.top / 'job', b'DDS ' * 1000
         digest = hashlib.sha256(data).hexdigest()
-        with unittest.mock.patch.object(cache, 'cache_dir', lambda: root), unittest.mock.patch.object(cache.dds_header, 'parse', lambda data: None):
+        with unittest.mock.patch.object(cache, 'cache_dir', lambda: root), unittest.mock.patch.object(cache.dds_header, 'parse', lambda data: None), unittest.mock.patch.object(cache, 'original_name', lambda data: digest):
             token = cache._SHARE_DDS.set(True)
             try:
                 (self.top / 'a.dds').write_bytes(data)

@@ -237,6 +237,7 @@ def _convert_scroll(destination, package_name, material_name, source, texture, p
         work = Path(temporary)
         dds = work / 'original.dds'
         dds.write_bytes(shader_module('import_spline_vmt').vtf_to_dds(texture.read_bytes(), name=texture))
+        shader_module('batch_work_cache').made_dds(dds, 'vtf', texture.read_bytes())
         manifest = card.save_project(
             destination,
             package_name,
@@ -336,6 +337,7 @@ def convert_basic(
         work = Path(temporary)
         dds = work / 'original.dds'
         dds.write_bytes(shader_module('import_spline_vmt').vtf_to_dds(texture.read_bytes(), name=texture))
+        shader_module('batch_work_cache').made_dds(dds, 'vtf', texture.read_bytes())
         wrapper = (
             _rigid_wrapper(work, module, layout, draw_family)
             if draw_family in ('rgdp', 'rgdc')

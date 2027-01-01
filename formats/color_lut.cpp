@@ -1,5 +1,6 @@
 #include "formats/color_lut.hpp"
 #include "formats/map_environment_lights.hpp"
+#include "foundation/private_names.hpp"
 #include "foundation/rb_profile.hpp"
 #include <algorithm>
 #include <charconv>
@@ -599,6 +600,39 @@ Bytes entity_file(const map::Entity &entity, const std::function<Bytes(const std
         fail("the starting file \"" + base + "\" of \"" + name + "\" was not found");
     return bake(to_hdr(bytes, std::string_view(base).substr(base.rfind('.'))), grade);
 }
+namespace
+{
+constexpr std::string_view grade_name = "grade_", grade_ending = ".raw_hdr";
+constexpr std::size_t name_digits = 16;
+}
+std::string grade_route(const map::Entity &entity, std::span<const std::uint8_t> base)
+{
+    std::string values;
+    for (const auto &[key, value] : grade_properties(read_grade(entity)))
+        values += key + "=" + value + "\n";
+    auto start = lower(entity.property(base_key));
+    std::replace(start.begin(), start.end(), '\\', '/');
+    return std::string(folder) + std::string(grade_name) +
+           private_names::digest({values, start, private_names::text(base)}).substr(0, name_digits) +
+           std::string(grade_ending);
+}
+bool made_route(std::string_view name)
+{
+    auto folded = lower(std::string(name));
+    std::replace(folded.begin(), folded.end(), '\\', '/');
+    const auto begin = std::string(folder) + std::string(grade_name);
+    return folded.size() == begin.size() + name_digits + grade_ending.size() && folded.starts_with(begin) &&
+           folded.ends_with(grade_ending) &&
+           folded.find_first_not_of("0123456789abcdef", begin.size()) == begin.size() + name_digits;
+}
+std::string import_route(std::string_view stem, std::span<const std::uint8_t> hdr)
+{
+    std::string name;
+    for (const char c : lower(std::string(stem)))
+        name += (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ? c : '_';
+    return route(std::string(folder) + name + "_" +
+                 private_names::digest({private_names::text(hdr)}).substr(0, name_digits) + ".raw_hdr");
+}
 void write_new(const std::filesystem::path &path, std::span<const std::uint8_t> bytes, bool replace)
 {
     std::error_code error;
@@ -775,6 +809,23 @@ void self_test()
     refused([&] { entity_file(entity, [&](const std::string &) { return marked; }); },
             "a file was accepted as its own start");
     refused([&] { route("materials/correction/../x.raw_hdr"); }, "a path outside the folder was accepted");
+
+    // Names: equal for equal colors, another one for other colors or another start, and told from a user's own.
+    entity.set_property(base_key, "materials\\correction\\Base.raw_hdr");
+    auto same = entity;
+    same.set_property(base_key, "materials/correction/base.raw_hdr");
+    same.set_property("filename", "materials/correction/other.raw_hdr");
+    const auto named = grade_route(entity, plain);
+    need(named == grade_route(same, plain) && route(named) == named && made_route(named), "a grade has 2 names");
+    need(named != grade_route(entity, marked), "2 starting files give 1 name");
+    for (const auto &[key, value] : grade_properties(twice))
+        same.set_property(key, value);
+    need(named != grade_route(same, plain), "2 grades have 1 name");
+    need(!made_route("materials/correction/grade_night.raw_hdr") && !made_route(named + "x"), "an own name is not seen");
+    need(import_route("My Look", plain) == import_route("my look", plain) &&
+             import_route("My Look", plain) != import_route("My Look", marked),
+         "imported colors are not named by what they hold");
+
     entity.set_property(slope_key, "1 1");
     refused([&] { read_grade(entity); }, "an incomplete key was accepted");
 }

@@ -540,7 +540,7 @@ class Counterparts(unittest.TestCase):
             (base / 'game' / setting).parent.mkdir(parents=True)
             (base / 'game' / setting).write_text('key "models/r/a/one.mdl"')
             plan = base / 'plan.json'
-            plan.write_text(json.dumps({'counterparts': {'models/r/': 'far', 'models/r/a/': 'near'}, 'clips_below': 'p', 'extra': names}))
+            plan.write_text(json.dumps({'game': 'one', 'other': 'two', 'counterparts': {'models/r/': 'far', 'models/r/a/': 'near'}, 'clips_below': 'p', 'extra': names}))
             job = mock.Mock(sources={'one': base / 'game', 'two': base}, work=base / 'work')
             with (
                 mock.patch.object(npc_mods, 'marked_models', return_value=[]),
@@ -551,7 +551,7 @@ class Counterparts(unittest.TestCase):
                 mock.patch.object(universal_tf2port, 'Source', side_effect=lambda tools, profile, ident, root: mock.Mock(root=Path(root), loose=True, data={'cockpits': ['scripts/players/', 'key']})),
                 mock.patch.object(universal_tf2port, 'Tools'),
             ):
-                npc_mods.port_with_counterparts(job, base, 'pack', plan, 'one', 'two')
+                npc_mods.port_with_counterparts(job, base, 'pack', plan)
             self.assertEqual([call.args[:2] for call in like.call_args_list], [(names[0], 'near'), (names[1], 'far')])
             self.assertEqual([call.args[0] for call in own.call_args_list], [names[3]])
             self.assertIs(own.call_args.kwargs['other'], like.call_args.args[2])

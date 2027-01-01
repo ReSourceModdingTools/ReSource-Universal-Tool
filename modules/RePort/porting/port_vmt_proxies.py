@@ -671,6 +671,7 @@ def write_wrapper(folder, params, atlas_info, *, secondary_atlas=None, secondary
     for path in (SHADERS, HERE / 'shader_tool'):
         if str(path) not in sys.path:
             sys.path.insert(0, str(path))
+    from shader_identity import shader_identity
     from windows_shader_compiler import compile_hlsl
 
     camera_monitor = params.get('camera_monitor', False)
@@ -940,7 +941,7 @@ def write_wrapper(folder, params, atlas_info, *, secondary_atlas=None, secondary
         vertex_source = SHADERS / 'skinned-color-validation/skinned-color-vs.hlsl'
         vertex = compile_hlsl(vertex_source, 'vs_5_0', preamble=vertex_preamble)
         ivertex = compile_variant(vertex_source, 'vs_5_0', preamble=vertex_preamble)
-    digest = sha256(pixel + vertex + ipixel + ivertex).hexdigest()
+    digest = shader_identity(pixel, vertex, ipixel, ivertex)
     guid, ps, vs = (
         int.from_bytes(sha256(f'resource:{draw_family}:vmt-proxies:{digest}:{stage}'.encode()).digest()[:8], 'little')
         for stage in ('set', 'pixel', 'vertex')

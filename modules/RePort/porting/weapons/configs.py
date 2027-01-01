@@ -20,7 +20,7 @@ RENAMED = {
 # A gun of a pilot. The target game shares ammo between weapons unless this says no.
 PILOT_GUN = {'weapon_type_flags': 'WPT_PRIMARY', 'uses_ammo_pool': '0'}
 
-NPC_CORE_MOD = 'resource_npc_core'  # the scripts of tf2-titan-gameplay ask for it by this name
+NPC_CORE_MOD = 'resource_npc_core'  # the scripts of titan-systems ask for it by this name
 
 
 def class_settings(tree, kind):

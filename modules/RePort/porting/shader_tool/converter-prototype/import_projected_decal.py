@@ -11,6 +11,7 @@ from import_wld_decal import SOURCE_BLEND, TARGET_BLEND, ZERO_LINKS
 from material_creator import OPAQUE_TEXTURE_ROLES, save_project
 from shader_contract import material_shader
 from skn_translucent_shader import compile_translucent_pixel
+from shader_identity import shader_identity
 from windows_shader_compiler import compile_hlsl
 
 HERE = Path(__file__).resolve().parent
@@ -52,7 +53,7 @@ def write_rgdu(folder, *, pixel=None, instanced_pixel=None, texture_count=4):
     instanced_vertex = compile_hlsl(
         HERE / "projected-decal-vs.hlsl", "vs_5_0", preamble=b"#define RESOURCE_PROJECTED_INSTANCED 1\n"
     )
-    identity = sha256(pixel + vertex + instanced_vertex + instanced_pixel).hexdigest()
+    identity = shader_identity(pixel, vertex, instanced_vertex, instanced_pixel)
     shaderset, ps, vs = (
         int.from_bytes(sha256(f"resource-converter:rgdu:{identity}:{stage}".encode()).digest()[:8], "little")
         for stage in ("set", "pixel", "vertex")

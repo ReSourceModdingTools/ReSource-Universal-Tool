@@ -18,6 +18,7 @@ from import_translucent_skn import (
 from import_wld_decal import FLOAT_FIELDS
 from material_creator import save_project
 from shader_contract import material_shader
+from shader_identity import shader_identity
 from windows_shader_compiler import compile_hlsl
 from sknp_instancing import color_stages, compile_variant
 
@@ -360,7 +361,7 @@ def unlit_wrapper(folder, layout):
     instance_pixel = compile_variant(
         HERE / "skinned-unlit-translucent-ps.hlsl", "ps_5_0", preamble=defines
     )
-    digest = sha256(pixel + vertex + instance_pixel + instance_vertex).hexdigest()
+    digest = shader_identity(pixel, vertex, instance_pixel, instance_vertex)
     guid, ps, vs = (
         int.from_bytes(sha256(f"resource:sknp:unlit-card:{digest}:{stage}".encode()).digest()[:8], "little")
         for stage in ("set", "pixel", "vertex")

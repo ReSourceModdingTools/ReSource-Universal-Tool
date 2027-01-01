@@ -1,0 +1,52 @@
+// The Titans of Titanfall 2 join the list of the Titan systems, whose scripts do the rest.
+#if SERVER
+global function CodeCallback_ResourceTitanGameplay_ModInit
+#endif
+
+#if CLIENT
+global function ClientCodeCallback_ResourceTitanGameplay_ModInit
+#endif
+
+#if UI
+global function UICodeCallback_ResourceTitanGameplay_ModInit
+#endif
+
+#if SERVER
+void function CodeCallback_ResourceTitanGameplay_ModInit()
+{
+	AddTitans()
+	AddLooksAndVoices()
+	foreach ( asset model in ResourceTF2TitanRoster_Models() )
+		PrecacheModel( model )
+}
+#endif
+
+#if CLIENT
+void function ClientCodeCallback_ResourceTitanGameplay_ModInit()
+{
+	AddTitans()
+	AddLooksAndVoices()
+	ResourceTF2TitanDamage_Init()
+}
+#endif
+
+#if UI
+void function UICodeCallback_ResourceTitanGameplay_ModInit()
+{
+	AddTitans()
+}
+#endif
+
+void function AddTitans()
+{
+	ResourceTF2TitanList_Add( ResourceTF2TitanRoster_Classes(), ResourceTF2TitanRoster_Loadouts() )
+}
+
+#if SERVER || CLIENT
+void function AddLooksAndVoices()
+{
+	ResourceTF2TitanList_AddNoseArts( ResourceTF2TitanRoster_NoseArts() )
+	foreach ( string voice in ResourceTF2TitanVoiceLines_Voices() )
+		ResourceTF2TitanList_AddVoice( voice, ResourceTF2TitanVoiceLines_Of( voice ) )
+}
+#endif

@@ -2,20 +2,6 @@
 // (formats/color_lut.hpp); the viewport previews them and the map package holds the finished file.
 namespace color_grade_ui
 {
-bool &dragging()
-{
-    static bool open = false;
-    return open;
-}
-// 1 undo step per drag. Runs before any environment entity is drawn, so a drag never outlives its control.
-void close_drag(State &s)
-{
-    if (dragging() && !ImGui::IsAnyItemActive())
-    {
-        s.editor.end_transaction();
-        dragging() = false;
-    }
-}
 bool set(State &s, ObjectId id, const std::vector<std::pair<std::string, std::string>> &values)
 {
     bool edited = false;
@@ -25,10 +11,57 @@ bool set(State &s, ObjectId id, const std::vector<std::pair<std::string, std::st
         changed(s);
     return edited;
 }
+Bytes loose(const std::string &route)
+{
+    const auto path = color_lut::find_loose(environment_game_folder(), route);
+    return path.empty() ? Bytes{} : read_file(path);
+}
+// Names the file of edited colors by what it holds, so 2 maps or 2 users never give other colors the same name. A name
+// that the user typed stays.
+void name_grade(State &s, ObjectId id)
+{
+    const auto *e = find_entity(s, id);
+    if (!e || !color_lut::graded(*e))
+        return;
+    const auto named = e->property("filename"), base = e->property(color_lut::base_key);
+    if (named != base && !named.empty() && !color_lut::made_route(named))
+        return;
+    set(s, id, {{"filename", color_lut::grade_route(*e, base.empty() ? Bytes{} : loose(base))}});
+}
+ObjectId &dragging() // the entity whose colors a control is changing, 0 for none
+{
+    static ObjectId open = 0;
+    return open;
+}
+// 1 undo step per drag. Runs before any environment entity is drawn, so a drag never outlives its control.
+void close_drag(State &s)
+{
+    if (!dragging() || ImGui::IsAnyItemActive())
+        return;
+    try
+    {
+        name_grade(s, dragging());
+    }
+    catch (const std::exception &error)
+    {
+        s.status = error.what();
+    }
+    s.editor.end_transaction();
+    dragging() = 0;
+}
 bool set_once(State &s, ObjectId id, const std::vector<std::pair<std::string, std::string>> &values)
 {
     s.editor.begin_transaction();
     const bool edited = set(s, id, values);
+    try
+    {
+        name_grade(s, id);
+    }
+    catch (...)
+    {
+        s.editor.end_transaction();
+        throw;
+    }
     s.editor.end_transaction();
     return edited;
 }
@@ -41,19 +74,6 @@ std::filesystem::path choose(bool save)
          .extension = save ? L"cube" : nullptr,
          .save = save});
 }
-Bytes loose(const std::string &route)
-{
-    const auto path = color_lut::find_loose(environment_game_folder(), route);
-    return path.empty() ? Bytes{} : read_file(path);
-}
-// A file name no other map uses, so 2 mods never overwrite each other's colors.
-std::string fresh_route()
-{
-    std::random_device random;
-    char name[32];
-    std::snprintf(name, sizeof(name), "grade_%08x%08x", unsigned(random()), unsigned(random()));
-    return std::string(color_lut::folder) + name + ".raw_hdr";
-}
 // What a correction needs to cover the whole map at full strength, as previewed. Values already set are kept.
 std::vector<std::pair<std::string, std::string>> with_defaults(const Entity &e,
                                                                std::vector<std::pair<std::string, std::string>> values)
@@ -64,30 +84,21 @@ std::vector<std::pair<std::string, std::string>> with_defaults(const Entity &e,
             values.emplace_back(key, value);
     return values;
 }
-// Adds the chosen file to the game's correction folder as .raw_hdr. An existing file is reused when it is the same
-// and never replaced.
+// Adds the chosen file to the game's correction folder as .raw_hdr, named by its name and what it holds. An existing
+// file is reused when it is the same and never replaced.
 std::string import_file(const std::filesystem::path &source)
 {
     const auto bytes = color_lut::to_hdr(read_file(source), path_text(source.extension()));
     const auto game = environment_game_folder();
     if (game.empty())
         throw Error("Set the game folder before importing colors.");
-    std::string stem;
-    for (const char c : path_text(source.stem()))
-        stem += (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ? c : c >= 'A' && c <= 'Z' ? char(c + 32) : '_';
-    for (unsigned copy = 1;; ++copy)
-    {
-        const auto route = color_lut::route(std::string(color_lut::folder) + stem +
-                                            (copy > 1 ? "_" + std::to_string(copy) : std::string{}) + ".raw_hdr");
-        const auto existing = color_lut::find_loose(game, route);
-        if (existing.empty())
-        {
-            color_lut::write_new(color_lut::game_root(game) / path_utf8(route), bytes, false);
-            return route;
-        }
-        if (read_file(existing) == bytes)
-            return route;
-    }
+    const auto route = color_lut::import_route(path_text(source.stem()), bytes);
+    const auto existing = color_lut::find_loose(game, route);
+    if (existing.empty())
+        color_lut::write_new(color_lut::game_root(game) / path_utf8(route), bytes, false);
+    else if (read_file(existing) != bytes)
+        throw Error(path_text(existing) + " was changed after it was imported. Delete or rename it, then import again.");
+    return route;
 }
 // True when the entity changed: the caller stops drawing it.
 bool draw(State &s, const Entity &e)
@@ -103,7 +114,6 @@ bool draw(State &s, const Entity &e)
             {
                 auto values = color_lut::grade_properties({});
                 values.emplace_back(color_lut::base_key, e.property("filename"));
-                values.emplace_back("filename", fresh_route());
                 return set_once(s, id, with_defaults(e, std::move(values)));
             }
             ImGui::SetItemTooltip("Starts from the file in filename, or from unchanged colors when it is empty");
@@ -137,7 +147,7 @@ bool draw(State &s, const Entity &e)
                 if (moved && !dragging())
                 {
                     s.editor.begin_transaction();
-                    dragging() = true;
+                    dragging() = id;
                 }
                 edited |= moved;
             };

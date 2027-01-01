@@ -11,6 +11,7 @@ from import_opaque_fix import FOUR_MAP, texture_for_slot
 from import_opaque_skn import SkinLayout, color_state, depth_state, matches_skin_layout, save_skin_graph
 from shader_contract import material_shader
 from sknp_instancing import color_stages, compile_variant
+from shader_identity import shader_identity
 from windows_shader_compiler import compile_hlsl
 from write_shaderset import write_shaderset
 
@@ -115,7 +116,7 @@ def unlit_wrapper(folder, layout):
     vertex_path = HERE / "skinned-color-validation/skinned-color-vs.hlsl"
     vertex = compile_hlsl(vertex_path, "vs_5_0", preamble=vertex_flags)
     instanced_vertex = compile_variant(vertex_path, "vs_5_0", preamble=vertex_flags)
-    digest = sha256(pixel + vertex + instanced_vertex).hexdigest()
+    digest = shader_identity(pixel, vertex, instanced_vertex)
     guid, ps, vs = (
         int.from_bytes(sha256(f"resource:sknp:unlit:{digest}:{stage}".encode()).digest()[:8], "little")
         for stage in ("set", "ps", "vs")

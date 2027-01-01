@@ -9,6 +9,7 @@ from import_cut_depth_skn import SOURCE_BLEND, SOURCE_STATE, ZERO_LINKS
 from import_opaque_fix import texture_for_slot
 from material_creator import save_project
 from shader_contract import material_shader, analyze, pass_features
+from shader_identity import shader_identity
 from windows_shader_compiler import compile_hlsl
 
 HERE = Path(__file__).resolve().parent
@@ -68,7 +69,7 @@ def write_world_cut_depth(folder, *, vsm, mask=True, vertex_alpha=False):
             preamble=defines + coverage + b"#define RESOURCE_DEPTH_DITHER 1\n",
         )
     )
-    identity = sha256(pixel + dither + vertex).hexdigest()
+    identity = shader_identity(pixel, dither, vertex)
     guid, ps, vs = (
         int.from_bytes(sha256(f"resource:wldc:cut:{identity}:{stage}".encode()).digest()[:8], "little")
         for stage in ("set", "ps", "vs")

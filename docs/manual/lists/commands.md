@@ -485,6 +485,8 @@ Exit codes: 0 success, 2 rejected input/unsupported route/failure. Raw export is
 | `redeploy compress-backups` | Compress the backups that are not yet, and delete those that nothing can use any more | [`--game`] [`--backup on, off`] [`--profile`] |
 | `redeploy install` | Copy a mod folder or an export (game overlay) folder into the game, journaled, then enable it | [`--game`] `--source` [`--folder`] [`--replace`] [`--other-mods update, keep`] [`--assets-only`] [`--take-over`] [`--no-enable`] [`--dry-run`] [`--backup on, off`] [`--profile`] |
 | `redeploy merge` | Rebuild the generated mod that combines files several enabled mods override | [`--game`] [`--dry-run`] [`--backup on, off`] [`--profile`] |
+| `redeploy pack` | Make 1 mod of the installed mods that belong together (packs). | [`--game`] [`--pack`] [`--dry-run`] [`--backup on, off`] [`--profile`] |
+| `redeploy unpack` | Make separate mods of the packs again | [`--game`] [`--pack`] [`--dry-run`] [`--backup on, off`] [`--profile`] |
 
 ## relocalize
 
@@ -614,8 +616,8 @@ Exit codes: 0 success, 2 rejected input/unsupported route/failure. Raw export is
 | Action | What it does | Values |
 |---|---|---|
 | `source-customization palette` |  | `--source` `--output` |
-| `source-customization model` |  | `--source` `--metadata` `--layers` [`--namespace`] `--output` |
-| `source-customization material` |  | `--metadata` `--uber` `--shader` `--palette-guid` `--source-guid` `--layer` [`--namespace`] [`--colpass-metadata`] `--output` |
+| `source-customization model` |  | `--source` `--metadata` `--layers` `--namespace` `--output` |
+| `source-customization material` |  | `--metadata` `--uber` `--shader` `--palette-guid` `--source-guid` `--layer` `--namespace` [`--colpass-metadata`] `--output` |
 
 ## source-exposure
 

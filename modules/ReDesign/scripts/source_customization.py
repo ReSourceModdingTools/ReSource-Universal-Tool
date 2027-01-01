@@ -44,7 +44,7 @@ def build_palette(sources, destination):
     return dict(profile=profile, layers=layers, recompressed=False)
 
 
-def material_variant(guid, index, shader_type, namespace="source_customization"):
+def material_variant(guid, index, shader_type, namespace):
     return (
         'material/'
         + namespace.strip('/')
@@ -59,7 +59,7 @@ def material_partial_name(route, shader_type):
 
 
 def append_skin_families(
-    data, material_metadata, *, layer_count, namespace="source_customization", default_payload=None, base_family=None
+    data, material_metadata, *, layer_count, namespace, default_payload=None, base_family=None
 ):
     if not 1 <= layer_count <= 255:
         raise ValueError('Palette needs 1..255 layers')
@@ -194,7 +194,7 @@ def color_passes(material, metadata):
 
 
 def material_layer(
-    metadata, uber, index, shader, palette_guid, *, namespace="source_customization", source_guid, colpass_metadata=None
+    metadata, uber, index, shader, palette_guid, *, namespace, source_guid, colpass_metadata=None
 ):
     """Produce one private material and exact Uber prefix; preserve noncamo passes."""
     if (shader['layerOffset'], shader['uberBytes']) != (544, 560):
@@ -234,7 +234,7 @@ def main():
     model.add_argument('--source', metavar='FILE', required=True)
     model.add_argument('--metadata', metavar='FILE.json', required=True)
     model.add_argument('--layers', type=int, required=True)
-    model.add_argument('--namespace', default='source_customization')
+    model.add_argument('--namespace', required=True)
     model.add_argument('--output', metavar='NEW_FILE', required=True)
     material = sub.add_parser('material')
     material.add_argument('--metadata', metavar='FILE.json', required=True)
@@ -243,7 +243,7 @@ def main():
     material.add_argument('--palette-guid', required=True)
     material.add_argument('--source-guid', required=True)
     material.add_argument('--layer', type=int, required=True)
-    material.add_argument('--namespace', default='source_customization')
+    material.add_argument('--namespace', required=True)
     material.add_argument('--colpass-metadata', metavar='FILE.json')
     material.add_argument('--output', metavar='NEW_FILE.json', required=True)
     args = parser.parse_args()

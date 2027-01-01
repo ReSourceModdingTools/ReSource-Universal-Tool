@@ -286,7 +286,7 @@ def main(argv=None):
     p.add_argument('--output', type=Path, required=True)
     p.add_argument('--rut-root', type=Path, required=True)
     p.add_argument('--manifest', type=Path, action='append', default=[])
-    p.add_argument('--namespace', default='resource/tf2/ordnance')
+    p.add_argument('--namespace', required=True)
     a = p.parse_args(argv)
     print(
         json.dumps(

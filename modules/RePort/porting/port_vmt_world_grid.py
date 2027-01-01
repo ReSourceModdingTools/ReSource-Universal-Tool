@@ -75,13 +75,14 @@ def inspect_world_grid(parsed):
 
 def write_world_wrapper(folder, pixel):
     from sknp_instancing import build_stage
+    from shader_identity import shader_identity
     from windows_shader_compiler import compile_hlsl
 
     # Use the native S3 uninstanced, float-position, COLOR0 WLDU geometry ABI.
     vertex = compile_hlsl(
         SHADERS.parent / 'conversion-contracts/wld-standalone-review/world-decal-vertex.hlsl', 'vs_5_0'
     )
-    identity = sha256(pixel + vertex).hexdigest()
+    identity = shader_identity(pixel, vertex)
     guid, ps, vs = (
         int.from_bytes(sha256(f'resource:wldu:vmt-grid:{identity}:{stage}'.encode()).digest()[:8], 'little')
         for stage in ('set', 'pixel', 'vertex')
@@ -151,6 +152,9 @@ def convert_world_grid(
         _cancel(cancel)
         base_dds, animated_dds = folder / 'base.dds', folder / 'secondary.dds'
         base_dds.write_bytes(vtf_to_dds(base.read_bytes(), name=base))
+        from batch_work_cache import made_dds
+
+        made_dds(base_dds, 'vtf', base.read_bytes())
         animation = build_atlas(secondary, animated_dds, cancel=cancel, srgb=True)
         if animation['frame_count'] < 2:
             raise ValueError('The original secondary animated texture needs at least two frames.')

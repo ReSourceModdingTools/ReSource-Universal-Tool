@@ -298,6 +298,7 @@ def inspect_vgui(parsed, *, runtime_proxy_contract=None):
 
 def _wrapper(folder, transform, sampling=()):
     from sknp_instancing import build_stage
+    from shader_identity import shader_identity
     from windows_shader_compiler import compile_hlsl
 
     values = {**transform, **dict(sampling)}
@@ -317,7 +318,7 @@ def _wrapper(folder, transform, sampling=()):
     batched_ps = compile_hlsl(SHADERS / "vgui_layers_ps.hlsl", "ps_5_0", preamble=preamble + batched)
     ordinary_vs = compile_hlsl(SHADERS / "vgui_layers_vs.hlsl", "vs_5_0")
     batched_vs = compile_hlsl(SHADERS / "vgui_layers_vs.hlsl", "vs_5_0", preamble=batched)
-    digest = sha256(ordinary_ps + batched_ps + ordinary_vs + batched_vs).hexdigest()
+    digest = shader_identity(ordinary_ps, batched_ps, ordinary_vs, batched_vs)
     identity, ps, vs = (
         int.from_bytes(sha256(f"resource:rgdu:vgui-layers:{digest}:{key}".encode()).digest()[:8], "little")
         for key in ("set", "ps", "vs")
@@ -423,6 +424,9 @@ def convert_vgui(
             textures[slot] = folder / f"layer-{slot}.dds"
             if frames == 1:
                 textures[slot].write_bytes(vtf_to_dds(found.read_bytes(), name=found))
+                from batch_work_cache import made_dds
+
+                made_dds(textures[slot], 'vtf', found.read_bytes())
             else:
                 atlas = build_atlas(found, textures[slot], cancel=cancel, srgb=True)
                 if not atlas.get("layers"):

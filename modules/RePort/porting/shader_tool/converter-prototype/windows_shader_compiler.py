@@ -32,6 +32,7 @@ def compile_hlsl_bytes(source, profile, *, preamble=b""):
     library = Path(os.environ["SystemRoot"]) / "System32/d3dcompiler_47.dll"
     from skinned_frame_policy import note_color_left_out, vertex_preamble
     from batch_work_cache import cache_dir
+    from shader_identity import Program, defines_that_count
 
     def build(owner):
         if cache_dir() is None:
@@ -39,9 +40,10 @@ def compile_hlsl_bytes(source, profile, *, preamble=b""):
         info = library.stat()
         return _cached_shader(library, info.st_size, info.st_mtime_ns, source, profile, preamble + owner)
 
-    code = build(vertex_preamble(profile))
+    owner = vertex_preamble(profile)
+    code = build(owner)
     note_color_left_out(profile, code, build)
-    return code
+    return Program.of(code, preamble + defines_that_count(owner, preamble + source, code, build) + source, profile)
 
 
 def _cached_shader(library, size, mtime_ns, source, profile, preamble):

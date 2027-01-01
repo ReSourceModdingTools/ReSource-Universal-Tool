@@ -15,6 +15,7 @@ from rut_scratch import TemporaryDirectory
 from import_wld_decal import SOURCE_BLEND, TARGET_BLEND, ZERO_LINKS
 from material_creator import save_project
 from shader_contract import material_shader
+from shader_identity import shader_identity
 from windows_shader_compiler import compile_hlsl
 
 HERE = Path(__file__).resolve().parent
@@ -243,7 +244,7 @@ def rigid_unlit_wrapper(folder, layout, *, geometry_target="rgdp", mask_rec709=F
     instanced = defines + b"#define RESOURCE_FIX_INSTANCED 1\n"
     ipixel = compile_hlsl(HERE / "rigid-unlit-distortion-ps.hlsl", "ps_5_0", preamble=instanced)
     ivertex = compile_hlsl(HERE / "rigid-unlit-distortion-vs.hlsl", "vs_5_0", preamble=instanced)
-    digest = sha256(pixel + vertex + ipixel + ivertex).hexdigest()
+    digest = shader_identity(pixel, vertex, ipixel, ivertex)
     guid, ps, vs = (
         int.from_bytes(
             sha256(f"resource:{geometry_target}:unlit-distortion:{digest}:{x}".encode()).digest()[:8], "little"

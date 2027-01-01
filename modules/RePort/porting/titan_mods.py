@@ -1,9 +1,11 @@
 """What the recipes of every mod that brings Titans share."""
 
+import csv
 from pathlib import Path
 import re
 
 import titan_classes
+import universal_mod_packs as packs
 import universal_tf2port as tf2port
 from pilots import config_edits
 from weapons import lacking
@@ -13,7 +15,7 @@ ENGLISH = 'resource/r1_english.txt'
 
 def converted_models(job, tools, profile, source, names, mod):
     """{source model: its place in Season 3} from the paks of a mod that is installed before."""
-    paks = sorted((job.game / 'mods' / mod / 'paks/Win64').glob('*.rpak'))
+    paks = sorted((packs.folder(job.game, mod) / 'paks/Win64').glob('*.rpak'))
     if not paks:
         raise ValueError(f'{mod} is not in {job.game}. Install it first.')
     content = sorted({a['name'] for a in tools.listed(paks) if a['type'] == 'mdl_'})
@@ -37,13 +39,26 @@ def labels(job, files):
     return lambda key: config_edits.labelled(key, known, words).replace('"', "'")
 
 
+def table_file(tools, pak, name, work):
+    tf2port.export_data(tools, pak, ['--type', 'dtbl', '--guid', tf2port.name_guid(f'datatable/{name}.rpak')], work)
+    path = next(work.rglob('*.csv'), None)
+    if path is None:
+        raise ValueError(f'{pak} has no table {name}')
+    return path
+
+
+def table(tools, pak, name, work):
+    with table_file(tools, pak, name, work).open(encoding='utf-8', newline='') as stream:
+        return list(csv.DictReader(stream))[:-1]  # the last row has the types of the columns
+
+
 def add_classes(job, folder, rows, routes, *, source, tools, profile, mods, drawn=(), name=titan_classes.PACK):
     """Put the pak of these classes into the mod, on the client after the paks of what it draws.
 
     source: the universal_tf2port.Source of Titanfall 2. mods: the mods it is made for, which count even while the user has them switched off."""
     installed = tf2port.installed_guids(tools, job.game)[0].union(
         *map(tf2port.by_guid, tf2port.listings(tools, [
-            pak for mod in mods for pak in (job.game / 'mods' / mod / 'paks/Win64').glob('*.rpak')]).values()))
+            pak for mod in mods for pak in (packs.folder(job.game, mod) / 'paks/Win64').glob('*.rpak')]).values()))
     for platform in profile['port']['platforms']:
         stock = job.game / 'paks' / platform / 'common.rpak'
         if stock.is_file():

@@ -16,4 +16,4 @@ PACK = 'tf1_titans'
 
 def build(job):
     folder = job.output / FOLDER
-    npc_mods.write_routes(folder, npc_mods.port_with_counterparts(job, folder, PACK, HERE / 'edits/models.json', 'tf1', 'tf2'))
+    npc_mods.write_routes(folder, npc_mods.port_with_counterparts(job, folder, PACK, HERE / 'edits/models.json'))

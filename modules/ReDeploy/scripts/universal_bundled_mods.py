@@ -41,6 +41,7 @@ import port_sounds  # noqa: E402
 import sound_names  # noqa: E402
 from bundled_progress import Progress, measured  # noqa: E402
 import replaced_names  # noqa: E402
+import universal_mod_packs as packs  # noqa: E402
 import universal_redeploy as redeploy  # noqa: E402
 import universal_replug as replug  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
@@ -228,6 +229,13 @@ def _state(game):
     }
 
 
+def _plugin_files(state, name):
+    """The DLLs that bring a plugin, in lower case: its own, and the pack it is a part of."""
+    info = state['plugins'].get(name, {'files': []})
+    packs_of = [i for i in state['plugins'].values() if name in [p['id'] for p in i.get('parts', ())]]
+    return [f.replace('\\', '/').rsplit('/', 1)[-1].lower() for i in (info, *packs_of) for f in i['files']]
+
+
 def _missing(mod, state):
     """What RUT itself lacks to install this mod."""
     out = []
@@ -362,7 +370,7 @@ def _check_slots(game, output):
                 missing.setdefault((kind, slot), []).extend(users)
     if not (missing := {key: users for key, users in missing.items() if key[1] not in filled[key[0]]}):
         return
-    mods = [game / redeploy.MODS_DIR / m['folder'] for m in redeploy.scan(game)['mods'] if m['valid'] and m['enabled']]
+    mods = [Path(m['path']) for m in redeploy.scan(game)['mods'] if m['valid'] and m['enabled']]
     # A package of a mod can be any type; reading its slots is only worth it while something is still missing.
     paks = [p for name in rule['game_paks'] for p in sorted((game / redeploy.PAKS_DIR).glob(f'*/{name}'))]
     paks += [p for mod in mods for p in sorted((mod / redeploy.PAKS_DIR).glob('*/*.rpak'))]
@@ -571,23 +579,25 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None, o
                 while True:
                     redeploy.wait_until_closed(game, report)  # only from here on are files of the game changed
                     try:
-                        for name in () if places else mod['plugins']:
-                            if name in put:
-                                continue
-                            info = _state(game)['plugins'][name]
-                            if not info['installed'] or (update and info['sources']):
-                                with keeping(True):  # until the mod is in
-                                    value = replug.install(game, info['sources'])
-                                put.add(name)
-                                steps.append((f'The plugin {name}', replug, value['transaction']))
-                                row['plugins'].append(value['transaction'])
-                                row['notes'] += [f"{note['plugin']}: {note['detail']}" for note in value.get('notes', [])]
-                        if output:
-                            # An older mod that this run updates later does not count: a part can move from 1 mod to another.
-                            value = redeploy.install(
-                                game, output, replace=True, enable='keep', voices=False,
-                                without=[m for i in order[at + 1:] if i not in lost for m in mods[i]['mods']],
-                                other_mods=other_mods, take_over=places, assets_only=bool(places))
+                        with packs.flat(game):  # the packs are made again once, after the plugins and the mod
+                            for name in () if places else mod['plugins']:
+                                if name in put:
+                                    continue
+                                shown = _state(game)['plugins']
+                                info = shown[name]
+                                if not info['installed'] or (update and info['sources']):
+                                    with keeping(True):  # until the mod is in
+                                        value = replug.install(game, info['sources'])
+                                    put |= {name, *(p for p in mod['plugins'] if shown[p]['sources'] == info['sources'])}  # 1 pack brings several
+                                    steps.append((f'The plugin {name}', replug, value['transaction']))
+                                    row['plugins'].append(value['transaction'])
+                                    row['notes'] += [f"{note['plugin']}: {note['detail']}" for note in value.get('notes', [])]
+                            if output:
+                                # An older mod that this run updates later does not count: a part can move from 1 mod to another.
+                                value = redeploy.install(
+                                    game, output, replace=True, enable='keep', voices=False,
+                                    without=[m for i in order[at + 1:] if i not in lost for m in mods[i]['mods']],
+                                    other_mods=other_mods, take_over=places, assets_only=bool(places))
                         break
                     except GameRunning:  # started again since the wait: nothing of this step was changed
                         report('The game was started again')
@@ -643,6 +653,11 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None, o
     return {'ok': not errors, 'installed': done, 'restart_required': bool(done), **({'errors': errors, 'not_installed': lost} if errors else {})}
 
 
+def _resolved(change):
+    return lambda game, *args: packs.on_parts(change)(redeploy.game_root(game), *args)
+
+
+@_resolved
 def remove(game, ident):
     """Take out the mods and files a bundled mod installed. Its plugins stay when another installed mod uses them."""
     game = redeploy.game_root(game)
@@ -661,10 +676,9 @@ def remove(game, ident):
         raise ValueError(f"{mod['label']} is needed by " + ', '.join(users))
     files = [r for r, digest in receipt[ident]['files'].items() if (game / r).is_file() and sha256(game / r) == digest]
     value = redeploy.uninstall(game, mod['mods'], files) if mod['mods'] else {'transaction': None}
-    used = {p for m in others for p in m['plugins']}
-    names = [f for p in mod['plugins'] if p not in used for f in state['plugins'][p]['files']]
-    owned = {p['name'].lower() for p in replug.listing(game)['plugins'] if p['installed_by_rut']}
-    names = [n for n in names if n.lower() in owned]
+    owned = {p['name'].lower(): p['name'] for p in replug.listing(game)['plugins'] if p['installed_by_rut']}
+    used = {f for m in others for p in m['plugins'] for f in _plugin_files(state, p)}
+    names = [owned[f] for f in dict.fromkeys(f for p in mod['plugins'] for f in _plugin_files(state, p)) if f in owned and f not in used]
     if names:
         replug.remove(game, names)
     _record(game, ident, None, value['transaction'])
@@ -698,6 +712,9 @@ def main(args):
         elif opts.action == 'install':
             value = install(opts.game, opts.ids, chosen, opts.update, lambda text: print(text, file=sys.stderr, flush=True),
                             opts.other_mods, opts.addition, opts.assets_only, opts.made)
+            if made := packs.adopt(redeploy.game_root(opts.game), [row['id'] for row in value['installed']]):
+                value['packs'] = made['packs']
+                value.setdefault('warnings', []).extend(made['warnings'])
         else:
             value = remove(opts.game, opts.id)
     except (ValueError, OSError, RuntimeError) as error:

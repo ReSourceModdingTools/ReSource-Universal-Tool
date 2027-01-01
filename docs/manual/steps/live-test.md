@@ -31,6 +31,7 @@ These come by themselves: new script errors, script that does not compile, a sid
 - [Say what you expect](#say-what-you-expect)
 - [Read everything since the last answer](#read-everything-since-the-last-answer)
 - [Change script without a new start](#change-script-without-a-new-start)
+- [Ask what happened](#ask-what-happened)
 - [Look at players and entities](#look-at-players-and-entities)
 - [See what changed in the picture](#see-what-changed-in-the-picture)
 - [When something fails](#when-something-fails)
@@ -153,6 +154,25 @@ Every answer ends with a cursor. `read --since CURSOR` gives everything the game
 2. **Read changed files.** `reload level` loads the level again with the changed server and client script. `reload ui` does it for UI script, and `reload weapons` for the weapon files.
 3. **What does not work.** Code sent with `script` cannot define a named function or replace one of the game, because the game compiles it on its own. Change the file and use `reload level`. New RPAKs and plugins need a new start.
 
+## Ask what happened
+
+A game that RUT starts writes down what happens in it: entities that come and go, damage, deaths, weapons, script threads, signals and RPAKs. Look here before you guess at a cause. It also works after the game has crashed or while it hangs.
+
+```text
+now
+events --seconds 20 --kind damage --entity "npc_*"
+events --since 12:30:05 --to 12:30:07 --text SpawnWave
+events --list
+```
+
+- `now` gives the state, the last events and the script that is busiest.
+- `events` can be narrowed by time, kind, entity, mod and text. Script errors and the lines of plugins are in the same order of time.
+- `--list` shows every kind with its values, how often it came and what recording it costs.
+- `--record-not thread` stops a kind, and `--record thread.started --only "thread.function=Spawn*"` records only what fits.
+- A follower adds the events that concern it to every script error, crash and hang.
+
+The settings `liveEventsMegabytes` and `liveEventsTextBytes` say how much is kept. 0 MB records nothing.
+
 ## Look at players and entities
 
 `state` gives the map, the game state and every player with position, view, health and weapon. `entities` lists entities by class, name or distance, with their key values:
@@ -238,3 +258,25 @@ Put a file `live-test.json` in the folder of your mod. It works while the mod is
 - **logs**: more text files that are read together with the log of the game. `time` can be a pattern for the time in each line.
 - **kinds**: a name for lines that fit a pattern, for `read --kind`.
 - **notices**: lines that a follower tells by itself. `say` is the text, with `{1}` for the 1st group of the pattern. `kind` and `side` narrow it, and `"once": true` tells the same text only 1 time.
+
+A mod or plugin can also add events. This one records every call of a function of the game:
+
+```json
+"events": { "sources": { "my.event": {
+  "about": "Somebody opens a door",
+  "side": "server",
+  "pattern": "48 89 5C 24 08 57 48 83 EC ??",
+  "fields": {
+    "door": { "from": "rcx", "type": "entity" },
+    "speed": { "from": "rcx", "path": "+0x10 * +0x24", "type": "float" }
+  }
+} } }
+```
+
+- **pattern**: the first bytes of the function, which have to be in the program exactly once. `??` stands for any byte.
+- **from**: the register the function gets the value in, or `stack5` and up for the 5th argument and more.
+- **path**: `+8` adds, `*` reads the pointer there, `@serverEntities` looks up an entity handle.
+- **type**: a plain type such as `int32`, `float`, `text` and `vector`, or a described one such as `entity`, `weapon` and `damage`. `foundation/runtime_diagnostics/live-events.json` has them all.
+- **when**: record it, or give the value, only when something has a value: `{ "from": "r8", "type": "int32", "atLeast": 1 }`.
+
+An event that does not fit the program is named with the reason, and the others still come. A plugin needs no entry: each line `[Name] event value=1` it prints is an event.

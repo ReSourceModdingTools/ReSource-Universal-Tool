@@ -1,8 +1,8 @@
 """What the live test tools read, as data: state groups and fields, more log files, kinds of lines and
 what a follower tells by itself.
 
-RUT's own part is live-test.json beside this file. Every mod that is on can bring a live-test.json in its folder in the
-same format: it adds fields to a group, groups, logs, kinds and notices, without a change in RUT.
+RUT's own part is live-test.json and live-events.json beside this file. Every mod that is on can bring a live-test.json in its folder in the
+same format: it adds fields to a group, groups, logs, kinds, notices and events, without a change in RUT.
 """
 
 from __future__ import annotations
@@ -12,14 +12,15 @@ from pathlib import Path
 
 NAME = 'live-test.json'
 FORMAT = 'resource-live-test-data-v1'
-OWN = Path(__file__).resolve().with_name(NAME)
+OWN = [Path(__file__).resolve().with_name(name) for name in (NAME, 'live-events.json')]
+EVENTS = 'globals', 'tables', 'types', 'sources'
 
 
-def _mods(game):
-    """The folders of the mods that are on and bring such a file."""
+def mods_on(game, name=NAME):
+    """The folders of the mods that are on and have this file, or every one of them with name=''."""
     import universal_redeploy as redeploy
 
-    found = sorted((game / redeploy.MODS_DIR).glob(f'*/{NAME}'))
+    found = sorted((game / redeploy.MODS_DIR).glob(f'*/{name or "mod.vdf"}'))
     if not found:
         return []
     redeploy.configure(None, use_settings=True)
@@ -30,9 +31,9 @@ def _mods(game):
 
 
 def load(game):
-    """{state: {group: {..., fields: {name: (code, from)}}}, logs, kinds, notices, problems}"""
-    done = dict(state={}, logs=[], kinds=[], notices=[], problems=[])
-    files = [(OWN, 'RUT'), *((folder / NAME, folder.name) for folder in _mods(Path(game)))]
+    """{state: {group: {..., fields: {name: (code, from)}}}, events: {sources, ...: {name: {..., owner}}}, logs, kinds, notices, problems}"""
+    done = dict(state={}, events={key: {} for key in EVENTS}, logs=[], kinds=[], notices=[], problems=[])
+    files = [*((path, 'RUT') for path in OWN), *((folder / NAME, folder.name) for folder in mods_on(Path(game)))]
     for path, owner in files:
         if not path.is_file():
             continue
@@ -42,8 +43,9 @@ def load(game):
                 raise ValueError(f'its format is not {FORMAT}')
             groups = {name: (group, dict(group['fields'])) for name, group in data.get('state', {}).items()}
             lists = {key: list(data.get(key, ())) for key in ('logs', 'kinds', 'notices')}
+            events = {key: {name: dict(entry, owner=owner) for name, entry in data.get('events', {}).get(key, {}).items()} for key in EVENTS}
         except (ValueError, OSError, KeyError, TypeError, AttributeError) as error:
-            done['problems'].append(f'{owner}: {NAME} cannot be used: {error!r}')
+            done['problems'].append(f'{owner}: {path.name} cannot be used: {error!r}')
             continue
         for name, (group, fields) in groups.items():
             known = done['state'].setdefault(name, dict(side='server') | group | dict(fields={}))
@@ -52,6 +54,12 @@ def load(game):
                     done['problems'].append(f"{owner}: {name}.{field} is already given by {known['fields'][field][1]}")
                 else:
                     known['fields'][field] = (code, owner)
+        for key, more in events.items():
+            for name, entry in more.items():
+                if name in done['events'][key]:
+                    done['problems'].append(f"{owner}: events {key} {name} is already given by {done['events'][key][name]['owner']}")
+                else:
+                    done['events'][key][name] = entry
         for key, more in lists.items():
             done[key] += more
     return done

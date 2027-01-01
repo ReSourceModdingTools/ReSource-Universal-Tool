@@ -14,7 +14,7 @@ import re
 import threading
 import time
 
-from . import live_game, live_hang, live_stack
+from . import live_events, live_game, live_hang, live_stack
 from .live_log import FOLDER, GAMES, SCRIPT_ERROR, Reader, Repeats, count_errors, unexpected, wanted
 import rut_job_log
 
@@ -188,7 +188,8 @@ class Follower:
             value = {key: value[key] for key in ('time', 'kind', 'side', 'message', 'times', 'seenAfterMs', 'cursor')}
             text += f' ({times} x now)'
         else:
-            text = '\n'.join([text, *error_lines(one), f'    read {late} ms after it came. Cursor: {self.reader.cursor}'])
+            value['before'] = live_events.before(self.reader.game, one)
+            text = '\n'.join([text, *error_lines(one), *live_events.before_text(value['before']), f'    read {late} ms after it came. Cursor: {self.reader.cursor}'])
         self.put(value, text)
 
     def side_change(self, one):
@@ -308,7 +309,8 @@ class Follower:
         if 'stands' in found:
             self.hung = text.splitlines()[0]
             found['lastLines'] = [f"{one['time'][11:]} {one['text']}" for one in self.last]
-            text = '\n'.join([text, 'Its last lines:', *(f'    {line}' for line in found['lastLines'])])
+            found['before'] = live_events.before(self.reader.game)
+            text = '\n'.join([text, 'Its last lines:', *(f'    {line}' for line in found['lastLines']), *live_events.before_text(found['before'])])
         elif 'goesOn' in found:
             self.hung = None
         self.put(found, f'{time.strftime("%H:%M:%S")} {text}')
@@ -350,7 +352,8 @@ class Follower:
             return self.end(code, rut_job_log.describe(status), job=status)
         game = self.reader.game
         ended, errors = live_game.ending(game), count_errors(Reader(game).new())
-        text = ['The game has ended', *ending_text(ended), 'The whole run: ' + errors_text(errors)]
+        ended['before'] = live_events.before(game) if ended['crash'] else []
+        text = ['The game has ended', *ending_text(ended), *live_events.before_text(ended['before']), 'The whole run: ' + errors_text(errors)]
         passed = not (ended['crash'] or unexpected(errors))
         return self.end(BROKEN if ended['crash'] else CLOSED, '\n'.join(text), ended=ended, scriptErrors=errors, passed=passed)
 

@@ -13,7 +13,7 @@ import shutil
 import subprocess
 import time
 
-from . import live_process
+from . import live_events, live_process
 from .live_log import ANSWERED, FOLDER, GAMES, SCRIPT_ERROR, PluginLog, Reader, count_errors, crash, open_log, wait, want
 
 PROFILE = GAMES['apex']
@@ -286,6 +286,7 @@ def _launch(game, level, command, mods, without_mods, note_more, apart=None, bac
             _replace(*change)
         if apart:
             apart.make(settings)
+        ours['notRecorded'] = live_events.prepare(game, command[0])
         before = _log_name(game)
         began = time.monotonic()
         process = apart.start(command, game) if apart else _create(game, command, background)
@@ -326,7 +327,7 @@ class Begun:
         except BaseException:
             live_hold.release(game, self.holder, self.held)
             raise
-        self.result = dict(folder=str(game), pid=self.process.pid, map=self.level, command=self.ours['command'])
+        self.result = dict(folder=str(game), pid=self.process.pid, map=self.level, command=self.ours['command'], notRecorded=self.ours['notRecorded'])
 
     def alive(self):
         return self.process.poll() is None

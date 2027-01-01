@@ -8,7 +8,7 @@
 class PluginLoader
 {
 public:
-    enum class Status { Disabled, Missing, LoadFailed, MissingEntry, Rejected, Loaded };
+    enum class Status { Disabled, InPack, Missing, LoadFailed, MissingEntry, Rejected, Loaded };
     struct Plugin
     {
         std::filesystem::path filename;

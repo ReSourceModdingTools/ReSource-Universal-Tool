@@ -1,5 +1,7 @@
 #include "material_contracts.h"
 
+#include "foundation/plugin_output.hpp"
+
 #include "script_material_values.h"
 
 #include <algorithm>
@@ -132,8 +134,9 @@ void Read(const std::filesystem::path &path, bool needed, std::vector<Contract> 
 std::vector<Contract> Load()
 {
     std::vector<Contract> result;
-    Read(models::ModulePath(reinterpret_cast<const void *>(&Load)).replace_extension(L".contracts.json"), true,
-         result);
+    // Beside the DLL, and named after the one that holds only this plugin.
+    const auto folder = models::ModulePath(reinterpret_cast<const void *>(&Load)).parent_path();
+    Read((folder / plugin_output::file()).replace_extension(L".contracts.json"), true, result);
     for (const auto &root : models::ModRoots())
         Read(root / L"resource_material_contracts.json", false, result);
     for (const auto &alias : models::Catalog())

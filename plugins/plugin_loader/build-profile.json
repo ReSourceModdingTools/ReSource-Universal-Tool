@@ -61,6 +61,26 @@
     "tests/TestOutput.cpp",
     "../../foundation/plugin_output.cpp"
    ]
+  },
+  {
+   "name": "plugin_pack_tests",
+   "folder": true,
+   "sources": [
+    "tests/TestPack.cpp",
+    "../../foundation/plugin_pack.cpp",
+    "../../foundation/hook_manager.cpp",
+    "../../foundation/plugin_output.cpp"
+   ],
+   "sdkIncludes": [
+    "src/thirdparty/detours/include"
+   ],
+   "sdkLibraries": [
+    "lib/libdetours/Release/libdetours.lib"
+   ],
+   "libraries": [
+    "advapi32.lib",
+    "bcrypt.lib"
+   ]
   }
  ]
 }

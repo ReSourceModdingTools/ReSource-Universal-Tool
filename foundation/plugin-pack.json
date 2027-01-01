@@ -1,0 +1,21 @@
+{
+ "format": "resource-plugin-pack-build-v1",
+ "about": "How plugins/build_plugin.ps1 links the parts of a pack into 1 DLL.",
+ "host": ["foundation/plugin_pack.cpp", "foundation/hook_manager.cpp", "foundation/plugin_output.cpp"],
+ "hostSdkIncludes": ["src/thirdparty/detours/include"],
+ "hostSdkLibraries": ["lib/libdetours/Release/libdetours.lib"],
+ "hostLibraries": ["advapi32.lib", "bcrypt.lib"],
+ "hostDefines": ["NDEBUG", "WIN32", "_WINDOWS", "_CRT_SECURE_NO_WARNINGS"],
+ "standard": "c++20",
+ "shared": ["foundation", "formats"],
+ "perPart": ["foundation/plugin_host.cpp"],
+ "renamePerPart": ["PluginInstance_OnLoad", "PluginInstance_OnUnload", "DllMain"],
+ "hooks": {
+  "DetourTransactionBegin": "rut_hook_begin",
+  "DetourUpdateThread": "rut_hook_thread",
+  "DetourAttach": "rut_hook_attach",
+  "DetourDetach": "rut_hook_detach",
+  "DetourTransactionCommit": "rut_hook_commit",
+  "DetourTransactionAbort": "rut_hook_abort"
+ }
+}

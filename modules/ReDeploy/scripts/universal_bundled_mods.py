@@ -349,7 +349,11 @@ def _sounds(mod, job):
 
 
 def _start_functions(job):
+    tf2port._porter_modules()
+    import material_callbacks
+
     for folder in sorted(p for p in (job.place / redeploy.MODS_DIR).glob('*') if p.is_dir()):
+        material_callbacks.add(folder, job.report)
         if added := add_start_functions(folder):
             job.report(f'{folder.name}: start functions added for the sides without one, in ' + added[0].name)
 

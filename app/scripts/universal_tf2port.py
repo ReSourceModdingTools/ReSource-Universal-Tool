@@ -1461,15 +1461,15 @@ def stream_beside(pak, ref):
 
 
 def live_materials(pak, report):
-    """The materials of a finished package whose values the running game sets. Only a package that is not compressed can say so."""
+    """{material: (values, sinks, text)} of a finished package whose values the running game sets. Only a package that is not compressed can say so."""
     import port_vmt_live
 
     with pak.open('rb') as stream:
         flags = stream.read(8)[6:]
     if any(flags):
         report(f'{pak.name} is compressed, so it is not known if its materials follow the running game')
-        return []
-    return list(port_vmt_live.packaged(pak))
+        return {}
+    return port_vmt_live.packaged(pak)
 
 
 def stage_paks(paks, folder, platform, preload=True, installed=None, *, game=None, report=lambda text: None):
@@ -1504,8 +1504,11 @@ def stage_paks(paks, folder, platform, preload=True, installed=None, *, game=Non
         require_plugin(folder, port_camos.PLUGIN_FILE)
     import port_vmt_live
 
-    live = [name for p in paks if any(row['type'] == 'matl' for row in content[p]) for name in live_materials(target / p.name, report)]
+    live = {name: row for p in paks if any(row['type'] == 'matl' for row in content[p]) for name, row in live_materials(target / p.name, report).items()}
     if live:
+        import material_callbacks
+
+        material_callbacks.note(folder, set().union(*(material_callbacks.named(text) for _, _, text in live.values())))
         require_plugin(folder, port_vmt_live.PLUGIN_FILE)
         report(f'{len(live)} materials follow the running game through {port_vmt_live.PLUGIN_FILE}')
     from weapons import material_models
@@ -1966,6 +1969,9 @@ def port(tools, profile, manifest, out, *, game=None, source_root=None, targets=
         (staged / redeploy.SETTINGS_FILE).write_text(mod_vdf({
             'name': f'{manifest["mod"]} local content', 'id': mod_id, 'author': 'ReSource Universal Tool', 'version': '1.0.0',
             'description': f'Content made on this PC from its own {label} install. Do not share this folder.'}), encoding='utf-8')
+        import material_callbacks
+
+        material_callbacks.add(staged, stage)
         files = [{'path': p.relative_to(staged).as_posix(), 'bytes': p.stat().st_size, 'sha256': sha256(p)} for p in sorted(staged.rglob('*')) if p.is_file()]
         (staged / profile['local_marker']).write_text(json.dumps({'schema': LOCAL_SCHEMA, 'source': manifest['source'], 'mod': manifest['mod'], 'redistribute': False, 'files': files}, indent=2) + '\n', encoding='utf-8')
         out.parent.mkdir(parents=True, exist_ok=True)

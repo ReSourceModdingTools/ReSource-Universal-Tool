@@ -128,7 +128,17 @@
       "at": "^RegisterSignal\\( \"DataKnifeCancel\" \\)",
       "do": "after",
       "text": [
-        "\tRegisterSignal( \"DataKnifeSoundsEnd\" )"
+        "\tRegisterSignal( \"DataKnifeSoundsEnd\" )",
+        "\tRegisterSignal( \"ResourceDataKnifeStart\" )"
+      ]
+    },
+    {
+      "in": "LeechStart",
+      "at": "^thread DataKnife_HackRUIs_Start\\( knife, time, stageDurations \\)",
+      "do": "before",
+      "text": [
+        "\t// a data knife of Titanfall shows the stages in its materials",
+        "\tSignal( player, \"ResourceDataKnifeStart\", { stages = stageDurations } )"
       ]
     },
     {

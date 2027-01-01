@@ -1,0 +1,384 @@
+// Which HUD the player sees. A HUD is a set of parts with the values they show and the functions that move them, and the row of a
+// Titan or a Pilot names its set. So a new HUD is a few calls in the script of its mod, for example from its ModInit:
+//   ResourceHud_AddSet( "my_hud", "tf1/vgui_fullscreen_titan" )
+//   ResourceHud_SetPart( "my_hud", "HealthBar", "bar", "health" )
+//   ResourceHud_SetUser( "tf1_atlas", "my_hud" )
+// Who has no row gets the set of his role, "titan" or "pilot", and with none of that the HUD stays what it was.
+untyped
+
+global function ClientCodeCallback_ResourceHudElements_ModInit
+
+global function ResourceHud_AddRole
+global function ResourceHud_AddSet
+global function ResourceHud_AddOtherSet
+global function ResourceHud_SetPart
+global function ResourceHud_SetInput
+global function ResourceHud_AddDriver
+global function ResourceHud_SetUser
+global function ResourceHud_UseSet
+global function ResourceHud_GetSet
+global function ResourceHud_Part
+global function ResourceHud_PrintSets
+global function ResourceHud_GetScreens
+
+global typedef ResourceHudDriver void functionref( entity player, entity cockpit )
+global typedef ResourceHudSwitch void functionref( bool on )
+global typedef ResourceHudIsRole bool functionref( entity player )
+global typedef ResourceHudUser string functionref( entity player )
+
+struct Role
+{
+	string name
+	ResourceHudIsRole isRole
+	ResourceHudUser user
+}
+
+struct Row
+{
+	string path
+	string input
+	string value       // the name of a game value, or
+	var fixed = null   // a value that stays
+	float fromLow
+	float fromHigh
+	float toLow
+	float toHigh
+}
+
+struct HudSet
+{
+	string name
+	array<string> screens     // where its parts are looked up
+	array<Row> rows
+	array<string> driverNames
+	array<ResourceHudDriver> drivers
+	bool broken = false
+}
+
+// A HUD that does not use these parts and is only turned on and off.
+struct OtherSet
+{
+	string name
+	string role
+	ResourceHudSwitch turn
+}
+
+struct
+{
+	array<Role> roles
+	table<string, HudSet> sets
+	array<OtherSet> others
+	table<string, string> users
+	table<string, string> forced
+
+	entity cockpit
+	string player
+	string active = ""
+	bool failed = false
+	table<string, int> made       // part of the active set: its element
+	bool first = true
+} file
+
+void function ClientCodeCallback_ResourceHudElements_ModInit()
+{
+	RegisterSignal( "ResourceHud_SetEnds" )
+	ResourceHudElements_Init()
+	ResourceHudValues_Init()
+	ResourceHud_AddRole( "pilot", bool function( entity player ) { return true }, string function( entity player ) { return string( player.GetPlayerSettings() ) } )
+	ResourceHud_AddRole( "titan", bool function( entity player ) { return player.IsTitan() }, string function( entity player )
+	{
+		return GetGlobalSettingsString( player.GetPlayerSettings(), "titanCharacterName" )
+	} )
+	thread Watch()
+}
+
+// A kind of player with HUDs of its own. The last role that fits counts. user( player ) gives what his row in ResourceHud_SetUser is called.
+void function ResourceHud_AddRole( string name, ResourceHudIsRole isRole, ResourceHudUser user )
+{
+	Role role
+	role.name = name
+	role.isRole = isRole
+	role.user = user
+	file.roles.append( role )
+}
+
+// screens: where the parts of the set are, the first one counts first.
+void function ResourceHud_AddSet( string name, string screen, array<string> more = [] )
+{
+	HudSet hudSet
+	hudSet.name = name
+	hudSet.screens = [ screen ]
+	hudSet.screens.extend( more )
+	file.sets[name] <- hudSet
+}
+
+// A HUD of another kind, such as that of Titanfall 2. turn( on ) is called when a set of this role takes its place and when it is back.
+void function ResourceHud_AddOtherSet( string name, string role, ResourceHudSwitch turn )
+{
+	OtherSet other
+	other.name = name
+	other.role = role
+	other.turn = turn
+	file.others.append( other )
+}
+
+// A part that the set shows. With an input and a value of the game it follows that value.
+void function ResourceHud_SetPart( string hudSet, string path, string input = "", string value = "", float fromLow = 0.0, float fromHigh = 0.0, float toLow = 0.0, float toHigh = 0.0 )
+{
+	Row row
+	row.path = path
+	row.input = input
+	row.value = value
+	row.fromLow = fromLow
+	row.fromHigh = fromHigh
+	row.toLow = toLow
+	row.toHigh = toHigh
+	file.sets[hudSet].rows.append( row )
+}
+
+// A part of the set starts with this value: another place, color, picture. It can be one that a function of the set shows later.
+void function ResourceHud_SetInput( string hudSet, string path, string input, var value )
+{
+	Row row
+	row.path = path
+	row.input = input
+	row.fixed = value
+	file.sets[hudSet].rows.append( row )
+}
+
+// func( player, cockpit ) runs in a thread of its own while the set is shown, for what needs more than a value.
+void function ResourceHud_AddDriver( string hudSet, string name, ResourceHudDriver func )
+{
+	file.sets[hudSet].driverNames.append( name )
+	file.sets[hudSet].drivers.append( func )
+}
+
+// user: what the row of a Titan or Pilot is called (titanCharacterName of a Titan), or a role for all others.
+void function ResourceHud_SetUser( string user, string hudSet )
+{
+	file.users[user] <- hudSet
+}
+
+// A script or map decides: this set for everyone in the role. "" gives it back to the rows.
+void function ResourceHud_UseSet( string role, string hudSet )
+{
+	file.forced[role] <- hudSet
+}
+
+string function ResourceHud_GetSet()
+{
+	return file.active
+}
+
+void function ResourceHud_PrintSets()
+{
+	printt( "active", file.active )
+	foreach ( string name, HudSet hudSet in file.sets )
+		printt( "set", name, hudSet.rows.len(), "rows", hudSet.drivers.len(), "functions", hudSet.broken ? "does not work" : "" )
+	foreach ( OtherSet other in file.others )
+		printt( "set", other.name, "for", other.role )
+	foreach ( string user, string hudSet in file.users )
+		printt( "user", user, hudSet )
+}
+
+// The screens of a set, for a function that opens or fades them.
+array<string> function ResourceHud_GetScreens( string hudSet )
+{
+	array<string> screens
+	if ( hudSet in file.sets )
+		screens.extend( file.sets[hudSet].screens )
+	return screens
+}
+
+// The element of a part of the active set. It is made when it is first asked for.
+int function ResourceHud_Part( string path )
+{
+	if ( path in file.made )
+		return file.made[path]
+	if ( !( file.active in file.sets ) )
+		return 0
+
+	HudSet hudSet = file.sets[file.active]
+	string name = hudSet.screens[0] + "/" + path
+	foreach ( string screen in hudSet.screens )
+	{
+		if ( !ResourceHud_HasPart( screen + "/" + path ) )
+			continue
+		name = screen + "/" + path
+		break
+	}
+	int id = ResourceHud_Create( name )
+	file.made[path] <- id
+	foreach ( Row row in hudSet.rows )
+	{
+		if ( row.path == path )
+			ApplyRow( id, row )
+	}
+	return id
+}
+
+void function ApplyRow( int id, Row row )
+{
+	if ( row.fixed != null )
+		ResourceHud_Feed( id, row.input, row.fixed )
+	else if ( row.input != "" )
+		ResourceHud_Bind( id, row.input, row.value, row.fromLow, row.fromHigh, row.toLow, row.toHigh )
+	if ( row.fixed == null && row.input != "shown" )
+		ResourceHud_Show( id )
+}
+
+// ---------------------------------------------------------------- the switch
+
+int function RoleOf( entity player )
+{
+	for ( int i = file.roles.len() - 1; i >= 0; i-- )
+	{
+		if ( file.roles[i].isRole( player ) )
+			return i
+	}
+	return 0
+}
+
+// The set that this player's row, his role or a script names. One that does not work is passed over.
+string function SetOf( string who, Role role )
+{
+	array<string> names
+	if ( role.name in file.forced )
+		names.append( file.forced[role.name] )
+	foreach ( string user in [ who, role.name ] )
+	{
+		if ( user in file.users )
+			names.append( file.users[user] )
+	}
+	foreach ( string name in names )
+	{
+		if ( name != "" && Works( name ) )
+			return name
+	}
+	return ""
+}
+
+bool function Works( string name )
+{
+	if ( name in file.sets )
+		return !file.sets[name].broken
+	foreach ( OtherSet other in file.others )
+	{
+		if ( other.name == name )
+			return true
+	}
+	return false
+}
+
+// Follows what the local player sees: his own Titan, the one of a player that he watches, the one in a kill replay.
+void function Watch()
+{
+	while ( true )
+	{
+		WaitFrame()
+		entity player = GetLocalViewPlayer()
+		if ( !IsValid( player ) )
+			continue
+
+		entity cockpit = player.GetCockpit()
+		string wanted = ""
+		string user = ""
+		Role role = file.roles[0]
+		try
+		{
+			role = file.roles[RoleOf( player )]
+			user = role.user( player )
+			wanted = SetOf( user, role )
+			file.failed = false
+		}
+		catch ( error )
+		{
+			if ( !file.failed )
+				Warning( "[HUD] The HUD of this player cannot be read: " + string( error ) + "\n" )
+			file.failed = true
+		}
+		if ( cockpit != file.cockpit )
+		{
+			End()
+			file.cockpit = cockpit
+			ResourceHudElements_SetCockpit( cockpit )
+		}
+		string who = role.name + " " + user + " " + player.GetEntIndex()
+		if ( file.first || who != file.player || wanted != file.active )
+		{
+			End()
+			Begin( wanted, role, who, player, cockpit )
+		}
+		ResourceHudElements_Update( player )
+	}
+}
+
+void function End()
+{
+	clGlobal.levelEnt.Signal( "ResourceHud_SetEnds" )
+	foreach ( string path, int id in file.made )
+		ResourceHud_Destroy( id )
+	if ( file.made.len() > 0 )
+		ResourceHud_Log( 1, "end of " + file.active + ", " + file.made.len() + " parts removed" )
+	file.made.clear()
+	foreach ( string screen in ResourceHud_GetScreens( file.active ) )
+		ResourceHud_ResetScreen( screen )
+	file.active = ""
+	file.player = ""
+}
+
+void function Begin( string wanted, Role role, string who, entity player, entity cockpit )
+{
+	float start = PlatformTime()
+	file.first = false
+	file.active = wanted
+	file.player = who
+	foreach ( OtherSet other in file.others )
+	{
+		if ( other.role == role.name )
+			other.turn( wanted == "" || wanted == other.name )
+	}
+	if ( wanted in file.sets && IsValid( cockpit ) )
+	{
+		HudSet hudSet = file.sets[wanted]
+		foreach ( Row row in hudSet.rows )
+			ResourceHud_Part( row.path )
+		foreach ( int i, ResourceHudDriver driver in hudSet.drivers )
+			thread Drive( wanted, hudSet.driverNames[i], driver, player, cockpit )
+		if ( !AnyWorks() )
+		{
+			End()
+			hudSet.broken = true
+			file.active = wanted
+			Warning( "[HUD] No part of the HUD " + wanted + " works. The next HUD of the role " + role.name + " takes its place\n" )
+			return
+		}
+	}
+	ResourceHud_Log( 1, who + " has the HUD \"" + wanted + "\", " + file.made.len() + " parts in " + format( "%.2f", ( PlatformTime() - start ) * 1000.0 ) + " ms" )
+}
+
+bool function AnyWorks()
+{
+	foreach ( string path, int id in file.made )
+	{
+		if ( !ResourceHud_IsBroken( id ) )
+			return true
+	}
+	return false
+}
+
+// A function that fails ends alone.
+void function Drive( string hudSet, string name, ResourceHudDriver driver, entity player, entity cockpit )
+{
+	clGlobal.levelEnt.EndSignal( "ResourceHud_SetEnds" )
+	player.EndSignal( "OnDestroy" )
+	cockpit.EndSignal( "OnDestroy" )
+	try
+	{
+		driver( player, cockpit )
+	}
+	catch ( error )
+	{
+		Warning( "[HUD] " + name + " of " + hudSet + " stopped: " + string( error ) + "\n" )
+	}
+}

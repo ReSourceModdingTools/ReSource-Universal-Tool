@@ -1,0 +1,283 @@
+// The screens that HUD parts stand on: VGUI layouts on a curved surface in front of the player, and flat surfaces for RUI that lie on
+// the same curve. A screen is made when its first part is wanted and goes with its last one.
+untyped
+
+global function ResourceHud_AddScreen
+global function ResourceHud_HasScreen
+global function ResourceHud_SetScreenOpen
+global function ResourceHud_SetScreenAlpha
+global function ResourceHud_ResetScreen
+
+global function ResourceHudScreen_Find
+global function ResourceHudScreen_Control
+global function ResourceHudScreen_Leave
+global function ResourceHudScreen_Clear
+global function ResourceHudScreen_Follow
+global function ResourceHudScreen_Surface
+global function ResourceHudScreen_Alpha
+
+global struct ResourceHudScreen
+{
+	string name
+	string type           // in scripts/vgui_screens.txt
+	float wide            // of the layout, in its own units
+	float tall
+	vector center         // in front of the attachment: forward, left, up
+	vector angles         // turns the screen away from the player's view
+	float worldWide
+	float worldTall
+	array<float> warp     // curve: across, its scale, down, its scale, distance. Empty: flat
+	string attachment     // of the cockpit model
+}
+
+// 1 screen in the world. Each part of the layout is there 1 time, so a second one of the same part gets a screen of its own.
+global struct ResourceHudInstance
+{
+	ResourceHudScreen& screen
+	entity panelEntity
+	var panel = null
+	float pixelsWide
+	float pixelsTall
+	table<string, bool> taken
+	vector originInView
+	vector rightInView
+	vector upInView
+	int change = 0        // counts each move, so that the surfaces follow
+}
+
+struct
+{
+	table<string, ResourceHudScreen> screens
+	array<ResourceHudInstance> instances
+	table<string, vector> open
+	table<string, float> alpha
+} file
+
+void function ResourceHud_AddScreen( string name, string type, float wide, float tall, float worldWide, vector center, vector angles = <0, 0, 0>, array<float> warp = [], string attachment = "CAMERA_BASE", float worldTall = 0.0 )
+{
+	ResourceHudScreen screen
+	screen.name = name
+	screen.type = type
+	screen.wide = wide
+	screen.tall = tall
+	screen.worldWide = worldWide
+	screen.worldTall = worldTall > 0.0 ? worldTall : worldWide * tall / wide
+	screen.center = center
+	screen.angles = angles
+	screen.warp = warp
+	screen.attachment = attachment
+	file.screens[name] <- screen
+}
+
+bool function ResourceHud_HasScreen( string name )
+{
+	return name in file.screens
+}
+
+// 1, 1 is open. Less draws the screen together, as when a Titan starts or shuts down.
+void function ResourceHud_SetScreenOpen( string name, float across, float down )
+{
+	file.open[name] <- <across, down, 0>
+	foreach ( ResourceHudInstance instance in file.instances )
+	{
+		if ( instance.screen.name != name )
+			continue
+		ApplyWarp( instance )
+		instance.change++
+	}
+}
+
+void function ResourceHud_SetScreenAlpha( string name, float alpha )
+{
+	file.alpha[name] <- alpha
+	foreach ( ResourceHudInstance instance in file.instances )
+	{
+		if ( instance.screen.name != name )
+			continue
+		local panel = instance.panel
+		panel.SetPanelAlpha( int( alpha * 255.0 ) )
+		instance.change++
+	}
+}
+
+// Open and visible, as the screen is in its layout.
+void function ResourceHud_ResetScreen( string name )
+{
+	ResourceHud_SetScreenOpen( name, 1.0, 1.0 )
+	ResourceHud_SetScreenAlpha( name, 1.0 )
+	delete file.open[name]
+	delete file.alpha[name]
+}
+
+// The texts and pictures that RUI draws take it from here.
+float function ResourceHudScreen_Alpha( string name )
+{
+	if ( name in file.alpha )
+		return file.alpha[name]
+	return 1.0
+}
+
+vector function OpenOf( ResourceHudInstance instance )
+{
+	return instance.screen.name in file.open ? file.open[instance.screen.name] : <1, 1, 0>
+}
+
+void function ApplyWarp( ResourceHudInstance instance )
+{
+	array<float> warp = instance.screen.warp
+	if ( warp.len() < 5 )
+		return
+	vector open = OpenOf( instance )
+	local panel = instance.panel
+	panel.WarpGlobalSettings( warp[0], warp[1] * open.x, warp[2], warp[3] * open.y, warp[4] )
+	panel.WarpEnable()
+}
+
+// The place of this part on a screen, on one that is there already or on a new one.
+ResourceHudInstance function ResourceHudScreen_Find( string name, string path, entity cockpit )
+{
+	if ( !( name in file.screens ) )
+		throw "There is no screen " + name
+
+	foreach ( ResourceHudInstance instance in file.instances )
+	{
+		if ( instance.screen.name != name || path in instance.taken )
+			continue
+		instance.taken[path] <- true
+		return instance
+	}
+
+	ResourceHudInstance made
+	made.screen = file.screens[name]
+	ResourceHudScreen screen = made.screen
+	vector angles = AnglesCompose( screen.angles, <0, -90, 90> )
+	vector right = AnglesToForward( angles )
+	vector up = AnglesToRight( angles ) * -1.0
+	vector origin = screen.center - right * ( screen.worldWide / 2 ) - up * ( screen.worldTall / 2 )
+	entity panelEntity = CreateClientsideVGuiScreen( screen.type, VGUI_SCREEN_PASS_COCKPIT, origin, angles, screen.worldWide, screen.worldTall )
+	if ( !IsValid( panelEntity ) )
+		throw "The game did not make the screen " + screen.type
+	made.panelEntity = panelEntity
+	if ( cockpit.LookupAttachment( screen.attachment ) > 0 )
+		panelEntity.SetParent( cockpit, screen.attachment )
+	else
+		panelEntity.SetParent( cockpit )
+	panelEntity.SetAttachOffsetOrigin( origin )
+	panelEntity.SetAttachOffsetAngles( angles )
+	made.panel = panelEntity.GetPanel()
+	// The layout fills the panel, whose size is that of the layout at the height of the player's picture.
+	made.pixelsWide = float( Hud_GetWidth( made.panel ) )
+	made.pixelsTall = float( Hud_GetHeight( made.panel ) )
+	ApplyWarp( made )
+	if ( name in file.alpha )
+	{
+		local panel = made.panel
+		panel.SetPanelAlpha( int( file.alpha[name] * 255.0 ) )
+	}
+	made.taken[path] <- true
+	file.instances.append( made )
+	ResourceHudScreen_Follow( cockpit )
+	return made
+}
+
+// The control of a part: "Panel/Child" is inside a panel, which is shown with it.
+var function ResourceHudScreen_Control( ResourceHudInstance instance, string path )
+{
+	array<string> names = split( path, "/" )
+	var control = instance.panel
+	foreach ( int depth, string name in names )
+	{
+		if ( depth > 0 )
+			Hud_Show( control )
+		control = depth == 0 ? HudElement( name, instance.panel ) : Hud_GetChild( control, name )
+	}
+	return control
+}
+
+// The screen goes with its last part.
+void function ResourceHudScreen_Leave( ResourceHudInstance instance, string path )
+{
+	if ( path in instance.taken )
+		delete instance.taken[path]
+	if ( instance.taken.len() > 0 )
+		return
+	if ( IsValid( instance.panelEntity ) )
+		instance.panelEntity.Destroy()
+	file.instances.fastremovebyvalue( instance )
+}
+
+void function ResourceHudScreen_Clear()
+{
+	foreach ( ResourceHudInstance instance in file.instances )
+	{
+		if ( IsValid( instance.panelEntity ) )
+			instance.panelEntity.Destroy()
+	}
+	file.instances.clear()
+}
+
+// RUI of the cockpit is placed from the camera, and a cockpit moves in front of it.
+void function ResourceHudScreen_Follow( entity cockpit )
+{
+	int camera = cockpit.LookupAttachment( "CAMERA" )
+	vector eye = camera > 0 ? cockpit.GetAttachmentOrigin( camera ) : cockpit.GetOrigin()
+	vector eyeAngles = camera > 0 ? cockpit.GetAttachmentAngles( camera ) : cockpit.GetAngles()
+	vector forward = AnglesToForward( eyeAngles )
+	vector left = AnglesToRight( eyeAngles ) * -1.0
+	vector up = AnglesToUp( eyeAngles )
+	foreach ( ResourceHudInstance instance in file.instances )
+	{
+		ResourceHudScreen screen = instance.screen
+		int at = cockpit.LookupAttachment( screen.attachment )
+		vector origin = at > 0 ? cockpit.GetAttachmentOrigin( at ) : cockpit.GetOrigin()
+		vector angles = at > 0 ? cockpit.GetAttachmentAngles( at ) : cockpit.GetAngles()
+		vector ahead = AnglesToForward( angles )
+		vector aside = AnglesToRight( angles ) * -1.0
+		vector above = AnglesToUp( angles )
+		vector turned = AnglesCompose( screen.angles, <0, -90, 90> )
+		vector right = AnglesToForward( turned )
+		vector rise = AnglesToRight( turned ) * -1.0
+		vector corner = screen.center - right * ( screen.worldWide / 2 ) + rise * ( screen.worldTall / 2 )
+
+		vector inWorld = origin - eye + ahead * corner.x + aside * corner.y + above * corner.z
+		vector rightInWorld = ahead * right.x + aside * right.y + above * right.z
+		vector upInWorld = ahead * rise.x + aside * rise.y + above * rise.z
+		vector originInView = <DotProduct( inWorld, forward ), DotProduct( inWorld, left ), DotProduct( inWorld, up )>
+		vector rightInView = <DotProduct( rightInWorld, forward ), DotProduct( rightInWorld, left ), DotProduct( rightInWorld, up )>
+		vector upInView = <DotProduct( upInWorld, forward ), DotProduct( upInWorld, left ), DotProduct( upInWorld, up )>
+		if ( LengthSqr( originInView - instance.originInView ) < 0.000001 && LengthSqr( rightInView - instance.rightInView ) < 0.0000001 && LengthSqr( upInView - instance.upInView ) < 0.0000001 )
+			continue
+		instance.originInView = originInView
+		instance.rightInView = rightInView
+		instance.upInView = upInView
+		instance.change++
+	}
+}
+
+// Where the engine draws a point of the layout, from 0 to 1 across and down.
+vector function Warped( ResourceHudInstance instance, float across, float down )
+{
+	array<float> warp = instance.screen.warp
+	vector open = OpenOf( instance )
+	if ( warp.len() < 5 )
+		return <0.5 + ( across - 0.5 ) * open.x, 0.5 + ( down - 0.5 ) * open.y, 0>
+	float aside = ( warp[0] * ( 1.0 - 2.0 * across ) + 90.0 ) * DEG_TO_RAD
+	float above = ( warp[2] * ( 1.0 - 2.0 * down ) + 90.0 ) * DEG_TO_RAD
+	float depth = ( sin( above ) * sin( aside ) + warp[4] ) / ( warp[4] + 1.0 )
+	float x = cos( aside ) * sin( above ) * warp[1] * open.x / ( depth * tan( warp[0] * DEG_TO_RAD ) )
+	float y = cos( above ) * warp[3] * open.y / ( depth * tan( warp[2] * DEG_TO_RAD ) )
+	return <( x + 1.0 ) * 0.5, ( y + 1.0 ) * 0.5, 0>
+}
+
+// The flat surface that touches the curve in the middle of a part: [corner, right, down] of the whole layout.
+array<vector> function ResourceHudScreen_Surface( ResourceHudInstance instance, float across, float down )
+{
+	const float STEP = 0.002
+	vector middle = Warped( instance, across, down )
+	vector x = ( Warped( instance, across + STEP, down ) - Warped( instance, across - STEP, down ) ) / ( 2.0 * STEP )
+	vector y = ( Warped( instance, across, down + STEP ) - Warped( instance, across, down - STEP ) ) / ( 2.0 * STEP )
+	vector corner = middle - x * across - y * down
+	vector wide = instance.rightInView * instance.screen.worldWide
+	vector tall = instance.upInView * ( -1.0 * instance.screen.worldTall )
+	return [ instance.originInView + wide * corner.x + tall * corner.y, wide * x.x + tall * x.y, wide * y.x + tall * y.y ]
+}

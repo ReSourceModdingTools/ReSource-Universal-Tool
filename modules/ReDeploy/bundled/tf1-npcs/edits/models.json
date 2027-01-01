@@ -1,5 +1,7 @@
 {
   "_doc": "counterparts: start of a model name and the Titanfall 2 body whose animation models those bodies get. A named character only ever gets his own Titanfall 2 body here, never a Grunt; without one, or when his bones have other lengths, he keeps the clips Respawn made for him in Titanfall 1. activities: {clip: activities} what such a body's own clips are for besides their player activity, counted only where it has no clip for the activity. asked_of: start of a model name and the Titanfall 2 body that shows what the AI can ask of it; the activities it has no clip for are reported, never filled. events: {clip: [[cycle, name]]} what the AI waits for in them. extra: models without an NPC type of their own. looks: rules of RePort/porting/recolor_rules that add skins.",
+  "game": "tf1",
+  "other": "tf2",
   "counterparts": {
     "models/humans/imc_grunt/": "models/humans/grunts/imc_grunt_rifle.mdl",
     "models/humans/mcor_grunt/": "models/humans/grunts/imc_grunt_rifle.mdl",

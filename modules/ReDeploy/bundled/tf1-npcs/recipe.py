@@ -17,5 +17,5 @@ PACK = 'tf1_npcs'
 def build(job):
     folder = job.output / FOLDER
     npc_mods.add_types(job.game, folder)
-    npc_mods.port_with_counterparts(job, folder, PACK, HERE / 'edits/models.json', 'tf1', 'tf2')
+    npc_mods.port_with_counterparts(job, folder, PACK, HERE / 'edits/models.json')
     npc_mods.sounds(job, folder, PACK, root=job.sources['tf2'])

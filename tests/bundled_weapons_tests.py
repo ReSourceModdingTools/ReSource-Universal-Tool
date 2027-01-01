@@ -431,6 +431,15 @@ class Springs(unittest.TestCase):
         self.assertEqual(springs.brought(made, self.SOURCE, listed), (made, None))
         self.assertEqual(springs.brought(config, self.TARGET, self.TARGET), (config, None))
 
+    def test_a_mod_has_only_settings_the_engine_knows(self):
+        text = ('WeaponData\n{\n\t"crosshair_index" "0"\n\tMods\n\t{\n\t\ta\n\t\t{\n\t\t\t"crosshair_index" "1" // note\n\t\t\t"fire_rate" "2"\n'
+                '\t\t\t"projectile_trail_effect_0_1p" "x"\n\t\t}\n\t\tb { "crosshair_index" "1" "ammo_clip_size" "3" }\n\t}\n}\n')
+        made = configs.readable_mods(text)
+        self.assertEqual(made.count('crosshair_index'), 1)
+        self.assertIn('\t\t{\n\t\t\t"fire_rate" "2"\n\t\t\t"projectile_trail_effect_0_1p" "x"\n\t\t}', made)
+        self.assertIn('"ammo_clip_size" "3"', made)
+        self.assertEqual(configs.readable_mods(made), made)
+
     def test_the_limits_of_the_engine(self):
         source = springs.table(self.SOURCE)
         with self.assertRaisesRegex(ValueError, '31 characters'):

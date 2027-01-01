@@ -6,6 +6,9 @@ A row for a weapon the target game has: {"from": source route, "copy": [setting]
 Every value in a row is written with the names of the source game.
 """
 
+import json
+from pathlib import Path
+
 import rut_paths  # noqa: F401  (finds the scripts of every module)
 from pilots import config_edits
 from rearmory import apply_operation, find_node, split_path
@@ -16,7 +19,13 @@ RENAMED = {
     'bolt_speed': 'projectile_launch_speed',
     'bolt_gravity_amount': 'projectile_gravity_scale',
     'projectile_damage_reduction_per_bounce': 'projectile_bounce_damage_reduction_scale',
+    # Titanfall 1 counts the locks on a target by its class, Season 3 by its armor.
+    'smart_ammo_target_max_locks_player': 'smart_ammo_target_max_locks_normal',
+    'smart_ammo_target_max_locks_titan': 'smart_ammo_target_max_locks_heavy',
 }
+ENGINE = json.loads(Path(__file__).with_name('engine_settings.json').read_text('utf-8'))
+IN_MODS = {name.casefold() for name in (*ENGINE['settings'], *ENGINE['mods_only'], *(
+    effect + view for effect in ENGINE['effects'] for view in ('', '_1p', '_3p')))}
 # A gun of a pilot. The target game shares ammo between weapons unless this says no.
 PILOT_GUN = {'weapon_type_flags': 'WPT_PRIMARY', 'uses_ammo_pool': '0'}
 
@@ -130,6 +139,20 @@ def target_settings(tree):
     return out
 
 
+def readable_mods(text):
+    """A weapon file whose mods have only settings that the engine knows: it ends the game at any other."""
+    weapon = parse_weapon_config(text).weapon
+    cuts = [setting for block in weapon.children if block.key.value.casefold() == 'mods' and block.close is not None
+            for mod in block.children for setting in mod.children if setting.close is None and setting.key.value.casefold() not in IN_MODS]
+    for setting in sorted(cuts, key=lambda node: -node.key.start):
+        start = text.rfind('\n', 0, setting.key.start) + 1
+        end = text.find('\n', (setting.value or setting.key).end) + 1
+        if text[start:setting.key.start].strip() or text[(setting.value or setting.key).end:end].split('//')[0].strip():
+            start, end = setting.key.start, (setting.value or setting.key).end  # other settings stand on this line
+        text = text[:start] + text[end:]
+    return text
+
+
 def npc_core(tree):
     """The AI of Season 3 only begins a core that charges, the one of the source game also begins the others. A core that has
     an attack for an NPC and no charge gets a mod with the shortest one; the scripts put it on the core of an NPC, so the
@@ -148,7 +171,7 @@ def new_class(tree, change, callbacks, value, kind='pilot'):
     own = class_settings(tree, kind) | npc_core(tree)
     tree = target_settings(config_edits.with_suppressed(tree))
     tree = {name: [key, callbacks.get(old, old) if isinstance(old, str) else old] for name, (key, old) in tree.items()}
-    return adapt_s3_weapon_config(new_file(tree, {'change': own | change}, value))
+    return readable_mods(adapt_s3_weapon_config(new_file(tree, {'change': own | change}, value)))
 
 
 def with_game_mods(text, game):

@@ -1,0 +1,99 @@
+{
+  "format": "resource-mod-packs-v1",
+  "author": "ReSource",
+  "version": "1.0.0",
+  "leave_out": ["*.bak", "*.before-*", "banks.shared.rson"],
+  "combine": [
+    {"files": "paks/*/preload.rson", "how": "arrays"},
+    {"files": "resource_requirements.json", "how": "json"},
+    {"files": "resource_material_models.txt", "how": "lines"}
+  ],
+  "one_per_mod": ["scripts/audio/banks.rson", "scripts/levels/settings/*", "mods/*/scripts/levels/settings/*", "vpk/enable.txt"],
+  "packs": [
+    {
+      "id": "ReSource.Core",
+      "folder": "ReSourcePackCore",
+      "label": "ReSource Core",
+      "about": "The scripts of RUT's plugins, and the files and sounds that several mods share.",
+      "parts": [
+        {"mod": "ResourceMaterial", "label": "Material scripts"},
+        {"mod": "ResourceRuntimeNetwork", "label": "Runtime networking scripts"},
+        {"mod": "ReSource.MergedOverrides", "label": "Combined files"},
+        {"mod": "ReSource.SharedAudio", "label": "Shared sounds"},
+        {"mod": "ReSource.PatchLists", "label": "Combined patch lists"}
+      ]
+    },
+    {
+      "id": "ReSource.Interface",
+      "folder": "ReSourcePackInterface",
+      "label": "Titanfall HUD and Menus",
+      "about": "The Titanfall fonts, HUD, lobby, menu lighting and utility wheel.",
+      "parts": [
+        {"bundled": "tf2-fonts"},
+        {"bundled": "tf2-hud-parts"},
+        {"bundled": "tf2-hud"},
+        {"bundled": "tf2-lobby-loadouts"},
+        {"bundled": "tf2-utility-wheel"},
+        {"bundled": "tf2-utility-wheel-battery"},
+        {"bundled": "tf2-utility-wheel-melee"}
+      ]
+    },
+    {
+      "id": "ReSource.NPCs",
+      "folder": "ReSourcePackNPCs",
+      "label": "Titanfall NPCs",
+      "about": "The soldiers, robots and turrets of Titanfall 1 and 2, with what they do and say.",
+      "parts": [
+        {"bundled": "tf2-human-npcs"},
+        {"bundled": "tf2-robot-npcs"},
+        {"bundled": "tf1-npcs"},
+        {"bundled": "tf2-robot-behavior"},
+        {"bundled": "tf2-leeching"},
+        {"bundled": "tf2-spectre-racks"},
+        {"bundled": "tf2-turrets"},
+        {"mod": "ResourceNpcIntellect", "label": "NPC Intellect scripts"},
+        {"mod": "ReSource.Audio.npc_intellect_voice", "label": "NPC voices"},
+        {"mod": "ReSource.Audio.resource_spectre_racks", "label": "Spectre rack sounds"}
+      ]
+    },
+    {
+      "id": "ReSource.Pilots",
+      "folder": "ReSourcePackPilots",
+      "label": "Titanfall Pilots",
+      "about": "The Pilots of Titanfall 2, with their abilities, health and movement.",
+      "parts": [
+        {"bundled": "tf2-pilots"},
+        {"bundled": "tf2-pilot-health"},
+        {"bundled": "tf2-movement"}
+      ]
+    },
+    {
+      "id": "ReSource.Titans",
+      "folder": "ReSourcePackTitans",
+      "label": "Titanfall Titans",
+      "about": "The Titans of Titanfall 1 and 2, with their weapons and gameplay.",
+      "parts": [
+        {"bundled": "tf2-titans"},
+        {"bundled": "tf2-titan-weapons"},
+        {"bundled": "tf2-titan-gameplay"},
+        {"bundled": "tf1-titans"},
+        {"bundled": "tf1-titan-gameplay"}
+      ]
+    },
+    {
+      "id": "ReSource.Weapons",
+      "folder": "ReSourcePackWeapons",
+      "label": "Titanfall Weapons",
+      "about": "The weapons, sights, ordnance and melee of Titanfall 2, with the screens on the guns.",
+      "parts": [
+        {"bundled": "tf2-weapons"},
+        {"mod": "ReSource.Audio.resource_retail_lstar", "label": "L-STAR sounds"},
+        {"bundled": "tf2-ordnance"},
+        {"mod": "ReSource.Audio.resource_tf.c_ordnance", "label": "Ordnance sounds"},
+        {"bundled": "tf2-melee"},
+        {"mod": "resource_retail_soar", "label": "Ammo counters"},
+        {"mod": "ZResourceSoarRui", "label": "Gun screens"}
+      ]
+    }
+  ]
+}

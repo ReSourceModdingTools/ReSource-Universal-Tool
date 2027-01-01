@@ -121,6 +121,7 @@ class Map:
         self.bundled = entries
         self.part_of = {name.casefold(): key for key, entry in entries.items() for name in entry['mods']}
         receipts = bundled._receipt(self.game)
+        packs = {row['id']: row for row in self.scan['packs']}
         for mod in self.scan['mods']:
             said = self._said('mods', mod['folder'], mod['id'])
             key = self.part_of.get(mod['id'].casefold()) or self.part_of.get(mod['folder'].casefold())
@@ -145,6 +146,8 @@ class Map:
                 origin += ', packed for Thunderstore'
             if key in receipts:
                 origin += ', put in by ReDeploy'
+            if pack := packs.get(mod.get('pack')):
+                origin += f', a part of {pack["label"]}'
             self._add(dict(
                 kind='mod', key='mod:' + mod['folder'], name=mod['name'], label=said.get('label', ''), place='mods/' + mod['folder'],
                 state={'enabled': 'on', 'disabled': 'off'}.get(mod['load_state'], 'skipped'), version=mod['version'] or '', about=about,
@@ -284,6 +287,8 @@ class Map:
         self.folders, self.loose = [], []
         listed, _ = redeploy._status_list(self.game)
         for entry in sorted(os.scandir(mods), key=lambda e: e.name.casefold()) if mods.is_dir() else ():
+            if redeploy.HIDDEN_PREFIX and entry.name.startswith(redeploy.HIDDEN_PREFIX):
+                continue
             if not entry.is_dir():
                 self.loose.append(entry.name)
                 continue
@@ -342,7 +347,7 @@ class Map:
     def _count(self):
         """What is on the disk, counted apart from the readers, beside what the page lists."""
         mods = self.game / redeploy.MODS_DIR
-        folders = sum(e.is_dir() for e in os.scandir(mods)) if mods.is_dir() else 0
+        folders = sum(e.is_dir() and not (redeploy.HIDDEN_PREFIX and e.name.startswith(redeploy.HIDDEN_PREFIX)) for e in os.scandir(mods)) if mods.is_dir() else 0
         dlls = len({str(Path(b, n)) for folder in self.plugin_folders for b, _, names in os.walk(folder) for n in names if n.casefold().endswith('.dll')})
         rows = [i for i in self.items if i['kind'] == 'mod']
         plugins = [i for i in self.items if i['kind'] == 'plugin']
@@ -558,6 +563,8 @@ def write_page(found):
     check = (f'Folders in mods: {c["disk_folders"]} on the disk, {c["listed_folders"]} on this page ({c["mods"]} mods and {c["other_folders"]} folders that are no mod). '
              f'Plugin files: {c["disk_plugins"]} on the disk, {c["plugins"]} on this page. ' + ('Nothing is missing.' if found.complete else 'These numbers differ, so something is missing here.')
              + f' Loose files in mods: {c["loose_files"]} ({", ".join(found.loose)}).')
+    for pack in found.scan['packs']:
+        check += f' {pack["label"]} is 1 mod, mods/{pack["folder"]}, made of ' + ', '.join(p['folder'] + ('' if p['on'] else ' (off)') for p in pack['parts']) + '.'
     if found.ghosts:
         check += f' mods.vdf also names {len(found.ghosts)} that no longer exist: {", ".join(found.ghosts)}.'
     info = {i['key']: dict(n=i['label'] if i['kind'] == 'plugin' and i['label'] else i['name'], a=i['about'], s=i['state'], k=i['kind'],

@@ -247,6 +247,7 @@ class ScriptInputs:
 
 def script_folders(source):
     """The game's `scripts` folders, its mods included, for a package inside that game."""
+    import universal_mod_packs as packs
     from universal_redirect_evidence import script_folders as game_scripts
 
     for root in Path(source).resolve().parents:
@@ -254,7 +255,7 @@ def script_folders(source):
         if found:
             home = found[0].parents[1]
             return [folder.parent for folder in found] + sorted(
-                {p.resolve() for base in {root, home} for p in (base / 'mods').glob('*/scripts') if p.is_dir()}
+                {p.resolve() for base in {root, home} for mod in packs.entries(base / 'mods').values() if (p := mod / 'scripts').is_dir()}
             )
     return []
 

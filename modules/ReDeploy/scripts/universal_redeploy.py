@@ -55,6 +55,7 @@ sys.path.append(str(Path(__file__).resolve().parents[3] / 'modules/ReInterface/r
 import universal_mod_archives as archives  # noqa: E402
 import universal_mod_files as modfiles  # noqa: E402
 import universal_mod_merge as modmerge  # noqa: E402
+import universal_mod_packs as packs  # noqa: E402
 import universal_patch_lists as patchlists  # noqa: E402
 import universal_shared_audio as sharedaudio  # noqa: E402
 from universal_resources import pool_workers  # noqa: E402
@@ -131,7 +132,10 @@ def _winner(rule, group):
 
 
 def _text(path):
-    raw = Path(path).read_bytes()
+    return decoded(Path(path).read_bytes())
+
+
+def decoded(raw):
     if raw[:2] in (b'\xff\xfe', b'\xfe\xff'):
         return raw.decode('utf-16')
     return raw.decode('utf-8-sig', 'replace')
@@ -284,7 +288,13 @@ def _walk(mods_root, unreadable):
 
     def visit(folder):
         try:
-            entries = sorted(os.scandir(folder), key=lambda e: e.name.upper())
+            entries = list(os.scandir(folder))
+            if folder == mods_root and (made := packs.composed(mods_root)):  # the parts of a pack are the mods, the pack shows them to the game
+                entries = [e for e in entries if e.name not in made]
+                names = {e.name.casefold() for e in entries}
+                for pack in made:
+                    entries += [e for e in os.scandir(Path(folder, pack, packs.PARTS)) if e.name.casefold() not in names]
+            entries.sort(key=lambda e: e.name.upper())
         except OSError as exc:
             unreadable.append({'path': str(folder), 'error': exc.strerror or str(exc)})
             return
@@ -303,6 +313,7 @@ def _walk(mods_root, unreadable):
             if entry.name.casefold() == SETTINGS_FILE.casefold():
                 roots.append(Path(folder))
 
+    mods_root = Path(mods_root)
     visit(mods_root)
     return roots, files
 
@@ -310,18 +321,16 @@ def _walk(mods_root, unreadable):
 def _status_list(game):
     """({casefold id: (enabled, raw value)}, path) from mods/mods.vdf; KeyValues GetBool semantics."""
     path = game / MODS_DIR / STATUS_LIST
-    if not path.is_file():
-        return {}, path
-    status = {}
-    entries = _kv(path)
-    for entry in entries[0].children if entries else ():
-        value = (entry.value or '').strip()
-        try:
-            enabled = float(value) != 0
-        except ValueError:
-            enabled = value.casefold() in {w.casefold() for w in STATUS['true_words']}
-        status[entry.key.casefold()] = (enabled, value)
-    return status, path
+    raw = packs.status(game)
+    return {key: (switched_on(value), value) for key, value in _status_values(decoded(raw) if raw else None).items()}, path
+
+
+def switched_on(value):
+    """Whether a value of mods.vdf turns a mod on, as KeyValues GetBool reads it."""
+    try:
+        return float(value) != 0
+    except ValueError:
+        return value.casefold() in {w.casefold() for w in STATUS['true_words']}
 
 
 def _required(game):
@@ -576,7 +585,8 @@ def _plugin_problems(game, root):
 def _mod(game, root, files, order, status, required, verify):
     mods_root = game / MODS_DIR
     rel_files = {_rel(f, root): f for f in files}
-    mod = {'folder': _rel(root, mods_root), 'path': str(root), 'order': order, 'problems': [], 'issues': []}
+    route = packs.route(mods_root, root)
+    mod = {'folder': route, 'path': str(root), 'order': order, 'problems': [], 'issues': []}
     try:
         fields, problems, localization, playlists, convars = _settings(root)
     except (OSError, ValueError, IndexError) as exc:
@@ -591,7 +601,7 @@ def _mod(game, root, files, order, status, required, verify):
     mod['enabled'] = True if listed is None else listed
     priority = (fields.get(OVERRIDES['priority_key'].casefold()) or str(OVERRIDES['default_priority'])).strip()
     mod['override_priority'] = int(priority) if re.fullmatch(r'[+-]?\d+', priority) else None
-    overridable = root.parent == mods_root or not OVERRIDES['direct_children_only']
+    overridable = '/' not in route or not OVERRIDES['direct_children_only']
     mod['required'] = mod['id'].casefold() in required if mod['id'] else False
     mod['playlist_filter'] = playlists
     mod['convars'] = convars
@@ -664,7 +674,7 @@ def scan(game, *, verify=False, files=False):
     mods_root = game / MODS_DIR
     result = {'ok': True, 'schema': SCHEMA, 'game': str(game), 'mods_folder': str(mods_root), 'order_basis': ORDER_BASIS}
     if not mods_root.is_dir():
-        return {**result, 'mods': [], 'dependencies': [], 'conflicts': [], 'unreadable': [], 'loose_files': [], 'totals': {}}
+        return {**result, 'mods': [], 'dependencies': [], 'conflicts': [], 'unreadable': [], 'loose_files': [], 'packs': [], 'totals': {}}
     unreadable = []
     roots, all_files = _walk(mods_root, unreadable)
     status, _ = _status_list(game)
@@ -677,7 +687,7 @@ def scan(game, *, verify=False, files=False):
             holders[folder] = next((holders[p] for p in folder.parents if p in holders), None)
         owner = holders[folder]
         if owner is None:
-            loose.append(_rel(path, mods_root))
+            loose.append(packs.route(mods_root, path))
         else:
             owners.setdefault(owner, []).append(path)
     mods = [_mod(game, root, owners.get(root, []), i, status, required, verify) for i, root in enumerate(roots)]
@@ -695,6 +705,10 @@ def scan(game, *, verify=False, files=False):
             mod['load_state'] = 'enabled' if mod['enabled'] else 'disabled'
     _resolve_streams(mods)
     result['mods'] = mods
+    result['packs'] = packs.listing(game)
+    inside = {part['folder']: row['id'] for row in result['packs'] for part in row['parts']}
+    for mod in mods:
+        mod['pack'] = inside.get(mod['folder'])
     result['dependencies'] = dependencies(mods)
     for mod in mods:
         mod['depends_on'] = sorted({p['mod'] for r in result['dependencies'] if r['mod'] == mod['folder'] for p in r['providers']})
@@ -777,7 +791,7 @@ def shared_images(game, added=(), without=(), unread=None):
     if added and not any(row['type'] in ('uimg', 'ui') for row in assets(fresh)):
         return result
     paks = [pak for mod in scan(game)['mods'] if mod['load_state'] == 'enabled' and mod['folder'].casefold() not in gone
-            for pak in _loaded_paks(game / MODS_DIR / mod['folder'], mod['paks'])] + fresh
+            for pak in _loaded_paks(Path(mod['path']), mod['paks'])] + fresh
     of_mods = {str(pak.resolve()) for pak in paks}
     new = {str(pak.resolve()) for pak in fresh} if added else of_mods
     paks += game_paks(game)
@@ -876,7 +890,7 @@ def check_effect_names(game, added, without=(), unread=None):
 
     added = {folder: Path(path) for folder, path in dict(added).items()}
     gone = {folder.casefold() for folder in (*added, *without)}
-    mods = {mod['folder']: (game / MODS_DIR / mod['folder'], _loaded_paks(game / MODS_DIR / mod['folder'], mod['paks']))
+    mods = {mod['folder']: (Path(mod['path']), _loaded_paks(Path(mod['path']), mod['paks']))
             for mod in scan(game)['mods'] if mod['load_state'] == 'enabled' and mod['folder'].casefold() not in gone}
     mods.update({folder: (root, _loaded_paks(root, _paks(game, root, ())[0])) for folder, root in added.items()})
     effect_names.check(game, mods, unread=unread)
@@ -1188,7 +1202,7 @@ def merge_plan(game, text):
     values, ids = _status_values(text), {}
     unreadable = []
     for root in _walk(game / MODS_DIR, unreadable)[0]:
-        if OVERRIDES['direct_children_only'] and root.parent != game / MODS_DIR:
+        if OVERRIDES['direct_children_only'] and '/' in packs.route(game / MODS_DIR, root):
             continue
         if root.name.casefold() == merge['folder'].casefold() or not (root / OVERRIDES_DIR).is_dir():
             continue
@@ -1199,7 +1213,7 @@ def merge_plan(game, text):
         mod_id = fields.get(ID_KEY.casefold()) or ''
         priority = (fields.get(OVERRIDES['priority_key'].casefold()) or str(OVERRIDES['default_priority'])).strip()
         if mod_id and re.fullmatch(r'[+-]?\d+', priority):
-            ids.setdefault(mod_id.casefold(), []).append({'folder': _rel(root, game / MODS_DIR), 'id': mod_id, 'priority': int(priority)})
+            ids.setdefault(mod_id.casefold(), []).append({'folder': packs.route(game / MODS_DIR, root), 'id': mod_id, 'priority': int(priority)})
     mounted = [g[0] for key, g in ids.items() if len(g) == 1 and values.get(key) in OVERRIDES['status_values']]
     mounted.sort(key=lambda m: (m['priority'], m['id'].casefold()))
     value = modmerge.plan(game, mounted, {**OVERRIDES, 'mods_dir': MODS_DIR, 'settings_file': SETTINGS_FILE})
@@ -1217,7 +1231,7 @@ def audio_plan(game, text):
             mod_id = _settings(root)[0].get(ID_KEY.casefold()) or ''
         except (OSError, ValueError, IndexError):
             continue
-        route, enabled = _rel(root, game), values.get(mod_id.casefold()) in SHARED_AUDIO['status_values']
+        route, enabled = f'{MODS_DIR}/{packs.route(game / MODS_DIR, root)}', values.get(mod_id.casefold()) in SHARED_AUDIO['status_values']
         if enabled:
             askers.append(route)
         if (root / SHARED_AUDIO['marker']).is_file():
@@ -1245,7 +1259,7 @@ def patch_plan(game, text):
                 platforms[listing.parent.name] = _rson_arrays(listing).get(PAKS['preload_key'], [])
             except (OSError, ValueError):
                 continue  # scan() reports it
-        mods.append({'root': _rel(root, game), 'platforms': platforms})
+        mods.append({'root': f'{MODS_DIR}/{packs.route(game / MODS_DIR, root)}', 'platforms': platforms})
     value = patchlists.plan(game, mods, {**PATCH_LISTS, 'mods_dir': MODS_DIR, 'settings_file': SETTINGS_FILE, 'paks_dir': PAKS_DIR,
                                          'preload_list': PAKS['preload_list'], 'preload_key': PAKS['preload_key']})
     own = PATCH_LISTS['mod'][ID_KEY]
@@ -1275,12 +1289,12 @@ def _finish(game, txn, raw, text):
     return value['files'], _needed(audio)
 
 
+@packs.on_parts
 def merge(game, dry_run=False):
     """Rebuild the merged overrides now, for example after a mod or a game file was edited by hand."""
     game = _home(game)
-    path = game / MODS_DIR / STATUS_LIST
-    raw = path.read_bytes() if path.is_file() else None
-    before = _text(path) if raw is not None else None
+    raw = packs.status(game)
+    before = decoded(raw) if raw is not None else None
     value, text = merge_plan(game, before)
     audio, text = audio_plan(game, text)
     patches, text = patch_plan(game, text)
@@ -1318,13 +1332,26 @@ def _needs_text(mod):
     return [f'{mod["folder"]}: {issue["message"]}' for issue in mod.get('issues', ()) if issue['kind'] == 'needs_plugin']
 
 
+@packs.on_parts
 def set_enabled(game, ident, enabled, force=False):
     game = _home(game)
     state = scan(game)
-    mod = _find(state['mods'], ident)
-    if not mod['valid']:
-        raise ValueError(f'{mod["folder"]} is skipped by the game ({"; ".join(mod["problems"])}). Fix its mod.vdf first.')
-    same = [m['folder'] for m in state['mods'] if m['id'].casefold() == mod['id'].casefold()]
+    rel = f'{MODS_DIR}/{STATUS_LIST}'
+    path = game / rel
+    raw = path.read_bytes() if path.is_file() else None
+    before, asleep = decoded(raw) if raw is not None else None, None
+    if (pack := packs.named(ident)) and pack['id'] in packs.wanted(game):  # all its parts; those that were off stay off when it comes back
+        text, asleep = packs.switch(game, before, pack, enabled)
+        was, now = _status_values(before), _status_values(text)
+        mods = [m for m in state['mods'] if was.get(m['id'].casefold()) != now.get(m['id'].casefold())]
+        mod = {'folder': pack['folder'], 'id': pack['id']}
+    else:
+        mod = _find(state['mods'], ident)
+        mods = [m for m in state['mods'] if m['id'].casefold() == mod['id'].casefold()]
+        text = status_text(before, mod['id'], enabled)
+        if not mod['valid']:
+            raise ValueError(f'{mod["folder"]} is skipped by the game ({"; ".join(mod["problems"])}). Fix its mod.vdf first.')
+    same = [m['folder'] for m in mods]
     # Slots another loaded mod reads and only this status change leaves empty (or this mod reads and nothing loaded fills).
     if enabled:
         breaks = [r for r in state['dependencies'] if r['mod'] in same and not r['satisfied']]
@@ -1336,31 +1363,30 @@ def set_enabled(game, ident, enabled, force=False):
     if broken and not enabled and not force and (_rule('engine_slot') or {}).get('on_disable') == 'refuse':
         raise ValueError('Other mods need ' + mod['folder'] + ' and the game would crash without it: ' + '; '.join(broken)
                          + '. Disable those mods first.')
-    unread, own = {}, {folder: game / MODS_DIR / folder for folder in same}
+    unread, own = {}, {m['folder']: Path(m['path']) for m in mods}
     if enabled and not force:
         check_effect_names(game, own, unread=unread)
     unchecked = _unread_texts(game, unread, own.values())
     _game_closed(game)
-    rel = f'{MODS_DIR}/{STATUS_LIST}'
-    path = game / rel
-    raw = path.read_bytes() if path.is_file() else None
-    text = status_text(_text(path) if raw is not None else None, mod['id'], enabled)
     data = _encode_like(raw or b'', text)
     if raw == data:
         return {'ok': True, 'changed': False, 'mod': mod['folder'], 'id': mod['id'], 'enabled': enabled, 'transaction': None, 'shares_status_with': same}
     project = _project_hash(game)
     with _begin(game, 'enable' if enabled else 'disable', mod['id']) as txn:
         merged, needed = _finish(game, txn, raw, text)
+        if asleep is not None:
+            txn.change(packs.ASLEEP_ROUTE, asleep)
     voices = refresh_voices(game, project)
     warnings = [text + ('; enable one of them too, the game crashes on an empty slot' if enabled else '; it now reads an empty slot and the game crashes on use')
                 for text in broken] + needed + unchecked
-    if enabled:
-        warnings += _needs_text(mod)
-    if not enabled and mod['ownership']['search_path_files']:
-        warnings.append(f'{mod["ownership"]["search_path_files"]} loose files stay on the GAME search path while disabled (SDK code read; paks, scripts and overrides stop)')
-    if not enabled and mod['required']:
-        warnings.append(f'{mod["id"]} is listed in {MODS_DIR}/{REQUIRED_LIST}')
-    if len(same) > 1:
+    for row in mods:
+        if enabled:
+            warnings += _needs_text(row)
+        elif (loose := row['ownership']['search_path_files']) and not packs.holds(game, row['id']):
+            warnings.append(f'{row["folder"]}: {loose} loose files stay on the GAME search path while disabled (SDK code read; paks, scripts and overrides stop)')
+        if not enabled and row['required']:
+            warnings.append(f'{row["id"]} is listed in {MODS_DIR}/{REQUIRED_LIST}')
+    if asleep is None and len(same) > 1:
         warnings.append('The status list is keyed by id; this also applies to ' + ', '.join(f for f in same if f != mod['folder']))
     return {
         'ok': True, 'changed': True, 'mod': mod['folder'], 'id': mod['id'], 'enabled': enabled,
@@ -1369,6 +1395,7 @@ def set_enabled(game, ident, enabled, force=False):
     }
 
 
+@packs.on_parts
 def uninstall(game, ids, files=()):
     """Delete the folders of these mods and the given files, and disable the mods, in one transaction."""
     game = _home(game)
@@ -1400,10 +1427,13 @@ def _drop_folders(root):
     _drop_empty(root)
 
 
+@packs.on_parts
 def remove(game, ident):
     """Take 1 mod out of the game. One that comes with RUT goes with the files and plugins RUT installed for it."""
     game = _home(game)
     state = scan(game)
+    if (pack := packs.named(ident)) and pack['id'] in packs.wanted(game):
+        raise ValueError(f'{pack["label"]} is made of several mods. Remove the parts you do not want, or switch the whole pack off')
     mod = _find(state['mods'], ident)
     import universal_bundled_mods as bundled
     receipt = bundled._receipt(game)
@@ -1444,6 +1474,7 @@ def _with_priority(text, value):
     return text[: beside.end()] + f'{line}{beside[1]}"{key}"\t"{value}"' + text[beside.end():]
 
 
+@packs.on_parts
 def prefer(game, ident, over):
     """Let 1 mod win the files it shares with others, in one transaction. A changed game file (overrides) follows the
     priority of the mod. A loose file follows the folder order, which other RUT parts find a mod by, so the copies in front
@@ -1493,6 +1524,7 @@ def history(game):
     return {'ok': True, 'schema': SCHEMA, 'game': str(game), 'backups': str(game / BACKUP_DIR), 'transactions': rows}
 
 
+@packs.on_parts
 def rollback(game, transaction):
     game = _home(game)
     project = _project_hash(game)
@@ -1505,6 +1537,7 @@ def rollback(game, transaction):
     return {**out, 'voices': refresh_voices(game, project)}
 
 
+@packs.on_parts
 def restore(game, transaction):
     """Put back what a transaction without a backup replaced and RUT did not write, then fit the generated files to it."""
     game = _home(game)
@@ -1594,8 +1627,9 @@ def install_plan(game, source, *, folder=None, replace=False, without=(), take_o
             else:
                 entries.append((f, PurePosixPath(MODS_DIR, *PurePosixPath(rel).parts[1:]).as_posix() if PurePosixPath(rel).parts[0] == mods_src.name else rel))
         targets = {r: PurePosixPath(MODS_DIR, _rel(r, mods_src)).as_posix() for r in roots}
+    at = lambda route: packs.real(game, route)  # noqa: E731  (a part of a pack is in the pack's folder)
     if assets_only:
-        if missing := [t for t in targets.values() if not (game / t / SETTINGS_FILE).is_file()]:
+        if missing := [t for t in targets.values() if not (at(t) / SETTINGS_FILE).is_file()]:
             raise ValueError('Only an installed mod can get new assets alone: ' + ', '.join(missing))
         inside = lambda rel, *parts: any(PurePosixPath(rel).is_relative_to(PurePosixPath(t, *parts)) for t in targets.values())  # noqa: E731
         entries = [(f, rel) for f, rel in entries if not inside(rel) or inside(rel, PAKS_DIR) or inside(rel, PurePosixPath(SOUNDS['mod_list']).parent)]
@@ -1627,7 +1661,7 @@ def install_plan(game, source, *, folder=None, replace=False, without=(), take_o
                                    'message': f'Installed mod {other["folder"]} already uses this id, and the game loads only 1 mod per id'})
         if folder_rel not in agreed:
             collisions += _other_mods(game, root, mods[-1]['folder'], fields, installed, coming)
-        if (game / target).exists():
+        if at(target).exists():
             collisions.append({'kind': 'mod_folder', 'blocking': not replace, 'path': target,
                                'message': 'This mod folder is already installed' + ('. Its assets are updated, everything else stays' if replace and assets_only else '. It is replaced' + backed if replace else '. Turn on "Replace the installed mod folder" to update it')})
     planned = {rel.casefold() for _, rel in entries}
@@ -1638,7 +1672,7 @@ def install_plan(game, source, *, folder=None, replace=False, without=(), take_o
         if count['open'] > count['limit'] and any((root / SOUNDS['mod_list']).is_file() for root in roots):
             collisions.append({'kind': 'sound_files', 'blocking': False, 'path': SOUNDS['dir'], 'message': _sound_text(count)})
     copy, identical, overwrite = [], [], []
-    there = [(src, game / rel) for src, rel in entries if (game / rel).is_file()]
+    there = [(src, at(rel)) for src, rel in entries if at(rel).is_file()]
     with ThreadPoolExecutor(max(1, pool_workers(None, len(there), worker_mib=1))) as pool:
         same = dict(zip((dest for _, dest in there), pool.map(lambda pair: filecmp.cmp(*pair, shallow=False), there)))
     own = tuple(f'{target}/'.casefold() for target in targets.values())
@@ -1646,10 +1680,10 @@ def install_plan(game, source, *, folder=None, replace=False, without=(), take_o
         if PurePosixPath(rel).suffix.casefold() == '.rpak':
             for ref in (row['ref'] for row in rpak_info(src).get('streams', ())):
                 if ref.casefold() not in planned and ref.casefold().startswith(f'{MODS_DIR}/'.casefold()) and (
-                        not (game / ref).is_file() or replace and not assets_only and ref.casefold().startswith(own)):
+                        not at(ref).is_file() or replace and not assets_only and ref.casefold().startswith(own)):
                     collisions.append({'kind': 'missing_stream', 'blocking': True, 'path': rel,
                                        'message': f'Reads {ref}, which would not be there, and the game stops at that. Was the mod folder renamed? Make the mod again for this folder.'})
-        dest = game / rel
+        dest = at(rel)
         if dest.is_dir():
             collisions.append({'kind': 'file', 'blocking': True, 'path': rel, 'message': 'The game folder has a folder with the name of this file'})
         elif dest not in same:
@@ -1665,20 +1699,20 @@ def install_plan(game, source, *, folder=None, replace=False, without=(), take_o
     remove = []
     if replace and not assets_only:
         for target in targets.values():
-            if (game / target).is_dir():
-                remove += [r for r in (_rel(f, game) for f in _tree(game / target)) if r.casefold() not in planned]
+            if at(target).is_dir():
+                remove += [r for r in (f'{target}/{_rel(f, at(target))}' for f in _tree(at(target))) if r.casefold() not in planned]
     lists = {}
     for root in roots if remove or overwrite else ():
         target = PurePosixPath(targets[root])
-        if not replace or not (game / target / PAKS_DIR).is_dir():
+        if not replace or not (at(target) / PAKS_DIR).is_dir():
             continue
         if assets_only:
             for own in root.glob(f'{PAKS_DIR}/*/{PAKS["preload_list"]}'):
-                there = game / target / _rel(own, root)
+                there = at(target) / _rel(own, root)
                 names = _updated_list(*(_rson_arrays(path).get(PAKS['preload_key'], []) if path.is_file() else [] for path in (there, own)))
-                lists[_rel(there, game)] = (PAKS['preload_key'] + ':\n[\n' + ''.join(f'    {n}\n' for n in names) + ']\n').encode('utf-8')
+                lists[f'{target}/{_rel(own, root)}'] = (PAKS['preload_key'] + ':\n[\n' + ''.join(f'    {n}\n' for n in names) + ']\n').encode('utf-8')
             continue
-        kept, lost = old_paks(game, root, game / target)
+        kept, lost = old_paks(game, root, at(target))
         for platform, rows in kept.items():
             stays = {str(target / rel).casefold() for _, files in rows for rel in files}
             remove = [r for r in remove if r.casefold() not in stays]
@@ -1706,6 +1740,7 @@ def install_plan(game, source, *, folder=None, replace=False, without=(), take_o
     }
 
 
+@packs.on_parts
 def install(game, source, *, folder=None, replace=False, enable=None, dry_run=False, voices=True, without=(), other_mods=None, take_over=(), assets_only=False):
     """Copy a mod or overlay folder into the game as one transaction, then enable its mods.
 
@@ -1903,6 +1938,11 @@ def parser():
     q.add_argument('--dry-run', action='store_true', help='Report the plan and collisions without writing')
     q = add('merge', 'Rebuild the generated mod that combines files several enabled mods override')
     q.add_argument('--dry-run', action='store_true', help='Report what would be merged without writing')
+    for name, text in (('pack', 'Make 1 mod of the installed mods that belong together (packs). Their files, names and settings stay'),
+                       ('unpack', 'Make separate mods of the packs again')):
+        q = add(name, text)
+        q.add_argument('--pack', action='append', default=[], metavar='ID', help='Only this pack; can be given more than once (default: all)')
+        q.add_argument('--dry-run', action='store_true', help='Show what each pack would hold without writing')
     for action in sub.choices.values():
         action.add_argument('--backup', choices=('on', 'off'), help=BACKUP_HELP)
         action.add_argument('--profile', help='JSON deep-merged over foundation/profiles/redeploy/mod-system.json and settings["redeploy"]')
@@ -1910,6 +1950,7 @@ def parser():
 
 
 def run(opts):
+    sys.modules.setdefault('universal_redeploy', sys.modules[__name__])  # run as a program: the other modules share this profile
     configure(opts.profile, use_settings=True)
     game = game_root(opts.game)
     if opts.action == 'locate':
@@ -1924,7 +1965,6 @@ def run(opts):
     if opts.action == 'images':
         return {'schema': SCHEMA, **shared_images(game)}
     if opts.action == 'map':
-        sys.modules.setdefault('universal_redeploy', sys.modules[__name__])  # run as a program: the readers share this profile
         import installed_map
         return installed_map.make(game, opts.output, opts.notes)
     if opts.action in ('enable', 'disable'):
@@ -1949,6 +1989,10 @@ def run(opts):
                             other_mods=opts.other_mods, take_over=opts.take_over, assets_only=opts.assets_only)
     if opts.action == 'merge':
         return merge(game, dry_run=opts.dry_run)
+    if opts.action == 'pack':
+        return packs.pack(game, opts.pack, opts.dry_run)
+    if opts.action == 'unpack':
+        return packs.unpack_packs(game, opts.pack, opts.dry_run)
     raise ValueError('Unknown action ' + opts.action)
 
 

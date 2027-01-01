@@ -17,6 +17,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402
 import rut_scratch  # noqa: E402
+import universal_mod_packs as packs  # noqa: E402
 from universal_transactions import sha256, write_atomic  # noqa: E402
 
 for _folder in ('modules/RePort/porting', 'modules/ReAudition/audio_authoring'):
@@ -79,7 +80,7 @@ def asked(game, askers, sleeping, awake):
         only = {name: rest for name, events in only.items() if (rest := events - known)}
     wanted, found = frozenset().union(*only.values()), {}
     for root in askers if wanted else ():
-        said = _said(game / root, wanted)
+        said = _said(packs.real(game, root), wanted)
         for name, events in only.items():
             if events & said:
                 found.setdefault(name, {})[root] = sorted(events & said)
@@ -101,7 +102,7 @@ def plan(game, mods, rules, askers=()):
     root = f"{rules['mods_dir']}/{rules['folder']}"
     members, banks, off = [], [], []
     for mod in mods if project.is_file() else ():
-        names = _banks(game / mod['root'] / rules['marker'])
+        names = _banks(packs.real(game, mod['root']) / rules['marker'])
         files = [ship / (n + '.mbnk') for n in names]
         if not names or not all(p.is_file() and shared_bank.is_authored(p, project) for p in files):
             continue
@@ -110,7 +111,7 @@ def plan(game, mods, rules, askers=()):
             banks += [n for n in names if n not in banks]
         else:
             off.append((mod['root'], names))
-    lists = [game / root / rules['list'] for root in ('platform', *askers)] if off else []
+    lists = [packs.real(game, root) / rules['list'] for root in ('platform', *askers)] if off else []
     loaded = {*banks, *(n for path in lists if path.is_file() for n in _banks(path))} - {name}
     awake = {p for n in loaded if (p := ship / (n + '.mbnk')).is_file()}
     needed = asked(game, askers, {ship / (n + '.mbnk') for _, names in off for n in names} - awake, awake)
@@ -122,9 +123,9 @@ def plan(game, mods, rules, askers=()):
     meet = {name for pair in bank_states.shared(numbers) for name in pair}
     if len(banks) < 2 and not needed and not meet.intersection(banks):
         members, banks = [], []
-    wanted = {f"{mod['root']}/{rules['list']}": None if mod['root'] in members else (game / mod['root'] / rules['marker']).read_bytes()
+    wanted = {f"{mod['root']}/{rules['list']}": None if mod['root'] in members else (packs.real(game, mod['root']) / rules['marker']).read_bytes()
               for mod in mods}
-    receipt, build = game / root / rules['receipt'], False
+    receipt, build = packs.real(game, root) / rules['receipt'], False
     row = {'banks': banks, 'made_from': {n: _hashes(ship, n) for n in banks}}
     if banks:
         try:
@@ -136,9 +137,9 @@ def plan(game, mods, rules, askers=()):
         wanted[f"{root}/{rules['settings_file']}"] = f'"Mod"\n{{\n{body}}}\n'.encode()
         wanted[f"{root}/{rules['list']}"] = f'{{\n    name: "{name}"\n}}\n'.encode()
     else:
-        wanted.update({p.relative_to(game).as_posix(): None for p in (game / root).rglob('*') if p.is_file()})
+        wanted.update({f'{root}/{p.relative_to(packs.real(game, root)).as_posix()}': None for p in packs.real(game, root).rglob('*') if p.is_file()})
         wanted.update({f'{mod_banks.SHIP}/{n}': None for n in _hashes(ship, name)} if receipt.is_file() else {})
-    writes = {r: d for r, d in wanted.items() if (d is None) == (game / r).is_file() or d is not None and (game / r).read_bytes() != d}
+    writes = {r: d for r, d in wanted.items() if (d is None) == packs.real(game, r).is_file() or d is not None and packs.real(game, r).read_bytes() != d}
     return {'banks': banks, 'needed': needed, 'build': build, 'writes': writes, 'row': row, 'receipt': f"{root}/{rules['receipt']}", 'name': name}
 
 

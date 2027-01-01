@@ -138,7 +138,7 @@ class Catalog(unittest.TestCase):
         self.write(self.game / 'mods/Fonts/paks/Win64/fonts.rpak', '')
         row = lambda fills, reads: {'font': {'provides': dict.fromkeys(fills, ''), 'requires': {n: ['a'] for n in reads}, 'unread': []}}  # noqa: E731
         slots = {'widgets.rpak': row([], [1, 2]), 'ui.rpak': row([1], []), 'fonts.rpak': row([2], [])}
-        mods = [{'folder': 'Fonts', 'valid': True, 'enabled': False}]
+        mods = [{'folder': 'Fonts', 'path': str(self.game / 'mods/Fonts'), 'valid': True, 'enabled': False}]
         with mock.patch('rui_engine_slots.package_slots', lambda path, decoder=None: slots[path.name]), \
                 mock.patch.object(redeploy, 'scan', lambda game: {'mods': mods}):
             self.assertRaisesRegex(ValueError, 'font 2, which a uses', bundled._check_slots, self.game, output)

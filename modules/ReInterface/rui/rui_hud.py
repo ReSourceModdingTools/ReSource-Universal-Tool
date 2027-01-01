@@ -72,10 +72,12 @@ def installed_names(game, widgets):
     """
     pattern = re.compile(rf'{NAME}_\w+?_[0-9a-f]{{8}}(?![0-9A-Za-z_])'.encode())
     stems = {name[:-9]: widget for widget, name in widgets.items()}
-    current, own, found = set(widgets.values()), game / FOLDER, {}
-    for folder, below, files in (game / 'mods').walk(on_error=lambda error: None):
+    import universal_mod_packs as packs
+
+    current, own, found = set(widgets.values()), packs.real(game, FOLDER), {}
+    for folder, below, files in (row for root in packs.entries(game / 'mods').values() if root.is_dir() for row in root.walk(on_error=lambda error: None)):
         below[:] = [name for name in below if folder / name != own]
-        for file in files:
+        for file in files if folder != own else ():
             if Path(file).suffix.casefold() not in TEXT_FILES:
                 continue
             try:

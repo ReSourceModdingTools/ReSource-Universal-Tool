@@ -377,7 +377,7 @@ class LooseMaterials(unittest.TestCase):
                 return [{'package': str(a), 'name': name} for a in archives for name in held[Path(a)] if text in name]
 
             source = tf2port.Source.__new__(tf2port.Source)
-            source.loose = False
+            source.loose, source._reading_loose = False, threading.Lock()
             source.root, source.folders, source.tools, source._loose = Path(temp), (Path(temp),), types.SimpleNamespace(list=listed), None
             source.files = lambda rows: [(text, '')]
             source.data = {'content': ['vpk'], 'loose_material': ['materials/', '.vmt'], 'loose_texture': ['materials/', '.vtf'], 'model_archives': 'vpk/*_dir.vpk'}

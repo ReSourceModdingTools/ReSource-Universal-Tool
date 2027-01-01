@@ -17,4 +17,18 @@ weapon_class_name_bytes=128
 # The weapon_type_flags setting of a weapon, and the bit WPT_GRENADE in it.
 weapon_type_flags=0x1a40
 grenade_type_flag=0x40
+# Selecting a weapon slot, as weaponSelectPrimary2 does it (0x70b210); these bytes are its call for slot 2.
+third_weapon_slot=4
+select_slot=0x70b2a0
+verify_select_slot=48 8b 05 69 54 bc 01 48 8d 0d 62 54 bc 01 33 d2 44 8d 42 02 ff 50 50 83 bb 60 40 00 00 02 74 11 48 8b 05
+select_blocked=0x867f10
+select_mode=0x7d1380
+select_mode_blocked=3
+select_locked=0x2184
+select_unchecked=0x2c7c
+select_state=0x4060
+select_state_kept=2
+input=0x22d0710
+input_select_slot=0x50
+input_select_done=0x58
 held_button_count=512

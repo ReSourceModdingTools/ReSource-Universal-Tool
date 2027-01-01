@@ -186,8 +186,9 @@ class TextLog:
 
 
 def _newest_session(game):
+    """The log folder of the latest start. Plugins keep folders of their own beside it, so it is known by the files of the game's log."""
     logs = Path(game) / LOGS
-    sessions = [p for p in logs.iterdir() if p.is_dir()] if logs.is_dir() else []
+    sessions = [p for p in logs.iterdir() if p.is_dir() and (FileLog(p).files() or (p / LOG['crash']['file']).is_file())] if logs.is_dir() else []
     return max(sessions, key=lambda p: p.stat().st_ctime, default=None)
 
 

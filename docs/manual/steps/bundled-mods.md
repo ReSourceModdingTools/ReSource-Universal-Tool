@@ -47,7 +47,7 @@ The mods from Titanfall are made from your own files of these games. RUT only re
 
 1. **Look at "Source games".** It is in the "Add" list and says for each game whether RUT found it. An installed Titanfall 2 is found by itself in most cases.
 2. **Add a folder.** Click "Add folder" and choose the installed game, a folder with its packed files, or a folder with its unpacked files. RUT checks the folder, and then says "In use".
-3. **Titanfall 1.** The mods from Titanfall 1 need a folder with your unpacked files of that game. They also need Titanfall 2, for the animations and the kinds of material.
+3. **Titanfall 1.** The mods from Titanfall 1 need a folder with that game, packed or unpacked. They also need Titanfall 2, for the animations and the kinds of material.
 4. **Or let the install ask.** If you install a mod and its game is missing, RUT says so. Choose the folder there, and the install goes on by itself.
 5. **Several folders.** RUT looks through them from top to bottom. The order is in Settings, on the page Paths. See [Settings: game and tool paths](projects-and-settings.md#settings-game-and-tool-paths).
 

@@ -11,6 +11,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import threading
 import unittest
 from unittest import mock
@@ -498,6 +499,17 @@ class Watching(Folder):
         got += [r['text'] for r in reader.new()]
         self.assertEqual(got, ['early', 'both', 'late written', 'live'])
         self.assertTrue(reader.log.immediate)
+
+    def test_a_folder_that_a_plugin_makes_in_the_logs_is_no_later_start(self):
+        session, other = (self.game / live_log.LOGS / name for name in ('one', 'of-a-plugin'))
+        session.mkdir(parents=True)
+        (session / 'message.log').write_text('', encoding='utf-8')
+        header = dict(format='x', pid=1, started=STARTED, t=session.stat().st_ctime * 1000 + 1)
+        self.live.write_text(json.dumps(header) + '\n', encoding='utf-8')
+        time.sleep(0.02)
+        other.mkdir()
+        (other / 'own.jsonl').write_text('{}', encoding='utf-8')
+        self.assertIsInstance(live_log.open_log(self.game), live_log.PluginLog)
 
     def told(self, *options, begin=()):
         rows, code = self.watch(*options, begin=begin)

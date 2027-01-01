@@ -937,12 +937,12 @@ class Kept(unittest.TestCase):
             self.assertEqual(run.call_args.args[1:3], (old, [Path('work/effects.rpak'), *new]))
             self.assertEqual(run.call_args.args[3], [*new, *there])
 
-    def test_a_new_bank_keeps_the_events_of_the_bank_it_replaces(self):
+    def test_a_bank_makes_only_its_own_events_also_when_one_is_installed(self):
         with tempfile.TemporaryDirectory() as folder:
             game = Path(folder)
             (game / build.mod_banks.SHIP).mkdir(parents=True)
             (game / build.mod_banks.PROJECT).write_bytes(b'project')
-            for there, events in ((False, ['gun_fire']), (True, ['cloak_on', 'gun_fire'])):
+            for there in (False, True):  # fit() joins it with the installed one, see shared_audio_tests
                 if there:
                     (game / build.mod_banks.SHIP / 'guns_audio.mbnk').write_bytes(b'bank')
                 with mock.patch('universal_map_audio_names.miles_inventory', return_value=[('guns_audio.mbnk', 'cloak_on')]), \
@@ -950,7 +950,7 @@ class Kept(unittest.TestCase):
                         mock.patch.object(build.mod_banks, 'bank_names', return_value=[]), \
                         mock.patch.object(build.port_sounds, 'deliver', return_value={'status': 'complete'}) as run:
                     build.mod_banks.add_bank(game, 'mod', game, game / 'work', 'guns', sources=[], events=['gun_fire'])
-                self.assertEqual(run.call_args.kwargs['events'], events)
+                self.assertEqual(run.call_args.kwargs['events'], ['gun_fire'])
 
     def test_a_finished_weapon_can_extend_a_file_of_the_game(self):
         mod = build.Mod.__new__(build.Mod)

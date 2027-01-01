@@ -704,6 +704,7 @@ def main(args):
                             opts.other_mods, opts.addition, opts.assets_only, opts.made)
             if made := packs.adopt(redeploy.game_root(opts.game), [row['id'] for row in value['installed']]):
                 value['packs'] = made['packs']
+                value.setdefault('warnings', []).extend(made['warnings'])
         else:
             value = remove(opts.game, opts.id)
     except (ValueError, OSError, RuntimeError) as error:

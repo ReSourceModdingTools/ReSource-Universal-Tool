@@ -153,6 +153,15 @@ std::map<std::string, std::string> readVdf(const fs::path &path, std::string_vie
     return out;
 }
 
+bool hidden(fs::recursive_directory_iterator &at)
+{
+    std::error_code error;
+    if (!at->is_directory(error) || !at->path().filename().native().starts_with(L'.'))
+        return false;
+    at.disable_recursion_pending();
+    return true;
+}
+
 std::vector<Root> findRoots(const fs::path &game, const std::vector<std::string> &extra, const Log &log)
 {
     std::vector<Root> out;
@@ -173,8 +182,10 @@ std::vector<Root> findRoots(const fs::path &game, const std::vector<std::string>
     }
     std::set<std::string> ids;
     fs::recursive_directory_iterator at(mods, fs::directory_options::skip_permission_denied, error), end;
+    std::size_t left = 0;
     while (!error && at != end)
     {
+        left += hidden(at);
         const auto &entry = *at;
         std::error_code ignored;
         if (entry.is_regular_file(ignored) && lower(text(entry.path().filename())) == "mod.vdf")
@@ -203,6 +214,8 @@ std::vector<Root> findRoots(const fs::path &game, const std::vector<std::string>
         }
         at.increment(error);
     }
+    if (left) // ReDeploy's packs.json names this text: it packs mods only for plugins that have it
+        log(std::to_string(left) + " folders in mods start with a dot and are not read, as the game does");
     if (error && fs::exists(mods))
         log("the mods folder could not be read completely: " + error.message());
     for (const auto &name : extra)
@@ -223,6 +236,7 @@ void scan(Root &root, const Log &log)
     fs::recursive_directory_iterator at(root.path, fs::directory_options::skip_permission_denied, error), end;
     while (!error && at != end)
     {
+        hidden(at);
         std::error_code ignored;
         if (at->is_regular_file(ignored))
         {

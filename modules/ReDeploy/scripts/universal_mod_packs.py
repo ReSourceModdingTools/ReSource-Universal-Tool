@@ -777,6 +777,21 @@ def _ids(names):
     return out
 
 
+def old_plugins(game):
+    """Why the packs have to wait: plugins of the game that read the mods by themselves and would also read the parts of a pack."""
+    import universal_replug as replug
+    try:
+        layout = replug.Layout(game)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None  # not a game with plugins
+    texts, old = catalog()['plugins'], []
+    for path in sorted(layout.folder.glob('*.dll')) if layout.folder.is_dir() else ():
+        data = path.read_bytes() if layout.loads(path.name) else b''
+        if texts['that_read_mods'].encode() in data and texts['and_know_packs'].encode() not in data:
+            old.append(path.name)
+    return f'Update these plugins in ReDeploy first, they do not know packs yet: {", ".join(old)}' if old else None
+
+
 def pack(game, names=(), dry_run=False):
     """Make packs of the installed mods: all packs, or the named ones beside those the game has. 1 transaction, which a rollback undoes."""
     before = wanted(game)
@@ -787,7 +802,13 @@ def pack(game, names=(), dry_run=False):
     out = {'ok': True, 'dry_run': dry_run, 'changed': ids != before, 'transaction': None, 'mods_before': count, 'mods_after': count - gone,
            'packs': [_shown(v) for v in values], 'warnings': [f'{v["pack"]["label"]}: {n} stays a mod of its own. {w}' for v in values for n, w in v['left_out'].items()]
            + [f'{v["pack"]["label"]}: {n}' for v in values for n in v['notes']]}
-    return out if dry_run or ids == before else _want(game, ids, 'pack', out)
+    if ids == before:
+        return out
+    if wait := old_plugins(game):
+        if not dry_run:
+            raise ValueError(wait)
+        out['warnings'].insert(0, wait)
+    return out if dry_run else _want(game, ids, 'pack', out)
 
 
 def unpack_packs(game, names=(), dry_run=False):
@@ -822,6 +843,8 @@ def adopt(game, bundled):
         parts = [m for key, m in value['members'].items() if key in there]
         if value['id'] not in have and any(m['bundled'] in bundled for m in parts) and all(m['bundled'] in (*bundled, None) for m in parts):
             ids.append(value['id'])
+    if ids and (wait := old_plugins(game)):
+        return {'packs': [], 'warnings': [f'The mods are installed separately and not as packs. {wait}']}
     return pack(game, ids) if ids else None
 
 

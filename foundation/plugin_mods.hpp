@@ -54,6 +54,8 @@ struct Root
 // The enabled mods in the SDK's order, then the folders `extra` names, relative to the game.
 std::vector<Root> findRoots(const fs::path &game, const std::vector<std::string> &extra, const Log &log);
 void scan(Root &root, const Log &log);
+// Whether this is a folder whose name starts with a dot. The game looks for no mods in those, and it is not entered.
+bool hidden(fs::recursive_directory_iterator &at);
 
 // Instructions of the game, looked up in its file: detours of the SDK have already changed the start of some
 // functions in memory. -1 is any byte.

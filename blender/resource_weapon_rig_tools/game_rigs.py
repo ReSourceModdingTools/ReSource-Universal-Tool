@@ -60,8 +60,9 @@ def pack_files(folder, skipped=()):
             # The game takes a folder for a mod by its mod.vdf.
             if entry.is_dir() and entry.name.lower() not in skipped and os.path.isfile(os.path.join(entry.path, 'mod.vdf')):
                 # The server's own packs (Win64_server) hold the same files again.
-                places += [root for root, _, _ in os.walk(entry.path)
-                           if 'win64' in os.path.relpath(root, entry.path).lower().replace('\\', '/').split('/')]
+                # It does not look into folders that start with a dot.
+                inside = ((root, os.path.relpath(root, entry.path).lower().replace('\\', '/').split('/')) for root, _, _ in os.walk(entry.path))
+                places += [root for root, route in inside if 'win64' in route and not any(name.startswith('.') and name != '.' for name in route)]
     for place in places:
         for name, stamp in packs(place).items():
             found[os.path.join(place, name).replace('\\', '/')] = stamp

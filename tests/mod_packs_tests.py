@@ -21,6 +21,7 @@ def catalog(folder):
     value = {
         'format': packs.FORMAT, 'author': 'a', 'version': '1', 'leave_out': ['*.bak'],
         'combine': [{'files': 'paks/*/preload.rson', 'how': 'arrays'}, {'files': 'needs.json', 'how': 'json'}, {'files': 'aliases.txt', 'how': 'lines'}],
+        'plugins': {'that_read_mods': 'reads mods', 'and_know_packs': 'knows packs'},
         'one_per_mod': ['scripts/audio/banks.rson', 'mods/*/scripts/levels/settings/*'],
         'packs': [{'id': 'Test.Pack', 'folder': 'MPack', 'label': 'The pack', 'about': 'Parts.', 'parts': [
             {'bundled': 'one'}, {'mod': 'Part.Two', 'label': 'Two'}, {'mod': 'Part.Three'}, {'mod': 'Part.Gone'}]}],
@@ -188,6 +189,18 @@ class Packs(unittest.TestCase):
         self.assertIn('fresh.txt', self.view())
         self.assertNotIn('scripts/vscripts/one.gnut', self.view())
         self.assertFalse((self.mods / 'BOne').exists())
+
+    def test_old_plugins_come_first(self):
+        folder = self.game / 'plugins'
+        folder.mkdir()
+        (folder / 'Old.dll').write_bytes(b'..reads mods..')
+        layout = mock.Mock(folder=folder, loads=lambda name: True)
+        with mock.patch('universal_replug.Layout', return_value=layout):
+            self.assertIn('Old.dll', packs.pack(self.game, dry_run=True)['warnings'][0])
+            self.assertRaisesRegex(ValueError, 'Old.dll', packs.pack, self.game)
+            self.assertEqual(packs.adopt(self.game, ['one'])['packs'], [])
+            (folder / 'Old.dll').write_bytes(b'..reads mods..knows packs')
+            self.assertEqual(len(packs.adopt(self.game, ['one'])['packs']), 1)
 
     def test_the_order_of_assets(self):
         rows = [{'folder': 'A', 'pack': None}, {'folder': 'B', 'pack': {'folder': 'ZPack'}}, {'folder': 'C', 'pack': None}]

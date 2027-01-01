@@ -73,6 +73,8 @@ std::vector<live::Root> testRoots(const fs::path &game, live::Config config)
     write(game / "mods/c/mod.vdf", "\xEF\xBB\xBF\"Mod\" { \"id\" \"Test.New\" }");
     write(game / "mods/d/mod.vdf", "\"Mod\" { \"id\" \"test_one\" }");
     write(game / "mods/e/mod.vdf", "\"Mod\" { \"id\" \"broken");
+    write(game / "mods/a/.parts/f/mod.vdf", "\"Mod\" { \"id\" \"Test.Part\" }");
+    write(game / "mods/a/.parts/f/cfg/part.cfg", "x");
     write(game / "extra/cfg/x.cfg", "x");
     config.roots = {"extra", "absent"};
     auto roots = live::findRoots(game, config.roots, note);
@@ -80,6 +82,9 @@ std::vector<live::Root> testRoots(const fs::path &game, live::Config config)
           "enabled mods, then extra folders");
     check(logged("id of another mod") && logged("closing quote") && logged("absent does not exist"),
           "unusable folders are explained");
+    check(logged("start with a dot"), "the parts of a pack are no mods");
+    live::scan(roots[0], note);
+    check(roots[0].files.contains("mod.vdf") && !roots[0].files.contains(".parts/f/cfg/part.cfg"), "a pack has no files of its parts twice");
     return roots;
 }
 

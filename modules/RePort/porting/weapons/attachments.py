@@ -23,6 +23,7 @@ LOOKUP = re.compile(r'\bweapon\.LookupAttachment\s*\(\s*([^()]*?)\s*\)')
 CALL = re.compile(r'\b(\w+)\s*\(')
 SIGNAL = re.compile(r'\b(?:Signal|EndSignal|WaitSignal)\s*\(\s*(?:\w+\s*,\s*)?"(\w+)"')
 REGISTERED = re.compile(r'\bRegisterSignal\s*\(\s*"(\w+)"')
+ADDED_MOD = re.compile(r'\b(?:mods\.append|AddMod)\s*\(\s*"(\w+)"\s*\)')
 CALLBACK = re.compile(r'On[A-Z]\w*')
 # {display S3 has for the lock-on of a weapon: attachments of the view model that its screen hangs on}
 LOCK_DISPLAYS = {'none': (), 'smart_pistol': (), 'rocket_launcher': ('SCR_BL', 'SCR_TR'), 'homing_rockets': (), 'shoulder_rockets': (), 'arc_tool': (),
@@ -134,6 +135,7 @@ def script_faults(tree, scripts, view, was=''):
     """
     errors, notes = [], []
     given = {key.casefold(): value for key, value in settings(tree)}
+    mods = {key for key, _ in tree.get('mods', ['', {}])[1].values()}
     for key, value in settings(tree):
         if CALLBACK.fullmatch(key.rpartition('/')[2]) and value and value not in scripts.public:
             errors.append(f'{key} names the function {value}, which no script has')
@@ -142,6 +144,8 @@ def script_faults(tree, scripts, view, was=''):
             body = scripts.bodies[path, function]
             for signal in sorted(set(SIGNAL.findall(body)) - scripts.signals):
                 notes.append(f'{callback} uses the signal {signal} in {function}, which no script registers')
+            for mod in sorted(set(ADDED_MOD.findall(body)) - mods):
+                notes.append(f'{callback} gives it the mod {mod} in {function}, which this weapon does not have')
             if was and re.search(rf'"{re.escape(was)}"', body):
                 notes.append(f'{callback} asks for the class name {was} in {function}, which this weapon no longer has')
     if given.get('ballistic_type', '').casefold() != 'hitscan' and not given.get('projectilemodel'):

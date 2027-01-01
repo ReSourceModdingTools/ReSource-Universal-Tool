@@ -428,10 +428,10 @@ class OlderGame(unittest.TestCase):
             'function Sting( player )\n{\n\tplayer.SetPowerRegenRateScale( 4.0 )\n}\nfunction Fill( soul )\n{\n\tAddToTitanDamageScaling( soul, 1.25 )\n}\n')
         self.assertEqual(effects, {'wasp': {'passive': 'pas_wasp', 'dashPowerScale': 4.0, 'damageBonus': 0.25}})
         started[0].update(ordnance='mp_titanweapon_darts', special='mp_titanability_hum')
-        have, told = {'mp_titanweapon_tf1_40mm', 'mp_titanability_tf1_hum', 'mp_titanability_tf1_smoke'}, []
+        have, told = {'mp_titanweapon_r1_40mm', 'mp_titanability_r1_hum', 'mp_titanability_r1_smoke'}, []
         loadout = recipe.loadout_of(started[0], have, told.append)
         self.assertEqual([loadout[key] for key in ('titanRef', 'primary', 'special', 'antirodeo')],
-                         ['tf1_wasp', 'mp_titanweapon_tf1_40mm', 'mp_titanability_tf1_hum', 'mp_titanability_tf1_smoke'])
+                         ['tf1_wasp', 'mp_titanweapon_r1_40mm', 'mp_titanability_r1_hum', 'mp_titanability_r1_smoke'])
         self.assertEqual([line.split()[0] for line in told], ['mp_titanweapon_darts'])  # named, and the rest goes on
         text = recipe.core_script([{'chassis': 'wasp', 'type': 'npc_titan_tf1_wasp'}], effects)
         for line in ('row.titanClass = "tf1_wasp"', 'row.damageBonus = 0.25', 'row.npcType = "npc_titan_tf1_wasp_dash_core"'):

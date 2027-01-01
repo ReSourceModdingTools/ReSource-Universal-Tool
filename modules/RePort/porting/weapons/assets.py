@@ -262,9 +262,21 @@ def image_paks(images, catalog, output, name):
 
 
 def labels(files, game, route='resource/r1_english.txt'):
-    """'#KEY' -> the source game's text, always: a new weapon must not show the text of another one."""
+    """'#KEY' -> the source game's text, always: a new weapon must not show the text of another one.
+
+    A weapon that the source game left unfinished can have a key without a text. It shows the words of its key."""
     words = config_edits.translations(files.unpack([route])[route].read_bytes())
-    return lambda value: words.get(value[1:].casefold(), value)
+    return lambda value: words.get(value[1:].casefold()) or key_words(value)
+
+
+def key_words(value):
+    """'#WPN_TITAN_SHOTGUN' -> 'Titan Shotgun'. A word without a vowel is an abbreviation. A description has nothing to say."""
+    if not re.fullmatch(r'#[A-Za-z]+(_[A-Za-z0-9]+)+', value):
+        return value
+    parts = value.split('_')[1:]
+    if parts[-1].upper().endswith('DESC'):
+        return ''
+    return ' '.join(part.capitalize() if re.search('[AEIOU]', part, re.I) else part.upper() for part in parts)
 
 
 def write_json(path, data):

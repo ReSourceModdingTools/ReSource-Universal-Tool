@@ -775,6 +775,8 @@ void function SetUpSmart( entity weapon )
 	weapon.s.resourceSmart <- true
 	if ( ResourceTF1_Has( weapon, "resource_shot_unlocked" ) )
 		SmartAmmo_SetAllowUnlockedFiring( weapon, true )
+	if ( ResourceTF1_Has( weapon, "resource_shot_unlock_after_burst" ) )
+		SmartAmmo_SetUnlockAfterBurst( weapon, true )
 	float homing = ResourceTF1_Number( weapon, "resource_shot_homing" )
 	if ( homing > 0 )
 	{

@@ -1106,6 +1106,20 @@ void function Eject( entity weapon )
         self.assertEqual((len(errors), notes), (1, []))
         self.assertIn('OnWeaponActivate names the function Gone', errors[0])
 
+    def test_a_weapon_mod_that_a_script_gives_and_the_weapon_lacks_is_told(self):
+        code = """global function Aim
+void function Aim( entity weapon )
+{
+	array<string> mods = weapon.GetMods()
+	mods.append( "wide" )
+	mods.append( "small_lock" )
+	weapon.SetMods( mods )
+}
+"""
+        errors, notes = self.faults('"OnWeaponStartZoomIn" "Aim"\n"Mods" { "wide" { "spread" "1" } }\n', code=code)
+        self.assertEqual((errors, len(notes)), ([], 1))
+        self.assertIn('the mod small_lock in Aim', notes[0])
+
     def test_a_signal_that_nothing_registers_and_the_old_class_name_are_told(self):
         code = """global function Fire
 void function Fire( entity weapon )
@@ -1260,9 +1274,28 @@ class StandInTests(unittest.TestCase):
         groups = stand_ins.grouped({'listed': 'guns', 'shield': 'specials'}, trees, {'other': 'turrets'})
         self.assertEqual(groups, {'listed': 'guns', 'shield': 'specials', 'twin': 'specials', 'same_type': 'guns', 'turret': 'turrets'})
 
+    def test_a_weapon_without_a_text_shows_the_words_of_its_key(self):
+        from weapons import assets
+        self.assertEqual([assets.key_words(k) for k in ('#WPN_TITAN_SHOTGUN', '#WPN_PSS', '#WPN_PSS_DESC', 'Kraber')], ['Titan Shotgun', 'PSS', '', 'Kraber'])
+
+    def test_what_the_source_engine_takes_for_a_setting_left_out_is_written(self):
+        plan = self.plan | {'behaviours': {}, 'defaults': self.PLAN['defaults']}
+
+        def locks(**tree):
+            tree = {key: [key, value] for key, value in tree.items()}
+            made = stand_ins.Weapon('mp_weapon_gun', tree, plan, self.stand_ins, {}, set(), self.reports.append).made()
+            return [made.get(f'smart_ammo_allow_{way}_lock', ['', None])[1] for way in ('hip_fire', 'ads')]
+        self.assertEqual(locks(resource_shot='smart', smart_ammo_search_angle='45', smart_ammo_allow_ads_lock='0'), ['1', '0'])
+        self.assertEqual(locks(resource_shot='smart'), [None, None])
+        self.assertEqual(locks(resource_shot='bolt', smart_ammo_search_angle='20'), [None, None])
+        for humans, kind in (('1', 'small'), ('0', 'large')):
+            tree = {'smart_ammo_humans_only': ['smart_ammo_humans_only', humans]}
+            made = stand_ins.Weapon('mp_weapon_gun', tree, plan, self.stand_ins, {}, set(), self.reports.append).made()
+            self.assertEqual(made['smart_ammo_lock_type'][1], kind)
+
     def test_every_class_has_a_name_of_its_own(self):
-        self.assertEqual(stand_ins.own_name('mp_weapon_car', 'tf1'), 'mp_weapon_tf1_car')
-        self.assertEqual(stand_ins.own_name('mp_titanweapon_40mm', 'tf1'), 'mp_titanweapon_tf1_40mm')
+        self.assertEqual(stand_ins.own_name('mp_weapon_car', 'r1'), 'mp_weapon_r1_car')
+        self.assertEqual(stand_ins.own_name('mp_titanweapon_40mm', 'r1'), 'mp_titanweapon_r1_40mm')
 
     def test_the_mod_holds_no_private_name(self):
         """The build makes them, so the files of the mod may not say one."""

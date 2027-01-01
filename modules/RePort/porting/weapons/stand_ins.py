@@ -16,6 +16,9 @@ plan is data of the mod that asks for it:
   behaviours         {script of the source game: {"callbacks": {..}, "counterpart": [callbacks], "set": {..}, "mods": {mod: {..}}}}
                      own_mods: the same as mods, for weapon mods that only the script here uses
   weapons            the same, for 1 weapon; it comes after that of its script
+  defaults           [{"with": {setting: pattern}, "set": {setting: value}}]: what the engine of the source game takes for a setting
+                     that a file leaves out, where Season 3 takes another value, or what it says with a setting that Season 3 does
+                     not have. It is written for the weapons that match, and never over a value of the file.
   leave_out          {weapon: why}
   categories         where the source game sorts its weapons, when its weapon files do not say it: script, and row, a pattern
                      with the groups category and weapon. It becomes menu_category. A weapon without a row takes the
@@ -175,6 +178,9 @@ class Weapon:
                     mods[mod.casefold()][1].update(self._set(changes))
             for mod, changes in row.get('own_mods', {}).items():
                 tree.setdefault('mods', ['Mods', mods])[1][mod.casefold()] = [mod, self._set(changes)]
+        for row in self.plan.get('defaults', ()):
+            if all(key in tree and matching(str(tree[key][1]).casefold(), [pattern]) for key, pattern in row['with'].items()):
+                tree = self._set(row['set']) | tree
         return tree
 
     def _set(self, rows):

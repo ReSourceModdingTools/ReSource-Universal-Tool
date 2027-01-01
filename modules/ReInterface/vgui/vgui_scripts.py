@@ -247,7 +247,7 @@ class Translator:
                     if self.word == '(':
                         self.methods[name] += 1
                     code += slot(name)
-                    instead = self.data.get('stands_for', {}).get(code.removeprefix(f'{self.table}.'))
+                    instead = self.data.get('stands_for', {}).get(re.sub(r'\["(\w+)"\]', r'.\1', code).removeprefix(f'{self.table}.'))
                     if instead and self.word not in ('<-', '='):  # a table that the source hides behind functions of its own
                         code = f'{self.table}.{instead}'
             elif word == '[' and not self.fresh:

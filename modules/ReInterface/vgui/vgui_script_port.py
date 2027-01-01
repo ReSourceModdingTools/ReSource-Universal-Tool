@@ -127,8 +127,9 @@ def pictures_of(code, names):
             found[text.casefold()] = text
         elif '/' in text and not text.endswith('/..'):
             start = name + '/' if text.endswith('/') else name
+            ends = tuple(re.findall(re.escape(f'"{text}"') + r' \+ [\w.\[\] ]+ \+ "([^"\n]+)"(?! \+)', code))  # "../loadscreens/" + map + "_widescreen"
             for material in materials:
-                if material.startswith(start) and start.count('/') > 1:
+                if material.startswith(start) and (material.endswith(ends) if ends else start.count('/') > 1):
                     found[text.casefold() + material[len(start) :]] = text + material[len(start) :]
     return found
 
@@ -177,7 +178,7 @@ def port_scripts(files, data, converter, menus, mod, report=print):
     code_prefix, runtime = data['code']['prefix'], data['code']['runtime']
     table = f'level.{code_prefix.lower()}'
     natives = {name: (row[0], row[1:]) for name, row in ENGINE['functions'].items()}
-    rules = {**RULES, 'also_called': [*RULES['also_called'], *data['on_level'], *(e['call'] for e in data['entries'] if e['call']), data['show'], data['close_all']]}
+    rules = {**RULES, 'also_called': [*RULES['also_called'], *data['on_level'], *data.get('test_first', []), *re.findall(r'@(\w+)', json.dumps(data.get('test_state', {}))), *(e['call'] for e in data['entries'] if e['call']), data['show'], data['close_all']]}
     units, absent = units_of(files.text, data['scripts_first'], rules)
     translator, good = translated(units, rules, natives, code_prefix, converter)
     for route in absent:
@@ -204,7 +205,12 @@ def port_scripts(files, data, converter, menus, mod, report=print):
     pictures = {key: converter.image(text) for key, text in pictures_of(code, files.names).items()}
     weapons = weapon_rows(files.text, files.names, code)
     host = converter.route('host.menu')
-    converter.result.layouts[host] = f'{host}\n{{\n\tmenu\n\t{{\n\t\tControlName\tFrame\n\t\txpos\t0\n\t\typos\t0\n\t\twide\tf0\n\t\ttall\tf0\n\t\tvisible\t0\n\t\tPaintBackgroundType\t0\n\t}}\n}}\n'
+    page = converter.route('host_page.res')
+    whole = '\n'.join(f'{key} {value}' for key, value in (('xpos', 0), ('ypos', 0), ('wide', 'f0'), ('tall', 'f0')))
+    # Season 3 makes the panel for key bindings and the one for video settings only inside a panel of a menu.
+    inside = f'Page\n{{\nControlName CNestedPanel\n{whole}\nvisible 1\ncontrolSettingsFile "{page}"\n}}'
+    converter.result.layouts[host] = f'"{host}"\n{{\nmenu\n{{\nControlName Frame\n{whole}\nvisible 0\nPaintBackgroundType 0\n{inside}\n}}\n}}\n'
+    converter.result.layouts[page] = f'"{page}"\n{{\nPaintBackgroundType 0\n}}\n'
     rows = [f'own.emptyLayout = $"{host}"']
     rows += [f'own.layouts[ {literal(k)} ] <- $"{v}"' for k, v in sorted(layouts.items())]
     rows += [f'own.pictures[ {literal(k)} ] <- $"{v}"' for k, v in sorted(pictures.items())]
@@ -214,6 +220,8 @@ def port_scripts(files, data, converter, menus, mod, report=print):
     for name, kind in data['lists'].items():
         taken = f'function() {{ return {table}.{kind["from"]} }}' if 'from' in kind else 'null'
         rows.append(f'own.lists[ {literal(name)} ] <- {{ names = {literal(kind.get("names", []))}, grows = {literal(kind.get("grows", False))}, numbered = {literal(kind.get("numbered", False))}, read = -1, [ "from" ] = {taken} }}')
+    rows += [f'own.player.s[ {literal(k)} ] <- {literal(v)}' for k, v in data.get('player', {}).items()]
+    rows.append(f'own.testFirst = {literal(data.get("test_first", []))}')
     rows.append(f'own.storedRules = {literal(data["stored"])}')
     callable_ = sorted((name, function_of(unit, name, code_prefix)) for unit, name in used
                        if name and (re.match(rules['called_by_engine'], name) or name in rules['also_called']))
@@ -221,11 +229,23 @@ def port_scripts(files, data, converter, menus, mod, report=print):
     for name, function in callable_:
         calls += [f'\t\tcase "{name}":', f'\t\t\treturn SourceUI_Try( name, {function}, values )']
     calls += ['\t}', '\tSourceUI_Failed( name, "the source has no such function" )', '\treturn false', '}']
+    names = dict(callable_)
+    test = ['function SourceUI_TestState( name )', '{', '\tswitch ( name )', '\t{']
+    for menu, state in data.get('test_state', {}).items():
+        test.append(f'\t\tcase "{menu}":')
+        if 'if' in state:
+            test += [f'\t\t\tif ( !{names[state["if"].removeprefix("@")]}() )', '\t\t\t\treturn false']
+        for place, value in state.get('set', {}).items():
+            text = literal(value) if not isinstance(value, str) else re.sub(r'@(\w+)', lambda m: names[m[1]], value) if '@' in value else f'{table}.{value}'
+            test.append(f'\t\t\t{table}.{place} = {text}')
+        test.append('\t\t\tbreak')
+    test += ['\t}', '\treturn true', '}']
     entries = literal([{k: e[k] for k in ('stock', 'menu', 'call', 'close', 'fresh')} for e in data['entries']])
     ours = [
-        *chunks('SourceUI_Data', rows), load_part(good, first, data, table), include_part(good, used, code_prefix, table), '\n'.join(calls),
+        *chunks('SourceUI_Data', rows), load_part(good, first, data, table), include_part(good, used, code_prefix, table), '\n'.join(calls), '\n'.join(test),
         f'function SourceUI_Entries()\n{{\n\treturn {entries}\n}}',
         f'function SourceUI_MenuNames()\n{{\n\treturn {literal(sorted(n for n in converter.made if re.search(chr(34) + re.escape(n) + chr(34), code)))}\n}}',
+        f'function SourceUI_HasMenu( name )\n{{\n\treturn name in {table}.uiGlobal.menus\n}}',
         'function SourceUI_Show( name )\n{\n\t' + f'if ( !( name in {table}.uiGlobal.menus ) )\n\t{{\n\t\tprintt( "[Menus] There is no menu " + name )\n\t\treturn\n\t}}\n'
         + f'\tSourceUI_Call( "{data["show"]}", [ {table}.uiGlobal.menus[ name ] ] )\n}}',
         f'function SourceUI_Forget()\n{{\n\tif ( level.sourceUI.working )\n\t\tSourceUI_Call( "{data["close_all"]}", [] )\n}}',

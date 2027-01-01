@@ -59,7 +59,7 @@ void function SourceUI_OnDevMenu()
 {
 	SetupDevFunc( "~TITLE: on", void function( var unused ) { SetConVarString( "~SETTING", "all" ) } )
 	SetupDevFunc( "~TITLE: off", void function( var unused ) { SetConVarString( "~SETTING", "" ) } )
-	SetupDevFunc( "~TITLE: open each one", void function( var unused ) { thread SourceUI_OpenEach() } )
+	SetupDevFunc( "~TITLE: open each one", void function( var unused ) { SourceUI_OpenEach() } )
 	SetupDevFunc( "~TITLE: state", void function( var unused ) { SourceUI_PrintState() } )
 }
 
@@ -151,15 +151,7 @@ void function SourceUI_Enter( entry )
 	if ( GetActiveMenu() != file.host )
 		AdvanceMenu( file.host )
 
-	string now = IsConnected() ? uiGlobal.loadedLevel : ""
-	if ( now != file.levelName )
-	{
-		file.levelName = now
-		if ( now != "" )
-		{
-			SourceUI_OnLevel( now )
-		}
-	}
+	SourceUI_TellLevel()
 	if ( entry.fresh )
 		SourceUI_Forget()
 	if ( entry.call != "" && level.sourceUI.opened.len() == 0 )
@@ -172,6 +164,17 @@ void function SourceUI_Enter( entry )
 		return
 	}
 	thread SourceUI_CloseWithTheLast()
+}
+
+// The source gets its data for a level from what the engine tells it at the start of 1.
+void function SourceUI_TellLevel()
+{
+	string now = IsConnected() ? uiGlobal.loadedLevel : ""
+	if ( now == file.levelName )
+		return
+	file.levelName = now
+	if ( now != "" )
+		SourceUI_OnLevel( now )
 }
 
 // The source has closed its last menu: the host goes too.
@@ -255,22 +258,47 @@ void function SourceUI_Open( string name )
 // For tests: every menu of the source, 1 after the other.
 void function SourceUI_OpenEach()
 {
+	thread SourceUI_OpenEach_Thread()
+}
+
+void function SourceUI_OpenEach_Thread()
+{
 	int good = 0
 	int all = 0
+	if ( !SourceUI_IsReady() )
+	{
+		printt( "[Menus] test done: the scripts of the source do not work, no menu was opened" )
+		return
+	}
+	SourceUI_TellLevel()
+	foreach ( name in level.sourceUI.testFirst )
+		SourceUI_Call( name, [] )
 	foreach ( name in SourceUI_MenuNames() )
 	{
-		all++
+		if ( !SourceUI_HasMenu( name ) )
+		{
+			printt( "[Menus] test: the source makes no menu " + name + " here" )
+			continue
+		}
 		SourceUI_Leave()
 		WaitFrame()
 		SourceUI_Prepare()
+		if ( !SourceUI_TestState( name ) )
+		{
+			printt( "[Menus] test: the source does not open " + name + " with the data of this player" )
+			continue
+		}
+		all++
 		int failed = SourceUI_Int( level.sourceUI.failed.len() )
 		SourceUI_Open( SourceUI_String( name ) )
 		wait 0.5
 		bool isOpen = level.sourceUI.opened.len() > 0
+		if ( isOpen )
+			SourceUI_PrintPlace( level.sourceUI.opened[ level.sourceUI.opened.len() - 1 ] )
 		if ( isOpen && level.sourceUI.failed.len() == failed )
 			good++
 		printt( "[Menus] test " + name + ": " + ( isOpen ? "open" : "NOT open" ) + ", new failures " + ( level.sourceUI.failed.len() - failed ) )
 	}
 	SourceUI_Leave()
-	printt( "[Menus] test done: " + good + " of " + all + " menus open without a failure" )
+	printt( "[Menus] test done: " + good + " of " + all + " menus open without a failure that was caught. A SCRIPT ERROR between 2 of these lines belongs to the menu in the 2nd" )
 }

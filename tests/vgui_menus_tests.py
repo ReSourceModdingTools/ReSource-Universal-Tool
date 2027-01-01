@@ -5,6 +5,7 @@ import re
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -156,6 +157,38 @@ class Scripts(unittest.TestCase):
         _, texts, problems = self.port(files)
         self.assertTrue([w for w in problems if 'could not be translated' in w])
         self.assertIn('OldMenu_AdvanceMenu', texts['oldmenus_root.nut'])
+
+    def one(self, body):
+        """The translation of a function with this text."""
+        script = ONE.replace('\tif ( parts.find( 2 )', body + '\n\tif ( parts.find( 2 )')
+        return self.port(Files(**{'scripts/vscripts/ui/one.nut': script}))[1]['oldmenus_one.nut']
+
+    def test_a_number_with_the_top_bit_set_is_a_signed_one(self):
+        self.assertNotIn('0xFF000000', self.one('\tlocal color = 0xFF000000').replace('0xff', '0xFF'))
+
+    def test_no_if_is_deeper_than_the_compiler_allows(self):
+        rows = '\tif ( parts.len() == 0 )\n\t\tfile.found = 0\n' + ''.join(f'\telse if ( parts.len() == {n} )\n\t\tfile.found = {n}\n' for n in range(1, 60))
+        deep = most = 0
+        for char in self.one(rows):
+            deep += (char == '{') - (char == '}')
+            most = max(most, deep)
+        self.assertLess(most, 32)
+
+    def test_a_name_is_declared_once_in_a_scope(self):
+        code = self.one('\tlocal again = 1\n\tlocal again = 2')
+        self.assertEqual(len(re.findall(r'(?:local|var) l_again\b', code)), 1)
+
+    def test_the_test_brings_a_menu_into_the_state_its_source_opens_it_in(self):
+        data = dict(self.DATA, test_state={'Any': {'if': '@CloseAllMenus', 'set': {'uiGlobal.picked': 'uiGlobal.menus', 'uiGlobal.none': None}}})
+        with unittest.mock.patch.object(self, 'DATA', data):
+            text = self.port(Files())[1]['oldmenus_data.nut']
+        self.assertRegex(text, r'if \( !OldMenu_CloseAllMenus\(\) \)\s+return false')
+        self.assertIn('level.oldmenu.uiGlobal.picked = level.oldmenu.uiGlobal.menus', text)
+        self.assertIn('level.oldmenu.uiGlobal.none = null', text)
+
+    def test_menus_have_a_name_that_the_engine_takes_for_a_menu(self):
+        text = self.port(Files())[1]['oldmenus_runtime.nut']
+        self.assertEqual(set(re.findall(r'CreateMenu\( "([a-z]+)_', text)), {'menu'})
 
 
 class TheMod(unittest.TestCase):

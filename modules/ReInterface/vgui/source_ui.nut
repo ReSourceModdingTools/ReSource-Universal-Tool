@@ -33,6 +33,7 @@ function SourceUI_Prepare()
 	own.weapons <- {}
 	own.lists <- {}
 	own.storedRules <- []       // { end, value }: what a stored value starts with, by the end of its name
+	own.testFirst <- []         // what the source does before the menus that show a match, for the test that opens each one
 	own.counts <- {}            // stored list : its length
 	own.settings <- {}          // settings of the source that Season 3 uses for something else
 	own.commands <- {}          // command : the function that the source's server had for it
@@ -300,26 +301,27 @@ function SourceUI_Inside( elem )
 	return elem
 }
 
+// The engine gives the block "menu" of a layout to the panel whose name begins with "menu" (The Book, F13-2.6).
 function SourceUI_CreateMenu( name, layout )
 {
-	local menu = CreateMenu( "~KEYS_" + SourceUI_String( name ), SourceUI_Layout( layout ) )
+	local menu = CreateMenu( "menu_~KEYS_" + SourceUI_String( name ), SourceUI_Layout( layout ) )
 	SourceUI_Notes( menu ).name = name
 	return menu
 }
 
 function SourceUI_CreateKeyBindingMenu( name, layout )
 {
-	local menu = CreateMenu( "~KEYS_" + SourceUI_String( name ), expect asset( level.sourceUI.emptyLayout ) )
+	local menu = CreateMenu( "menu_~KEYS_" + SourceUI_String( name ), expect asset( level.sourceUI.emptyLayout ) )
 	SourceUI_Notes( menu ).name = name
-	SourceUI_Notes( menu ).panel = CreateKeyBindingPanel( menu, "ContentPanel", SourceUI_Layout( layout ) )
+	SourceUI_Notes( menu ).panel = CreateKeyBindingPanel( Hud_GetChild( menu, "Page" ), "menu_ContentPanel", SourceUI_Layout( layout ) )
 	return menu
 }
 
 function SourceUI_CreateVideoOptionsMenu( name, layout )
 {
-	local menu = CreateMenu( "~KEYS_" + SourceUI_String( name ), expect asset( level.sourceUI.emptyLayout ) )
+	local menu = CreateMenu( "menu_~KEYS_" + SourceUI_String( name ), expect asset( level.sourceUI.emptyLayout ) )
 	SourceUI_Notes( menu ).name = name
-	SourceUI_Notes( menu ).panel = CreateVideoOptionsPanel( menu, "ContentPanel", SourceUI_Layout( layout ) )
+	SourceUI_Notes( menu ).panel = CreateVideoOptionsPanel( Hud_GetChild( menu, "Page" ), "menu_ContentPanel", SourceUI_Layout( layout ) )
 	return menu
 }
 
@@ -338,6 +340,13 @@ function SourceUI_CloseMenu( menu )
 	if ( at != -1 )
 		level.sourceUI.opened.remove( at )
 	printt( "[Menus] " + SourceUI_Hud_GetName( menu ) + " is closed" )
+}
+
+// Where the engine has a menu: what is on the screen, not what the scripts believe.
+function SourceUI_PrintPlace( menu )
+{
+	printt( "[Menus] " + SourceUI_Hud_GetName( menu ) + ": visible " + Hud_IsVisible( menu ) + ", size " + Hud_GetWidth( menu ) + " x " + Hud_GetHeight( menu )
+		+ ", at " + Hud_GetAbsX( menu ) + " " + Hud_GetAbsY( menu ) + ", host visible " + Hud_IsVisible( GetActiveMenu() ) )
 }
 
 // The way back that does not need the scripts of the source.
@@ -540,7 +549,7 @@ function SourceUI_Hud_SetColorBG( elem, r, g = 255, b = 255, a = 255 )
 function SourceUI_GetElementsByClassname( menu, name )
 {
 	local found = []
-	foreach ( elem in GetElementsByClassname( SourceUI_Inside( menu ), SourceUI_String( name ) ) )
+	foreach ( elem in GetElementsByClassname( menu, SourceUI_String( name ) ) )
 		found.append( elem )
 	return found
 }
@@ -709,6 +718,17 @@ function SourceUI_GetPersistentVar( name )
 	if ( key in level.sourceUI.stored )
 		return level.sourceUI.stored[ key ]
 	SourceUI_Count( level.sourceUI.asked, key )
+	local open = key.find( "[" )
+	while ( key.len() > 0 && key[ key.len() - 1 ] == ']' && open != -1 )  // 1 of a list goes by the name of the list
+	{
+		local next = key.find( "[", open + 1 )
+		if ( next == -1 )
+		{
+			key = key.slice( 0, open )
+			break
+		}
+		open = next
+	}
 	foreach ( rule in level.sourceUI.storedRules )
 	{
 		if ( key.len() >= rule.end.len() && key.slice( key.len() - rule.end.len() ) == rule.end )
@@ -768,6 +788,8 @@ function SourceUI_PersistenceGetEnumCount( name )
 function SourceUI_PersistenceGetEnumItemNameForIndex( name, at )
 {
 	local names = SourceUI_List( name ).names
+	if ( type( at ) != "int" )  // a stored value that was never set
+		return ""
 	return at >= 0 && at < names.len() ? names[ at ] : ""
 }
 
@@ -920,6 +942,9 @@ function SourceUI_MakePlayer()
 	player.GetGen <- function() { return SourceUI_GetPersistentVar( "gen" ) }
 	player.GetRank <- function() { return SourceUI_GetPersistentVar( "ranked.currentRank" ) }
 	player.GetLevel <- function() { return SourceUI_GetLevelForXP( SourceUI_GetPersistentVar( "xp" ) ) }
+	player.Signal <- function( name ) : ( player ) { Signal( player, SourceUI_String( name ) ) }
+	player.EndSignal <- function( name ) : ( player ) { EndSignal( player, SourceUI_String( name ) ) }
+	player.WaitSignal <- function( name ) : ( player ) { WaitSignal( player, SourceUI_String( name ) ) }
 	player.GetTeam <- function() { return SourceUI_GetTeam() }
 	player.IsPlayer <- function() { return true }
 	player.IsBot <- function() { return false }

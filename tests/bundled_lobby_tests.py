@@ -166,6 +166,7 @@ class Motes(unittest.TestCase):
             game = mock.Mock()
             game.files.source.id, game.files.names = 'tf2', {source}
             game.files.source.model_files.return_value = []
+            game.files.source.named_models.return_value = []
             game.files.digests.return_value = {source: '1' * 64}
             game.files.materials.return_value = {source: Path(folder) / 'motes/source/materials/resource/tf2/particle/x_11111111.vmt'}
             _, names = scene.motes(game, Path(folder) / 'motes', 'motes')

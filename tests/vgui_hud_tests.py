@@ -90,7 +90,7 @@ class TitanfallOne(unittest.TestCase):
 
     MODS = ROOT / 'modules/ReDeploy/bundled'
     DATA = json.loads((MODS / 'tf1-hud/hud.json').read_text(encoding='utf-8'))
-    SCRIPT = next((MODS / 'tf1-hud/payload').rglob('cl_resource_tf1_hud.gnut')).read_text(encoding='utf-8')
+    SCRIPT = '\n'.join(path.read_text(encoding='utf-8') for path in sorted((MODS / 'tf1-hud/payload').rglob('cl_resource_tf1_hud*.gnut')))
 
     def test_each_function_of_a_set_is_in_the_script(self):
         named = [name for row in self.DATA['sets'].values() for name in row['drivers']]

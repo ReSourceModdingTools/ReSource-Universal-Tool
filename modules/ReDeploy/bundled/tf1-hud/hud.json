@@ -4,25 +4,48 @@
 	"texts": "resource/r1_{}.txt",
 	"places": {
 		"*": {"wide": 46.0, "center": [22, 0, 0], "warp": [42, 1.22, 30, 0.96, 1.0]},
-		"vgui_fullscreen_pilot": {"wide": 426.0, "center": [208, 0, 0], "warp": [45, 1.3, 30, 1.1, 1.0]}
+		"vgui_fullscreen_pilot": {"wide": 426.0, "center": [208, 0, 0], "warp": [45, 1.3, 30, 1.1, 1.0]},
+		"vgui_burn_card": {"wide": 8.0, "tall": 11.75, "center": [22, 0, 0], "angles": [0, -20, 0]},
+		"vgui_burn_card_header": {"wide": 8.0, "tall": 11.75, "center": [22, 0, 0], "angles": [0, -20, 0]},
+		"vgui_burn_card_mid": {"wide": 8.0, "tall": 11.75, "center": [22, 0, 0], "angles": [0, 20, 0]},
+		"full_view": {"wide": 0, "center": [30, 0, 0]}
 	},
-	"pictures": ["HUD/empty", "HUD/rodeo_icon_friendly", "HUD/rodeo_icon_enemy", "HUD/riding_icon_friendly", "HUD/riding_icon_enemy", "HUD/dpad_satchel", "HUD/dpad_proximity_mine",
-		"HUD/lock_indicator_text_box", "HUD/lock_indicator_text_box_danger", "HUD/lock_indicator_up", "HUD/lock_indicator_up_danger", "HUD/lock_indicator_down", "HUD/lock_indicator_down_danger", "HUD/lock_indicator_left", "HUD/lock_indicator_left_danger", "HUD/lock_indicator_right", "HUD/lock_indicator_right_danger", "../ui/scoreboard_imc_logo", "../ui/scoreboard_mcorp_logo"],
-	"sprites": ["hud/minimap_shape_col", "hud/compass_ticker_col", "hud/compass_ticker_alpha"],
-	"script_texts": ["HUD_TIME_EARNED", "HUD_READY", "HUD_TITAN_CORE_READY", "HUD_TITAN_CORE_CHARGING", "HUD_TITAN_READY", "HUD_TITAN_BUILDING", "HUD_RODEO_RIDER_FRIENDLY", "HUD_RODEO_RIDER_ENEMY", "HUD_BLANK_TIME", "HUD_ENEMY_MULTIPLE_LOCK", "HUD_ENEMY_MULTIPLE_LOCKING", "HUD_ENEMY_PILOT_LOCK", "HUD_ENEMY_PILOT_LOCKING", "HUD_ENEMY_TITAN_LOCK", "HUD_ENEMY_TITAN_LOCKING", "TEAM_IMC", "TEAM_MCOR"],
+	"pictures": [
+		"HUD/empty", "HUD/rodeo_icon_friendly", "HUD/rodeo_icon_enemy", "HUD/riding_icon_friendly", "HUD/riding_icon_enemy", "HUD/dpad_satchel",
+		"HUD/dpad_proximity_mine", "HUD/lock_indicator_text_box", "HUD/lock_indicator_text_box_danger", "HUD/lock_indicator_up", "HUD/lock_indicator_up_danger",
+		"HUD/lock_indicator_down", "HUD/lock_indicator_down_danger", "HUD/lock_indicator_left", "HUD/lock_indicator_left_danger", "HUD/lock_indicator_right",
+		"HUD/lock_indicator_right_danger", "../ui/scoreboard_imc_logo", "../ui/scoreboard_mcorp_logo", "HUD/ctf_flag_friendly_notext",
+		"HUD/ctf_flag_friendly_held", "HUD/ctf_flag_friendly_away", "HUD/ctf_flag_enemy_notext", "HUD/ctf_flag_enemy_held", "HUD/ctf_flag_enemy_away",
+		"burncards/*", "../ui/icon_status_titan_friendly", "../ui/icon_status_titan_enemy", "../ui/icon_status_pilot_friendly", "../ui/icon_status_pilot_enemy",
+		"../ui/icon_status_burncard_friendly", "../ui/icon_status_burncard_enemy", "../ui/icon_status_dead"
+	],
+	"sprites": ["hud/minimap_shape_col", {"picture": "hud/compass_ticker_col", "tall": 0.95}, "hud/compass_ticker_alpha"],
+	"script_texts": [
+		"HUD_TIME_EARNED", "HUD_READY", "HUD_TITAN_CORE_READY", "HUD_TITAN_CORE_CHARGING", "HUD_TITAN_READY", "HUD_TITAN_BUILDING", "HUD_RODEO_RIDER_FRIENDLY",
+		"HUD_RODEO_RIDER_ENEMY", "HUD_BLANK_TIME", "HUD_ENEMY_MULTIPLE_LOCK", "HUD_ENEMY_MULTIPLE_LOCKING", "HUD_ENEMY_PILOT_LOCK", "HUD_ENEMY_PILOT_LOCKING",
+		"HUD_ENEMY_TITAN_LOCK", "HUD_ENEMY_TITAN_LOCKING", "TEAM_IMC", "TEAM_MCOR", "ATTRITION_POINT_POPUP", "GAMEMODE_FLAG_DEFEND", "GAMEMODE_FLAG_CAPTURE",
+		"GAMEMODE_FLAG_ATTACK", "GAMEMODE_FLAG_RETURN", "GAMEMODE_FLAG_ESCORT", "GAMEMODE_FLAG_HOME", "GAMEMODE_FLAG_TAKEN", "GAMEMODE_FLAG_DROPPED",
+		"HUD_DISTANCE_METERS", "HUDAUTOTEXT_ACTIVEWEAPONMAGAZINECOUNT", "HUD_LEVEL_N", "HUD_LEVEL_CONGRATULATIONS"
+	],
 	"constants": {
 		"EJECT_FADE_TIME": "scripts/vscripts/_consts.nut",
 		"SHIELD_BOOST_R": "scripts/vscripts/_consts.nut",
 		"SHIELD_BOOST_G": "scripts/vscripts/_consts.nut",
 		"SHIELD_BOOST_B": "scripts/vscripts/_consts.nut",
 		"HEALTH_BAR_ENTITY_TIME": "scripts/vscripts/client/cl_player.nut",
-		"PLAYER_HEALTH_BAR_CLASSNAMES": "scripts/vscripts/_settings.nut"
+		"PLAYER_HEALTH_BAR_CLASSNAMES": "scripts/vscripts/_settings.nut",
+		"CL_HIGHLIGHT_ARROW_X": "scripts/vscripts/_consts.nut",
+		"CL_HIGHLIGHT_ARROW_Y": "scripts/vscripts/_consts.nut",
+		"CL_HIGHLIGHT_ICON_X": "scripts/vscripts/_consts.nut",
+		"CL_HIGHLIGHT_ICON_Y": "scripts/vscripts/_consts.nut",
+		"CL_HIGHLIGHT_LABEL_X": "scripts/vscripts/_consts.nut",
+		"CL_HIGHLIGHT_LABEL_Y": "scripts/vscripts/_consts.nut"
 	},
 	"sets": {
 		"titanfall1_titan": {
 			"role": "titan",
 			"replaces": ["health", "inventory", "compass", "weapon", "tactical", "ultimate", "third_ability", "ammo_hint", "match", "minimap", "titan_cockpit"],
-			"screens": ["vgui_fullscreen_titan"],
+			"screens": ["vgui_fullscreen_titan", "full_view", "vgui_burn_card", "vgui_burn_card_header", "vgui_burn_card_mid"],
 			"start": {
 				"ShieldBar": {"color": [176, 227, 227]},
 				"HazardStripTop": {"color": [32, 32, 32]},
@@ -46,14 +69,17 @@
 				"TitanBarEarnedLabelAnchor": {}
 			},
 			"drivers": [
-				"ResourceTF1HUD_Screen", "ResourceTF1HUD_Damage", "ResourceTF1HUD_Eject", "ResourceTF1HUD_Core", "ResourceTF1HUD_Earned",
-				"ResourceTF1HUD_Weapon", "ResourceTF1HUD_Ordnance", "ResourceTF1HUD_Special", "ResourceTF1HUD_Rodeo", "ResourceTF1HUD_Score", "ResourceTF1HUD_Target", "ResourceTF1HUD_Minimap", "ResourceTF1HUD_LockedOnto"
+				"ResourceTF1HUD_Screen", "ResourceTF1HUD_Damage", "ResourceTF1HUD_Eject", "ResourceTF1HUD_Core", "ResourceTF1HUD_Earned", "ResourceTF1HUD_Weapon",
+				"ResourceTF1HUD_Ordnance", "ResourceTF1HUD_Special", "ResourceTF1HUD_Rodeo", "ResourceTF1HUD_Score", "ResourceTF1HUD_Target", "ResourceTF1HUD_Minimap",
+				"ResourceTF1HUD_LockedOnto", "ResourceTF1HUD_Radar", "ResourceTF1HUD_Points", "ResourceTF1HUD_BurnTitans", "ResourceTF1HUD_PlayerStatus",
+				"ResourceTF1HUD_TargetMarks", "ResourceTF1HUD_Flags", "ResourceTF1HUD_DamageOverlay", "ResourceTF1HUD_XP", "ResourceTF1HUD_Equipment",
+				"ResourceTF1HUD_ActiveCards", "ResourceTF1HUD_Cards", "ResourceTF1HUD_KillStreak", "ResourceTF1HUD_VDU"
 			]
 		},
 		"titanfall1_pilot": {
 			"role": "pilot",
 			"replaces": ["health", "inventory", "compass", "weapon", "tactical", "ultimate", "third_ability", "ammo_hint", "match", "minimap"],
-			"screens": ["vgui_fullscreen_pilot"],
+			"screens": ["vgui_fullscreen_pilot", "full_view", "vgui_burn_card", "vgui_burn_card_header", "vgui_burn_card_mid"],
 			"start": {"TitanBarEarnedLabelAnchor": {"place": [426, 240, 0]}},
 			"parts": {
 				"dpadIconBG": {},
@@ -64,7 +90,27 @@
 				"weaponAmmoCount": {"text": "weapon_ammo"},
 				"TitanBarEarnedLabelAnchor": {}
 			},
-			"drivers": ["ResourceTF1HUD_Screen", "ResourceTF1HUD_TitanMeter", "ResourceTF1HUD_Score", "ResourceTF1HUD_Target", "ResourceTF1HUD_Minimap", "ResourceTF1HUD_LockedOnto", "ResourceTF1HUD_RodeoRide", "ResourceTF1HUD_Traps", "ResourceTF1HUD_AntiTitanHint", "ResourceTF1HUD_Weapon", "ResourceTF1HUD_Ordnance", "ResourceTF1HUD_Special"]
+			"drivers": [
+				"ResourceTF1HUD_Screen", "ResourceTF1HUD_TitanMeter", "ResourceTF1HUD_Score", "ResourceTF1HUD_Target", "ResourceTF1HUD_Minimap",
+				"ResourceTF1HUD_LockedOnto", "ResourceTF1HUD_RodeoRide", "ResourceTF1HUD_Traps", "ResourceTF1HUD_AntiTitanHint", "ResourceTF1HUD_Weapon",
+				"ResourceTF1HUD_Ordnance", "ResourceTF1HUD_Special", "ResourceTF1HUD_Radar", "ResourceTF1HUD_Points", "ResourceTF1HUD_BurnTitans",
+				"ResourceTF1HUD_PlayerStatus", "ResourceTF1HUD_TargetMarks", "ResourceTF1HUD_Flags", "ResourceTF1HUD_DamageOverlay", "ResourceTF1HUD_XP",
+				"ResourceTF1HUD_Equipment", "ResourceTF1HUD_ActiveCards", "ResourceTF1HUD_Cards", "ResourceTF1HUD_KillStreak", "ResourceTF1HUD_VDU"
+			]
 		}
+	},
+	"screens": {
+		"full_view": {
+			"layout": "resource/ui/hudscripted_mp.res",
+			"size": [853, 480],
+			"only": [
+				"SafeArea", "FlagAnchor", "FriendlyFlagIcon", "FriendlyFlagLabel", "FriendlyFlagArrow", "EnemyFlagIcon", "EnemyFlagLabel", "EnemyFlagArrow",
+				"HomeBaseIcon", "HomeBaseLabel", "HomeBaseArrow", "EnemyBaseIcon", "EnemyBaseLabel", "EnemyBaseArrow", "EMPScreenFlash", "damageOverlayRedBloom",
+				"damageOverlayOrangeBloom", "damageOverlayLightLines", "damageOverlaySpiderSense"
+			]
+		}
+	},
+	"tables": {
+		"subclass": {"": "HUD/coop/coop_titan", "emp": "HUD/coop/coop_emp_titan_square", "mortar": "HUD/coop/coop_mortar_titan_square", "nuke": "HUD/coop/coop_nuke_titan_square"}
 	}
 }

@@ -58,7 +58,7 @@ def build(job):
     tools = tf2port.Tools()
     files = SourceFiles(tools, tf2port.Source(tools, tf2port.load_profile(), 'tf1', job.sources['tf1']), job.work / 'files')
     became = json.loads(TITANS.read_text(encoding='utf-8'))['became']
-    data = {**DATA, 'tables': {'weapons': weapon_icons(files.names, files.text, became, job.report)}}
+    data = {**DATA, 'tables': {**DATA.get('tables', {}), 'weapons': weapon_icons(files.names, files.text, became, job.report)}}
     lines = list(constants(files.text, DATA['constants']))
     _, made = vgui_port.port_hud(tools, files, data, job.game, job.work / 'hud', folder, PARTS, used=DATA['script_texts'], report=job.report)
     (folder / 'scripts/vscripts/cl_resource_tf1_hud_data.gnut').write_text(

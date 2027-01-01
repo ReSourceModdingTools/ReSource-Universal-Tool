@@ -211,8 +211,9 @@ def effect_materials(routes, files, work, *, name, tools, source, profile, game)
             if asset['type'] == 'matl' and (match := re.fullmatch(r'material/(.+)_[a-z]{4}\.rpak', asset['name'])):
                 made.setdefault(match[1].casefold(), (match[1], []))[1].append(asset['name'])
     # A native material was asked for by its route in the source game, and its final name also says what it is made from.
-    final = {material_identity.source_route(name): match for match, (_, names) in made.items() for name in names}
-    wanted.update({r: final[n.replace('\\', '/').casefold()] for r, n in native.items() if n.replace('\\', '/').casefold() in final})
+    final = {material_identity.source_name(name): match for match, (_, names) in made.items() for name in names}
+    asked = {r: n.replace('\\', '/').casefold().removesuffix('.rpak') for r, n in native.items()}
+    wanted.update({r: final[n] for r, n in asked.items() if n in final})
     if missing := [route for route, asset in wanted.items() if asset.casefold() not in made]:
         raise ValueError('No converted material for ' + ', '.join(missing))
     for route, asset in wanted.items():

@@ -47,6 +47,7 @@ import zlib
 import bc7_blocks
 import recolor_native as native
 from code_version import code_version
+import material_identity
 from port_vtf_atlas import decode_frame
 from porting_core import inspect_still_vtf, shader_module
 from resource_model.concurrency import worker_pool
@@ -56,7 +57,8 @@ QUANTILES = (0.02, 0.1, 0.25, 0.5, 0.75, 0.9, 0.98)
 COLOR, SPECULAR = '$basetexture', '$reflectiontint'
 MAPS = (COLOR, SPECULAR, '$bumpmap')
 GLOSS = '$gloss'
-VARIANT = re.compile(r'(_skn|_fix)?(_frame_float32)?(_(skn|rgd|wld|ptc)[a-z]?)?')  # vertex type, tangent encoding, type of the asset
+# vertex type, tangent encoding, what it is made from, type of the asset
+VARIANT = re.compile(rf'(_skn|_fix)?(_frame_float32)?({material_identity.DIGEST})?(_(skn|rgd|wld|ptc)[a-z]?)?')
 SLOTS = {COLOR: '0', '$bumpmap': '1', GLOSS: '2', SPECULAR: '3'}  # texture slots of a skinned RPAK material
 BC1, BC3, BC4, BC7 = {13, 20}, {15}, {'BC4'}, {'BC7'}
 DDS_FORMATS = {  # DXGI format or FourCC
@@ -462,7 +464,7 @@ def _write_thumbnail(data, level):
 
 def exported_materials(root, name):
     """The files of a material in an RPAK export or a port: the vertex type of the shader is added to the name, and a
-    port adds the encoding of the tangents and the type of the material asset behind it."""
+    port adds the encoding of the tangents, the digest of what it is made from and the type of the material asset behind it."""
     base = Path(root) / 'material' / name
     found = (p for p in base.parent.glob(base.name + '*.json') if VARIANT.fullmatch(p.stem.removeprefix(base.name)))
     return sorted(found, key=lambda p: (len(p.stem), p.stem))

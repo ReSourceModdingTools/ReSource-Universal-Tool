@@ -11,6 +11,8 @@ import sys
 import struct
 import rut_scratch
 
+ENCODED = 1 << 8 | 1 << 9 | 1 << 15  # the 3 compressions that the header of a pak can name
+
 
 class RpakView:
     def __init__(self, path):
@@ -29,7 +31,8 @@ class RpakView:
 
     def _parse(self):
         self.version, flags = self.read('HH', 4)
-        assert self.data[:4] == b'RPak' and self.version in (7, 8) and flags == 0
+        # Bits 0 and 1 name a program module that comes with the pak; its content is read the same way.
+        assert self.data[:4] == b'RPak' and self.version in (7, 8) and not flags & ENCODED
         assert self.read('Q', 24)[0] == self.read('Q', 48 if self.version == 8 else 40)[0] == len(self.data)
         if self.version == 8:
             normal, optional, segments, page_count, patches = self.read('5H', 72)

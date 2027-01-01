@@ -1461,15 +1461,18 @@ def stream_beside(pak, ref):
 
 
 def live_materials(pak, report):
-    """{material: (values, sinks, text)} of a finished package whose values the running game sets. Only a package that is not compressed can say so."""
+    """{material: (values, sinks, text)} of a finished package whose values the running game sets."""
+    import port_sounds
     import port_vmt_live
+    import rut_scratch
 
-    with pak.open('rb') as stream:
-        flags = stream.read(8)[6:]
-    if any(flags):
-        report(f'{pak.name} is compressed, so it is not known if its materials follow the running game')
-        return {}
-    return port_vmt_live.packaged(pak)
+    with rut_scratch.TemporaryDirectory(prefix='rut-live-') as work:
+        failed = {}
+        port_sounds.unpack([pak], work, failed)
+        if failed:
+            report(f'{pak.name} could not be unpacked, so it is not known if its materials follow the running game: {failed[pak]}')
+            return {}
+        return port_vmt_live.packaged(port_sounds._flat(pak, work))
 
 
 def stage_paks(paks, folder, platform, preload=True, installed=None, *, game=None, report=lambda text: None):

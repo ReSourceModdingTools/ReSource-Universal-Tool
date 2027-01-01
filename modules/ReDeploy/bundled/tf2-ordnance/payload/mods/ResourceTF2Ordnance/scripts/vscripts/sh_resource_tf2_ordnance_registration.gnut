@@ -30,8 +30,14 @@ void function ResourceTF2Ordnance_ModInit()
     file.callbackRegistered = true
     foreach ( asset model in ResourceTF2Ordnance_GetModels() )
         PrecacheModel( model )
+    // The developer menu lists them under their game.
+    if ( !( "resourceDevWeapons" in getroottable() ) )
+        getroottable().resourceDevWeapons <- {}
     foreach ( string weaponClass in ResourceTF2Ordnance_GetClasses() )
+    {
         PrecacheWeapon( weaponClass )
+        getroottable().resourceDevWeapons[ weaponClass ] <- "Titanfall 2"
+    }
     AddCallback_EntitiesDidLoad( ResourceTF2Ordnance_PostSharedInit )
 }
 

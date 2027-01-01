@@ -1,0 +1,324 @@
+// The sections of the developer menu. Every mod adds its entries here and none draws pages of its own on the first page.
+//
+// A mod registers 1 global UI function, by name, in its UICodeCallback_<id>_ModInit. It works without this mod too:
+//     if ( !( "resourceDevMenu" in getroottable() ) )
+//         getroottable().resourceDevMenu <- {}
+//     getroottable().resourceDevMenu[ "<mod id>" ] <- "MyMod_DevRows"
+//
+// "array function MyMod_DevRows()" returns a table for each entry. It runs each time a page opens, so labels can change:
+//     section   where it stands, "Titans" or "Weapons/Titanfall 2/Shotguns". A section exists when something is in it
+//     label     what the entry says
+//     command   the console command it runs, or
+//     action    the global function without parameters it calls, or
+//     page      the global function without parameters that fills a page of its own with SetupDevFunc and SetupDevMenu
+//     refresh   true: draws the page again after it ran
+//     close     true: closes the menus after it ran
+//     cheats    false: shown without sv_cheats 1 too
+
+untyped
+
+global function UICodeCallback_ResourceDevMenu_ModInit
+global function ResourceDevMenu_ClearWeapons
+global function ResourceDevMenu_AddWeapon
+global function ResourceDevMenu_WeaponRows
+
+// The order of the first page. A section of another name comes after these.
+const array<string> SECTIONS = [ "Spawn NPCs", "Titans", "Weapons", "Abilities and equipment", "Looks", "World", "Tests" ]
+
+// "menu_category" of a weapon file in plain words. Any other category is shown by its own name.
+const table<string, string> WEAPON_KINDS = {
+	ar = "Assault rifles",
+	smg = "Submachine guns",
+	lmg = "Light machine guns",
+	sniper = "Sniper rifles",
+	shotgun = "Shotguns",
+	pistol = "Pistols",
+	handgun = "Pistols",
+	special = "Grenadiers",
+	at = "Anti-Titan",
+	ordnance = "Grenades"
+}
+
+const string MELEE_KEY = "resource_melee_attack_weapon" // a weapon file that has it is a melee weapon to hold
+
+struct
+{
+	string printed // the last list of mods and counts in the console
+	array<string> warned
+} file
+
+void function UICodeCallback_ResourceDevMenu_ModInit()
+{
+	if ( !( "resourceDevMenu" in getroottable() ) )
+		getroottable().resourceDevMenu <- {}
+	getroottable().resourceDevMenu[ "ResourceDevMenu" ] <- "ResourceDevMenu_WeaponRows"
+	AddUICallback_OnDevMenuLoaded( AddSections )
+	printt( "[Dev menu] ready" )
+}
+
+void function AddSections()
+{
+	RunClientScript( "ResourceDevWeapons_SendToMenu" )
+	array<string> names = []
+	foreach ( table row in Rows( true ) )
+	{
+		string name = Parts( row )[0]
+		if ( !names.contains( name ) )
+			names.append( name )
+	}
+	foreach ( string name in SECTIONS )
+	{
+		if ( names.contains( name ) )
+			AddSection( name, name )
+	}
+	foreach ( string name in names )
+	{
+		if ( !SECTIONS.contains( name ) )
+			AddSection( name, name )
+	}
+}
+
+// ---- the rows of all mods
+
+// Each entry once: a second one that does the same is left out and named in the console.
+array<table> function Rows( bool report = false )
+{
+	array<string> mods = []
+	foreach ( id, name in expect table( getroottable().resourceDevMenu ) )
+		mods.append( string( id ) )
+	mods.sort()
+
+	bool cheats = GetCheatsState()
+	array<table> rows = []
+	table<string, string> owners
+	string counts = ""
+	foreach ( string id in mods )
+	{
+		int count = 0
+		foreach ( table row in RowsOf( id ) )
+		{
+			string does = Does( row )
+			if ( !( "section" in row ) || string( row.section ) == "" || !( "label" in row ) || does == "" )
+			{
+				Warn( id + ": an entry needs a section, a label and a command, action or page" )
+				continue
+			}
+			if ( !cheats && ( !( "cheats" in row ) || row.cheats != false ) )
+				continue
+			if ( does in owners )
+			{
+				Warn( id + ": \"" + string( row.label ) + "\" is left out, " + owners[does] + " already has " + does )
+				continue
+			}
+			owners[does] <- id
+			rows.append( row )
+			count++
+		}
+		counts += ( counts == "" ? "" : ", " ) + id + " " + count
+	}
+	if ( report && counts != file.printed )
+	{
+		file.printed = counts
+		printt( "[Dev menu] entries:", rows.len(), "in all,", counts )
+	}
+	return rows
+}
+
+// A mod that fails loses its own entries only.
+array<table> function RowsOf( string id )
+{
+	array<table> rows = []
+	string name = string( getroottable().resourceDevMenu[ id ] )
+	try
+	{
+		var found = compilestring( "return " + name + "()" )()
+		foreach ( item in expect array( found ) )
+			rows.append( expect table( item ) )
+	}
+	catch ( error )
+	{
+		Warn( id + ": " + name + " failed: " + string( error ) )
+	}
+	return rows
+}
+
+void function Warn( string text )
+{
+	if ( file.warned.contains( text ) )
+		return
+	file.warned.append( text )
+	printt( "[Dev menu]", text )
+}
+
+string function Does( table row )
+{
+	array<string> keys = [ "command", "action", "page" ]
+	foreach ( string key in keys )
+	{
+		if ( key in row )
+			return key + " " + string( row[ key ] )
+	}
+	return ""
+}
+
+array<string> function Parts( table row )
+{
+	return split( string( row.section ), "/" )
+}
+
+// ---- pages
+
+void function AddSection( string label, string path )
+{
+	SetupDevMenu( label, void function( var unused ) : ( path ) {
+		ChangeToThisMenu( void function() : ( path ) {
+			ShowSection( path, 0 )
+		} )
+	} )
+}
+
+// from: the first entry of this page. The menu of the game leaves out what has no button, so the rest gets another page.
+void function ShowSection( string path, int from )
+{
+	array<table> entries = Entries( path )
+	int buttons = GetElementsByClassname( GetMenu( "DevMenu" ), "DevButtonClass" ).len()
+	int end = entries.len()
+	if ( buttons > 1 && end - from > buttons )
+		end = from + buttons - 1
+	for ( int i = from; i < end; i++ )
+		AddEntry( entries[i] )
+	if ( end < entries.len() )
+	{
+		SetupDevMenu( "More", void function( var unused ) : ( path, end ) {
+			ChangeToThisMenu( void function() : ( path, end ) {
+				ShowSection( path, end )
+			} )
+		} )
+	}
+}
+
+// The entries right in this section, and 1 for each section in it, where its first entry stands.
+array<table> function Entries( string path )
+{
+	array<table> entries = []
+	array<string> inner = []
+	int depth = split( path, "/" ).len()
+	foreach ( table row in Rows() )
+	{
+		string section = string( row.section )
+		if ( section == path )
+		{
+			entries.append( row )
+			continue
+		}
+		if ( section.find( path + "/" ) != 0 )
+			continue
+		string name = Parts( row )[ depth ]
+		if ( inner.contains( name ) )
+			continue
+		inner.append( name )
+		table made = {}
+		made.label <- name
+		made.open <- path + "/" + name
+		entries.append( made )
+	}
+	return entries
+}
+
+void function AddEntry( table row )
+{
+	string label = string( row.label )
+	if ( "open" in row )
+	{
+		AddSection( label, string( row.open ) )
+		return
+	}
+	if ( "page" in row )
+	{
+		string page = string( row.page )
+		SetupDevMenu( label, void function( var unused ) : ( page ) {
+			ChangeToThisMenu( void function() : ( page ) {
+				Call( page )
+			} )
+		} )
+		return
+	}
+	SetupDevFunc( label, void function( var unused ) : ( row ) {
+		if ( "command" in row )
+			ClientCommand( string( row.command ) )
+		else
+			Call( string( row.action ) )
+		if ( "close" in row && row.close == true )
+			CloseAllMenus()
+		else if ( "refresh" in row && row.refresh == true )
+			UpdateDevMenuButtons()
+	} )
+}
+
+void function Call( string name )
+{
+	try
+	{
+		compilestring( name + "()" )()
+	}
+	catch ( error )
+	{
+		printt( "[Dev menu]", name, "failed:", error )
+	}
+}
+
+// ---- weapons
+
+// resourceDevMenuWeapons in the root table has the loaded weapons for the pages of other mods: weaponClass, name, game.
+void function ResourceDevMenu_ClearWeapons()
+{
+	getroottable().resourceDevMenuWeapons <- []
+}
+
+void function ResourceDevMenu_AddWeapon( string weaponClass, string name, string game )
+{
+	table weapon = {}
+	weapon.weaponClass <- weaponClass
+	weapon.name <- name
+	weapon.game <- game
+	getroottable().resourceDevMenuWeapons.append( weapon )
+}
+
+array function ResourceDevMenu_WeaponRows()
+{
+	array rows = []
+	rows.append( { section = "Weapons", label = "Infinite ammo on/off", command = "resource_dev_infinite_ammo" } )
+	if ( !( "resourceDevMenuWeapons" in getroottable() ) )
+		return rows
+	foreach ( item in expect array( getroottable().resourceDevMenuWeapons ) )
+	{
+		table weapon = expect table( item )
+		string weaponClass = string( weapon.weaponClass )
+		rows.append( {
+			section = "Weapons/" + string( weapon.game ) + "/" + WeaponKind( weaponClass ),
+			label = string( weapon.name ),
+			command = "resource_dev_give " + weaponClass
+		} )
+	}
+	return rows
+}
+
+string function WeaponKind( string weaponClass )
+{
+	try
+	{
+		if ( GetWeaponInfoFileKeyField_Global( weaponClass, MELEE_KEY ) != null )
+			return "Melee"
+		var found = GetWeaponInfoFileKeyField_Global( weaponClass, "menu_category" )
+		string kind = found == null ? "" : string( found )
+		if ( kind in WEAPON_KINDS )
+			return WEAPON_KINDS[kind]
+		if ( kind != "" )
+			return kind.slice( 0, 1 ).toupper() + kind.slice( 1 )
+	}
+	catch ( error )
+	{
+		Warn( weaponClass + ": no category, " + string( error ) )
+	}
+	return "Other"
+}

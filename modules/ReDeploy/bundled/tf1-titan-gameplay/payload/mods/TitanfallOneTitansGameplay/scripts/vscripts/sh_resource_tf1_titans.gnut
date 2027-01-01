@@ -50,7 +50,7 @@ void function UICodeCallback_TitanfallOneTitansGameplay_ModInit()
 
 void function AddTitans()
 {
-	ResourceTF2TitanList_Add( ResourceTF1TitanData_Classes(), ResourceTF1TitanData_Loadouts() )
+	ResourceTF2TitanList_Add( ResourceTF1TitanData_Classes(), ResourceTF1TitanData_Loadouts(), "Titanfall 1" )
 }
 
 #if SERVER || CLIENT

@@ -20,6 +20,9 @@ void function ClientCodeCallback_TitanfallOneWeapons_ModInit()
 	// Scripts of other mods find the ported weapons in the root table, whichever mods are there.
 	if ( !( "resourcePortedWeapons" in getroottable() ) )
 		getroottable().resourcePortedWeapons <- []
+	// The developer menu lists them under their game.
+	if ( !( "resourceDevWeapons" in getroottable() ) )
+		getroottable().resourceDevWeapons <- {}
 	int count = 0
 	foreach ( string weaponClass in TitanfallOneWeapons_GetWeapons() )
 	{
@@ -27,6 +30,7 @@ void function ClientCodeCallback_TitanfallOneWeapons_ModInit()
 		RegisterCustomWeaponDamageDef( weaponClass, weaponClass )
 		PrecacheWeapon( weaponClass )
 		getroottable().resourcePortedWeapons.append( weaponClass )
+		getroottable().resourceDevWeapons[ weaponClass ] <- "Titanfall 1"
 		count++
 	}
 	printt( "[Titanfall 1 Weapons] ready:", count, "weapons,", TitanfallOneWeapons_GetModels().len(), "models,", TitanfallOneWeapons_GetEffects().len(), "effects" )

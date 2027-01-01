@@ -697,7 +697,6 @@ bool function DevMenu_HasClass( string base )
 
 void function DevMenu_Npc_Squads()
 {
-	DevMenu_Test( "Squad with a Shield Captain where you aim", "SpawnTestSquad()" )
 	DevMenu_Ids( "Run 1 plan", "TestPlan", "npc-tactics.json", "/plans" )
 	DevMenu_Test( "Suppressing fire", "TestSuppress()" )
 	DevMenu_Test( "Fire from cover", "TestCover()" )

@@ -2,8 +2,8 @@
 
 A weapon names its spring, and scripts/weapons/springs.txt says how stiff it is. The games use the same names for other springs:
 a weapon that keeps its kick and gets the spring of the target game shakes the view. So a spring that is another one there comes
-along under a name of its own, and the weapons of the target game keep theirs. The name tells only the source game and the
-spring, so mods that bring the same spring bring the same row.
+along under a name of its own, and the weapons of the target game keep theirs. The name tells only the spring and its values, so
+mods that bring the same spring bring the same row, also from different games: the engine has few rows.
 """
 
 import hashlib
@@ -33,18 +33,24 @@ def same(one, other):
     return values[0] == values[1]
 
 
-def renamed(source, target, source_id):
+def own_name(key, row):
+    """The name of a spring that the target game has as another one."""
+    values = sorted((name, float(value)) for name, (_, value) in row.items())
+    return f'{key}_{hashlib.sha256(repr(values).encode()).hexdigest()[:8]}'
+
+
+def renamed(source, target):
     """{spring of the source game: its name in the target game} of those that the target game lacks or has as another spring."""
     out = {}
     for name, (key, row) in source.items():
         if name not in target or not same(row, target[name][1]):
-            out[name] = f'{source_id}_{key}'
+            out[name] = own_name(key, row)
     return out
 
 
 def brought(config, source_text, target_text):
     """(the settings of 1 weapon, the list of the target game) with the springs the weapon names, in its mods too, or None for a list
-    that stays as it is. Here nothing says which game the weapon is from, so the values of a spring make its name its own."""
+    that stays as it is."""
     source, target = table(source_text), table(target_text)
     wanted, places, waiting = {}, [], list(parse_keyvalues(config).nodes)
     while waiting:
@@ -53,8 +59,7 @@ def brought(config, source_text, target_text):
         if node.value and node.key.value.casefold() in SETTINGS and (low := node.value.value.casefold()) in source:
             key, row = source[low]
             if low not in target or not same(row, target[low][1]):
-                values = sorted((name, float(value)) for name, (_, value) in row.items())
-                wanted[low] = f'{key}_{hashlib.sha256(repr(values).encode()).hexdigest()[:8]}'
+                wanted[low] = own_name(key, row)
                 places.append((node.value, wanted[low]))
     for token, name in sorted(places, key=lambda row: -row[0].start):
         config = f'{config[:token.start]}"{name}"{config[token.end:]}'

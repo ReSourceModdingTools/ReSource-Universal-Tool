@@ -143,7 +143,7 @@ class Games:
     @cached_property
     def own_springs(self):
         """{view kick spring of the source game that is another one in the target game: its name there}."""
-        return springs.renamed(self.source_springs, springs.table(self.own_text(springs.FILE)[0]), self.model_source.id)
+        return springs.renamed(self.source_springs, springs.table(self.own_text(springs.FILE)[0]))
 
     def class_guns(self, kind):
         """{weapon: its class in the target game}. kind: pilot, or what weaponClass of the source game says, such as titan. Those keep their name.

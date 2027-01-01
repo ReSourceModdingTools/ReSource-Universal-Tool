@@ -202,7 +202,7 @@ def _keep_files(game, files):
 
 
 def _switch_parts(game, values):
-    """Write these values ({mod id: value}) in the mod list as it is without packs, and make the packs of the game from it."""
+    """Write these values ({mod id: value}) in the mod list as it is without packs, and make the packs of the game, if it has any, from it."""
     import universal_redeploy as redeploy
 
     redeploy.configure(None, use_settings=True)
@@ -240,25 +240,18 @@ def _put_back(game, ours):
 
 
 def _set_mods(game, on, off):
-    """Switch mods for this start in the mod list of the game. The old list comes back when the game stops."""
+    """({mod id: its value now}, {mod id: its value for this start}). Only these are switched back after the game: a test that
+    ended without its stop is put back at the next start, and mods can have been installed since."""
     import universal_redeploy as redeploy
 
     redeploy.configure(None, use_settings=True)
-    path = game / redeploy.MODS_DIR / redeploy.STATUS_LIST
     known = {m['id'].casefold(): m['id'] for m in redeploy.scan(game)['mods'] if m['valid']}
     missing = [m for m in (*on, *off) if m.casefold() not in known]
     if missing:
         raise ValueError('These mods are not in the game: ' + ', '.join(missing))
-    if redeploy.packs.composed(game / redeploy.MODS_DIR):
-        status, _ = redeploy._status_list(game)
-        return None, {known[m.casefold()]: status.get(m.casefold(), (None, None))[1] for m in (*on, *off)}, {
-            known[m.casefold()]: '1' if m in on else '0' for m in (*on, *off)}
-    raw = path.read_bytes() if path.is_file() else b''
-    text = redeploy._text(path) if raw else None
-    for names, enabled in ((on, True), (off, False)):
-        for name in names:
-            text = redeploy.status_text(text, known[name.casefold()], enabled)
-    return path, redeploy._encode_like(raw, text)
+    status, _ = redeploy._status_list(game)
+    return ({known[m.casefold()]: status.get(m.casefold(), (None, None))[1] for m in (*on, *off)},
+            {known[m.casefold()]: '1' if m in on else '0' for m in (*on, *off)})
 
 
 def command_line(game, level, arguments, configured=None, executable=None, extra=''):
@@ -306,21 +299,16 @@ def _launch(game, level, command, mods, without_mods, note_more, apart=None, bac
     settings, change = _settings_files(), None
     files = [] if apart else list(settings)
     if mods or without_mods:
-        change = _set_mods(game, mods, without_mods)
-        if change[0] is None:  # the mods are in packs, which are made again with and without them
-            note_more, change = {**note_more, 'switched': change[1]}, change[2]
-        elif change[0].is_file():
-            files.append(change[0])
+        before, change = _set_mods(game, mods, without_mods)
+        note_more = {**note_more, 'switched': before}
     ours = dict(files=_keep_files(game, files), map=level, command=shlex.join(command), **note_more)
     if apart:
         ours |= dict(made=apart.folders(), desktop=apart.desktop)
     note = folder / KEPT
     note.write_text(json.dumps(ours, indent=1), encoding='utf-8')
     try:
-        if isinstance(change, dict):
+        if change:
             _switch_parts(game, change)
-        elif change:
-            _replace(*change)
         if apart:
             apart.make(settings)
         ours['notRecorded'] = live_events.prepare(game, command[0])

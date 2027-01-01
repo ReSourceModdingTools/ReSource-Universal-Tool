@@ -1,4 +1,3 @@
-global function DEV_SpawnTestSquad
 global function DEV_NpcSpawn
 global function DEV_NpcRemoveSeen
 global function DEV_NpcRemoveAll
@@ -177,7 +176,7 @@ struct NpcTestSetting
 struct
 {
 	bool testTickListens = false
-	int testTeam = 99 // an enemy of every player, the team DEV_SpawnTestSquad uses
+	int testTeam = 99 // an enemy of every player
 	int testRun = 0 // the number of the test that runs, an older one stops when it changes
 	int testSquads = 0
 	int testPorted = -1 // the last weapon of NpcTest_Ported() a player got
@@ -293,7 +292,8 @@ void function NpcSpawn_Settle_Thread( entity npc, string aiType, string role, st
 	if ( captain != "" )
 	{
 		NpcTest_Call( "actuation.make_captain", { npc = npc } )
-		ShieldCaptainFX_Attach( npc )
+		// The soldier mod's energy wall, by name: this file also loads without that mod.
+		SafeCallFunction( "ShieldCaptain_Attach", [ "GetEntByIndex( " + npc.GetEntIndex() + " )" ] )
 		wait 1.0 // he gets his weapon with his next tick
 	}
 
@@ -561,82 +561,6 @@ void function DEV_NpcRemoveAll()
 	DEV_NpcCleanup()
 }
 
-// Console: script DEV_SpawnTestSquad()
-// Spawns a squad where the first player is aiming, led by the TF2 NPC Behavior mod's Shield Captain
-// (its model and shield wall). Needs that mod and the NPC Intellect plugin.
-void function DEV_SpawnTestSquad( int count = 4, string squadName = "test", int team = 99 )
-{
-	entity player = GetPlayerArray()[0]
-	vector origin = GetPlayerCrosshairOrigin( player )
-
-	entity captain = TF2NPC_Spawn( "captain", team ) // it prints why when it cannot spawn
-	if ( !IsValid( captain ) )
-		return
-	SetSquad( captain, squadName )
-	file.testSpawned.append( captain )
-
-	for ( int i = 1; i < count; i++ )
-	{
-		entity soldier = CreateSoldier( team, origin + <i * 64, 0, 0>, <0, 0, 0> )
-		DispatchSpawn( soldier )
-		file.testSpawned.append( soldier )
-		SetSquad( soldier, squadName ) // the engine refuses a squad until the NPC has spawned
-		soldier.GiveWeapon( "npc_weapon_lstar", WEAPON_INVENTORY_SLOT_ANY )
-		entity held = soldier.GetActiveWeapon( eActiveInventorySlot.mainHand )
-		printt( "Test grunt:", soldier, "main weapons", soldier.GetMainWeapons().len(), "in hand", IsValid( held ) ? held.GetWeaponClassName() : "none" )
-	}
-
-	thread MakeTestCaptain_Thread( captain )
-
-	// who speaks and who is turned down
-	printt( "Test squad captain:", captain )
-	NpcIntellect_Listen( "comm.voiced", TestVoiced )
-	NpcIntellect_Listen( "comm.lost", TestVoiced )
-}
-
-void function TestVoiced( var event )
-{
-	// a var cannot be indexed, so each table is typed first
-	table data = expect table( event )
-	table texts = expect table( data.texts )
-	printt( "Test voice:", "source" in data ? data.source : null, texts.of, "result" in texts ? texts.result : "lost", "reason" in texts ? texts.reason : "" )
-}
-
-void function MakeTestCaptain_Thread( entity soldier )
-{
-	soldier.EndSignal( "OnDestroy" )
-	soldier.EndSignal( "OnDeath" )
-
-	wait 1.0 // the plugin takes a soldier over when he first makes a decision
-
-	array<entity> guns = soldier.GetMainWeapons()
-	entity gun = soldier.GetActiveWeapon( eActiveInventorySlot.mainHand )
-	printt( "Test captain before:", soldier.GetCurScheduleName(), "main weapons", guns.len(), "in hand", IsValid( gun ) ? gun.GetWeaponClassName() : "none" )
-
-	// the plugin only steers a soldier with a weapon in hand
-	if ( guns.len() == 0 )
-		soldier.GiveWeapon( "npc_weapon_lstar", WEAPON_INVENTORY_SLOT_ANY )
-	guns = soldier.GetMainWeapons()
-	if ( guns.len() > 0 && !IsValid( soldier.GetActiveWeapon( eActiveInventorySlot.mainHand ) ) )
-		soldier.SetActiveWeaponByName( eActiveInventorySlot.mainHand, guns[0].GetWeaponClassName() )
-
-	wait 1.0
-
-	try
-	{
-		NpcIntellect_Call( "actuation.make_captain", { npc = soldier } )
-	}
-	catch ( error )
-	{
-		gun = soldier.GetActiveWeapon( eActiveInventorySlot.mainHand )
-		printt( "Test captain not promoted:", error, "schedule", soldier.GetCurScheduleName(), "in hand", IsValid( gun ) ? gun.GetWeaponClassName() : "none" )
-		return
-	}
-
-	wait 1.0
-	printt( "Test captain:", soldier.GetAISettingsName(), soldier.GetModelName(), "health", soldier.GetHealth(), "shield", soldier.GetShieldHealth() )
-}
-
 // Console: script DEV_TestDrone()
 // A friendly soldier appears in front of you, facing you, and sends out a drone with the plugin's deploy animations.
 void function DEV_TestDrone( float distance = 250.0 )
@@ -826,7 +750,6 @@ void function DEV_NpcHelp()
 	printt( "DEV_NpcReference()               has the plugin write its script reference" )
 	printt( "--- squads and tactics" )
 	printt( "DEV_SpawnType( \"npc_soldier\" )   1 NPC of any AI type where you aim" )
-	printt( "DEV_SpawnTestSquad()             a squad with a Shield Captain where you aim" )
 	printt( "DEV_NpcPlans()                   lists every plan" )
 	printt( "DEV_TestPlan( plan )             a squad runs 1 plan of that list" )
 	printt( "DEV_TestRetreat()                retreats while shooting" )

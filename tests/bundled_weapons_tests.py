@@ -411,8 +411,10 @@ class Springs(unittest.TestCase):
 
     def test_a_spring_that_is_another_one_gets_a_row_of_its_own(self):
         source = springs.table(self.SOURCE)
-        found = springs.renamed(source, springs.table(self.TARGET), 'src')
-        self.assertEqual(found, {'lmg': 'src_lmg', 'gone': 'src_gone'})
+        found = springs.renamed(source, springs.table(self.TARGET))
+        self.assertEqual(found, {name: springs.own_name(*source[name]) for name in ('lmg', 'gone')})
+        self.assertEqual(springs.renamed(springs.table(self.SOURCE.replace('25.0', '25')), springs.table(self.TARGET)), found)
+        self.assertNotEqual(springs.own_name(*springs.table(self.SOURCE.replace('25.0', '26'))['lmg']), found['lmg'])
         text = springs.with_rows(self.TARGET, source, {'lmg': 'src_lmg'})
         self.assertTrue(text.startswith(self.TARGET.removesuffix('}\r\n')))
         self.assertNotRegex(text, r'[^\r]\n')

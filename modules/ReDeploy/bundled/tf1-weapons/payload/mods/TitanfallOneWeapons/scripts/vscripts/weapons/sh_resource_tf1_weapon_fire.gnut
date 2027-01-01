@@ -593,7 +593,7 @@ int function Shot_Spiral( entity weapon, WeaponPrimaryAttackParams attackParams,
 	if ( boosted && weapon.GetWeaponPrimaryClipCount() == 1 )
 		count = minint( count, 2 )
 	vector pos = attackParams.pos - <0, 0, ResourceTF1_Number( weapon, "resource_shot_down" )>
-	array<entity> missiles
+	array missiles = [] // what .s holds has no type
 	for ( int i = 0; i < count; i++ )
 	{
 		entity missile = FireMissile( weapon, pos, attackParams.dir, predicted )
@@ -604,7 +604,7 @@ int function Shot_Spiral( entity weapon, WeaponPrimaryAttackParams attackParams,
 		missile.s.launchTime <- Time()
 		missiles.append( missile )
 	}
-	foreach ( entity missile in missiles )
+	foreach ( missile in missiles )
 		missile.s.spiralMissiles <- missiles
 	return ammo
 }

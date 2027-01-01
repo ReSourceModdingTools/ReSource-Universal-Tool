@@ -766,6 +766,29 @@ class ScriptCheck(unittest.TestCase):
         self.assertIn('not checked', live_check.text(found))
 
 
+class SwitchedBack(unittest.TestCase):
+    """A start switches mods, and after it only those are switched back."""
+
+    def test_mods_installed_since_stay_on(self):
+        with tempfile.TemporaryDirectory() as folder:
+            game = Path(folder)
+            for name in ('Mod.One', 'Mod.Two'):
+                (game / 'mods' / name).mkdir(parents=True)
+                (game / 'mods' / name / 'mod.vdf').write_text(
+                    f'"Mod" {{ "id" "{name}" "name" "{name}" "author" "Test" "version" "1.0.0" "description" "A test" }}', encoding='utf-8')
+            listed = game / 'mods/mods.vdf'
+            listed.write_text('"ModList"\n{\n"Mod.One" "1"\n"Mod.Two" "0"\n}\n', encoding='utf-8')
+            before, now = live_game._set_mods(game, ['Mod.Two'], ['Mod.One'])
+            live_game._switch_parts(game, now)
+            self.assertIn('"Mod.One" "0"', ' '.join(listed.read_text('utf-8').split()))
+            # The test ends without its stop, and a mod is installed before the next start.
+            listed.write_text(listed.read_text('utf-8').replace('}', '"Mod.New" "1"\n}'), encoding='utf-8')
+            live_game._put_back(game, dict(switched=before))
+            text = ' '.join(listed.read_text('utf-8').split())
+            for line in ('"Mod.One" "1"', '"Mod.Two" "0"', '"Mod.New" "1"'):
+                self.assertIn(line, text)
+
+
 class EnumCheck(unittest.TestCase):
     """Members that an enum does not have, found by the program itself."""
 

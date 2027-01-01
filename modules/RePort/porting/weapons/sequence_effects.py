@@ -81,7 +81,7 @@ class SequenceEffects:
             self.materials, self.models = effects.needs(self.document)
             self._add(self.models, source)
         if self.names:
-            self.document, self.final = effect_identity.of_mod(self.document, files, self.materials, self.models)
+            self.document, self.final = effect_identity.of_mod(self.document, files)
 
     def _add(self, models, source):
         for file in source.model_files(models):

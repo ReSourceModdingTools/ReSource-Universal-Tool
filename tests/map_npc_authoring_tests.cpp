@@ -58,6 +58,14 @@ void spawner_functions_test()
     npc_need(count(waiting, "classes.append( \"npc_soldier\" )") == 1 && count(waiting, "classes.append( \"npc_prowler\" )") == 1,
              "The classes of the spawners are not listed once each");
     npc_need(waiting.find("global struct ResourceSpawnRun") < waiting.find(start), "A global declaration comes after a function");
+    npc_need(count(waiting, "    ResourceSpawners_Precache( \"npc_soldier\" )") == 1, "The models of a placed spawner are not made ready once");
+    auto chosen = spawner("npc_dummie", "");
+    chosen.emplace_back("leveled_aisettings", "npc_dummie_combat");
+    const auto keyed = script({world, chosen}, false);
+    npc_need(count(keyed, "    ResourceSpawners_Precache( \"npc_dummie_combat\" )") == 1 && count(keyed, "ResourceSpawners_Precache( \"npc_dummie\" )") == 0,
+             "The chosen AI settings of a spawner are not the ones made ready");
+    npc_need(count(waiting, "a.GetEntIndex()") == 1 && waiting.find("a.GetEntIndex()") < waiting.find("GetEntArrayByClass_Expensive"),
+             "Placed points without an entity index are sorted by it");
     const auto now = script({world, spawner("npc_soldier", "1"), spawner("npc_soldier", "1"), spawner("npc_soldier", "")}, false);
     npc_need(count(now, at_start) == 1, "Spawners set to spawn at map start are not triggered once");
     npc_need(count(script({world}, true), start) == 1, "A map with a server script has no spawner functions");

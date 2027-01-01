@@ -750,6 +750,8 @@ void npc_script_output(const Document &document, std::map<std::string, std::stri
         code += spawner_runtime + spawner_classes(document);
         for (const auto &[cls, function] : spawner_kinds)
             start += "    ResourceSpawners_AddKind( " + squirrel_string(std::string(cls)) + ", " + std::string(function) + " )\n";
+        for (const auto &settings : spawner_settings(document))
+            start += "    ResourceSpawners_Precache( " + squirrel_string(settings) + " )\n";
     }
     if (!options && !spawn_now)
         return;

@@ -7,6 +7,7 @@ global function ResourceSpawners_GetByKey
 global function ResourceSpawners_GetLinked
 global function ResourceSpawners_GetKey
 global function ResourceSpawners_AddKind
+global function ResourceSpawners_Precache
 global function ResourceSpawners_NewRun
 global function ResourceSpawners_Start
 global function ResourceSpawners_Cancel
@@ -72,7 +73,7 @@ float function ResourceSpawners_GetNumber( entity spawner, string key, float mis
     return value == "" ? missing : float( value )
 }
 
-// Every spawner in the map, in the order the map has them.
+// Every spawner in the map, in the order the map has them; placed points such as the MRVN one come after them.
 array<entity> function ResourceSpawners_GetAll()
 {
     array<string> classes = ResourceSpawners_MapClasses()
@@ -92,12 +93,13 @@ array<entity> function ResourceSpawners_GetAll()
         array<entity> spawners = GetSpawnerArrayByClassName( classname )
         found.extend( spawners )
     }
-    foreach ( string classname, spawnFunc in resourceSpawners.kinds )
-        found.extend( GetEntArrayByClass_Expensive( classname ) )
     found.sort( int function( entity a, entity b )
     {
         return a.GetEntIndex() - b.GetEntIndex()
     } )
+    // Placed points come last: they exist only on the server and have no entity index.
+    foreach ( string classname, spawnFunc in resourceSpawners.kinds )
+        found.extend( GetEntArrayByClass_Expensive( classname ) )
     return found
 }
 
@@ -305,9 +307,56 @@ string function ResourceSpawners_Missing( entity spawner )
     if ( !IsSpawner( spawner ) && !( spawner.GetClassName() in resourceSpawners.kinds ) )
         return "it is not a spawner"
     string settings = ResourceSpawners_GetKey( spawner, "leveled_aisettings" )
-    if ( settings != "" && !GetAllNPCSettings().contains( settings ) )
-        return "this game has no AI settings named " + settings
+    if ( settings != "" )
+        return ResourceSpawners_HasSettings( settings ) ? "" : "this game has no AI settings named " + settings
+    if ( !IsSpawner( spawner ) )
+        return ""
+    // Without the key the game takes the settings with the name of the class, and not every class has those.
+    string kind = spawner.GetSpawnEntityClassName()
+    if ( kind.find( "npc_" ) == 0 && !ResourceSpawners_HasSettings( kind ) )
+        return "this game has no AI settings named " + kind + ", so the spawner needs leveled_aisettings"
     return ""
+}
+
+// Asks the game itself: GetAllNPCSettings is a short list for the developer menu, not every settings file.
+bool function ResourceSpawners_HasSettings( string settings )
+{
+    try
+    {
+        return Dev_GetAISettingByKeyField_Global( settings, "BaseClass" ) != null
+    }
+    catch ( error )
+    {
+    }
+    return false
+}
+
+// Makes the models of these AI settings ready. The game does that only while the map starts, and a spawner with a model
+// that is not ready fails.
+void function ResourceSpawners_Precache( string settings )
+{
+    if ( !ResourceSpawners_HasSettings( settings ) )
+    {
+        printt( "ReBuild spawners: no models made ready, this game has no AI settings named", settings )
+        return
+    }
+    foreach ( string key in [ "DefaultModelName", "DefaultModelName_IMC", "DefaultModelName_MIL" ] )
+    {
+        try
+        {
+            if ( Dev_GetAISettingByKeyField_Global( settings, key ) == null )
+                continue
+            asset model = Dev_GetAISettingAssetByKeyField_Global( settings, key )
+            if ( model == $"" || ModelIsPrecached( model ) )
+                continue
+            PrecacheModel( model )
+            printt( "ReBuild spawners: made ready", model, "for", settings )
+        }
+        catch ( error )
+        {
+            printt( "ReBuild spawners: FAILED to make the", key, "of", settings, "ready because", error )
+        }
+    }
 }
 
 entity function ResourceSpawners_Make( entity spawner )
@@ -334,7 +383,28 @@ bool function ResourceSpawners_IsBlocked( entity npc, entity spawner )
     float lift = min( high.x, ( high.z - low.z ) * 0.5 )
     vector origin = npc.GetOrigin()
     TraceResults hit = TraceHull( origin, origin + <0, 0, 1>, <low.x, low.y, low.z + lift>, high, npc, TRACE_MASK_NPCWORLDSTATIC, TRACE_COLLISION_GROUP_NONE )
-    return hit.startSolid
+    return hit.startSolid || ResourceSpawners_IsInsideSolid( origin + <0, 0, ( low.z + lift + high.z ) * 0.5> )
+}
+
+// A trace starts solid only in a convex hull. Brushes and most props are triangles, empty inside for the game, and a trace
+// passes a face from behind. So each direction is traced to the first face it enters, and back: a hit on the way back is
+// a face left before any was entered, and then the point is inside. At least half of the directions have to say so,
+// because a single open face, such as a card or the edge of the terrain, looks the same from behind.
+bool function ResourceSpawners_IsInsideSolid( vector point )
+{
+    array<vector> ends = [
+        <MAX_WORLD_COORD_BUFFER, point.y, point.z>, <-MAX_WORLD_COORD_BUFFER, point.y, point.z>,
+        <point.x, MAX_WORLD_COORD_BUFFER, point.z>, <point.x, -MAX_WORLD_COORD_BUFFER, point.z>,
+        <point.x, point.y, MAX_WORLD_COORD_BUFFER>, <point.x, point.y, -MAX_WORLD_COORD_BUFFER> ]
+    int inside = 0
+    foreach ( vector end in ends )
+    {
+        TraceResults out = TraceLine( point, end, [], TRACE_MASK_NPCWORLDSTATIC, TRACE_COLLISION_GROUP_NONE )
+        TraceResults back = TraceLine( out.endPos, point, [], TRACE_MASK_NPCWORLDSTATIC, TRACE_COLLISION_GROUP_NONE )
+        if ( back.fraction < 1.0 )
+            inside++
+    }
+    return inside * 2 >= ends.len()
 }
 
 entity function ResourceSpawners_SpawnOne( ResourceSpawnRun run, entity spawner, float delay )
@@ -443,6 +513,21 @@ bool spawner_scripts_needed(const Document &document)
            std::any_of(document.entities.begin(), document.entities.end(), spawner_kind) ||
            std::any_of(document.scripts.begin(), document.scripts.end(),
                        [](const auto &s) { return has_server(s.realm); });
+}
+// The AI settings the map's spawners use: the key, else the class name, as the game chooses them.
+std::set<std::string> spawner_settings(const Document &document)
+{
+    std::set<std::string> out;
+    for (const auto &e : document.entities)
+        if (map_spawner(e))
+        {
+            auto settings = e.property("leveled_aisettings");
+            if (settings.empty())
+                settings = e.property(entity_output::authored_spawner(e) ? "spawnclass" : "classname");
+            if (!settings.empty())
+                out.insert(settings);
+        }
+    return out;
 }
 // The classes the map's spawners make, so a class without AI settings in this game is found as well.
 std::string spawner_classes(const Document &document)

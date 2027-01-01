@@ -1,4 +1,4 @@
-"""External RePak and ReSource ReSearch adapters; no dependency source is bundled.
+"""External RePackage and ReSource ReSearch adapters; no dependency source is bundled.
 
 Uses the authored ReSource Asset Packing Tool backend. Structural validation
 does not establish in-game compatibility. ReSource ReSearch/RePak authors retain all
@@ -556,7 +556,7 @@ def _packing_sources(manifest_path, asset_root, *, _remember=False, _usage=None,
 def validate_material_texture_slots(manifest, *, view=None):
     """Reject handle arrays shorter than a locally available shader contract.
 
-    RePak reserves the greater of textureSlotCount and highest bind point+1.
+    RePackage reserves the greater of textureSlotCount and highest bind point+1.
     The S3 shader-set loader combines vertex and pixel material inputs. Reading
     beyond that reservation can reinterpret adjacent surface-name bytes as
     texture handles. External shaders remain subject to dependency validation.
@@ -622,9 +622,9 @@ def validate_material_texture_slots(manifest, *, view=None):
             if len(header) < 37 or header[:5] != b'MSW\x03\x01':
                 raise ValueError(str(shader) + ': invalid/truncated shader-set contract.')
             pixel, vertex = struct.unpack_from('<HH', header, 21)
-            # RePak stores both stage counts and their S3 sum in bytes.
+            # RePackage stores both stage counts and their S3 sum in bytes.
             if pixel > 255 or vertex > 255 or (manifest.get('version') == 8 and pixel + vertex > 255):
-                raise ValueError(str(shader) + ': shader texture-input count exceeds the RePak target field.')
+                raise ValueError(str(shader) + ': shader texture-input count exceeds the RePackage target field.')
             cache[shader] = pixel + vertex if manifest.get('version') == 8 else max(pixel, vertex)
         textures = metadata.get('$textures', {})
         if not isinstance(textures, dict):
@@ -744,7 +744,7 @@ def _pad_static_vertex_groups(staged_models, emit):
             if source.read(4) != b'0tVG':
                 continue
             length = source.seek(0, os.SEEK_END)
-            # RePak declares the aligned stream size for the engine's resident copy.
+            # RePackage declares the aligned stream size for the engine's resident copy.
             padding = -length % 4096
             if padding:
                 source.write(bytes(padding))
@@ -807,7 +807,7 @@ def pack(
 ):
     """Pack with substage timings and bounded parallel staging.
 
-    owned_staging is opt-in ONLY for disposable generated inputs: RePak and
+    owned_staging is opt-in ONLY for disposable generated inputs: RePackage and
     static-VG alignment may modify them. Original/exported inputs must use the
     default isolated copies. Long paths fall back to isolated short staging.
     """
@@ -840,7 +840,7 @@ def pack(
             )
             _emit(emit, f"Packing: {name}: {row['seconds']:.3f}s ({row['status']})", True)
 
-    exe = _executable(repak_exe, 'RePak.exe')
+    exe = _executable(repak_exe, 'RePackage.exe')
     manifest_path = Path(manifest_path).resolve()
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
     output = Path(manifest['outputDir']).resolve()
@@ -907,7 +907,7 @@ def pack(
                         raise ValueError('Asset staging refuses symbolic links outside the asset root.')
                     target = extended_path(short_assets / source.relative_to(asset_root))
                     target.parent.mkdir(parents=True, exist_ok=True)
-                    # RePak only reads staged inputs: hard-link them instead of duplicating every
+                    # RePackage only reads staged inputs: hard-link them instead of duplicating every
                     # texture. Models and vertex groups are copied because alignment pads them in place.
                     if source.suffix.lower() in ('.rmdl', '.vg'):
                         shutil.copyfile(extended_path(source), target)
@@ -938,12 +938,12 @@ def pack(
         staged.update(assetsDir=str(short_assets), outputDir=str(short_output))
         staged_path = temporary / 'build.json'
         staged_path.write_text(json.dumps(staged, indent=2) + '\n', encoding='utf-8')
-        _emit(emit, 'Packing in a short temporary workspace to avoid RePak path limits.', True)
+        _emit(emit, 'Packing in a short temporary workspace to avoid RePackage path limits.', True)
         with stage('repak-process'):
             run_external([exe, staged_path], temporary, manifest_path.parent / 'repack.log', emit, cancel)
         short_package = short_output / package.name
         if not short_package.is_file():
-            raise RuntimeError('RePak returned success without creating the expected RPAK.')
+            raise RuntimeError('RePackage returned success without creating the expected RPAK.')
         with stage('package-structure-check'):
             inspect_rpak(short_package, check_resident_geometry=True)
         if rsx_exe:
@@ -962,9 +962,9 @@ def pack(
         allowed = {p.name.casefold() for p in candidates}
         produced = sorted(path for path in short_output.iterdir() if path.is_file())
         if any(path.is_symlink() or path.resolve().parent != short_output for path in produced):
-            raise RuntimeError('RePak produced an output outside its temporary directory.')
+            raise RuntimeError('RePackage produced an output outside its temporary directory.')
         if any(path.name.casefold() not in allowed for path in produced):
-            raise RuntimeError('RePak produced unexpected output filenames; nothing was published.')
+            raise RuntimeError('RePackage produced unexpected output filenames; nothing was published.')
         publications = []
         with stage('output-publication'):
             for source in produced:
@@ -1250,15 +1250,15 @@ def _entry_guid(entry):
 
 
 def expected_asset_graph(manifest):
-    """Include exact embedded shaders and UI atlas textures auto-added by RePak.
+    """Include exact embedded shaders and UI atlas textures auto-added by RePackage.
 
-    RePak ui_image_atlas.cpp hashes `atlas` with StringToGuid and calls
+    RePackage ui_image_atlas.cpp hashes `atlas` with StringToGuid and calls
     Texture_AutoAddTexture(..., true). It is an implicit resident TXTR, not an
     unexplained extra asset to exempt from strict inventory validation.
     """
     entries = manifest.get('files')
     if not isinstance(entries, list):
-        raise ValueError('Expected a complete RePak build manifest.')
+        raise ValueError('Expected a complete RePackage build manifest.')
     root = Path(manifest['assetsDir']).resolve(strict=True)
     expected = {}
 
@@ -1273,7 +1273,7 @@ def expected_asset_graph(manifest):
     for entry in entries:
         if entry['_type'] == 'uimg':
             route = entry.get('atlas')
-            # ReSearch-exported atlases are {_path, $guid} objects; RePak also accepts a bare route.
+            # ReSearch-exported atlases are {_path, $guid} objects; RePackage also accepts a bare route.
             guid = _entry_guid(route) if isinstance(route, dict) else None
             if isinstance(route, dict):
                 route = route.get('_path')

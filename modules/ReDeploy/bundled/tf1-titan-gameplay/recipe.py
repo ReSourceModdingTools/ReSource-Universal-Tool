@@ -35,6 +35,7 @@ SYSTEMS = 'ResourceTitansCore'  # made by titan-systems
 PACK = 'resource_tf1_titan_classes'
 DATA = 'scripts/vscripts/sh_resource_tf1_titan_data.gnut'
 CORE_DATA = 'scripts/vscripts/sh_resource_tf1_titan_cores.gnut'
+HUD_DATA = 'scripts/vscripts/cl_resource_tf1_titan_huds.gnut'
 MOD = 'resource_tf1'  # the mod with the values of Titanfall 1
 # What the files of Titanfall 1 do not say: the weapon of Titanfall 2 that came from each of its weapons, and what every Titan has
 # besides the loadout of Titanfall 1. Each one lands with a dome, in the place that the kit for a Titanfall has among the passives.
@@ -184,6 +185,15 @@ def core_script(rows, effects):
     return '\n'.join([f'global function {name}', '', CORE_STRUCT, *titan_npcs._list('ResourceTF1TitanCore', name, cores)])
 
 
+def hud_script(rows, huds):
+    """The script with the HUD of each of these classes. huds: {chassis, or * for all others: HUD}"""
+    name = 'ResourceTF1TitanData_Huds'
+    named = ((row['chassis'], huds.get(row['chassis'], huds.get('*'))) for row in rows)
+    lines = [f'\thuds[{titan_npcs.quote(f"tf1_{chassis}")}] <- {titan_npcs.quote(hud)}' for chassis, hud in named if hud]
+    return '\n'.join([f'global function {name}', '', '// Titan: the HUD that it has.', f'table<string, string> function {name}()', '{',
+                      '\ttable<string, string> huds', *lines, '\treturn huds', '}', ''])
+
+
 def core(text, known):
     """The weapon of the core: a core of Titanfall 2 with the times and the scripts of this one."""
     tree = config_edits.block(weapon_config.parse_weapon_config(text).nodes[0].children)
@@ -252,6 +262,7 @@ def build(job):
 
     write(folder / DATA, titan_npcs.more('ResourceTF1TitanData_', rows, [loadout_of(row) for row in started], models))
     write(folder / CORE_DATA, core_script(rows, effects))
+    write(folder / HUD_DATA, hud_script(rows, RULES['huds']))
     job.report(f'Making {len(rows)} Titan classes of Titanfall 1')
     titan_mods.add_classes(job, folder, rows, routes, source=source, tools=tools, profile=profile, mods=(BODIES, WEAPONS, SYSTEMS),
                            drawn=pictures, name=PACK)

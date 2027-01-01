@@ -1,0 +1,107 @@
+// The build time of Titanfall 1: a Titan is ready after a while, and sooner for each hit on an enemy.
+// It counts for the HUD of this mod when no other mod counts for the Titan. Calling a Titan is up to the mod with the Titans.
+// The times and the credits in seconds are the playlist values of Titanfall 1, with what its scripts take when a playlist has none.
+untyped
+
+global function ResourceTF1Timer_GetFrac
+#if SERVER
+global function CodeCallback_ResourceTitanfallOneHUD_ModInit
+global function ResourceTF1Timer_Add
+#endif
+#if CLIENT
+global function ResourceTF1Timer_Init
+#endif
+
+const string READY_AT = "resourceTf1TitanReadyAt"
+const string BUILD_TIME = "resourceTf1TitanBuildTime"
+const float MAX_BUILD_TIME = 4096.0    // the range of the network value
+const float CHECK_INTERVAL = 0.25
+
+void function RegisterNetworkVars()
+{
+	RegisterNetworkedVariable( READY_AT, SNDC_PLAYER_EXCLUSIVE, SNVT_TIME, -1.0 )
+	RegisterNetworkedVariable( BUILD_TIME, SNDC_PLAYER_EXCLUSIVE, SNVT_FLOAT_RANGE, 0.0, 0.0, MAX_BUILD_TIME )
+}
+
+// How far the Titan is built, 0 to 1. Nothing is built while the player has one.
+float function ResourceTF1Timer_GetFrac( entity player )
+{
+	float readyAt = player.GetPlayerNetTime( READY_AT )
+	if ( readyAt < 0.0 )
+		return 0.0
+	return clamp( 1.0 - ( readyAt - Time() ) / max( player.GetPlayerNetFloat( BUILD_TIME ), 1.0 ), 0.0, 1.0 )
+}
+
+#if CLIENT
+void function ResourceTF1Timer_Init()
+{
+	RegisterNetworkVars()
+}
+#endif
+
+#if SERVER
+// What an enemy gives: the playlist value, in seconds for all of his health.
+const table<string, string> CREDITS = {
+	player = "player_kill_credit",
+	npc_titan = "titan_kill_credit",
+	npc_soldier = "ai_kill_credit",
+	npc_spectre = "spectre_kill_credit",
+	npc_turret_mega = "megaturret_kill_credit",
+	npc_dropship = "evac_dropship_kill_credit",
+}
+const float CREDIT = 0.5
+
+void function CodeCallback_ResourceTitanfallOneHUD_ModInit()
+{
+	RegisterNetworkVars()
+	AddCallback_OnClientConnected( void function( entity player ) { thread Build( player ) } )
+	foreach ( string name, string credit in CREDITS )
+		AddPostDamageCallback( name, Damaged )
+	printt( "[HUD] The Titan timer of Titanfall 1 is on:", GetCurrentPlaylistVarInt( "titan_build_time", 340 ), "s for the first Titan,", GetCurrentPlaylistVarInt( "titan_rebuild_time", 150 ), "s for the next" )
+}
+
+void function Build( entity player )
+{
+	player.EndSignal( "OnDestroy" )
+	bool first = true
+	while ( true )
+	{
+		while ( GetGameState() < eGameState.Playing || HasTitan( player ) )
+			wait CHECK_INTERVAL
+		float buildTime = min( MAX_BUILD_TIME, float( first ? GetCurrentPlaylistVarInt( "titan_build_time", 340 ) : GetCurrentPlaylistVarInt( "titan_rebuild_time", 150 ) ) )
+		player.SetPlayerNetFloat( BUILD_TIME, buildTime )
+		player.SetPlayerNetTime( READY_AT, Time() + buildTime )
+		while ( !HasTitan( player ) && Time() < player.GetPlayerNetTime( READY_AT ) )
+			wait CHECK_INTERVAL
+		if ( !HasTitan( player ) )
+			printt( "[HUD] The Titan of", player, "is ready" )
+		while ( !HasTitan( player ) )
+			wait CHECK_INTERVAL
+		player.SetPlayerNetTime( READY_AT, -1.0 )
+		first = false
+	}
+}
+
+bool function HasTitan( entity player )
+{
+	return player.IsTitan() || IsAlive( player.GetPetTitan() )
+}
+
+// The Titan is ready so many seconds sooner.
+void function ResourceTF1Timer_Add( entity player, float seconds )
+{
+	float readyAt = player.GetPlayerNetTime( READY_AT )
+	if ( readyAt > Time() )
+		player.SetPlayerNetTime( READY_AT, max( Time(), readyAt - seconds ) )
+}
+
+void function Damaged( entity victim, var damageInfo )
+{
+	entity attacker = DamageInfo_GetAttacker( damageInfo )
+	if ( !IsValid( attacker ) || !attacker.IsPlayer() || attacker == victim || attacker.IsTitan() || attacker.GetTeam() == victim.GetTeam() )
+		return
+	string name = victim.IsTitan() ? "npc_titan" : victim.GetClassName()
+	if ( name in CREDITS )
+		ResourceTF1Timer_Add( attacker, GetCurrentPlaylistVarFloat( CREDITS[name], CREDIT ) * min( 1.0, DamageInfo_GetDamage( damageInfo ) / max( 1.0, float( victim.GetMaxHealth() ) ) ) )
+}
+#endif

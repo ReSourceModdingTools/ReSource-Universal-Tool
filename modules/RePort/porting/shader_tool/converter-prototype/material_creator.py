@@ -202,7 +202,7 @@ def add_material(assets, material_name, material, buffer, shaderset, textures, *
 
     material = dict(material)
     # The engine initializes every texture slot declared by the shaderset,
-    # including slots with no assigned texture. RePak otherwise sizes both
+    # including slots with no assigned texture. RePackage otherwise sizes both
     # handle arrays from the highest populated slot, allowing those loops to
     # read surface-property strings immediately after the arrays as handles.
     material["textureSlotCount"] = shader["pixel_textures"] + shader["vertex_textures"]
@@ -446,7 +446,7 @@ def validate_custom_material(name, material_name, family, shaderset, constants, 
 def create_custom_project(
     destination, name, material_name, family, shaderset, constants, slots, state, game_slots=None
 ):
-    """Export a user-authored material for any S3 type accepted by RePak."""
+    """Export a user-authored material for any S3 type accepted by RePackage."""
     material, buffer, textures, _ = validate_custom_material(
         name, material_name, family, shaderset, constants, slots, state, game_slots
     )
@@ -472,7 +472,7 @@ def pack_project(manifest, repak):
     log = manifest.parent / "repack.log"
     log.write_bytes(result.stdout + result.stderr)
     if result.returncode:
-        raise ValueError(f"RePak exited with code {result.returncode}. See {log}")
+        raise ValueError(f"RePackage exited with code {result.returncode}. See {log}")
     build = json.loads(manifest.read_bytes())
     scripts = str(Path(__file__).resolve().parents[5] / "foundation/scripts")
     if scripts not in sys.path:
@@ -494,7 +494,7 @@ def validate_animated_package(package):
     with package.open("rb") as stream:
         header = stream.read(128)
         if len(header) != 128 or header[:4] != b"RPak":
-            raise ValueError("RePak did not write a valid RPAK header.")
+            raise ValueError("RePackage did not write a valid RPAK header.")
         if struct.unpack_from("<HH", header, 4) != (8, 0):
             return
         normal, optional, segment_count, page_count, patch_count = struct.unpack_from("<5H", header, 72)
@@ -504,15 +504,15 @@ def validate_animated_package(package):
         segments = stream.read(16 * segment_count)
         pages = stream.read(12 * page_count)
     if len(segments) != 16 * segment_count or len(pages) != 12 * page_count:
-        raise ValueError("RePak wrote incomplete RPAK page or segment tables.")
+        raise ValueError("RePackage wrote incomplete RPAK page or segment tables.")
     required = [0] * segment_count
     for index, alignment, size in struct.iter_unpack("<III", pages):
         if index >= segment_count or not alignment or alignment & (alignment - 1):
-            raise ValueError("RePak wrote an invalid RPAK page index or alignment.")
+            raise ValueError("RePackage wrote an invalid RPAK page index or alignment.")
         required[index] = (required[index] + alignment - 1) // alignment * alignment + size
     for index, (_, _, allocated) in enumerate(struct.iter_unpack("<IIQ", segments)):
         if allocated < required[index]:
             raise ValueError(
-                f"RePak wrote RPAK segment {index} with {allocated} bytes but the pages need "
-                f"{required[index]}. Try r-ex RePak 1.4.0. The exported project is still available."
+                f"RePackage wrote RPAK segment {index} with {allocated} bytes but the pages need "
+                f"{required[index]}. The exported project is still available."
             )

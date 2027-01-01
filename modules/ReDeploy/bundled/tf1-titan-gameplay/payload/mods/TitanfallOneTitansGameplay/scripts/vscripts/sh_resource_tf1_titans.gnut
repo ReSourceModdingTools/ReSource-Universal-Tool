@@ -35,6 +35,9 @@ void function ClientCodeCallback_TitanfallOneTitansGameplay_ModInit()
 {
 	AddTitans()
 	PrecacheCores()
+	// Without the mod with the HUD parts, or without that HUD, they have the one of all Titans.
+	foreach ( string titan, string hud in ResourceTF1TitanData_Huds() )
+		SafeCallFunction( "ResourceHud_SetUser", [ "\"" + titan + "\"", "\"" + hud + "\"" ], titan + " has the HUD of all Titans: the mod with the HUD parts is not there", "[HUD]" )
 }
 #endif
 

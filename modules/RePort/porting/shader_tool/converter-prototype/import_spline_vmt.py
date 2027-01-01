@@ -309,7 +309,7 @@ def vtf_to_dds(data, *, alpha_as_red=False, name='VTF'):
     for size in reversed(sizes):
         mip = data[position : position + size]
         if image_format in (2, 3, 12):
-            # RePak accepts RGBA8. Keep RGB channels and preserve or supply opaque alpha.
+            # RePackage accepts RGBA8. Keep RGB channels and preserve or supply opaque alpha.
             rgba = bytearray(b"\xff") * (size // bytes_per_texel * 4)
             channels = (0, 1, 2) if image_format == 2 else (2, 1, 0)
             for target, source in enumerate(channels):

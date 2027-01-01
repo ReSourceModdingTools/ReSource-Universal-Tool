@@ -281,7 +281,7 @@ def convert_shader(source, *, workspace_reflection=False, repak=None, output=Non
             if repak is not None:
                 repak = repak.resolve(strict=True)
                 if not repak.is_file():
-                    raise ValueError("RePak path must point to an executable")
+                    raise ValueError("RePackage path must point to an executable")
             output = standalone(source, identity, output=output, **options)
             if repak is not None:
                 report = json.loads((output / "conversion.json").read_bytes())
@@ -362,7 +362,7 @@ def main():
         action="store_true",
         help="Use the older reflection workflow with local Season 3 exports",
     )
-    parser.add_argument("--repak", metavar='FILE.exe', type=Path, help="Optional RePak executable for immediate RPAK output")
+    parser.add_argument("--repackage", "--repak", dest="repak", metavar='FILE.exe', type=Path, help="Optional RePackage executable for immediate RPAK output")
     parser.add_argument(
         "--verify-retriever",
         action="store_true",

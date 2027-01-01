@@ -51,6 +51,7 @@ HOME = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(HOME))
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'modules/RePort/porting/resource_model'))
 sys.path.append(str(Path(__file__).resolve().parents[3] / 'modules/ReInterface/rui'))  # rui_engine_slots
+sys.path.append(str(Path(__file__).resolve().parents[3] / 'modules/ReInterface/vgui'))
 
 import universal_mod_archives as archives  # noqa: E402
 import universal_mod_files as modfiles  # noqa: E402
@@ -58,6 +59,7 @@ import universal_mod_merge as modmerge  # noqa: E402
 import universal_mod_packs as packs  # noqa: E402
 import universal_patch_lists as patchlists  # noqa: E402
 import universal_shared_audio as sharedaudio  # noqa: E402
+import vgui_hud  # noqa: E402
 from universal_resources import pool_workers  # noqa: E402
 from universal_rpak_models import models_past_memory  # noqa: E402
 from universal_transactions import BACKUP_HELP, Store, asked, keeps_backups, inside as _inside, rel as _rel, sha256 as _sha256  # noqa: E402
@@ -583,6 +585,23 @@ def _plugin_problems(game, root):
         return [f'The plugins this mod needs could not be checked: {exc}']
 
 
+def _screen_problems(rel_files):
+    """Labels that a screen in the 3D world shows by itself: drawing one ends the game."""
+    top = OVERRIDES_DIR.casefold() + '/'
+    names = {rel.casefold().removeprefix(top): path for rel, path in rel_files.items() if rel.casefold().startswith(top)}
+    try:
+        if vgui_hud.SCREENS not in names:
+            return []
+        found = vgui_hud.world_screen_labels(lambda path: _text(path), names)
+    except (OSError, ValueError, KeyError, IndexError, AttributeError, TypeError) as exc:
+        return [{'kind': 'unreadable_screens', 'path': vgui_hud.SCREENS, 'message': f'The screens of this mod could not be checked: {exc}'}]
+    return [
+        {'kind': 'visible_label', 'path': route, 'message': f'The screen {name} shows {len(labels)} label{"s" * (len(labels) != 1)} in the 3D world, which ends the game: {", ".join(labels)}. '
+         'Start them hidden and draw their text with a RUI, as the HUD parts do'}
+        for name, route, labels in found
+    ]
+
+
 def _mod(game, root, files, order, status, required, verify):
     mods_root = game / MODS_DIR
     rel_files = {_rel(f, root): f for f in files}
@@ -625,6 +644,7 @@ def _mod(game, root, files, order, status, required, verify):
     scoped |= pak_scoped
     mod['issues'] += pak_issues
     mod['issues'] += [{'kind': 'needs_plugin', 'message': text} for text in _plugin_problems(game, root)]
+    mod['issues'] += _screen_problems(rel_files)
     markers = _markers(root)
     mod['producers'] = [{'file': m['file'], 'schema': m['schema'], 'declared_files': len(m['rows'])} for m in markers]
     declared = {}

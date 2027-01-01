@@ -1,0 +1,886 @@
+// Single parts of a HUD. Every script can make, show, hide, place, feed and remove any of them at any time:
+//   int bar = ResourceHud_Create( "tf1/vgui_fullscreen_titan/HealthBar" )
+//   ResourceHud_Feed( bar, "bar", 0.5 )
+//   ResourceHud_Show( bar )
+//   ResourceHud_Animate( bar, "alpha", 0.0, 1.0 )
+//   ResourceHud_Destroy( bar )
+// An element keeps what it was told when the cockpit changes. ResourceHud_PrintParts( "text" ) lists the parts by name.
+// The text of a label is drawn by a RUI on the curve of its screen: a label that shows itself on a screen in the 3D world ends the game.
+untyped
+
+global function ResourceHud_AddPart
+global function ResourceHud_AddText
+global function ResourceHud_AddInput
+global function ResourceHud_AddWidget
+global function ResourceHud_AddPicture
+global function ResourceHud_HasPicture
+global function ResourceHud_GetPicture
+global function ResourceHud_AddCurve
+global function ResourceHud_HasPart
+global function ResourceHud_GetParts
+global function ResourceHud_PrintParts
+global function ResourceHud_PrintState
+
+global function ResourceHud_Create
+global function ResourceHud_Destroy
+global function ResourceHud_Exists
+global function ResourceHud_IsBroken
+global function ResourceHud_Show
+global function ResourceHud_Hide
+global function ResourceHud_SetShown
+global function ResourceHud_IsShown
+global function ResourceHud_Feed
+global function ResourceHud_Place
+global function ResourceHud_Bind
+global function ResourceHud_AddValue
+global function ResourceHud_HasValue
+global function ResourceHud_GetValue
+global function ResourceHud_Animate
+global function ResourceHud_Reset
+global function ResourceHud_Number
+global function ResourceHud_Control
+global function ResourceHud_OnReady
+global function ResourceHud_Log
+
+global function ResourceHudElements_Init
+global function ResourceHudElements_SetCockpit
+global function ResourceHudElements_Update
+
+global typedef ResourceHudValue var functionref( entity player )
+global typedef ResourceHudInput void functionref( var control, var value )
+global typedef ResourceHudCurve float functionref( float done )
+global typedef ResourceHudReady void functionref( int element, var control )
+
+const int SORT_KEY = 900
+const float ONE_LINE = 100000.0
+const asset PICTURE_WIDGET = $"ui/basic_image.rpak"
+
+global struct ResourceHudPart
+{
+	string name
+	string screen      // empty for a part that is a RUI of its own
+	string path
+	string control
+	bool shown         // in the layout that it came from
+	// a label
+	bool isText = false
+	asset widget
+	float tall
+	float align
+	float line         // 0: the text hangs from the top, 0.5: middle, 1: it stands on the bottom
+	string text
+	bool caps
+	bool wraps
+	float inset
+	int order
+}
+
+struct Binding
+{
+	string input
+	string value
+	float fromLow
+	float fromHigh
+	float toLow
+	float toHigh
+	bool mapped
+	var last = null
+}
+
+struct Animation
+{
+	string input
+	var from = null    // null: what the element shows when the animation begins
+	var to
+	float start
+	float duration
+	ResourceHudCurve curve
+}
+
+struct Element
+{
+	int id
+	ResourceHudPart& part
+	ResourceHudInstance ornull instance = null
+	var control = null
+	bool shown = false
+	bool broken = false
+	array<string> inputs      // in the order they came
+	table<string, var> values
+	array<Binding> bindings
+	array<Animation> animations
+	array<ResourceHudReady> ready
+	asset picture = $""       // a picture of the RUI system in the place of the VGUI one
+	var rui = null
+	var surface = null
+	vector placedAt = <-1, -1, 0>
+	vector sized = <0, 0, 0>
+	vector position = <0, 0, 0>
+	int change = -1
+	string drawn
+}
+
+struct
+{
+	table<string, ResourceHudPart> parts
+	table<string, ResourceHudInput> inputs
+	table<string, ResourceHudValue> values
+	table<string, ResourceHudCurve> curves
+	table<string, asset> pictures
+	table<int, Element> elements
+	int lastId = 0
+	entity cockpit
+	int log = 0
+} file
+
+void function ResourceHudElements_Init()
+{
+	ResourceHud_AddInput( "bar", void function( var control, var value ) { Hud_SetBarProgress( control, ResourceHud_Number( value ) ) } )
+	ResourceHud_AddInput( "text", void function( var control, var value ) { Hud_SetText( control, expect string( value ) ) } )
+	ResourceHud_AddInput( "image", void function( var control, var value ) { Hud_SetImage( control, expect asset( value ) ) } )
+	ResourceHud_AddInput( "alpha", void function( var control, var value ) { Hud_SetAlpha( control, int( ResourceHud_Number( value ) * 255.0 + 0.5 ) ) } )
+	ResourceHud_AddInput( "color", void function( var control, var value )
+	{
+		vector color = expect vector( value )
+		Hud_SetColor( control, int( color.x ), int( color.y ), int( color.z ), Hud_GetAlpha( control ) )
+	} )
+	// In the units of the layout, from where the layout has it.
+	ResourceHud_AddInput( "place", void function( var control, var value )
+	{
+		vector moved = expect vector( value )
+		Hud_SetPos( control, int( Hud_GetBaseX( control ) + moved.x ), int( Hud_GetBaseY( control ) + moved.y ) )
+	} )
+	ResourceHud_AddInput( "scale", void function( var control, var value )
+	{
+		vector scale = expect vector( value )
+		Hud_SetScaleX( control, scale.x )
+		Hud_SetScaleY( control, scale.y )
+	} )
+	// 1: the bar fills from the other end.
+	ResourceHud_AddInput( "direction", void function( var control, var value ) { Hud_SetBarProgressDirection( control, int( ResourceHud_Number( value ) ) ) } )
+	// <count, gap, 0>: the bar is cut into this many equal pieces. The gap is in the units of the layout.
+	ResourceHud_AddInput( "segments", void function( var control, var value )
+	{
+		vector pieces = expect vector( value )
+		int count = AtLeastOne( int( pieces.x ) )
+		int gap = count > 1 ? AtLeastOne( int( pieces.y + 0.5 ) ) : 0
+		Hud_SetBarSegmentInfo( control, gap, AtLeastOne( ( Hud_GetWidth( control ) - ( count - 1 ) * gap ) / count ) )
+	} )
+	// [PROGRESS_SOURCE_..., entity, from, from, to, to]: the engine moves the bar itself, such as with the cooldown of a weapon.
+	ResourceHud_AddInput( "source", void function( var control, var value )
+	{
+		array source = expect array( value )
+		entity subject = expect entity( source[1] )
+		if ( !IsValid( subject ) )
+			return
+		Hud_SetBarProgressSource( control, expect int( source[0] ) )
+		Hud_SetBarProgressSourceEntity( control, subject )
+		Hud_SetBarProgressRemap( control, expect float( source[2] ), expect float( source[3] ), expect float( source[4] ), expect float( source[5] ) )
+	} )
+
+	ResourceHud_AddCurve( "linear", float function( float done ) { return done } )
+	ResourceHud_AddCurve( "accel", float function( float done ) { return 1.0 - cos( done * PI / 2.0 ) } )
+	ResourceHud_AddCurve( "deaccel", float function( float done ) { return sin( done * PI / 2.0 ) } )
+	ResourceHud_AddCurve( "spline", float function( float done ) { return done * done * ( 3.0 - 2.0 * done ) } )
+	// From the end value to the start value and back.
+	ResourceHud_AddCurve( "pulse", float function( float done ) { return 0.5 + 0.5 * cos( 2.0 * PI * done ) } )
+}
+
+int function AtLeastOne( int count )
+{
+	return count > 1 ? count : 1
+}
+
+// Values come from scripts and from rows, as whole numbers too.
+float function ResourceHud_Number( var value )
+{
+	if ( typeof value == "int" )
+		return float( expect int( value ) )
+	return expect float( value )
+}
+
+// level 1: what is made, switched and removed. 2: also every value. Costs nothing while resource_hud_log is 0.
+void function ResourceHud_Log( int level, string text )
+{
+	if ( file.log >= level )
+		printt( "[HUD]", Time(), text )
+}
+
+void function Failed( string what, var error )
+{
+	Warning( "[HUD] " + what + " is left out: " + string( error ) + "\n" )
+}
+
+// ---------------------------------------------------------------- what there is
+
+void function ResourceHud_AddPart( string screen, string path, string control, bool shown )
+{
+	ResourceHudPart part
+	part.name = screen + "/" + path
+	part.screen = screen
+	part.path = path
+	part.control = control
+	part.shown = shown
+	file.parts[part.name] <- part
+}
+
+// The label of the same name gives the place, the color and the text, and this widget draws it.
+void function ResourceHud_AddText( string screen, string path, asset widget, float tall, float align, float line, string text, bool caps = false, bool wraps = false, float inset = 0.0, int order = 0 )
+{
+	ResourceHudPart part = file.parts[screen + "/" + path]
+	part.isText = true
+	part.widget = widget
+	part.tall = tall
+	part.align = align
+	part.line = line
+	part.text = text
+	part.caps = caps
+	part.wraps = wraps
+	part.inset = inset
+	part.order = order
+}
+
+// A RUI as a part, such as those of Titanfall 2 or Season 3. It covers the HUD, and its arguments are set on ResourceHud_Control().
+void function ResourceHud_AddWidget( string name, asset widget, int order = 0 )
+{
+	ResourceHudPart part
+	part.name = name
+	part.control = "RUI"
+	part.widget = widget
+	part.order = order
+	file.parts[name] <- part
+}
+
+// Something else that a script or a row can set by name. func( control, value )
+void function ResourceHud_AddInput( string name, ResourceHudInput func )
+{
+	file.inputs[name] <- func
+}
+
+// A value of the game that any part of any HUD can show. func( player ) gives a float, a string, a vector or an asset.
+void function ResourceHud_AddValue( string name, ResourceHudValue func )
+{
+	file.values[name] <- func
+}
+
+// For a value that only some mods give.
+bool function ResourceHud_HasValue( string name )
+{
+	return name in file.values
+}
+
+// What a value of the game is now, for the functions of a set. null when no mod gives it.
+var function ResourceHud_GetValue( string name, entity player )
+{
+	if ( !( name in file.values ) )
+	{
+		Failed( name, "no mod gives this value" )
+		return null
+	}
+	return file.values[name]( player )
+}
+
+// A picture that no layout names, such as one that a script of the HUD puts in. group: that of the HUD it belongs to.
+void function ResourceHud_AddPicture( string group, string name, asset picture )
+{
+	file.pictures[ group.tolower() + "/" + name.tolower() ] <- picture
+}
+
+bool function ResourceHud_HasPicture( string group, string name )
+{
+	return ( group.tolower() + "/" + name.tolower() ) in file.pictures
+}
+
+// $"" when no mod has it.
+asset function ResourceHud_GetPicture( string group, string name )
+{
+	string key = group.tolower() + "/" + name.tolower()
+	if ( key in file.pictures )
+		return file.pictures[key]
+	Failed( key, "no mod has a picture of this name" )
+	return $""
+}
+
+// How an animation runs: func( 0 to 1 of the time ) gives 0 to 1 of the way.
+void function ResourceHud_AddCurve( string name, ResourceHudCurve func )
+{
+	file.curves[name] <- func
+}
+
+bool function ResourceHud_HasPart( string name )
+{
+	return name in file.parts
+}
+
+array<string> function ResourceHud_GetParts()
+{
+	array<string> names
+	foreach ( string name, ResourceHudPart part in file.parts )
+		names.append( name )
+	names.sort()
+	return names
+}
+
+void function ResourceHud_PrintParts( string filter = "" )
+{
+	foreach ( string name in ResourceHud_GetParts() )
+	{
+		ResourceHudPart part = file.parts[name]
+		if ( filter == "" || name.tolower().find( filter.tolower() ) != -1 )
+			printt( name, part.control, part.isText ? "\"" + part.text + "\"" : "" )
+	}
+	foreach ( string name, ResourceHudInput func in file.inputs )
+		printt( "input", name )
+	foreach ( string name, ResourceHudValue func in file.values )
+		printt( "value", name )
+}
+
+// Every element that is there: what shows it, its place in the units of its layout and what its inputs were told.
+void function ResourceHud_PrintState( string filter = "" )
+{
+	foreach ( int id, Element element in file.elements )
+	{
+		if ( filter != "" && element.part.name.tolower().find( filter.tolower() ) == -1 )
+			continue
+		string line = "#" + id + " " + element.part.name + ( element.broken ? " broken" : element.shown ? " shown" : " hidden" )
+		line += element.rui != null ? ", drawn by RUI" : element.control != null && Hud_IsVisible( element.control ) ? ", drawn by its layout" : ", not drawn"
+		if ( element.control != null )
+			line += format( ", at %d %d, %d by %d, alpha %d", Hud_GetAbsX( element.control ), Hud_GetAbsY( element.control ), Hud_GetWidth( element.control ), Hud_GetHeight( element.control ), Hud_GetAlpha( element.control ) )
+		if ( element.part.isText )
+			line += ", text \"" + element.drawn + "\""
+		foreach ( string input, var value in element.values )
+			line += ", " + input + " " + string( value )
+		printt( "[HUD] state", line )
+	}
+}
+
+// ---------------------------------------------------------------- elements
+
+int function ResourceHud_Create( string name )
+{
+	if ( !( name in file.parts ) )
+	{
+		Failed( name, "no mod has a part of this name" )
+		return 0
+	}
+	Element element
+	element.id = ++file.lastId
+	element.part = file.parts[name]
+	file.elements[element.id] <- element
+	Make( element )
+	return element.id
+}
+
+void function ResourceHud_Destroy( int id )
+{
+	if ( !( id in file.elements ) )
+		return
+	Element element = file.elements[id]
+	Unmake( element )
+	delete file.elements[id]
+	ResourceHud_Log( 1, "removed " + element.part.name + " #" + id )
+}
+
+bool function ResourceHud_Exists( int id )
+{
+	return id in file.elements
+}
+
+// Whether the element could not be made or moved. The console says why.
+bool function ResourceHud_IsBroken( int id )
+{
+	return !( id in file.elements ) || file.elements[id].broken
+}
+
+void function ResourceHud_Show( int id )
+{
+	ResourceHud_SetShown( id, true )
+}
+
+void function ResourceHud_Hide( int id )
+{
+	ResourceHud_SetShown( id, false )
+}
+
+void function ResourceHud_SetShown( int id, bool shown )
+{
+	if ( !( id in file.elements ) )
+		return
+	Element element = file.elements[id]
+	if ( element.shown == shown )
+		return
+	element.shown = shown
+	ApplyShown( element )
+	ResourceHud_Log( 2, ( shown ? "show " : "hide " ) + element.part.name + " #" + id )
+}
+
+bool function ResourceHud_IsShown( int id )
+{
+	return id in file.elements && file.elements[id].shown
+}
+
+// The element gets this value now and in every later cockpit. It ends an animation of the same input.
+void function ResourceHud_Feed( int id, string input, var value )
+{
+	if ( !( id in file.elements ) )
+		return
+	Element element = file.elements[id]
+	StopAnimation( element, input )
+	Give( element, input, value )
+}
+
+void function Give( Element element, string input, var value )
+{
+	if ( !( input in element.values ) )
+		element.inputs.append( input )
+	element.values[input] <- value
+	Apply( element, input, value )
+	if ( file.log >= 2 )
+		ResourceHud_Log( 2, element.part.name + " #" + element.id + " " + input + " " + string( value ) )
+}
+
+// A number or a vector goes to this value over a time: "alpha", "color", "place", "scale", "bar" or an input of a mod. It works for
+// texts too. from: where it starts, or null for what the element shows when the delay is over.
+void function ResourceHud_Animate( int id, string input, var to, float duration, float delay = 0.0, string curve = "linear", var from = null )
+{
+	if ( !( id in file.elements ) )
+		return
+	Element element = file.elements[id]
+	if ( !( curve in file.curves ) )
+	{
+		Failed( element.part.name + " " + input, "no mod has the curve " + curve )
+		curve = "linear"
+	}
+	StopAnimation( element, input )
+	Animation animation
+	animation.input = input
+	animation.from = from
+	animation.to = to
+	animation.start = Time() + delay
+	animation.duration = duration
+	animation.curve = file.curves[curve]
+	element.animations.append( animation )
+}
+
+// The input has the value of the layout again. What else the element was told stays.
+void function ResourceHud_Reset( int id, string input )
+{
+	if ( !( id in file.elements ) )
+		return
+	Element element = file.elements[id]
+	StopAnimation( element, input )
+	if ( input in element.values )
+		delete element.values[input]
+	element.inputs.fastremovebyvalue( input )
+	if ( element.control == null )
+		return
+	if ( input == "color" || input == "alpha" )
+	{
+		Hud_ReturnToBaseColor( element.control )
+		foreach ( string other in [ "color", "alpha" ] )
+		{
+			if ( other in element.values )
+				Apply( element, other, element.values[other] )
+		}
+	}
+	else if ( input == "place" )
+	{
+		Hud_ReturnToBasePos( element.control )
+	}
+	else if ( input == "scale" )
+	{
+		Hud_ReturnToBaseSize( element.control )
+	}
+}
+
+// Moves an element by this much, in the units of its layout.
+void function ResourceHud_Place( int id, float x, float y )
+{
+	ResourceHud_Feed( id, "place", <x, y, 0> )
+}
+
+// From now on the element shows a value of the game. from and to: turns 1 range into another.
+void function ResourceHud_Bind( int id, string input, string value, float fromLow = 0.0, float fromHigh = 0.0, float toLow = 0.0, float toHigh = 0.0 )
+{
+	if ( !( id in file.elements ) )
+		return
+	if ( !( value in file.values ) )
+	{
+		Failed( value + " for " + file.elements[id].part.name, "no mod gives this value" )
+		return
+	}
+	Binding binding
+	binding.input = input
+	binding.value = value
+	binding.fromLow = fromLow
+	binding.fromHigh = fromHigh
+	binding.toLow = toLow
+	binding.toHigh = toHigh
+	binding.mapped = fromLow != fromHigh
+	file.elements[id].bindings.append( binding )
+}
+
+// The control for all functions of the game that begin with Hud_, or the RUI of a widget. null while there is no cockpit.
+// Never Hud_Show() a label: ResourceHud_Show() shows its text.
+var function ResourceHud_Control( int id )
+{
+	if ( !( id in file.elements ) )
+		return null
+	Element element = file.elements[id]
+	return element.part.control == "RUI" ? element.rui : element.control
+}
+
+// func( element, control ) runs now and each time that a new cockpit gets the element, for what Feed has no input for.
+void function ResourceHud_OnReady( int id, ResourceHudReady func )
+{
+	if ( !( id in file.elements ) )
+		return
+	Element element = file.elements[id]
+	element.ready.append( func )
+	var control = ResourceHud_Control( id )
+	if ( control != null )
+		func( id, control )
+}
+
+// ---------------------------------------------------------------- inside
+
+void function ResourceHudElements_SetCockpit( entity cockpit )
+{
+	foreach ( int id, Element element in file.elements )
+		Unmake( element )
+	ResourceHudScreen_Clear()
+	file.cockpit = cockpit
+
+	// A function that waits for its element can make or remove others.
+	array<int> ids
+	foreach ( int id, Element element in file.elements )
+		ids.append( id )
+	foreach ( int id in ids )
+	{
+		if ( id in file.elements )
+			Make( file.elements[id] )
+	}
+}
+
+// A part that fails is named and left out. The others go on.
+void function Make( Element element )
+{
+	if ( !IsValid( file.cockpit ) || element.broken )
+		return
+	ResourceHudPart part = element.part
+	try
+	{
+		float start = PlatformTime()
+		if ( part.screen != "" )
+		{
+			ResourceHudInstance instance = ResourceHudScreen_Find( part.screen, part.path, file.cockpit )
+			element.instance = instance
+			element.control = ResourceHudScreen_Control( instance, part.path )
+			if ( part.isText )
+				Hud_SetText( element.control, part.text )
+		}
+		ApplyShown( element )
+		foreach ( string input in element.inputs )
+			Apply( element, input, element.values[input] )
+		foreach ( ResourceHudReady func in element.ready )
+			func( element.id, ResourceHud_Control( element.id ) )
+		if ( file.log >= 1 )
+			ResourceHud_Log( 1, "made " + part.name + " #" + element.id + " in " + format( "%.2f", ( PlatformTime() - start ) * 1000.0 ) + " ms" )
+	}
+	catch ( error )
+	{
+		Break( element, error )
+	}
+}
+
+void function Break( Element element, var error )
+{
+	element.broken = true
+	Failed( element.part.name, error )
+	Unmake( element )
+}
+
+void function Unmake( Element element )
+{
+	Undraw( element )
+	if ( element.instance != null )
+	{
+		ResourceHudInstance instance = expect ResourceHudInstance( element.instance )
+		if ( element.control != null && IsValid( instance.panelEntity ) )
+			Hud_Hide( element.control )
+		ResourceHudScreen_Leave( instance, element.part.path )
+	}
+	element.instance = null
+	element.control = null
+}
+
+void function Undraw( Element element )
+{
+	if ( element.rui != null )
+		RuiDestroyIfAlive( element.rui )
+	if ( element.surface != null )
+		RuiTopology_Destroy( element.surface )
+	element.rui = null
+	element.surface = null
+	element.change = -1
+	element.drawn = ""
+}
+
+bool function DrawsRui( Element element )
+{
+	return element.part.isText || element.picture != $"" || element.part.control == "RUI"
+}
+
+void function ApplyShown( Element element )
+{
+	if ( element.broken || !IsValid( file.cockpit ) )
+		return
+	if ( element.part.control == "RUI" )
+	{
+		if ( element.shown && element.rui == null )
+			element.rui = CreateCockpitRui( element.part.widget, element.part.order )
+		else if ( !element.shown )
+			Undraw( element )
+		return
+	}
+	if ( element.control == null )
+		return
+	if ( element.shown && !DrawsRui( element ) )
+		Hud_Show( element.control )
+	else
+		Hud_Hide( element.control )
+	if ( !element.shown )
+		Undraw( element )
+}
+
+void function Apply( Element element, string input, var value )
+{
+	if ( element.broken )
+		return
+	// A picture of the game's materials goes to the control. All other pictures are RUI, in the place of the control.
+	if ( input == "image" )
+	{
+		asset picture = expect asset( value )
+		bool isMaterial = string( picture ).find( "vgui/" ) != -1
+		if ( element.picture != $"" || !isMaterial )
+		{
+			element.picture = isMaterial ? $"" : picture
+			Undraw( element )
+			ApplyShown( element )
+		}
+		if ( !isMaterial )
+			return
+	}
+	if ( element.control == null )
+		return
+	if ( !( input in file.inputs ) )
+	{
+		Failed( element.part.name + " " + input, "no mod has this input" )
+		return
+	}
+	try
+	{
+		file.inputs[input]( element.control, value )
+	}
+	catch ( error )
+	{
+		Break( element, error )
+	}
+}
+
+// Every frame, before the game draws.
+void function ResourceHudElements_Update( entity player )
+{
+	file.log = GetConVarInt( "resource_hud_log" )
+	if ( !IsValid( file.cockpit ) )
+		return
+	ResourceHudScreen_Follow( file.cockpit )
+	foreach ( int id, Element element in file.elements )
+	{
+		if ( element.broken )
+			continue
+		try
+		{
+			foreach ( Binding binding in element.bindings )
+				Read( element, binding, player )
+			Animate( element )
+			if ( element.instance != null )
+			{
+				bool drawsRui = DrawsRui( element )
+				if ( drawsRui || !element.shown )
+					FollowSibling( element )
+				if ( drawsRui )
+					Draw( element )
+			}
+		}
+		catch ( error )
+		{
+			Break( element, error )
+		}
+	}
+}
+
+void function StopAnimation( Element element, string input )
+{
+	for ( int i = element.animations.len() - 1; i >= 0; i-- )
+	{
+		if ( element.animations[i].input == input )
+			element.animations.remove( i )
+	}
+}
+
+void function Animate( Element element )
+{
+	for ( int i = element.animations.len() - 1; i >= 0; i-- )
+	{
+		Animation animation = element.animations[i]
+		if ( Time() < animation.start )
+			continue
+		if ( animation.from == null )
+			animation.from = Shown( element, animation.input )
+		float done = animation.duration > 0.0 ? min( 1.0, ( Time() - animation.start ) / animation.duration ) : 1.0
+		ResourceHudCurve curve = animation.curve
+		float way = curve( done )
+		if ( typeof animation.to == "vector" )
+		{
+			vector from = expect vector( animation.from )
+			vector to = expect vector( animation.to )
+			Give( element, animation.input, from + ( to - from ) * way )
+		}
+		else
+		{
+			float from = ResourceHud_Number( animation.from )
+			float to = ResourceHud_Number( animation.to )
+			Give( element, animation.input, from + ( to - from ) * way )
+		}
+		if ( done >= 1.0 )
+			element.animations.remove( i )
+	}
+}
+
+// What an input of the element is now: what it was told, or what the layout says.
+var function Shown( Element element, string input )
+{
+	if ( input in element.values )
+		return element.values[input]
+	if ( input == "place" )
+		return <0, 0, 0>
+	if ( input == "scale" )
+		return <1, 1, 0>
+	if ( element.control == null )
+		throw "An animation of " + input + " needs a value to start from"
+	if ( input == "alpha" )
+		return Hud_GetAlpha( element.control ) / 255.0
+	if ( input == "bar" )
+		return Hud_GetBarProgress( element.control )
+	if ( input == "color" )
+	{
+		array color = expect array( Hud_GetColor( element.control ) )
+		return <expect int( color[0] ), expect int( color[1] ), expect int( color[2] )>
+	}
+	throw "An animation of " + input + " needs a value to start from"
+}
+
+void function Read( Element element, Binding binding, entity player )
+{
+	var value = file.values[binding.value]( player )
+	if ( binding.mapped )
+		value = GraphCapped( ResourceHud_Number( value ), binding.fromLow, binding.fromHigh, binding.toLow, binding.toHigh )
+	if ( value == binding.last )
+		return
+	binding.last = value
+	if ( binding.input == "shown" )
+		ResourceHud_SetShown( element.id, expect bool( value ) )
+	else
+		ResourceHud_Feed( element.id, binding.input, value )
+}
+
+// The game works out where a control is, next to the one that it is pinned to, when it draws it or when its position changes. It draws
+// neither this one nor a hidden one, which others can be pinned to, so the position changes here and back. One that moves by itself needs no help.
+void function FollowSibling( Element element )
+{
+	var control = element.control
+	vector position = <Hud_GetX( control ), Hud_GetY( control ), 0>
+	if ( position == element.position )
+	{
+		Hud_SetY( control, int( position.y ) + 1 )
+		Hud_SetY( control, int( position.y ) )
+	}
+	element.position = position
+}
+
+void function Draw( Element element )
+{
+	var control = element.control
+	// An animation of the layout can show a label, and the game would not survive drawing it.
+	if ( Hud_IsVisible( control ) )
+		Hud_Hide( control )
+	if ( !element.shown )
+		return
+
+	ResourceHudPart part = element.part
+	ResourceHudInstance instance = expect ResourceHudInstance( element.instance )
+	float x = float( Hud_GetAbsX( control ) )
+	float y = float( Hud_GetAbsY( control ) )
+	float wide = float( Hud_GetWidth( control ) )
+	float tall = float( Hud_GetHeight( control ) )
+
+	bool isNew = element.rui == null
+	bool moved = isNew || element.change != instance.change || element.placedAt != <x, y, 0> || element.sized != <wide, tall, 0>
+	if ( moved )
+	{
+		element.change = instance.change
+		element.placedAt = <x, y, 0>
+		element.sized = <wide, tall, 0>
+		array<vector> surface = ResourceHudScreen_Surface( instance, ( x + wide / 2 ) / instance.screen.wide, ( y + tall / 2 ) / instance.screen.tall )
+		if ( !part.isText )
+		{
+			vector corner = surface[0] + surface[1] * ( x / instance.screen.wide ) + surface[2] * ( y / instance.screen.tall )
+			surface = [ corner, surface[1] * ( wide / instance.screen.wide ), surface[2] * ( tall / instance.screen.tall ) ]
+		}
+		if ( element.surface == null )
+			element.surface = RuiTopology_CreatePlane( surface[0], surface[1], surface[2], false )
+		else
+			RuiTopology_UpdatePos( element.surface, surface[0], surface[1], surface[2] )
+		if ( isNew )
+			element.rui = RuiCreate( part.isText ? part.widget : PICTURE_WIDGET, element.surface, RUI_DRAW_COCKPIT, SORT_KEY + part.order )
+		if ( part.isText )
+			PlaceText( element, instance, surface )
+	}
+
+	array color = expect array( Hud_GetColor( control ) )
+	vector tint = <expect int( color[0] ), expect int( color[1] ), expect int( color[2] )> / 255.0
+	float alpha = Hud_GetAlpha( control ) / 255.0 * ResourceHudScreen_Alpha( instance.screen.name )
+	if ( part.isText )
+	{
+		string text = Hud_GetUTF8Text( control )
+		if ( part.caps )
+			text = text.toupper()
+		if ( isNew || text != element.drawn )
+			RuiSetString( element.rui, "text", text )
+		element.drawn = text
+		RuiSetColorAlpha( element.rui, "color", SrgbToLinear( tint ), alpha )
+		return
+	}
+	if ( isNew )
+		RuiSetImage( element.rui, "basicImage", element.picture )
+	RuiSetFloat3( element.rui, "basicImageColor", SrgbToLinear( tint ) )
+	RuiSetFloat( element.rui, "basicImageAlpha", alpha )
+}
+
+void function PlaceText( Element element, ResourceHudInstance instance, array<vector> surface )
+{
+	ResourceHudPart part = element.part
+	ResourceHudScreen screen = instance.screen
+	var rui = element.rui
+	float down = Length( surface[2] ) / screen.tall
+	float left = element.placedAt.x + part.inset
+	float room = element.sized.x - 2.0 * part.inset
+	RuiSetFloat2( rui, "rcpActualRes", <1.0 / screen.wide, 1.0 / screen.tall, 0> )
+	RuiSetFloat2( rui, "pos", <left + room * part.align, element.placedAt.y + element.sized.y * part.line, 0> )
+	RuiSetFloat( rui, "height", part.tall )
+	RuiSetFloat( rui, "textAlign", part.align )
+	RuiSetFloat( rui, "lineBreakWidth", part.wraps ? room : ONE_LINE )
+	// The game stretches the text of a layout with its screen. The widget takes this as the width of a character.
+	RuiSetFloat( rui, "blend", down > 0.0 ? Length( surface[1] ) / screen.wide / down : 1.0 )
+}

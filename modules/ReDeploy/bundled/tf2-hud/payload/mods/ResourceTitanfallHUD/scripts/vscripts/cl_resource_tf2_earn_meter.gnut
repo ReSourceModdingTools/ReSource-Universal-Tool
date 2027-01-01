@@ -1,5 +1,6 @@
 // The bottom left of the Titanfall 2 HUD: the meter for Titan and boost, the boost in the hand slot, the earn popup.
 global function ResourceTF2EarnMeter_AddClient
+global function ResourceTF2EarnMeter_GetFrac
 global function ResourceTF2EarnMeter_HasNetworkVar
 global function ServerCallback_ResourceTF2Earn_Points
 global function ServerCallback_ResourceTF2Earn_RewardReady
@@ -44,9 +45,15 @@ bool function ResourceTF2EarnMeter_HasNetworkVar( string name )
     return SafeCallFunctionInt( "GetNetworkedVariableIndex", -1, [ "\"" + name + "\"" ] ) >= 0
 }
 
+// How far the Titan of a Pilot is, for the HUDs of other mods.
+var function ResourceTF2EarnMeter_GetFrac( entity player )
+{
+    return max( player.GetPlayerNetFloat( "resourceTf2EarnEarned" ), player.GetPlayerNetFloat( "resourceTf2EarnOwned" ) )
+}
+
 bool function MeterVisible( entity player )
 {
-    if ( !IsValid( player ) || ResourceTitanHUD_IsDemo() || ( player.IsTitan() && !ResourceTitanHUD_IsEnabled() ) )
+    if ( !IsValid( player ) || ResourceTitanHUD_IsDemo() || !ResourceTitanfallHUD_IsShownFor( player ) )
         return false
     return IsAlive( player ) && ShouldDrawHUD( player ) && !IsMenuOpen()
 }

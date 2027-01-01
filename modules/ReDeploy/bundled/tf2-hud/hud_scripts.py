@@ -305,8 +305,9 @@ def images(aliases, icons):
     return '\n'.join(lines)
 
 
-def earn_data(objects, rewards, texts, aliases, popup, size):
-    """The earn meter: rows of the 2 data tables, texts {name: text}, popup (route or None) with its size."""
+def earn_data(objects, rewards, texts, aliases, popup, size, no_titan=(), points=None):
+    """The earn meter: rows of the 2 data tables, texts {name: text}, popup (route or None) with its size, no_titan the modes without
+    an earned Titan, points {class or event: (earned, owned)}."""
     named = {row['itemRef']: row for row in objects}
 
     def fields(ref, name, building, ready, cost):
@@ -318,10 +319,10 @@ def earn_data(objects, rewards, texts, aliases, popup, size):
     titan = named['titan']
     lines = [
         *(f'global function ResourceTF2EarnData_{name}' for name in (
-            'GetTitan', 'GetReward', 'FindReward', 'GetText', 'GetPopup', 'GetPopupSize')),
+            'GetTitan', 'GetReward', 'FindReward', 'GetText', 'GetPopup', 'GetPopupSize', 'HasTitan', 'SetTitan', 'GetPoints', 'SetPoints')),
         '', 'global struct ResourceTF2EarnObject', '{', '    string ref', '    string name', '    asset buildingIcon', '    asset readyIcon',
         '    float cost', '}', '',
-        'struct', '{', '    array<ResourceTF2EarnObject> rewards', '} file', '',
+        'struct', '{', '    array<ResourceTF2EarnObject> rewards', '    table<string, bool> modes', '    table<string, vector> points', '    bool loaded', '} file', '',
         'ResourceTF2EarnObject function Object( string ref, string name, asset building, asset ready, float cost )', '{',
         '    ResourceTF2EarnObject object', '    object.ref = ref', '    object.name = name', '    object.buildingIcon = building',
         '    object.readyIcon = ready', '    object.cost = cost', '    return object', '}', '',
@@ -345,35 +346,68 @@ def earn_data(objects, rewards, texts, aliases, popup, size):
         '    }', '    return ""', '}', '',
         'asset function ResourceTF2EarnData_GetPopup()', '{', f'    return ${quote(popup or "")}', '}', '',
         'vector function ResourceTF2EarnData_GetPopupSize()', '{', f'    return <{float(size[0])!r}, {float(size[1])!r}, 0.0>', '}', '',
+        'void function Load()', '{', '    if ( file.loaded )', '        return', '    file.loaded = true',
+        *(f'    file.modes[{quote(mode)}] <- false' for mode in no_titan),
+        *(f'    file.points[{quote(name)}] <- <{float(earned)!r}, {float(owned)!r}, 0.0>' for name, (earned, owned) in (points or {}).items()),
+        '}', '',
+        '// Whether a player earns a Titan in a mode. A mode without a row has one.',
+        'bool function ResourceTF2EarnData_HasTitan( string mode )', '{', '    Load()', '    return mode in file.modes ? file.modes[mode] : true', '}', '',
+        'void function ResourceTF2EarnData_SetTitan( string mode, bool hasTitan )', '{', '    Load()', '    file.modes[mode] <- hasTitan', '}', '',
+        '// What a kill of a class or an event gives: x is earned, y is owned.',
+        'vector function ResourceTF2EarnData_GetPoints( string name )', '{', '    Load()', '    return name in file.points ? file.points[name] : <0.0, 0.0, 0.0>', '}', '',
+        'void function ResourceTF2EarnData_SetPoints( string name, float earned, float owned )', '{', '    Load()',
+        '    file.points[name] <- <earned, owned, 0.0>', '}', '',
     ]
     return '\n'.join(lines)
 
 
-def titan_data(titans, weapons, upgrades, aliases):
-    """titans {titanCharacterName: fields of the Titan}, weapons {class: fields of the weapon}, upgrades [(name, image)] of the
-    Titan that upgrades itself."""
+TITAN_FIELDS = {
+    'asset': ('coreBuildingIcon', 'coreReadyIcon', 'followIcon', 'guardIcon'), 'int': ('health', 'healthPerSegment', 'dashes'),
+    'string': ('primary', 'ordnance', 'special', 'antirodeo', 'core', 'inventory'), 'bool': ('coreHint',),
+}
+
+
+def titan_data(titans, weapons, core_displays, aliases):
+    """titans {titanCharacterName: fields of the Titan}, weapons {class: fields of the weapon}, core_displays {core weapon: its
+    display}. Another mod adds its own Titan, weapon or display with the Add functions."""
     def icon(image):
         return f'${quote(aliases.get(image, image))}'
 
+    write = {'asset': icon, 'int': str, 'string': quote, 'bool': lambda value: str(value).lower()}
     lines = [
-        *(f'global function ResourceTitanData_{name}' for name in ('Has', 'Get', 'GetNames', 'GetWeapon', 'GetUpgradeName', 'GetUpgradeIcon')),
-        '', 'global struct ResourceTitan', '{', '    string name', '    asset coreBuildingIcon', '    asset coreReadyIcon', '    asset followIcon',
-        '    asset guardIcon', '    int health', '    int healthPerSegment', '    int dashes', '    string primary', '    string ordnance',
-        '    string special', '    string antirodeo', '    string core', '    string inventory', '}', '',
+        *(f'global function ResourceTitanData_{name}' for name in (
+            'Has', 'Get', 'Add', 'GetNames', 'GetWeapon', 'AddWeapon', 'GetCoreDisplay', 'AddCoreDisplay')), '',
+        '// An upgrade is there when the weapon in its slot has one of the mods, or is the weapon named here. One that names neither',
+        '// changes no weapon: it is there when no other upgrade of its step is.',
+        'global struct ResourceTitanUpgrade', '{', '    int step', '    string name', '    asset icon', '    int slot = -1 // an OFFHAND_ slot, -1 is the main weapon',
+        '    string weapon', '    array<string> mods', '}', '',
+        'global struct ResourceTitan', '{', '    string name', *(f'    {kind} {field}' for kind, fields in TITAN_FIELDS.items() for field in fields),
+        '    array<ResourceTitanUpgrade> upgrades', '}', '',
         'global struct ResourceTitanWeapon', '{', '    asset icon', '    int cooldown = -1', '    int segments = 1',
         '    float minFireFrac = 1.0', '    int clip', '}', '',
-        'struct', '{', '    table<string, ResourceTitan> titans', '    table<string, ResourceTitanWeapon> weapons', '} file', '',
-        'void function Load()', '{', '    if ( file.titans.len() > 0 )', '        return',
+        'struct', '{', '    bool loaded', '    array<string> names', '    table<string, ResourceTitan> titans',
+        '    table<string, ResourceTitanWeapon> weapons', '    table<string, string> coreDisplays', '} file', '',
+        'void function Load()', '{', '    if ( file.loaded )', '        return', '    file.loaded = true',
     ]
     lines += [f'    Load_{name}()' for name in (*sorted(titans), 'Weapons')]
+    lines += [f'    file.coreDisplays[{quote(core)}] <- {quote(display)}' for core, display in sorted(core_displays.items())]
     lines += ['}', '']
     for name, row in sorted(titans.items()):
         lines += [f'void function Load_{name}()', '{', '    ResourceTitan titan', f'    titan.name = {quote(name)}']
-        lines += [f'    titan.{field} = {icon(row[field])}' for field in ('coreBuildingIcon', 'coreReadyIcon', 'followIcon', 'guardIcon')]
-        lines += [f'    titan.{field} = {row[field]}' for field in ('health', 'healthPerSegment', 'dashes')]
-        lines += [f'    titan.{field} = {quote(row[field])}' for field in ('primary', 'ordnance', 'special', 'antirodeo', 'core', 'inventory')]
-        lines += [f'    file.titans[{quote(name)}] <- titan', '}', '']
+        lines += [f'    titan.{field} = {write[kind](row[field])}' for kind, fields in TITAN_FIELDS.items() for field in fields if field in row]
+        for upgrade in row.get('upgrades', ()):
+            slot = upgrade.get('slot', 'primary')
+            lines.append(
+                f'    titan.upgrades.append( Upgrade( {upgrade["step"]}, {quote(upgrade["name"])}, {icon(upgrade["image"])}, '
+                f'{-1 if slot == "primary" else slot}, {quote(upgrade.get("weapon", ""))}, [{", ".join(map(quote, upgrade.get("mods", ())))}] ) )')
+        lines += ['    AddTitan( titan )', '}', '']
     lines += [
+        'ResourceTitanUpgrade function Upgrade( int step, string name, asset icon, int slot, string weapon, array<string> mods )', '{',
+        '    ResourceTitanUpgrade upgrade', *(f'    upgrade.{field} = {field}' for field in ('step', 'name', 'icon', 'slot', 'weapon', 'mods')),
+        '    return upgrade', '}', '',
+        'void function AddTitan( ResourceTitan titan )', '{', '    if ( !( titan.name in file.titans ) )', '        file.names.append( titan.name )',
+        '    file.titans[titan.name] <- titan', '}', '',
+        'void function ResourceTitanData_Add( ResourceTitan titan )', '{', '    Load()', '    AddTitan( titan )', '}', '',
         'bool function ResourceTitanData_Has( string name )', '{', '    Load()', '    return name in file.titans', '}', '',
         'ResourceTitan function ResourceTitanData_Get( string name )', '{', '    Load()', '    return file.titans[name]', '}', '',
         'void function LoadWeapon( string name, asset icon, int cooldown, int segments, float minFireFrac, int clip )', '{',
@@ -385,16 +419,13 @@ def titan_data(titans, weapons, upgrades, aliases):
             f'{row["segments"]}, {float(row["minFireFrac"])}, {row["clip"]} )' for name, row in sorted(weapons.items())
         ), '}', '',
         'ResourceTitanWeapon function ResourceTitanData_GetWeapon( string name )', '{', '    Load()', '    return file.weapons[name]', '}', '',
-        'array<string> function ResourceTitanData_GetNames()', '{',
-        '    return [ ' + ', '.join(quote(name) for name in sorted(titans)) + ' ]', '}', '',
+        'void function ResourceTitanData_AddWeapon( string name, ResourceTitanWeapon weapon )', '{', '    Load()', '    file.weapons[name] <- weapon', '}', '',
+        'array<string> function ResourceTitanData_GetNames()', '{', '    Load()', '    return file.names', '}', '',
+        '// The display that a core brings with it, "" for none.',
+        'string function ResourceTitanData_GetCoreDisplay( string core )', '{', '    Load()',
+        '    return core in file.coreDisplays ? file.coreDisplays[core] : ""', '}', '',
+        'void function ResourceTitanData_AddCoreDisplay( string core, string display )', '{', '    Load()', '    file.coreDisplays[core] <- display', '}', '',
     ]
-    for function, kind, values, none in (
-        ('GetUpgradeName', 'string', [quote(name) for name, _ in upgrades], '""'),
-        ('GetUpgradeIcon', 'asset', [icon(image) for _, image in upgrades], '$""'),
-    ):
-        lines += [f'{kind} function ResourceTitanData_{function}( int upgrade )', '{', '    switch ( upgrade )', '    {']
-        lines += [f'        case {index}: return {value}' for index, value in enumerate(values, 1)]
-        lines += ['    }', f'    return {none}', '}', '']
     return '\n'.join(lines)
 
 

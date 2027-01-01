@@ -5,6 +5,7 @@ import json
 import re
 import shutil
 import sys
+from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
 
 import rut_paths
@@ -98,8 +99,10 @@ def table(tools, pak, name, work):
         return list(csv.DictReader(stream))[:-1]  # the last row has the types of the columns
 
 
-# The popup beside the meter: {name in the script: key in the texts of Titanfall 2}.
-EARN_TEXTS = {'titanReady': '#TITAN_READY', 'titanEarned': '#TITAN_EARNED_DELTA_COMPACT', 'boostEarned': '#BOOST_EARNED_DELTA_COMPACT'}
+# What the scripts of Titanfall 2 say about single Titans, modes and points. None of its tables has it, so a new one is a new row here.
+DATA = json.loads((HERE / 'hud-data.json').read_text(encoding='utf-8'))
+WIDGETS = DATA['widgets']  # what the HUD uses the widgets of Titanfall 2 for: a name, or patterns of names
+EARN_TEXTS = DATA['earn_texts']  # the popup beside the meter: {name in the script: key in the texts of Titanfall 2}
 # The announcement of a boost: its weapon has the keys of the texts.
 READY_TEXT = re.compile(r'"(?:readymessage|readyhint)"\s*"(#[^"\n]+)"', re.I)
 
@@ -122,17 +125,14 @@ def earn_data(tools, source, game, parts, work):
         for key in READY_TEXT.findall(decode(path.read_bytes())):
             if (text := config_edits.labelled(key, known, words)) != key:
                 shown[key] = text
-    popup = parts['widgets'].get('ready_info')
+    popup = parts['widgets'].get(WIDGETS['earn_popup'])
     return hud_scripts.earn_data(
-        objects, rewards, shown, parts['image_aliases'], popup and f'ui/{popup[0]}.rpak', parts['sizes'].get('ready_info', (1920, 1080)),
+        objects, rewards, shown, parts['image_aliases'], popup and f'ui/{popup[0]}.rpak', parts['sizes'].get(WIDGETS['earn_popup'], (1920, 1080)),
+        DATA['earn_modes_without_titan'], DATA['earn_points'],
     )
 
 
-# Every Titan has electric smoke in its inventory slot. The scripts of Titanfall 2 give it, no table has it.
-TITAN_INVENTORY = 'mp_titanability_smoke'
-TITAN_ICONS = {
-    'coreBuildingIcon': 'core_building_icon', 'coreReadyIcon': 'core_ready_icon', 'followIcon': 'hud_follow_icon', 'guardIcon': 'hud_guard_icon',
-}
+TITAN_ICONS = DATA['titan_icons']  # {field of the script: key in the settings of the Titan}
 CONDITION = re.compile(r'\s*\[(!?)\$(\w+)\]')
 
 
@@ -190,7 +190,25 @@ def weapon_fields(weapons, name):
     )
 
 
-def titan_data(tools, source, common, weapons, aliases, work):
+def add_titan_rows(titans, passives, rows, report):
+    """Put the rows of hud-data.json on the Titans of the source game. An upgrade without a passive is left out and named."""
+    for name, row in rows.items():
+        if name not in titans:
+            report(f'hud-data.json has a row for the Titan {name}, which Titanfall 2 does not have')
+            continue
+        row = dict(row)
+        prefix, upgrades = row.pop('upgradePassives', None), row.pop('upgrades', [])
+        named = {passive['passive']: passive for passive in passives}
+        found = []
+        for number, upgrade in enumerate(upgrades, 1):
+            if passive := named.get(f'{prefix}{number}'):
+                found.append({**upgrade, 'name': passive['name'], 'image': passive['image']})
+            else:
+                report(f'Titanfall 2 has no passive {prefix}{number} for the Titan {name}; this upgrade is not shown')
+        titans[name].update(row, upgrades=found)
+
+
+def titan_data(tools, source, common, weapons, aliases, work, report):
     """The Titans of the source game: their icons, health and dashes, and the weapons of their slots."""
     files = rui_hud.source_folder(tools, source, 'scripts/players/', work / 'players')
     titans = {}
@@ -203,16 +221,12 @@ def titan_data(tools, source, common, weapons, aliases, work):
             **{field: row[column] for field, column in (
                 ('primary', 'primary'), ('ordnance', 'ordnance'), ('special', 'special'), ('antirodeo', 'antirodeo'), ('core', 'coreAbility'),
             )},
-            'inventory': TITAN_INVENTORY,
+            **DATA['titan_defaults'],
         }
+    add_titan_rows(titans, table(tools, common, 'titan_passives', work / 'passives'), DATA['titans'], report)
     used = {row[field] for row in titans.values() for field in ('primary', 'ordnance', 'special', 'antirodeo', 'core', 'inventory')}
     fields = {name: weapon_fields(weapons, name + '.txt') for name in used}
-    upgrades = {}
-    for row in table(tools, common, 'titan_passives', work / 'passives'):
-        if number := re.fullmatch(r'pas_vanguard_core(\d+)', row['passive']):
-            upgrades[int(number[1])] = (row['name'], row['image'])
-    upgrades = [upgrades[number] for number in sorted(upgrades)]
-    return hud_scripts.titan_data(titans, fields, upgrades, aliases)
+    return hud_scripts.titan_data(titans, fields, DATA['core_displays'], aliases)
 
 
 def localizations(tools, source, game, folder, aliases, work):
@@ -235,6 +249,11 @@ def localizations(tools, source, game, folder, aliases, work):
         written = True
     # The game replaces %language% itself. With a line for each file it loads them all, and the last language wins.
     return [route_of('%language%')] if written else []
+
+
+def named(routes, patterns):
+    """The routes {own file of a widget: new file} whose widget fits 1 of the patterns."""
+    return {old: new for old, new in routes.items() if any(fnmatchcase(PurePosixPath(old).stem, p) for p in patterns)}
 
 
 def write_overrides(job, routes, config_routes, weapons, widths, used, objects):
@@ -262,12 +281,12 @@ def write_overrides(job, routes, config_routes, weapons, widths, used, objects):
             raise ValueError(f'{path} is missing')
         change(path, run)
 
-    for route, operation in hud_overrides.scripts(widths, objects).items():
+    for route, operation in hud_overrides.scripts(widths, WIDGETS['minimap_object'], objects).items():
         edited(route, operation)
-    boards = {old: new for old, new in routes.items() if old.startswith(('ui/scoreboard_', 'ui/score_header.'))}
+    boards = named(routes, WIDGETS['named_in_layouts'])
     for route in hud_overrides.LAYOUTS:
         edited(route, lambda edit: hud_overrides.named_widgets(edit, boards))
-    marks = {old.removesuffix('.rpak'): new.removesuffix('.rpak') for old, new in routes.items() if old.startswith('ui/targetinfo_')}
+    marks = {old.removesuffix('.rpak'): new.removesuffix('.rpak') for old, new in named(routes, WIDGETS['named_in_ai_settings']).items()}
     for path in sorted((platform / 'scripts/aisettings').glob('*.txt')):
         def marked(text):
             new = re.sub(r'"([^"\n]+)"', lambda m: f'"{marks.get(m[1], m[1])}"', text)
@@ -311,7 +330,7 @@ def build(job):
         'cl_resource_titanfall_keycaps': client_keys,
         'ui_resource_titanfall_keycaps': ui_keys,
         'cl_resource_titan_data': titan_data(
-            tools, source, source.package('common'), weapons, aliases, job.work / 'titans'),
+            tools, source, source.package('common'), weapons, aliases, job.work / 'titans', job.report),
         'sh_resource_tf2_earn_data': earn_data(tools, source, job.game, parts, job.work / 'earn'),
     }.items():
         (scripts / (name + '.gnut')).write_text(text, encoding='utf-8', newline='\n')
@@ -321,7 +340,7 @@ def build(job):
     write_overrides(
         job, routes, rui_crosshair.config_routes(routes, aliases), weapons,
         overviews(tools, job.game, job.work / 'overviews'), used_classes(tools, job.game, job.work / 'classes'),
-        arguments.get(hud_overrides.OBJECT_WIDGET, ()),
+        arguments.get(WIDGETS['minimap_object'], ()),
     )
     written = localizations(tools, source, job.game, job.output / FOLDER, aliases, job.work / 'texts')
     manifest = job.output / FOLDER / 'mod.vdf'

@@ -61,10 +61,7 @@ def atlas_catalog(packages, destination):
     packages = list(dict.fromkeys(Path(p).resolve(strict=True) for p in packages))
 
     def inventory(paths):
-        found = run_json([host, 'list', *paths, '--format', 'json'])
-        if found.get('passed') is False:
-            raise ValueError(found.get('error') or '; '.join(found.get('errors', [])) or 'ReSearch could not list the package')
-        return found['assets']
+        return package_listings.assets(run_json([host, 'list', *paths, '--format', 'json']))
 
     # Callback-only RUI packages legitimately contain no atlases.
     drawn = {row['package'] for row in package_listings.listed(host, packages, inventory) if row['type'] == 'uimg'}

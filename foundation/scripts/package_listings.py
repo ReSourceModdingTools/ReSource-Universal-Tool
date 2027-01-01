@@ -18,6 +18,41 @@ SCHEMA = 'resource-package-listing-v1'
 FIELDS = ('type', 'guid', 'name', 'dependencies')
 
 
+class Unread(RuntimeError, ValueError):
+    """Some packages cannot be read. rows: the assets of the others. failed: {package: cause}."""
+
+    def __init__(self, rows, failed):
+        super().__init__('\n'.join(f'{package}: {cause}' for package, cause in failed.items()))
+        self.rows, self.failed = rows, failed
+
+
+def assets(document):
+    """The rows of a listing of ReSearch. Unread, with the rows there are, when it could not read every package."""
+    if unread := document.get('unread'):
+        raise Unread(document['assets'], {row['package']: row['error'] for row in unread})
+    if document.get('passed') is False:
+        raise RuntimeError(document.get('error') or '; '.join(document.get('errors', [])) or 'ReSearch could not list the package')
+    return document['assets']
+
+
+def _found(list_packages, paths, pool, apart):
+    """(rows, {package: cause}) of these packages. apart: a listing that gives nothing is done again for each package alone."""
+    try:
+        return list_packages(paths), {}
+    except Unread as error:
+        return error.rows, error.failed
+    except (RuntimeError, ValueError, OSError) as error:
+        if not apart:
+            raise
+        if len(paths) == 1:
+            return [], {paths[0]: str(error)}
+    rows, failed = [], {}
+    for more, causes in pool.map(lambda path: _found(list_packages, [path], pool, True), paths):
+        rows += more
+        failed |= causes
+    return rows, failed
+
+
 def _state(path):
     stat = os.stat(path)
     return [os.path.normcase(str(path)), stat.st_size, stat.st_mtime_ns, stat.st_ino]
@@ -58,8 +93,12 @@ def _keep(file, identity, rows):
         pass  # Only saves time: a full or read-only drive must not stop the work.
 
 
-def listed(host, packages, list_packages, folder=None):
-    """The rows of these RPAKs in their order. list_packages(paths) lists those that are not known yet, in 1 run."""
+def listed(host, packages, list_packages, folder=None, failed=None):
+    """The rows of these RPAKs in their order. list_packages(paths) lists those that are not known yet, in 1 run.
+
+    failed: a dict that gets {package: cause} of those that cannot be read, and the others are returned. Without it they
+    raise Unread, after the others are kept for the next time.
+    """
     folder = Path(folder or rut_paths.WORKSPACE / 'cache/source-content') / 'listings'
     packages, folders = [Path(p).resolve(strict=True) for p in packages], {}
     unique = list(dict.fromkeys(packages))
@@ -72,11 +111,18 @@ def listed(host, packages, list_packages, folder=None):
         if lacking := [p for p in unique if rows[p] is None]:
             by_name = {os.path.normcase(str(p)): p for p in lacking}
             found = {p: [] for p in lacking}
-            for row in list_packages(list(map(str, lacking))):
+            read, causes = _found(list_packages, list(map(str, lacking)), pool, failed is not None)
+            unread = {by_name[os.path.normcase(str(p))]: cause for p, cause in causes.items()}
+            for row in read:
                 found[by_name[os.path.normcase(str(row['package']))]].append([row.get(f) for f in FIELDS])
             rows.update(found)
             folders = {}
             # A package that changed while it was read is not kept.
-            keep = [p for p in lacking if found[p] and _identity(host, p, folders) == before[p]]
+            keep = [p for p in lacking if found[p] and p not in unread and _identity(host, p, folders) == before[p]]
             list(pool.map(lambda p: _keep(files[p], before[p], found[p]), keep))
-    return [{**dict(zip(FIELDS, row)), 'package': str(p)} for p in packages for row in rows[p]]
+            if failed is not None:
+                failed.update(unread)
+    result = [{**dict(zip(FIELDS, row)), 'package': str(p)} for p in packages for row in rows[p]]
+    if lacking and unread and failed is None:
+        raise Unread(result, unread)
+    return result

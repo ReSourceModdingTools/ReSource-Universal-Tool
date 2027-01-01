@@ -996,7 +996,89 @@ void text_file(const fs::path &path, std::string_view text)
     if (!s || !s.write(text.data(), static_cast<std::streamsize>(text.size())))
         throw Error("Cannot write output: " + path_text(path));
 }
-std::string inventory_text(const std::vector<Package> &packages, const std::vector<Ref> &selected, bool as_csv)
+// The inputs that could not be read, each with its cause, while the others go on.
+class InputFailures
+{
+  public:
+    explicit InputFailures(const std::vector<std::string> &inputs) : inputs(inputs), causes(inputs.size())
+    {
+    }
+    // Runs work for input i on any thread. False, with the cause kept, when it fails.
+    template <class Work> bool guard(std::size_t i, Work &&work)
+    {
+        try
+        {
+            work();
+            return true;
+        }
+        catch (const std::exception &error)
+        {
+            causes[i] = error.what();
+            if (causes[i]->empty())
+                causes[i] = "Unknown error";
+            return false;
+        }
+    }
+    std::vector<std::pair<std::string, std::string>> all() const
+    {
+        std::vector<std::pair<std::string, std::string>> found;
+        for (std::size_t i = 0; i < causes.size(); ++i)
+            if (causes[i])
+                found.push_back({inputs[i], *causes[i]});
+        return found;
+    }
+    // Nothing was read: that is a failure of the command, not a result with gaps.
+    void require_any() const
+    {
+        const auto found = all();
+        if (found.empty() || found.size() < causes.size())
+            return;
+        if (found.size() == 1)
+            throw Error(found.front().second);
+        std::string text = "None of the packages can be read.";
+        for (const auto &[input, cause] : found)
+            text += '\n' + input + ": " + cause;
+        throw Error(text);
+    }
+    // Members for the end of a JSON result; nothing when every input was read.
+    std::string json() const
+    {
+        const auto found = all();
+        if (found.empty())
+            return {};
+        std::string text = ",\"passed\":false,\"unread\":[";
+        for (std::size_t i = 0; i < found.size(); ++i)
+            text += std::string(i ? "," : "") + "{\"package\":" + json_string(found[i].first) +
+                    ",\"error\":" + json_string(found[i].second) + '}';
+        return text + ']';
+    }
+    // Names them on the error stream. The exit code: 0, or 2 for a result with gaps.
+    int report() const
+    {
+        const auto found = all();
+        for (const auto &[input, cause] : found)
+            std::cerr << "Not read: " << input << ": " << cause << '\n';
+        return found.empty() ? 0 : 2;
+    }
+
+  private:
+    const std::vector<std::string> &inputs;
+    std::vector<std::optional<std::string>> causes;
+};
+// The estimate for a package that cannot be read is its size: why it cannot be read is found when it is opened.
+std::uint64_t listed_memory_cost(const fs::path &path)
+{
+    try
+    {
+        return package_memory_cost(path);
+    }
+    catch (const std::exception &)
+    {
+        return package_file_cost(path);
+    }
+}
+std::string inventory_text(const std::vector<Package> &packages, const std::vector<Ref> &selected, bool as_csv,
+                           const std::string &missing = {})
 {
     std::ostringstream out;
     if (as_csv)
@@ -1020,14 +1102,14 @@ std::string inventory_text(const std::vector<Package> &packages, const std::vect
         }
     }
     if (!as_csv)
-        out << "],\"count\":" << selected.size() << '}';
+        out << "],\"count\":" << selected.size() << missing << '}';
     return out.str();
 }
 std::string selected_inventory_text(const std::vector<Package> &packages, const std::vector<Ref> &selected,
-                                    const Options &options)
+                                    const Options &options, const std::string &missing = {})
 {
     if (options.list_format == "json")
-        return inventory_text(packages, selected, false);
+        return inventory_text(packages, selected, false, missing);
     if (options.list_format == "csv" && !options.legacy_cli)
         return inventory_text(packages, selected, true);
     std::ostringstream out;
@@ -1830,28 +1912,37 @@ int run(Options o)
     if (o.command == "list" && o.list_format == "guids")
     { // GUIDs and types stand in the package tables, so nothing behind the tables is unpacked for them.
         std::vector<std::string> rows(o.inputs.size()), types;
+        InputFailures unread(o.inputs);
         for (const auto &type : o.types)
             types.push_back(lower(type));
         parallel_for_budgeted(
-            rows.size(), [&](std::size_t i) { return package_memory_cost(path_utf8(o.inputs[i])); },
+            rows.size(), [&](std::size_t i) { return listed_memory_cost(path_utf8(o.inputs[i])); },
             available_physical_memory() / 8,
             [&](std::size_t i) {
-                const auto path = path_utf8(o.inputs[i]);
-                const auto file = path_text(path.filename());
-                for (const auto &[guid, type] : rpak_asset_ids(path))
-                    if (o.types.empty() || std::find(types.begin(), types.end(), type) != types.end())
-                        rows[i] += type + ",0x" + hex64(guid) + ',' + file + '\n';
+                unread.guard(i, [&] {
+                    const auto path = path_utf8(o.inputs[i]);
+                    const auto file = path_text(path.filename());
+                    std::string found;
+                    for (const auto &[guid, type] : rpak_asset_ids(path))
+                        if (o.types.empty() || std::find(types.begin(), types.end(), type) != types.end())
+                            found += type + ",0x" + hex64(guid) + ',' + file + '\n';
+                    rows[i] = std::move(found);
+                });
             },
             o.threads);
+        unread.require_any();
         std::string text = "type,guid,file_name\n";
         for (const auto &row : rows)
             text += row;
         if (!o.list_file.empty())
             write_inventory_output(o, path_utf8(o.list_file), text);
         std::cout << text;
-        return 0;
+        return unread.report();
     }
     std::vector<Package> packages;
+    // What reads packages for their own sake goes on without one that cannot be read, and names it at the end. An export
+    // or a plan needs all of them: a missing package would only show as missing dependencies.
+    InputFailures unread(o.inputs);
     struct ReleaseTogether
     { // Unpacked packages are large; freeing them 1 after the other holds the process up when it is done.
         std::vector<Package> &packages;
@@ -1870,6 +1961,7 @@ int run(Options o)
         std::vector<std::optional<Package>> opened(paths.size());
         // Listing prints the asset tables only, so the contents of a package go as soon as its table is read.
         const bool listing = o.command == "list" || o.command == "inspect";
+        const bool independent = listing || o.command == "validate";
         std::vector<ReleasedPackage> released(listing ? paths.size() : 0);
         // Revisions of 1 package are rebuilt from the same files: each file is unpacked once for all of them.
         ChainDecodeCache chain_cache(available_physical_memory() / 3, paths);
@@ -1878,7 +1970,7 @@ int run(Options o)
             paths.size(),
             [&](std::size_t at) {
                 const auto &path = paths[order[at]];
-                return listing ? package_memory_cost(path) : package_file_cost(path);
+                return listing ? listed_memory_cost(path) : package_file_cost(path);
             },
             // A list gives everything back, so what it holds at once is a small share of the memory that is free: other
             // lists, builds and the game run beside it.
@@ -1887,21 +1979,32 @@ int run(Options o)
                 const auto i = order[at];
                 ChainDecodeScope chain_scope(chain_cache);
                 const auto &path = paths[i];
-                auto header = read_range(path, 0, std::min<std::uint64_t>(16, fs::file_size(path)));
-                View view{header};
-                if (view.size() >= 4 && view.u32(0) == 0x6b615052)
-                    opened[i] = listing ? open_rpak_mapped(path) : open_rpak(path);
-                else if (view.size() >= 4 && view.u32(0) == 0x55aa1234)
-                    opened[i] = open_vpk(path);
-                else if (view.size() >= 4 && (view.u32(0) == 0x46464952 || view.u32(0) == 0x43424e4b))
-                    opened[i] = open_audio_package(path);
-                else
-                    throw Error("Unrecognized package signature: " + o.inputs[i]);
-                if (listing)
-                    released[i] = release_contents(*opened[i]);
+                const auto open = [&] {
+                    auto header = read_range(path, 0, std::min<std::uint64_t>(16, fs::file_size(path)));
+                    View view{header};
+                    if (view.size() >= 4 && view.u32(0) == 0x6b615052)
+                        opened[i] = listing ? open_rpak_mapped(path) : open_rpak(path);
+                    else if (view.size() >= 4 && view.u32(0) == 0x55aa1234)
+                        opened[i] = open_vpk(path);
+                    else if (view.size() >= 4 && (view.u32(0) == 0x46464952 || view.u32(0) == 0x43424e4b))
+                        opened[i] = open_audio_package(path);
+                    else
+                        throw Error("Unrecognized package signature: " + o.inputs[i]);
+                    if (listing)
+                        released[i] = release_contents(*opened[i]);
+                };
+                if (!independent)
+                    open();
+                else if (!unread.guard(i, open))
+                { // Its place stays, because selections name packages by their number.
+                    opened[i].emplace();
+                    opened[i]->path = path;
+                    opened[i]->storage = make_storage({});
+                }
                 chain_cache.finished(path);
             },
             o.threads);
+        unread.require_any();
         packages.reserve(opened.size());
         for (auto &package : opened)
             packages.push_back(std::move(*package));
@@ -2087,13 +2190,15 @@ int run(Options o)
                     }
                 });
         }
+        for (const auto &[input, cause] : unread.all())
+            failures.push_back(input + ": " + cause);
         std::sort(failures.begin(), failures.end());
         std::cout << "{\"schema\":\"resource-explorer-validation-v1\",\"passed\":"
                   << (failures.empty() ? "true" : "false") << ",\"scope\":"
                   << json_string(o.payloads ? "structure-and-supported-native-byte-routes" : "package-structure")
                   << ",\"fullAssetValidation\":false,\"assetPayloadsChecked\":" << crc_checked + ranges_checked
                   << ",\"vpkCRCChecked\":" << crc_checked << ",\"rpakByteRangesChecked\":" << ranges_checked
-                  << ",\"packages\":" << packages.size() << ",\"assets\":" << assets
+                  << ",\"packages\":" << packages.size() - unread.all().size() << ",\"assets\":" << assets
                   << ",\"nativeExportEligible\":" << native << ",\"unsupportedAssets\":" << assets - native
                   << ",\"errors\":[";
         bool separator = false;
@@ -2111,12 +2216,12 @@ int run(Options o)
     }
     if (o.command == "list" || o.command == "inspect")
     {
-        auto text = selected_inventory_text(packages, roots, o);
+        auto text = selected_inventory_text(packages, roots, o, unread.json());
         if (!o.list_file.empty())
             write_inventory_output(o, path_utf8(o.list_file), text);
         std::cout << text << '\n';
         load_trace("listing written");
-        return 0;
+        return unread.report();
     }
     if (!o.all && o.guids.empty() && o.names.empty() && o.exact_names.empty() && o.types.empty())
         throw Error("Export/plan requires explicit selection or --all");

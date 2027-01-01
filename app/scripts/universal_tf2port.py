@@ -128,14 +128,12 @@ class Tools:
         if loose:
             packed = [p for p in packages if p not in loose]
             return [row for folder in loose for row in loose_files(folder, *filters)] + (self.list(packed, *filters) if packed else [])
-        data = self._json(['list', *packages, *filters])
-        if data.get('passed') is False:
-            raise RuntimeError(data.get('error') or '; '.join(data.get('errors', [])) or 'ReSearch could not list the package')
-        return data['assets']
+        return package_listings.assets(self._json(['list', *packages, *filters]))
 
-    def listed(self, packages):
-        """list() for packages of a game: type, GUID, name, package and dependencies, kept until the package changes."""
-        return package_listings.listed(self.host, packages, self.list, self.cache)
+    def listed(self, packages, failed=None):
+        """list() for packages of a game: type, GUID, name, package and dependencies, kept until the package changes.
+        failed: a dict for the packages that cannot be read, see package_listings.listed()."""
+        return package_listings.listed(self.host, packages, self.list, self.cache, failed)
 
     def index(self, name, folders):
         """Index folders (unchanged packages are reused). Returns the cache file and the packages that could not be read."""

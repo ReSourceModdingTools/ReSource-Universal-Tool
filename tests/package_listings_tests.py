@@ -68,6 +68,36 @@ class PackageListings(unittest.TestCase):
         self.rows(self.packages[2])
         self.assertEqual(self.asked, [['other.rpak']])
 
+    def broken(self, *wanted, old=False, **kw):
+        """The listing with other.rpak damaged. old: a reader that stops as a whole, as one that crashes does."""
+        def read(paths):
+            self.asked.append([Path(p).name for p in paths])
+            rows = [{'type': 'matl', 'guid': '0x1', 'name': Path(p).name, 'package': p, 'dependencies': []}
+                    for p in paths if 'other' not in p]
+            if len(rows) == len(paths):
+                return rows
+            if old:
+                raise RuntimeError('damaged')
+            return package_listings.assets({'assets': rows, 'passed': False, 'unread': [
+                {'package': p, 'error': 'damaged'} for p in paths if 'other' in p]})
+
+        return package_listings.listed(self.host, wanted or self.packages, read, self.root / 'kept', **kw)
+
+    def test_a_broken_package_is_named_and_the_others_are_listed(self):
+        for old in (False, True):
+            failed = {}
+            rows = self.broken(old=old, failed=failed)
+            self.assertEqual([r['name'] for r in rows], ['common.rpak', 'common(01).rpak'])
+            self.assertEqual(failed, {self.packages[2]: 'damaged'})
+
+    def test_a_broken_package_is_an_error_where_all_are_needed(self):
+        with self.assertRaisesRegex(ValueError, r'other\.rpak: damaged') as caught:
+            self.broken()
+        self.assertEqual(len(caught.exception.rows), 2)
+        with self.assertRaises(package_listings.Unread):
+            self.broken()
+        self.assertEqual(self.asked[1], ['other.rpak'])  # The good ones were kept, the broken one is read again.
+
 
 if __name__ == '__main__':
     unittest.main()

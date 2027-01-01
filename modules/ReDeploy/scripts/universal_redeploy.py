@@ -763,8 +763,10 @@ def shared_images(game, added=(), without=()):
     gone = added.keys() | {folder.casefold() for folder in without}
     tools = tf2port.Tools()
 
+    failed = {}
+
     def assets(paks):
-        return package_listings.listed(rut_paths.HOST, paks, tools.list, tools.cache) if paks else []
+        return package_listings.listed(rut_paths.HOST, paks, tools.list, tools.cache, failed) if paks else []
 
     fresh = [pak for root in added.values() for pak in _loaded_paks(root, _paks(game, root, ())[0])]
     result = {'ok': True, 'game': str(game), 'atlases': 0, 'names': [], 'replaced': [], 'widgets': [], 'game_only': [], 'unreadable': []}
@@ -782,6 +784,7 @@ def shared_images(game, added=(), without=()):
     for row in rows:
         if row['type'] == 'ui' and row['package'] in of_mods:
             widgets.setdefault(row['name'], set()).add(row['package'])
+    unreadable += [{'pak': _short(pak, game), 'message': cause} for pak, cause in failed.items()]
     for pak in paks:
         if str(pak.resolve()) in drawn:
             try:

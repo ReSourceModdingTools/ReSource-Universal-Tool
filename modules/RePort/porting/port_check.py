@@ -65,17 +65,10 @@ class Installed:
         self.known = {key(row['guid']): row for rows in (self.stock, self.assets) for row in rows if row.get('guid')}
 
     def _list(self, tools, paks):
-        paks = list(paks)
-        try:
-            return tools.listed(paks)
-        except (RuntimeError, OSError):
-            rows = []
-            for pak in paks:
-                try:
-                    rows += tools.listed([pak])
-                except (RuntimeError, OSError) as error:
-                    self.unread.append(f'{Path(pak).name}: {error}')
-            return rows
+        failed = {}
+        rows = tools.listed(list(paks), failed)
+        self.unread += [f'{Path(pak).name}: {cause}' for pak, cause in failed.items()]
+        return rows
 
 
 # ---------------------------------------------------------------- reading assets

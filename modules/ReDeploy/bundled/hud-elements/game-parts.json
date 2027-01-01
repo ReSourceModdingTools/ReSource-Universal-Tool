@@ -15,6 +15,7 @@
 			"lists": ["file.minimapOtherRuis"],
 			"seen": "file.minimapEnabled"
 		},
+		"lock_warning": {"script": "weapons/cl_smart_ammo.gnut", "ruis": ["file.lockon_hud"]},
 		"match": {"script": "client/cl_gamestate.gnut", "ruis": ["file.gamestateRui"]},
 		"titan_cockpit": {
 			"script": "client/cl_titan_cockpit.nut",

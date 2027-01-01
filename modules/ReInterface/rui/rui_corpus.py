@@ -30,7 +30,7 @@ from rui_pack import recompile_project  # noqa: E402
 from rui_unpack import extract_native, native_catalog, native_index, open_native_package, write_native_project  # noqa: E402
 from universal_resources import WorkerPool, pool_workers  # noqa: E402
 
-DECODER = HOME / 'build/resource_universal.exe'
+DECODER = rut_paths.HOST
 STYLE_BYTES, STYLE_FACE = 52, 30  # classic v30
 
 

@@ -1,19 +1,28 @@
 """What the HUD parts change in the user's own Season 3 files: a set can take the place of each part of the HUD of the game
-(game-parts.json), and a cockpit has the screens that its model has a place for (edits/scripts.json)."""
+(game-parts.json), a cockpit has the screens that its model has a place for (edits/scripts.json), and the map can be in any place
+(edits/minimap.gnut, with copies of the widgets that the game draws it with)."""
 
 import json
 from pathlib import Path, PurePosixPath
+import shutil
 import sys
 
 import rut_paths
 
 sys.path.insert(0, str(rut_paths.ROOT / 'modules/ReBuild/ai_authoring'))
 
+sys.path.insert(1, str(rut_paths.ROOT / 'modules/ReInterface/rui'))
+sys.path.insert(2, str(rut_paths.ROOT / 'app/scripts'))
+
 import npc_mods  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 FOLDER = 'mods/ResourceHudElements'
 PREFIX = 'ResourceGameHud_'
+PAKS = 'paks/Win64'
+MAP_WIDGETS = 'minimap_'  # how the names of the game's widgets for its map begin
+STRIP = 'resource_hud_strip'  # the widget for a picture that moves through its place
+MAP_UNITS = 240  # the width of the map in those widgets
 
 
 def by_script(parts):
@@ -42,8 +51,8 @@ def switch(script, rows):
 
 
 def edits(parts, more):
-    """All changes as npc_mods.edit_scripts reads them: the functions of the parts behind the variables of each script, then more."""
-    found = {script: [{'at': r'^\}\s*file$', 'do': 'after', 'text': switch(script, rows), 'done': f'^global function {function_of(script)}$'}]
+    """All changes as npc_mods.edit_scripts reads them: the functions of the parts behind the variables of each script, and more."""
+    found = {script: [{'at': r'^\}\s*file$', 'do': 'after', 'text': switch(script, rows)}]
              for script, rows in by_script(parts).items()}
     for script, rows in more.items():
         found.setdefault(script, []).extend(rows)
@@ -56,13 +65,50 @@ def part_list(parts):
     return '\n'.join(['// Made by RUT from game-parts.json.', 'global function ResourceHudGameParts_Init', '', 'void function ResourceHudGameParts_Init()', '{', *calls, '}', ''])
 
 
+def own_edits():
+    """edits/scripts.json with the lines of the files that it names."""
+    rows = json.loads((HERE / 'edits/scripts.json').read_text(encoding='utf-8'))
+    for edit in (edit for more in rows.values() for edit in more if isinstance(edit['text'], str)):
+        edit['text'] = (HERE / 'edits' / edit['text']).read_text(encoding='utf-8').removesuffix('\n').split('\n')
+    return rows
+
+
+def map_list(widgets):
+    """The script that tells the map which widget of the game has which copy."""
+    calls = [f'\tResourceHudMinimap_AddWidget( $"ui/{name}.rpak", $"{route}" )' for name, route in widgets.items()]
+    return '\n'.join(['// Made by RUT from the widgets of the game.', f'global const float RESOURCE_MINIMAP_UNITS = {MAP_UNITS}.0',
+                      'global function ResourceHudMinimapWidgets_Init', '', 'void function ResourceHudMinimapWidgets_Init()', '{', *calls, '}', ''])
+
+
+def map_widgets(job, folder):
+    """Copies of the widgets of the game's map that fill their surface. The game's own ones are in the corner of the screen."""
+    import rui_copies
+    import universal_tf2port as tf2port
+
+    drawn = job.work / 'map'
+    drawn.mkdir(parents=True, exist_ok=True)
+    made, left = rui_copies.filled_copies(lambda name: name.startswith(MAP_WIDGETS), job.game / PAKS / 'ui.rpak', job.work / 'map-work', drawn, 'resource_hud_map')
+    rui_copies.strip_widget(STRIP, job.game / PAKS / 'ui.rpak', job.work / 'strip-work', drawn, STRIP)
+    tf2port.stage_paks(sorted(drawn.glob('*.rpak')), folder, 'Win64')
+    for program in drawn.glob('*.dll'):
+        shutil.copyfile(program, folder / PAKS / program.name)
+    job.report(f'{len(made)} widgets of the map can be in any place' + (f'. Not made for that: {", ".join(left)}' if left else ''))
+    return made
+
+
 def build(job):
     folder = job.output / FOLDER
     parts = json.loads((HERE / 'game-parts.json').read_text(encoding='utf-8'))['parts']
-    changes = edits(parts, json.loads((HERE / 'edits/scripts.json').read_text(encoding='utf-8')))
+    changes = edits(parts, own_edits())
     job.work.mkdir(parents=True, exist_ok=True)
     path = job.work / 'scripts.json'
     path.write_text(json.dumps(changes), encoding='utf-8', newline='\n')
     job.report(f'Preparing {len(changes)} of your Season 3 files, so that {len(parts)} parts of the HUD can be replaced')
     npc_mods.edit_scripts(job.game, folder, path)
     (folder / 'scripts/vscripts/cl_resource_hud_game_parts.gnut').write_text(part_list(parts), encoding='utf-8', newline='\n')
+    try:
+        widgets = map_widgets(job, folder)
+    except (ValueError, OSError, KeyError) as error:
+        job.report(f'The map can not be put in other places: {error}')
+        widgets = {}
+    (folder / 'scripts/vscripts/cl_resource_hud_minimap_widgets.gnut').write_text(map_list(widgets), encoding='utf-8', newline='\n')

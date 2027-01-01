@@ -2,6 +2,7 @@
 
 import json
 import re
+import struct
 import sys
 import unittest
 from pathlib import Path
@@ -101,9 +102,35 @@ class TitanfallOne(unittest.TestCase):
         self.assertEqual(texts, set(self.DATA['script_texts']))
         self.assertEqual(set(re.findall(r'\bTF1_(\w+)', self.SCRIPT)) - texts, set(self.DATA['constants']))
 
+    def test_each_picture_that_the_script_names_is_asked_for(self):
+        named = set(re.findall(r'"(HUD/[a-z_]+[a-z])"', self.SCRIPT))
+        self.assertTrue(named and named <= set(self.DATA['pictures']), named - set(self.DATA['pictures']))
+
     def test_the_titans_of_titanfall_1_have_a_hud_that_exists(self):
         huds = json.loads((self.MODS / 'tf1-titan-gameplay/titans.json').read_text(encoding='utf-8'))['huds']
         self.assertLessEqual(set(huds.values()), set(self.DATA['sets']))
+
+
+class Copies(unittest.TestCase):
+    def setUp(self):
+        import rui_copies
+        self.copies = rui_copies
+
+    def test_a_thing_in_the_corner_comes_to_the_middle(self):
+        rows = [dict(offset=0, opcode=7, words=[0, 4, 4, 4, 4]), dict(offset=12, opcode=4, words=[3, 4, 4, 4, 4])]
+        project = dict(transform_records=rows, argument_descriptors=[dict(type='Float', offset=0, editable=True)])
+        self.assertTrue(self.copies.fill(project, struct.pack('<3f', .5, 1, .5)))  # the first 0.5 is an argument
+        self.assertEqual(project['transform_edits'], {'0': [0, 8, 8, 8, 8], '12': [3, 8, 8, 8, 8]})
+        self.assertFalse(self.copies.fill(dict(project, transform_records=rows[:1]), struct.pack('<3f', .5, 1, .5)))
+
+    def test_a_strip_takes_its_ends_from_2_numbers(self):
+        c = self.copies
+        project = dict(layout=dict(job_records=[struct.pack('<24H', *[1] * 24).hex()], style_words=[[2] * 20]),
+                       transform_records=[dict(offset=6, words=[0, c.STRIP_FROM, 3])])
+        c.strip(project)
+        words = struct.unpack('<24H', bytes.fromhex(project['layout']['job_records'][0]))
+        self.assertEqual((words[9], words[11], words[c.JOB_FLAGS]), (c.STRIP_FROM, c.STRIP_TO, 1 | c.REPEAT_X))
+        self.assertEqual(project['transform_edits'], {'6': [0, c.STRIP_ZERO, 3]})
 
 
 if __name__ == '__main__':

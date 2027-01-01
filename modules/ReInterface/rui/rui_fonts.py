@@ -58,7 +58,7 @@ def advances(package, face):
 
 def all_advances(path):
     """{face id: advances()} of a package."""
-    with open_native_package(path, rut_paths.ROOT / 'build/resource_universal.exe') as (package, _):
+    with open_native_package(path, rut_paths.HOST) as (package, _):
         places = [faces + i * FACE for _, faces, count in font_faces(package) for i in range(count)]
         return {package.read('H', at + FACE_ID)[0]: advances(package, at) for at in places}
 
@@ -131,7 +131,7 @@ def font_data(package, used, slots=None):
 def build_fonts(tools, source, targets, work, name):
     """The pak with the fonts of the source game that the target game lacks, each at its face_slots() place, or None."""
     slots = face_slots(source, targets)
-    decoder, used = rut_paths.ROOT / 'build/resource_universal.exe', set()
+    decoder, used = rut_paths.HOST, set()
     for path in targets:
         with open_native_package(path, decoder) as (package, _):
             used |= face_ids(package)

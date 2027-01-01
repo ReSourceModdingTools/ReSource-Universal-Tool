@@ -20,6 +20,7 @@ from difflib import SequenceMatcher  # noqa: E402
 
 import universal_mod_packs as packs  # noqa: E402
 from rearmory import _node_end  # noqa: E402
+from script_text import globals_first  # noqa: E402
 from weapon_config import parse_keyvalues  # noqa: E402
 
 
@@ -179,7 +180,7 @@ def merge_lines(base, ours, theirs):
     return newline.join(out + b[at:]), clashes
 
 
-def merge_files(base, copies, keyvalues):
+def merge_files(base, copies, keyvalues, script=False):
     """Merge [(mod, bytes)] in mount order onto base bytes: (bytes, [{mod, where}])."""
     base_text, _ = decode(base)
     text, encoding = decode(copies[0][1])
@@ -194,6 +195,8 @@ def merge_files(base, copies, keyvalues):
                 pass  # not KeyValues after all: merged by lines below
         text, found = merged or merge_lines(base_text, text, theirs)
         clashes += [{'mod': mod, 'where': where} for where in found]
+    if script:
+        text = globals_first(text, base_text)
     return encode(text, encoding), clashes
 
 
@@ -231,7 +234,8 @@ def plan(game, mods, rules):
         if any(b'\0' in raw and raw[:2] not in (b'\xff\xfe', b'\xfe\xff') for raw in raws):
             row['reason'] = 'Not a text file'
             continue
-        data, row['clashes'] = merge_files(raws[0], copies, Path(route).suffix.casefold() in merge['keyvalues'])
+        data, row['clashes'] = merge_files(raws[0], copies, Path(route).suffix.casefold() in merge['keyvalues'],
+                                            Path(route).suffix.casefold() in merge['scripts'])
         row['merged'] = True
         wanted[f"{root}/{rules['dir']}/{route}"] = data
     if wanted:

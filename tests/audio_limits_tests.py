@@ -2,12 +2,17 @@
 from pathlib import Path
 import struct
 import sys
+import tempfile
+import types
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'modules/ReAudition/audio_authoring'), str(ROOT / 'foundation/scripts')]
 import miles_v40_pack as pack  # noqa: E402
 import reaudition_actions as actions  # noqa: E402
+import miles_voice_lines as voices  # noqa: E402
+import reaudition_legacy_export as export  # noqa: E402
 
 CLASS = 0x44
 
@@ -57,6 +62,34 @@ class Limits(unittest.TestCase):
         self.assertEqual(registry.expand(step), [leaf])
         registry.actions['x0'].steps[:] = [step]
         self.assertEqual(registry.expand(step), [])
+
+    def test_a_damaged_recording_is_named_and_the_others_go_on(self):
+        good = b'1FCB\x02' + bytes(40)
+        sources = [types.SimpleNamespace(name=n, directory_index=i, language=-1, sample_rate=48000, decoded_frames=48000, descriptor_offset=0)
+                   for i, n in enumerate(('first', 'damaged', 'last'))]
+
+        def read(_, source):
+            if source.name == 'damaged':
+                raise ValueError('its stream is cut off')
+            return good, 'a.mstr'
+
+        with tempfile.TemporaryDirectory() as folder:
+            bank, out = Path(folder) / 'a.mbnk', Path(folder) / 'out'
+            bank.write_bytes(b'x')
+            with mock.patch.object(export, 'open_sources', lambda *_: (types.SimpleNamespace(language='english'), types.SimpleNamespace(data=b'x'))), \
+                 mock.patch.object(export, '_wanted', lambda *_: [(s.name, s) for s in sources]), \
+                 mock.patch.object(export, 'read_source', read), mock.patch.object(export, 'bink_info', lambda *_, **__: None):
+                report = export.export_sources(bank, out)
+            self.assertEqual([r['name'] for r in report['sources']], ['first', 'last'])
+            self.assertEqual(report['failed'], [{'name': 'damaged', 'alias': 'damaged', 'error': 'its stream is cut off'}])
+            self.assertEqual(sorted(p.name for p in out.glob('*.bcf')), ['first.bcf', 'last.bcf'])
+
+        with mock.patch.multiple(voices, name_parts=lambda event, _: {'event': event}, event_sources=lambda _, event: ([event], False),
+                                 describe_source=lambda _, name: next(s for s in sources if s.name == name), why_not_cast=lambda *_, **__: '',
+                                 read_source=read, is_silent=lambda _: False):
+            rows = voices.event_rows(None, None, None, ['first', 'damaged', 'last'], {'cast': {}})
+        self.assertEqual([rows[n].get('duration') for n in ('first', 'damaged', 'last')], [1.0, None, 1.0])
+        self.assertIn('its stream is cut off', rows['damaged']['unreadable'])
 
 
 if __name__ == '__main__':

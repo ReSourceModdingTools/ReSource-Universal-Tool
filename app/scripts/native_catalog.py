@@ -240,8 +240,6 @@ def catalog(installation, output, workers=8, analysis_roots=()):
                     rejected.append(dict(path=path.relative_to(root).as_posix(), reason='Not an MZ/PE module'))
             except OSError as e:
                 rejected.append(dict(path=path.relative_to(root).as_posix(), reason=str(e)))
-    if len(candidates) > 4096:
-        raise ValueError('Installation exceeds 4096-module budget')
     prior = defaultdict(list)
     for directory in analysis_roots:
         directory = Path(directory).resolve(strict=True)

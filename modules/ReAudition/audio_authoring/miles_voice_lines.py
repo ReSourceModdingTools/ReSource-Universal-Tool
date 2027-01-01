@@ -167,9 +167,21 @@ def event_rows(bank, reader, catalog, events, rules):
         row["sources"] = str(len(names))
         if not why_not_cast(row, rules["cast"], known=row):
             wanted.update((source.name, source) for source in row["_sources"])
+
+    def heard_in(source):
+        """(whether it is silent, why it cannot be read)"""
+        try:
+            return is_silent(read_source(catalog, source)[0]), None
+        except (KeyError, ValueError, OSError, IndexError, struct.error) as error:
+            return None, str(error) or type(error).__name__
+
     with ThreadPoolExecutor(os.cpu_count()) as pool:
-        silent = dict(zip(wanted, pool.map(lambda s: is_silent(read_source(catalog, s)[0]), wanted.values())))
+        read = dict(zip(wanted, pool.map(heard_in, wanted.values())))
+    silent = {name: quiet for name, (quiet, error) in read.items() if error is None}
     for row in rows.values():
+        if bad := [f"{s.name}: {read[s.name][1]}" for s in row.get("_sources", ()) if s.name in read and read[s.name][1]]:
+            row["unreadable"] = "; ".join(bad)
+            continue
         heard = [s for s in row.get("_sources", ()) if not silent.get(s.name)]
         if all(s.name in silent for s in row.get("_sources", ())):
             row["silent_sources"] = str(len(row.get("_sources", ())) - len(heard))
@@ -182,7 +194,7 @@ def why_not_cast(row, cast, known=None):
     if not row:
         return "no sound event with a known name"
     if "unreadable" in row:
-        return "the event cannot be read"
+        return f"the event cannot be read: {row['unreadable']}"
     for column in cast["not_empty"]:
         if not row.get(column, "").strip():
             return f"{column} is empty"

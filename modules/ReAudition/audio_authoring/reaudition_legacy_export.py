@@ -102,7 +102,12 @@ def export_sources(bank, output, find="", names=None, *, resume=False, language=
     wanted = _wanted(bank, reader, find, names)
 
     def export(item):
-        alias, source = item
+        try:
+            return write(*item)
+        except (KeyError, ValueError, OSError, IndexError, struct.error) as error:
+            return dict(name=item[1].name, alias=item[0], error=str(error) or type(error).__name__)
+
+    def write(alias, source):
         raw, stream = read_source(catalog, source)
         file = output / (alias + ".bcf")
         bink_info(file, for_preview=True, data=raw)
@@ -128,7 +133,8 @@ def export_sources(bank, output, find="", names=None, *, resume=False, language=
         bank=str(bank),
         bankSha256=hashlib.sha256(reader.data).hexdigest(),
         version=13,
-        sources=rows,
+        sources=[row for row in rows if "error" not in row],
+        failed=[row for row in rows if "error" in row],
     )
     (output / "export.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8", newline="\n")
     return report

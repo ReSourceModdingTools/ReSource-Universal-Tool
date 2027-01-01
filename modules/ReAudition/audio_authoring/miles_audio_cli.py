@@ -281,6 +281,8 @@ def main(argv=None):
             )
             report = export_sources(args.bank, args.out, args.find, names)
             result = dict(output=str(args.out.resolve()), sources=len(report["sources"]), version=13)
+            if report["failed"]:
+                result["failed"] = report["failed"]
         elif args.command in ("stock-list", "stock-play", "stock-import"):
             catalog = load_stock_catalog(args.project, args.bank, args.language)
             if args.command == "stock-play":
@@ -342,6 +344,10 @@ def main(argv=None):
     except (OSError, ValueError, wave.Error) as error:
         parser.error(str(error))
     print(json.dumps(result, indent=2))
+    if args.command == "source-export" and result.get("failed"):
+        for row in result["failed"]:
+            print(f"Not exported: {row['name']}: {row['error']}", file=sys.stderr)
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

@@ -42,9 +42,12 @@ def weapon_icons(names, text, became, report):
 
 
 def constants(text, wanted):
-    """Lines for the script with the numbers that the scripts of Titanfall 1 use. wanted: {name: file}"""
+    """Lines for the script with the numbers and the lists of names that the scripts of Titanfall 1 use. wanted: {name: file}"""
     for name, route in wanted.items():
         found = re.search(rf'(?m)^\s*const\s+{name}\s*=\s*([\d.]+)', text(route))
+        if not found and (listed := re.findall(rf'(?m)^\s*{name}\["(\w+)"\]\s*<-\s*true', text(route))):
+            yield f'global const array<string> TF1_{name} = [ {", ".join(map(json.dumps, listed))} ]'
+            continue
         if not found:
             raise ValueError(f'{route} has no {name}')
         yield f'global const float TF1_{name} = {float(found[1])}'

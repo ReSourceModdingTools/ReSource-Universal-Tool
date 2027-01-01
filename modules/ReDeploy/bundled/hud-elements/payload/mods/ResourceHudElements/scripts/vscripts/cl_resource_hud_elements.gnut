@@ -39,6 +39,7 @@ global function ResourceHud_Animate
 global function ResourceHud_Reset
 global function ResourceHud_Number
 global function ResourceHud_Control
+global function ResourceHud_PointAt
 global function ResourceHud_OnReady
 global function ResourceHud_Log
 
@@ -156,6 +157,8 @@ void function ResourceHudElements_Init()
 		Hud_SetScaleX( control, scale.x )
 		Hud_SetScaleY( control, scale.y )
 	} )
+	// Degrees, around the middle.
+	ResourceHud_AddInput( "angle", void function( var control, var value ) { Hud_SetRotation( control, ResourceHud_Number( value ) ) } )
 	// 1: the bar fills from the other end.
 	ResourceHud_AddInput( "direction", void function( var control, var value ) { Hud_SetBarProgressDirection( control, int( ResourceHud_Number( value ) ) ) } )
 	// <count, gap, 0>: the bar is cut into this many equal pieces. The gap is in the units of the layout.
@@ -491,6 +494,10 @@ void function ResourceHud_Reset( int id, string input )
 	{
 		Hud_ReturnToBaseSize( element.control )
 	}
+	else if ( input == "angle" )
+	{
+		Hud_SetRotation( element.control, 0.0 )
+	}
 }
 
 // Moves an element by this much, in the units of its layout.
@@ -528,6 +535,15 @@ var function ResourceHud_Control( int id )
 		return null
 	Element element = file.elements[id]
 	return element.part.control == "RUI" ? element.rui : element.control
+}
+
+// Where a place in the world is seen on the screen of this element: <across, down, 1> in the units of the layout, or <0, 0, 0> when it is
+// behind the player or the element has no screen.
+vector function ResourceHud_PointAt( int id, vector place )
+{
+	if ( !( id in file.elements ) || file.elements[id].instance == null )
+		return <0, 0, 0>
+	return ResourceHudScreen_PointAt( expect ResourceHudInstance( file.elements[id].instance ), place )
 }
 
 // func( element, control ) runs now and each time that a new cockpit gets the element, for what Feed has no input for.
@@ -767,6 +783,8 @@ var function Shown( Element element, string input )
 		return <0, 0, 0>
 	if ( input == "scale" )
 		return <1, 1, 0>
+	if ( input == "angle" )
+		return 0.0
 	if ( element.control == null )
 		throw "An animation of " + input + " needs a value to start from"
 	if ( input == "alpha" )

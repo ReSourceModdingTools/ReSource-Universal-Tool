@@ -3,6 +3,12 @@
 untyped
 
 global function ResourceHudValues_Init
+global function ResourceHudValues_SetCrosshairTarget
+
+struct
+{
+	entity crosshairTarget
+} file
 
 void function ResourceHudValues_Init()
 {
@@ -19,6 +25,12 @@ void function ResourceHudValues_Init()
 	ResourceHud_AddValue( "weapon_name", var function( entity player ) { return WeaponName( player.GetActiveWeapon( eActiveInventorySlot.mainHand ) ) } )
 	ResourceHud_AddValue( "weapon_ammo", var function( entity player ) { return Ammo( player.GetActiveWeapon( eActiveInventorySlot.mainHand ) ) } )
 	ResourceHud_AddValue( "weapon_clip", var function( entity player ) { return Clip( player.GetActiveWeapon( eActiveInventorySlot.mainHand ) ) } )
+	ResourceHud_AddValue( "crosshair_target", var function( entity player ) { return file.crosshairTarget } )
+	ResourceHud_AddValue( "score", var function( entity player ) { return float( ScoreOf( player.GetTeam() ) ) } )
+	ResourceHud_AddValue( "enemy_team", var function( entity player ) { return float( BestEnemyTeam( player.GetTeam() ) ) } )
+	ResourceHud_AddValue( "enemy_score", var function( entity player ) { return float( ScoreOf( BestEnemyTeam( player.GetTeam() ) ) ) } )
+	ResourceHud_AddValue( "score_limit", var function( entity player ) { return float( IsRoundBased() ? GetRoundScoreLimit_FromPlaylist() : GetScoreLimit_FromPlaylist() ) } )
+	ResourceHud_AddValue( "match_end", var function( entity player ) { return MatchEnd() } )
 	for ( int slot = 0; slot < OFFHAND_COUNT; slot++ )
 		AddOffhand( slot )
 }
@@ -35,6 +47,42 @@ void function AddOffhand( int slot )
 	ResourceHud_AddValue( name + "ammo", var function( entity player ) : ( slot ) { return Ammo( player.GetOffhandWeapon( slot ) ) } )
 	ResourceHud_AddValue( name + "clip", var function( entity player ) : ( slot ) { return Clip( player.GetOffhandWeapon( slot ) ) } )
 	ResourceHud_AddValue( name + "shown", var function( entity player ) : ( slot ) { return IsValid( player.GetOffhandWeapon( slot ) ) } )
+}
+
+// The game tells it with each change.
+void function ResourceHudValues_SetCrosshairTarget( entity target )
+{
+	file.crosshairTarget = target
+}
+
+// A match of rounds counts the rounds that a team has won.
+int function ScoreOf( int team )
+{
+	if ( team == TEAM_UNASSIGNED )
+		return 0
+	return IsRoundBased() ? GameRules_GetTeamScore2( team ) : GameRules_GetTeamScore( team )
+}
+
+// The best of the other teams that have players. In a match of 2 teams it is the other one also while it is empty.
+int function BestEnemyTeam( int own )
+{
+	int best = IsIMCOrMilitiaTeam( own ) ? TEAM_IMC + TEAM_MILITIA - own : TEAM_UNASSIGNED
+	int bestScore = -1
+	foreach ( int team in GetAllValidPlayerTeams() )
+	{
+		if ( team == own || team == TEAM_SPECTATOR || team == TEAM_UNASSIGNED || ScoreOf( team ) <= bestScore )
+			continue
+		best = team
+		bestScore = ScoreOf( team )
+	}
+	return best
+}
+
+// The time at which the match or the round is over. 0: it has none.
+float function MatchEnd()
+{
+	var end = GetServerVar( IsRoundBased() ? "roundEndTime" : "gameEndTime" )
+	return end == null ? 0.0 : ResourceHud_Number( end )
 }
 
 // How many dashes a full bar has.

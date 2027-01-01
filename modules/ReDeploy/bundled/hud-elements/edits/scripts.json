@@ -1,4 +1,9 @@
 {
+	"client/cl_player.gnut": [
+		{"in": "ClientCodeCallback_OnCrosshairCurrentTargetChanged", "at": "^if \\( file\\.crosshairTarget == newTarget \\)$", "do": "before", "text": [
+			"\tResourceHudValues_SetCrosshairTarget( newTarget )"
+		]}
+	],
 	"client/rui/cl_weapon_status.gnut": [
 		{"in": "AmmoStatusHint_OnCommsMenu", "at": "^RuiSetVisible\\( file\\.ammo_status_hint, !menuOpened \\)$", "do": "replace", "text": [
 			"\tRuiSetVisible( file.ammo_status_hint, !menuOpened && !ResourceHud_IsGamePartReplaced( \"ammo_hint\" ) )"

@@ -14,6 +14,8 @@ global function ResourceTF1HUD_Weapon
 global function ResourceTF1HUD_Ordnance
 global function ResourceTF1HUD_Special
 global function ResourceTF1HUD_Rodeo
+global function ResourceTF1HUD_Score
+global function ResourceTF1HUD_Target
 
 const string CRITICAL_HIT = "ResourceTF1HUD_CriticalHit"
 const float TURN_TIME = 1.0
@@ -519,4 +521,156 @@ void function ResourceTF1HUD_Rodeo( entity player, entity cockpit )
 		}
 		wait 0.1
 	}
+}
+
+// ---------------------------------------------------------------- the match
+
+// The score of both teams, how long the match goes on and the Titans that are out. It is not there in a replay.
+void function ResourceTF1HUD_Score( entity player, entity cockpit )
+{
+	array<int> all
+	foreach ( string name in [ "GameInfoBG", "GameInfoFG", "ScoresBG", "ScoresFG", "GameModeLabel", "ScoresFriendly", "ScoresEnemy", "ScoresLabelFriendly", "ScoresLabelEnemy",
+		"ScoresTeamLabelFriendly", "ScoresTeamLabelEnemy", "GameInfoLabel", "GameInfoTeamIcon", "Player_Status_BG", "FriendlyTitanCount", "FriendlyTitanReadyCount", "EnemyTitanCount" ] )
+		all.append( ResourceHud_Part( name ) )
+	if ( GAMETYPE in GAMETYPE_TEXT )
+		ResourceHud_Feed( ResourceHud_Part( "GameModeLabel" ), "text", Localize( expect string( GAMETYPE_TEXT[GAMETYPE] ) ) )
+	int clock = ResourceHud_Part( "GameInfoLabel" )
+	bool knowsReady = true
+	while ( true )
+	{
+		bool shown = !IsWatchingReplay()
+		foreach ( int part in all )
+			ResourceHud_SetShown( part, shown )
+		int team = player.GetTeam()
+		int enemies = int( ResourceHud_Number( ResourceHud_GetValue( "enemy_team", player ) ) )
+		float most = ResourceHud_Number( ResourceHud_GetValue( "score_limit", player ) )
+		ShowScore( "Friendly", team, ResourceHud_Number( ResourceHud_GetValue( "score", player ) ), most )
+		ShowScore( "Enemy", enemies, ResourceHud_Number( ResourceHud_GetValue( "enemy_score", player ) ), most )
+		ResourceHud_Feed( ResourceHud_Part( "GameInfoTeamIcon" ), "image", ResourceHud_GetPicture( "tf1", team == TEAM_IMC ? "../ui/scoreboard_imc_logo" : "../ui/scoreboard_mcorp_logo" ) )
+
+		float end = ResourceHud_Number( ResourceHud_GetValue( "match_end", player ) )
+		int left = int( ceil( max( 0.0, end - Time() ) ) )
+		ResourceHud_Feed( clock, "text", end > 0.0 ? format( "%d:%02d", left / 60, left % 60 ) : "#TF1_HUD_BLANK_TIME" )
+
+		int titans = GetPlayerTitansOnTeam( team ).len()
+		int ready = 0
+		if ( knowsReady )
+		{
+			try
+			{
+				ready = GetPlayerTitansReadyOnTeam( team ).len()
+			}
+			catch ( error )
+			{
+				knowsReady = false
+				printt( "[HUD] The score does not show which Titans are ready:", error )
+			}
+		}
+		ShowTitans( "FriendlyTitanCount", titans )
+		ShowTitans( "FriendlyTitanReadyCount", titans + ready )
+		ShowTitans( "EnemyTitanCount", enemies == TEAM_UNASSIGNED ? 0 : GetPlayerTitansOnTeam( enemies ).len() )
+		wait 0.1
+	}
+}
+
+void function ShowScore( string side, int team, float score, float most )
+{
+	ResourceHud_Feed( ResourceHud_Part( "Scores" + side ), "bar", most > 0.0 ? GraphCapped( score, 0.0, most, 0.011, 0.96 ) : 0.011 )
+	ResourceHud_Feed( ResourceHud_Part( "ScoresLabel" + side ), "text", string( int( score ) ) )
+	// A match of more than 2 teams has teams that Titanfall 1 has no name for.
+	ResourceHud_Feed( ResourceHud_Part( "ScoresTeamLabel" + side ), "text", team == TEAM_IMC ? "#TF1_TEAM_IMC" : team == TEAM_MILITIA ? "#TF1_TEAM_MCOR" : "" )
+}
+
+// The bar is a row of 8 pictures.
+void function ShowTitans( string name, int count )
+{
+	const float PICTURES = 8.0
+	ResourceHud_Feed( ResourceHud_Part( name ), "bar", min( 1.0, count / PICTURES ) )
+}
+
+// ---------------------------------------------------------------- the target
+
+// A Titan, or a machine that Titanfall 1 has in its list. In a match only an enemy.
+bool function HasTargetBar( entity player, entity target )
+{
+	if ( !IsValid( target ) || !IsAlive( target ) || target == player || !IsEnemyTeam( player.GetTeam(), target.GetTeam() ) )
+		return false
+	return target.IsTitan() ? IsValid( target.GetTitanSoul() ) : TF1_PLAYER_HEALTH_BAR_CLASSNAMES.contains( string( target.GetNetworkedClassName() ) )
+}
+
+// The health of what was last under the crosshair, next to the middle of the view, with a line to it while it can be seen.
+void function ResourceTF1HUD_Target( entity player, entity cockpit )
+{
+	int health = ResourceHud_Part( "TargetHealthBarSmall" )
+	int shield = ResourceHud_Part( "TargetShieldBarSmall" )
+	int doomedBar = ResourceHud_Part( "TargetDoomedHealthBarSmall" )
+	int line = ResourceHud_Part( "TargetSmall_ConnectingLine" )
+	entity target = null
+	float seenAt = 0.0
+	float nextLook = 0.0
+	bool inSight = false
+	while ( true )
+	{
+		var aimed = ResourceHud_GetValue( "crosshair_target", player )
+		if ( aimed != null && HasTargetBar( player, expect entity( aimed ) ) )
+		{
+			if ( target != aimed )
+				ResourceHud_Log( 1, "the target is " + string( aimed ) )
+			target = expect entity( aimed )
+			seenAt = Time()
+		}
+		if ( !IsValid( target ) || !IsAlive( target ) || Time() - seenAt >= TF1_HEALTH_BAR_ENTITY_TIME )
+			target = null
+
+		bool there = target != null
+		bool doomed = there && target.IsTitan() && GetDoomedState( target )
+		float shielded = there ? expect float( ResourceHud_GetValue( "shield", target ) ) : 0.0
+		ResourceHud_SetShown( health, there && !doomed )
+		ResourceHud_SetShown( doomedBar, doomed )
+		ResourceHud_SetShown( shield, shielded > 0.0 )
+		if ( !there )
+		{
+			ResourceHud_Hide( line )
+			nextLook = 0.0
+			WaitFrame()
+			continue
+		}
+		float left = GetHealthFrac( target )
+		ResourceHud_Feed( health, "bar", GraphCapped( left, 0.0, 1.0, 0.06, 0.97 ) )
+		ResourceHud_Feed( health, "color", shielded > 0.0 ? <160, 160, 160> : WHITE )
+		ResourceHud_Feed( doomedBar, "bar", GraphCapped( left, 0.0, 1.0, 1.0, 0.0 ) )
+		ResourceHud_Feed( shield, "bar", shielded )
+		ResourceHud_Feed( shield, "color", target.IsPlayer() && HasShieldBoost( target ) ? BoostColor() : SHIELD_COLOR )
+
+		if ( Time() >= nextLook )
+		{
+			nextLook = Time() + 0.25
+			inSight = TraceLine( player.EyePosition(), target.GetWorldSpaceCenter(), [ player ], TRACE_MASK_SOLID_BRUSHONLY | TRACE_MASK_WATER, TRACE_COLLISION_GROUP_NONE ).fraction >= 0.99
+		}
+		ResourceHud_SetShown( line, inSight && DrawLine( player, target, line, health ) )
+		WaitFrame()
+	}
+}
+
+// From above the head of the target to the corner of its bar. false: the target is behind the player.
+bool function DrawLine( entity player, entity target, int line, int bar )
+{
+	vector middle = target.GetWorldSpaceCenter()
+	vector place = <middle.x, middle.y, 2.0 * middle.z - target.GetOrigin().z + 16.0>
+	vector from = ResourceHud_PointAt( line, place )
+	var control = ResourceHud_Control( line )
+	var barControl = ResourceHud_Control( bar )
+	if ( from.z == 0.0 || control == null || barControl == null )
+		return false
+	vector to = <Hud_GetAbsX( barControl ), Hud_GetAbsY( barControl ), 0>
+	float across = to.x - from.x
+	float down = to.y - from.y
+	float long = max( 1.0, sqrt( across * across + down * down ) )
+	float angle = atan2( across, down ) * 180.0 / PI + 270.0
+	ResourceHud_Feed( line, "scale", <long / Hud_GetBaseWidth( control ), 1, 0> )
+	ResourceHud_Feed( line, "place", <( from.x + to.x - long ) / 2.0 - Hud_GetBaseX( control ), ( from.y + to.y ) / 2.0 - Hud_GetBaseY( control ), 0> )
+	ResourceHud_Feed( line, "angle", angle )
+	float ahead = DotProduct( player.GetViewVector(), Normalize( place - player.EyePosition() ) )
+	ResourceHud_Feed( line, "alpha", GraphCapped( ahead, 0.75, 0.8, 20.0, 50.0 ) / 255.0 )
+	return true
 }

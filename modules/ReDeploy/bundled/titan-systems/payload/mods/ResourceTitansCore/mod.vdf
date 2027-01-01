@@ -1,0 +1,17 @@
+"Mod"
+{
+	"id"			"ResourceTitanSystems"
+	"name"			"Titan Systems"
+	"author"		"ReSource"
+	"version"		"1.0.0"
+	"description"	"What makes Titans work in Season 3: entering, rodeo, batteries, the doomed state, titanfall and their NPC behavior."
+	"ConVars"
+	{
+		"resource_titan_embark_third_person"
+		{
+			"flags"		"ARCHIVE|RELEASE"
+			"helpText"	"How you see yourself get into a Titan: in first person (0) or in third person (1)."
+			"Values" { "default" "0" "min" "0" "max" "1" }
+		}
+	}
+}

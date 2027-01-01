@@ -75,10 +75,14 @@ def _catalog(file, stamp, _bundled):
             if name in names:
                 raise ValueError(f'{file}: {name} is used by 2 packs')
         names |= {pack['id'].casefold(), pack['folder'].casefold()}
-        members = {}
+        members, pack['absent'] = {}, []
         for part in pack['parts']:
             if 'bundled' in part:
-                mod = json.loads((Path(file).parent / part['bundled'] / 'mod.json').read_text(encoding='utf-8-sig'))
+                manifest = Path(file).parent / part['bundled'] / 'mod.json'
+                if not manifest.is_file():  # a part that this RUT does not have yet: its entry is all it needs here
+                    pack['absent'].append(part['bundled'])
+                    continue
+                mod = json.loads(manifest.read_text(encoding='utf-8-sig'))
                 rows = {ident: {'label': mod['label'], 'bundled': part['bundled']} for ident in mod['mods']}
             else:
                 rows = {part['mod']: {'label': part.get('label', part['mod']), 'bundled': None}}
@@ -91,7 +95,8 @@ def _catalog(file, stamp, _bundled):
 
 
 def catalog(file=None):
-    """packs.json, each pack with members: {casefold mod id: {id, label, bundled}}."""
+    """packs.json, each pack with members: {casefold mod id: {id, label, bundled}} and absent: [bundled parts this RUT does not have].
+    The game of a pack says whose content it is. One without works for the packs of every game, which may need nothing else."""
     file = Path(file or CATALOG)
     stamp = tuple((p.name, p.stat().st_mtime_ns) for p in [file, *sorted(file.parent.glob('*/mod.json'))])
     return _catalog(str(file), stamp, file.parent)

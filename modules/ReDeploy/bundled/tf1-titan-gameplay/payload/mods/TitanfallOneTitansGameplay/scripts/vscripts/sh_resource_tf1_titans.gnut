@@ -1,4 +1,4 @@
-// The Titans of Titanfall 1 join those of Titanfall 2, whose scripts do the rest.
+// The Titans of Titanfall 1 join those of Titanfall 2, and the Titan systems do the rest.
 global function ResourceTF1TitanCores
 global function ResourceTF1TitanCores_Add
 

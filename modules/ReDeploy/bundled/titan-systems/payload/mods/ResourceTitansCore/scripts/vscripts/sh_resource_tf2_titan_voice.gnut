@@ -1,5 +1,5 @@
-// What the operating system of a Titan says to its Pilot, as in Titanfall 2. The conversations and the sounds of each voice are
-// in sh_resource_tf2_titan_voice_data.gnut, which is made from the game.
+// What the operating system of a Titan says to its Pilot, as in Titanfall 2. The conversations are in
+// sh_resource_tf2_titan_voice_data.gnut, which is made from the game. The mod of a Titan adds the sounds of its voice.
 global function ResourceTF2TitanVoice_Init
 #if CLIENT
 global function ResourceTF2TitanVoice_Line
@@ -53,7 +53,7 @@ string function ResourceTF2TitanVoice_Line( entity player, string conversationNa
 	if ( IsPrime( settings ) )
 		voice += "_prime"
 
-	table<string, string> lines = ResourceTF2TitanVoiceData_Lines( voice )
+	table<string, string> lines = ResourceTF2TitanList_VoiceLines( voice )
 	string key = conversationName.tolower()
 	return key in lines ? lines[ key ] : ""
 }

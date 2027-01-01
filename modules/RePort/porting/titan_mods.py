@@ -1,5 +1,6 @@
 """What the recipes of every mod that brings Titans share."""
 
+import csv
 from pathlib import Path
 import re
 
@@ -36,6 +37,19 @@ def labels(job, files):
         known |= config_edits.translations(path.read_bytes()).keys()
     words = config_edits.translations(files.unpack([ENGLISH])[ENGLISH].read_bytes())
     return lambda key: config_edits.labelled(key, known, words).replace('"', "'")
+
+
+def table_file(tools, pak, name, work):
+    tf2port.export_data(tools, pak, ['--type', 'dtbl', '--guid', tf2port.name_guid(f'datatable/{name}.rpak')], work)
+    path = next(work.rglob('*.csv'), None)
+    if path is None:
+        raise ValueError(f'{pak} has no table {name}')
+    return path
+
+
+def table(tools, pak, name, work):
+    with table_file(tools, pak, name, work).open(encoding='utf-8', newline='') as stream:
+        return list(csv.DictReader(stream))[:-1]  # the last row has the types of the columns
 
 
 def add_classes(job, folder, rows, routes, *, source, tools, profile, mods, drawn=(), name=titan_classes.PACK):

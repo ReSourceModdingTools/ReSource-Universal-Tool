@@ -72,6 +72,11 @@ bool function ResourceTF2TitanCall_Request( entity player )
 {
 	if ( !IsAlive( player ) || player.IsTitan() || player.p.isEmbarking || player.p.isDisembarking )
 		return false
+	if ( ResourceTF2Titan_All().len() == 0 )
+	{
+		printt( "[Titan call] No installed mod brings Titans, so none can be called" )
+		return false
+	}
 
 	entity pet = player.GetPetTitan()
 	if ( IsAlive( pet ) )

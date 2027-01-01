@@ -1,4 +1,4 @@
-"""The Titans of Titanfall 1 for players and NPCs, on top of the classes and NPC types of the same chassis in Titanfall 2."""
+"""The Titans of Titanfall 1 for players and NPCs. What Titanfall 1 keeps in its server comes from the files of the same chassis in Titanfall 2."""
 
 import json
 from pathlib import Path
@@ -12,14 +12,17 @@ for _folder in ('modules/RePort/porting', 'modules/ReBuild/ai_authoring', 'modul
         sys.path.insert(0, str(rut_paths.ROOT / _folder))
 
 import npc_mods  # noqa: E402
+import ai_data  # noqa: E402
 import port_materials  # noqa: E402
 import port_vmt_vgui  # noqa: E402
 import port_vtf_atlas  # noqa: E402
 import rui_universal_port  # noqa: E402
 import titan_classes  # noqa: E402
+import titan_impacts  # noqa: E402
 import titan_mods  # noqa: E402
 import titan_npcs  # noqa: E402
 import titans  # noqa: E402
+import universal_mod_packs as packs  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
 import weapon_config  # noqa: E402
 from pilots import config_edits  # noqa: E402
@@ -28,7 +31,7 @@ from weapons.source_files import SourceFiles, decode  # noqa: E402
 FOLDER = 'mods/TitanfallOneTitansGameplay'
 BODIES = 'TitanfallOneTitans'  # made by tf1-titans
 WEAPONS = 'ResourceTitanWeapons'  # made by tf2-titan-weapons
-GAMEPLAY = 'ResourceTitansGameplay'  # made by tf2-titan-gameplay
+SYSTEMS = 'ResourceTitansCore'  # made by titan-systems
 PACK = 'resource_tf1_titan_classes'
 DATA = 'scripts/vscripts/sh_resource_tf1_titan_data.gnut'
 CORE_DATA = 'scripts/vscripts/sh_resource_tf1_titan_cores.gnut'
@@ -118,14 +121,20 @@ def drawn(row, routes, report):
     return sorted(wanted & routes.keys())
 
 
-def npc_type(row, old, made, routes, classes):
-    """The type of a chassis: that of Titanfall 2 with the senses and the melee of Titanfall 1."""
+def npc_type(row, old, made, base, routes, classes):
+    """The type of a chassis: the values of that type in Titanfall 2 with the senses and the melee of Titanfall 1. It holds them all
+    itself, so it works without the Titans of Titanfall 2. made: the text of a type by its name.
+    base: the values of the Titan type of this game, on which every type of a Titan is built."""
     name = f'npc_titan_{row["chassis"]}'
-    chassis, base = values_of(made(name)), values_of(made('npc_titan'))
-    values = {'title': f'{row["chassis"].capitalize()} Titan', 'WeaponCapacity': 'FromLoadout',
-              'DefaultModelName': row['settings']['global']['bodymodel'], 'npc_titan_player_settings': row['id'],
-              **titan_mods.type_values(old, base, {k.casefold() for k in chassis}, LEAVE_OUT)}
-    lines = [f'#base "{name}.txt"', '', row['type'], '{', *(f'\t{key}\t\t"{value}"' for key, value in values.items()), '}', '']
+    chassis, landing = values_of(made(name)), titan_impacts.SETTING.search(titan_npcs.flat(made('npc_titan')))
+    if landing:
+        chassis = {landing['key']: landing['value'], **chassis}
+    own = {'title': f'{row["chassis"].capitalize()} Titan', 'WeaponCapacity': 'FromLoadout',
+           'DefaultModelName': row['settings']['global']['bodymodel'], 'npc_titan_player_settings': row['id'],
+           **titan_mods.type_values(old, base, {k.casefold() for k in chassis}, LEAVE_OUT)}
+    named = {k.casefold() for k in own}
+    values = {**{k: v for k, v in chassis.items() if k.casefold() not in named}, **own}
+    lines = ['#base "npc_titan.txt"', '', row['type'], '{', *(f'\t{key}\t\t"{value}"' for key, value in values.items()), '}', '']
     return titan_npcs.convert('\n'.join(lines), routes, classes)
 
 
@@ -188,8 +197,8 @@ def core(text, known):
 
 def build(job):
     folder = job.output / FOLDER
-    for mod in (BODIES, WEAPONS, GAMEPLAY):
-        if not (job.game / 'mods' / mod).is_dir():
+    for mod in (BODIES, WEAPONS, SYSTEMS):
+        if not packs.folder(job.game, mod).is_dir():
             raise ValueError(f'Install the mod {mod} first')
     profile, tools = tf2port.load_profile(), tf2port.Tools()
     source = tf2port.Source(tools, profile, 'tf2', job.sources['tf2'])
@@ -198,9 +207,9 @@ def build(job):
     old = old_files.text
 
     def installed(mod, route):
-        return decode((job.game / 'mods' / mod / 'overrides' / route).read_bytes())
+        return decode((packs.folder(job.game, mod) / 'overrides' / route).read_bytes())
 
-    routes = json.loads((job.game / 'mods' / BODIES / 'models.json').read_text(encoding='utf-8'))
+    routes = json.loads((packs.folder(job.game, BODIES) / 'models.json').read_text(encoding='utf-8'))
     known = constants(old, ('TITAN_SHIELD_HEALTH', 'TITAN_DOOMED_HEALTH', 'TITAN_CORE_CHARGE_TIME', 'TITAN_CORE_ACTIVE_TIME', 'TITAN_CORE_BUILD_TIME'))
     started = titan_mods.starting_loadouts(old(LOADOUTS))
     rows = [titan_class(row['setFile'].removeprefix(TITAN), old, files.text, known) for row in started]
@@ -220,10 +229,14 @@ def build(job):
 
     types, senses = folder / 'overrides' / titan_npcs.SETTINGS, values_of(old('scripts/aisettings/titan.txt'))
     classes = {row['id'] for row in rows}
+    systems = packs.folder(job.game, SYSTEMS)
+
+    def made(name):
+        return titan_impacts.made(systems, files.text(f'{titan_npcs.SETTINGS}{name}.txt'))
+
+    base = values_of(ai_data.required([job.game], *(f'{titan_npcs.SETTINGS}npc_titan.txt').rsplit('/', 1)).read_text(encoding='utf-8-sig'))
     for row in rows:
-        def made(name):
-            return installed(GAMEPLAY, f'{titan_npcs.SETTINGS}{name}.txt')
-        write(types / f'{row["type"]}.txt', npc_type(row, senses, made, routes, classes))
+        write(types / f'{row["type"]}.txt', npc_type(row, senses, made, base, routes, classes))
         if dashes(effects.get(row['chassis'], {})):
             write(types / f'{row["type"]}{DASH}.txt', dash_type(row, made))
     npc_mods.add_types(job.game, folder)
@@ -240,5 +253,5 @@ def build(job):
     write(folder / DATA, titan_npcs.more('ResourceTF1TitanData_', rows, [loadout_of(row) for row in started], models))
     write(folder / CORE_DATA, core_script(rows, effects))
     job.report(f'Making {len(rows)} Titan classes of Titanfall 1')
-    titan_mods.add_classes(job, folder, rows, routes, source=source, tools=tools, profile=profile, mods=(BODIES, WEAPONS, GAMEPLAY),
+    titan_mods.add_classes(job, folder, rows, routes, source=source, tools=tools, profile=profile, mods=(BODIES, WEAPONS, SYSTEMS),
                            drawn=pictures, name=PACK)

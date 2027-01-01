@@ -1,51 +1,18 @@
 When: "SERVER || CLIENT || UI"
 Scripts:
 [
-    sh_resource_tf2_titan_data.gnut
-    sh_resource_tf2_titan_list.gnut
+    sh_resource_tf2_titan_roster_data.gnut
+    sh_resource_tf2_titan_roster.gnut
 ]
 
 When: "SERVER || CLIENT"
 Scripts:
 [
-    sh_resource_tf2_titans.gnut
-    sh_resource_tf2_titan_voice_data.gnut
-    sh_resource_tf2_titan_voice.gnut
+    sh_resource_tf2_titan_voice_lines.gnut
 ]
 
 When: "CLIENT"
 Scripts:
 [
     cl_resource_tf2_titan_damage.gnut
-]
-
-When: "SERVER"
-Scripts:
-[
-    sv_resource_tf2_titan_npcs.gnut
-    sv_resource_tf2_titan_npc_dev.gnut
-]
-
-When: "SERVER || CLIENT"
-Scripts:
-[
-    sh_resource_tf2_titan_anim_probe.gnut
-    sh_resource_tf2_titan_players.gnut
-]
-
-When: "SERVER"
-Scripts:
-[
-    sv_resource_tf2_titan_calls.gnut
-    sv_resource_tf2_titan_looks.gnut
-    sv_resource_tf2_titan_rodeo_spots.gnut
-    sv_resource_tf2_titan_rodeo.gnut
-    sv_resource_tf2_titan_dev.gnut
-]
-
-When: "UI"
-Scripts:
-[
-    ui_resource_tf2_titan_dev.gnut
-    ui_resource_tf2_titan_npc_dev.gnut
 ]

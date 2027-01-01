@@ -14,8 +14,14 @@
       "id": "ReSource.Core",
       "folder": "ReSourcePackCore",
       "label": "ReSource Core",
-      "about": "The scripts of RUT's plugins, and the files and sounds that several mods share.",
+      "about": "What the packs of both games share: the scripts of RUT's plugins, the Titan systems with the Titan weapons, HUD parts and fonts. The other packs need only this one.",
       "parts": [
+        {"bundled": "tf2-fonts"},
+        {"bundled": "hud-elements"},
+        {"bundled": "tf2-hud-parts"},
+        {"bundled": "tf2-titan-weapons"},
+        {"bundled": "titan-systems"},
+        {"mod": "ResourceNpcIntellect", "label": "NPC Intellect scripts"},
         {"mod": "ResourceMaterial", "label": "Material scripts"},
         {"mod": "ResourceRuntimeNetwork", "label": "Runtime networking scripts"},
         {"mod": "ReSource.MergedOverrides", "label": "Combined files"},
@@ -24,13 +30,54 @@
       ]
     },
     {
-      "id": "ReSource.Interface",
-      "folder": "ReSourcePackInterface",
-      "label": "Titanfall HUD and Menus",
-      "about": "The Titanfall fonts, HUD, lobby, menu lighting and utility wheel.",
+      "id": "ReSource.TitanfallOne.HUD",
+      "folder": "ReSourcePackTF1HUD",
+      "game": "tf1",
+      "label": "Titanfall 1 HUD and Menus",
+      "about": "The HUD and menus of Titanfall 1.",
       "parts": [
-        {"bundled": "tf2-fonts"},
-        {"bundled": "tf2-hud-parts"},
+        {"bundled": "tf1-hud"},
+        {"bundled": "tf1-menus"}
+      ]
+    },
+    {
+      "id": "ReSource.TitanfallOne.Models",
+      "folder": "ReSourcePackTF1Models",
+      "game": "tf1",
+      "label": "Titanfall 1 Models",
+      "about": "The other models of Titanfall 1.",
+      "parts": [
+        {"bundled": "tf1-models"}
+      ]
+    },
+    {
+      "id": "ReSource.TitanfallOne.NPCs",
+      "folder": "ReSourcePackTF1NPCs",
+      "game": "tf1",
+      "label": "Titanfall 1 NPCs",
+      "about": "The people and robots of Titanfall 1.",
+      "parts": [
+        {"bundled": "tf1-npcs"}
+      ]
+    },
+    {
+      "id": "ReSource.TitanfallOne.Titans",
+      "folder": "ReSourcePackTF1Titans",
+      "game": "tf1",
+      "label": "Titanfall 1 Titans",
+      "about": "The Atlas, Ogre and Stryder of Titanfall 1 with their gameplay.",
+      "parts": [
+        {"bundled": "tf1-titans"},
+        {"bundled": "tf1-titan-gameplay"}
+      ]
+    },
+    {
+      "id": "ReSource.TitanfallTwo.HUD",
+      "folder": "ReSourcePackTF2HUD",
+      "game": "tf2",
+      "label": "Titanfall 2 HUD and Menus",
+      "about": "The HUD, lobby, menu lighting and utility wheel of Titanfall 2.",
+      "parts": [
         {"bundled": "tf2-hud"},
         {"bundled": "tf2-lobby-loadouts"},
         {"bundled": "tf2-utility-wheel"},
@@ -39,27 +86,27 @@
       ]
     },
     {
-      "id": "ReSource.NPCs",
-      "folder": "ReSourcePackNPCs",
-      "label": "Titanfall NPCs",
-      "about": "The soldiers, robots and turrets of Titanfall 1 and 2, with what they do and say.",
+      "id": "ReSource.TitanfallTwo.NPCs",
+      "folder": "ReSourcePackTF2NPCs",
+      "game": "tf2",
+      "label": "Titanfall 2 NPCs",
+      "about": "The soldiers, robots and turrets of Titanfall 2, with what they do and say.",
       "parts": [
         {"bundled": "tf2-human-npcs"},
         {"bundled": "tf2-robot-npcs"},
-        {"bundled": "tf1-npcs"},
         {"bundled": "tf2-robot-behavior"},
         {"bundled": "tf2-leeching"},
         {"bundled": "tf2-spectre-racks"},
         {"bundled": "tf2-turrets"},
-        {"mod": "ResourceNpcIntellect", "label": "NPC Intellect scripts"},
         {"mod": "ReSource.Audio.npc_intellect_voice", "label": "NPC voices"},
         {"mod": "ReSource.Audio.resource_spectre_racks", "label": "Spectre rack sounds"}
       ]
     },
     {
-      "id": "ReSource.Pilots",
-      "folder": "ReSourcePackPilots",
-      "label": "Titanfall Pilots",
+      "id": "ReSource.TitanfallTwo.Pilots",
+      "folder": "ReSourcePackTF2Pilots",
+      "game": "tf2",
+      "label": "Titanfall 2 Pilots",
       "about": "The Pilots of Titanfall 2, with their abilities, health and movement.",
       "parts": [
         {"bundled": "tf2-pilots"},
@@ -68,22 +115,21 @@
       ]
     },
     {
-      "id": "ReSource.Titans",
-      "folder": "ReSourcePackTitans",
-      "label": "Titanfall Titans",
-      "about": "The Titans of Titanfall 1 and 2, with their weapons and gameplay.",
+      "id": "ReSource.TitanfallTwo.Titans",
+      "folder": "ReSourcePackTF2Titans",
+      "game": "tf2",
+      "label": "Titanfall 2 Titans",
+      "about": "The Titans of Titanfall 2 with their gameplay.",
       "parts": [
         {"bundled": "tf2-titans"},
-        {"bundled": "tf2-titan-weapons"},
-        {"bundled": "tf2-titan-gameplay"},
-        {"bundled": "tf1-titans"},
-        {"bundled": "tf1-titan-gameplay"}
+        {"bundled": "tf2-titan-gameplay"}
       ]
     },
     {
-      "id": "ReSource.Weapons",
-      "folder": "ReSourcePackWeapons",
-      "label": "Titanfall Weapons",
+      "id": "ReSource.TitanfallTwo.Weapons",
+      "folder": "ReSourcePackTF2Weapons",
+      "game": "tf2",
+      "label": "Titanfall 2 Weapons",
       "about": "The weapons, sights, ordnance and melee of Titanfall 2, with the screens on the guns.",
       "parts": [
         {"bundled": "tf2-weapons"},

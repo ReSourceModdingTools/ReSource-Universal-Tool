@@ -23,7 +23,7 @@
     "npc-intellect": "npcs", "tf1-npcs": "npcs", "tf2-human-npcs": "npcs", "tf2-leeching": "npcs", "tf2-robot-behavior": "npcs",
     "tf2-robot-npcs": "npcs", "tf2-spectre-racks": "npcs", "tf2-turrets": "npcs",
     "tf1-models": "models",
-    "tf1-titan-gameplay": "titans", "tf1-titans": "titans", "tf2-titan-gameplay": "titans", "tf2-titan-weapons": "titans", "tf2-titans": "titans",
+    "tf1-titan-gameplay": "titans", "tf1-titans": "titans", "titan-systems": "titans", "tf2-titan-gameplay": "titans", "tf2-titan-weapons": "titans", "tf2-titans": "titans",
     "tf2-fonts": "hud", "tf2-hud": "hud", "tf2-hud-parts": "hud", "tf2-lobby-loadouts": "hud",
     "tf2-utility-wheel": "hud", "tf2-utility-wheel-battery": "hud", "tf2-utility-wheel-melee": "hud",
     "tf2-melee": "weapons", "tf2-ordnance": "weapons", "tf2-weapons": "weapons",

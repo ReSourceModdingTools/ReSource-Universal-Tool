@@ -528,12 +528,14 @@ def catalog():
     import pcf_pipeline, source_bloom, source_customization, source_exposure, universal_maps
     from formats.menu_scene_lighting.main import build_parser as menu_lighting_parser
     from foundation.runtime_diagnostics.runtime_diagnostics import build_parser as runtime_parser
+    from modules.ReBuild.map_soak.soak_cli import parser as soak_parser
 
     auxiliary = [
         dict(id=key, label=label, actions=parser_actions(parser))
         for key, label, parser in [
             ('menu-lighting', 'Menu Scene Lighting', menu_lighting_parser()),
             ('runtime-diagnostics', 'RSGD / RSCPUD & Engine Capacity', runtime_parser()),
+            ('map-soak', 'Map Soak Test', soak_parser()),
             ('source-bloom', 'Source Bloom Shader', capture_parser(lambda: source_bloom.main([]))),
             ('source-exposure', 'Source Exposure Shaders', capture_parser(lambda: source_exposure.main([]))),
             ('source-customization', 'Source Camo & Materials', capture_parser(source_customization.main)),
@@ -754,6 +756,10 @@ def _dispatch(tool, args, project_path=None):
         return main(args)
     if tool == 'runtime-diagnostics':
         from foundation.runtime_diagnostics.runtime_diagnostics import main
+
+        return main(args)
+    if tool == 'map-soak':
+        from modules.ReBuild.map_soak.soak_cli import main
 
         return main(args)
     if tool == 'source-exposure':
@@ -1211,6 +1217,7 @@ def _run(tool, args, project_path):
             not in (
                 'menu-lighting',
                 'runtime-diagnostics',
+                'map-soak',
                 'source-bloom',
                 'source-exposure',
                 'source-customization',

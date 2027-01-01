@@ -100,6 +100,8 @@ def run(begin, game, map_name, token, monitor, *, narrate=lambda text: None, is_
                 reason = f'The game ended before the test did, exit code {exit_code & 0xFFFFFFFF:#x}'
             elif watch.without:
                 ended, reason = 'failed', f'Scripts do not compile: {", ".join(watch.without)}'
+            elif watch.hung:
+                ended, reason = 'hang', watch.hung
             elif not mounted and clock() - began > monitor['load_timeout']:
                 ended, reason = 'load_timeout', f'{map_name} did not mount in {monitor["load_timeout"]} s'
             elif clock() - quiet > monitor['stall_timeout'] and mounted:

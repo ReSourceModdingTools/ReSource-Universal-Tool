@@ -3,6 +3,7 @@
 //   live.jsonl            every line of this start of the game, 1 JSON object per line
 //   requests/<id>.json    what a tool asks for; this plugin deletes the file when it takes it
 //   requests/<id>.answer  what came back; the tool deletes it
+//   frames.bin            when the main thread and the server began their last frame, so a tool sees a game that hangs
 // The tool side is foundation/runtime_diagnostics/live_console.py.
 #include "../console_filter/sdk.hpp"
 
@@ -132,6 +133,61 @@ void on_message(int type, int level, int context, const char* logger, const char
         WriteFile(g_live, buffer.GetString(), static_cast<DWORD>(buffer.GetSize()), &written, nullptr);
     }
     g_next.load()(type, level, context, logger, format, args, exit_code, uptime);
+}
+
+// ---- Frames ----
+
+// 1 row per part of the game that runs in frames. live_hang.py reads them. Times are milliseconds since 1970.
+struct Beat
+{
+    char name[16];
+    std::uint64_t thread, count;
+    double last, longest;
+};
+struct Beats
+{
+    char magic[8];
+    std::uint64_t pid, started, rows;
+    Beat row[2];
+};
+static_assert(sizeof(Beat) == 48 && sizeof(Beats) == 32 + 2 * 48);
+enum class Part
+{
+    main,
+    server
+};
+Beats* g_beats = nullptr; // a view of the file, so writing it is writing memory, and it stays when the game crashes
+
+void beat(Part part)
+{
+    if (!g_beats)
+        return;
+    Beat& row = g_beats->row[static_cast<std::size_t>(part)];
+    const double now = now_ms();
+    if (row.count && now - row.last > row.longest)
+        row.longest = now - row.last;
+    row.thread = GetCurrentThreadId(); // the server runs on a thread of the job system, which changes
+    row.last = now;
+    ++row.count;
+}
+
+bool open_beats(std::uint64_t started)
+{
+    const HANDLE file = CreateFileW((g_folder / L"frames.bin").c_str(), GENERIC_READ | GENERIC_WRITE,
+                                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, CREATE_ALWAYS,
+                                    FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return false;
+    if (const HANDLE mapping = CreateFileMappingW(file, nullptr, PAGE_READWRITE, 0, sizeof(Beats), nullptr))
+    {
+        g_beats = static_cast<Beats*>(MapViewOfFile(mapping, FILE_MAP_WRITE, 0, 0, sizeof(Beats)));
+        CloseHandle(mapping);
+    }
+    CloseHandle(file);
+    if (!g_beats)
+        return false;
+    *g_beats = {{'R', 'L', 'C', 'B', 'E', 'A', 'T', '1'}, GetCurrentProcessId(), started, 2, {{"main"}, {"server"}}};
+    return true;
 }
 
 // ---- Requests ----
@@ -743,10 +799,21 @@ void on_shutdown(CSquirrelVM* vm)
     g_shutdown(vm);
 }
 
+// SV_Frame, on the main thread or on one of the job system.
+using ServerFrame = void (*)(double, bool, bool);
+ServerFrame g_server_frame = nullptr;
+void on_server_frame(double time, bool first, bool final)
+{
+    beat(Part::server);
+    g_server_frame(time, first, final);
+}
+
 // The engine calls this on its main thread every frame.
 void on_execute()
 {
     static bool inside = false;
+    if (ThreadInMainThread())
+        beat(Part::main);
     if (!inside && plugin::active() && ThreadInMainThread() && (g_running || g_waiting))
     {
         inside = true;
@@ -796,6 +863,9 @@ bool find_engine()
     g_shutdown = reinterpret_cast<Shutdown>(
         find_code("40 57 48 83 EC 20 48 8B F9 48 8B 49 08 48 85 C9 0F 84 ?? ?? ?? ?? 48 89 5C 24 30 48 89 6C 24 38 "
                   "48 89 74 24 40 E8"));
+    // SV_Frame, which the SDK has no pattern for. Without it only the frames of the server are not watched.
+    g_server_frame = reinterpret_cast<ServerFrame>(
+        find_code("48 89 6C 24 20 56 41 54 41 56 48 83 EC 70 48 63 0D ?? ?? ?? ?? 4C 8D 25"));
     return g_add_text && g_execute && g_dispatch && g_shutdown;
 }
 
@@ -825,11 +895,14 @@ bool open_files()
     out.StartObject();
     put(out, "format", "resource-live-console-v1");
     put(out, "pid", std::uint64_t(GetCurrentProcessId()));
-    put(out, "started", (std::uint64_t(created.dwHighDateTime) << 32) | created.dwLowDateTime);
+    const std::uint64_t started = (std::uint64_t(created.dwHighDateTime) << 32) | created.dwLowDateTime;
+    put(out, "started", started);
     out.Key("t");
     out.Double(now_ms());
     out.EndObject();
     buffer.Put('\n');
+    if (!open_beats(started))
+        plugin::warn("The frames are not written down, Windows error %lu", GetLastError());
     DWORD written = 0;
     return WriteFile(g_live, buffer.GetString(), static_cast<DWORD>(buffer.GetSize()), &written, nullptr) != 0;
 }
@@ -847,6 +920,8 @@ bool hook(bool on)
     };
     change(g_execute, &on_execute);
     change(g_shutdown, &on_shutdown);
+    if (g_server_frame)
+        change(g_server_frame, &on_server_frame);
     if (error == NO_ERROR)
         return DetourTransactionCommit() == NO_ERROR;
     DetourTransactionAbort();
@@ -893,6 +968,8 @@ bool console_load()
         plugin::warn("Off: the console could not be hooked");
         return false;
     }
+    if (!g_server_frame)
+        plugin::warn("The frames of the server are not watched: SV_Frame was not found in this game");
     std::thread(watch).detach();
     return true;
 }

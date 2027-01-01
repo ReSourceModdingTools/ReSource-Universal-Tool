@@ -11,7 +11,7 @@ import re
 import sys
 import time
 
-from . import live_check, live_console, live_expect, live_game, live_hold, live_look, live_notice, live_state, live_steps
+from . import live_check, live_console, live_expect, live_game, live_hang, live_hold, live_look, live_notice, live_stack, live_state, live_steps
 from .live_log import (
     ALL_KINDS, SCRIPT_ERROR, SIDE_NAMES, Filter, JobReader, Reader, Repeats, count_errors, crash, missed, open_log, unexpected, wait, want,
 )  # fmt: skip
@@ -204,7 +204,7 @@ def follow(args, reader, keep, alive, **more):
     """Tell what matters the moment it comes, until the game or job ends. Returns the exit code."""
     return Follower(
         reader, alive, keep, bool(args.job), args.errors, args.all, args.json, args.until_error, args.timeout, args.tag or (),
-        args.gather, args.together, **more,
+        args.gather, args.together, hang_seconds=args.hang_seconds, **more,
     ).run()  # fmt: skip
 
 
@@ -577,6 +577,20 @@ def entities(args):
     return show(args, dict(count=len(found), leftOut=left_out, entities=found, notRead=bad), '\n'.join([*text, f'{len(found)} entities']))
 
 
+def stacks(args):
+    """The call stacks of a game RUT started. Another one is left alone, because each thread stops for a moment."""
+    game = owned(args)
+    running = live_game.running_in(game)
+    if not running:
+        raise ValueError(f'No game runs from {game}')
+    if not live_game.started_by_rut(game, running):
+        raise ValueError(f"The game in {game} (process {running['pid']}) was not started by RUT, so its threads are not read")
+    roles = {one['thread']: f'{name.capitalize()} thread' for name, one in (live_hang.beats(game, running['pid']) or {}).items()}
+    found = live_stack.read(running['pid'], args.thread)
+    found.sort(key=lambda one: (one['thread'] not in roles, -one['seconds']))
+    return show(args, dict(pid=running['pid'], roles=roles, threads=found), live_stack.text(found, roles, args.frames))
+
+
 def step_text(step):
     """1 step on 1 line."""
     rest = ' '.join(str(v).strip().splitlines()[0] if str(v).strip() else '' for k, v in step.items() if k != 'do' and v is not None)
@@ -709,6 +723,11 @@ def add_commands(commands_parser, number, at_least, take_pictures, compare):
     p.add_argument('--mod', action='append', default=[], metavar='ID', help='Switch this mod on for this start')
     p.add_argument('--without-mod', action='append', default=[], metavar='ID', help='Switch this mod off for this start')
 
+    def standing(p):
+        p.add_argument('--hang-seconds', type=number, metavar='SECONDS', help='With --follow: tell that the game stands still after this long without a frame. Without it: what Windows calls not responding, or the longest pause the game had before')
+
+    standing(p)
+
     def holding(p, required, default, about):
         p.add_argument('--holder', required=required, default=default, metavar='NAME', help=about)
         p.add_argument('--wait-free', type=number, default=0.0, metavar='SECONDS', help='Wait this long while somebody else holds the game folder')
@@ -759,6 +778,7 @@ def add_commands(commands_parser, number, at_least, take_pictures, compare):
     p.add_argument('--since', metavar='WHERE', help='start, now or a cursor from an earlier answer')
     p.add_argument('--reader', metavar='NAME', help='Go on where the last call with this name stopped')
     p.add_argument('--follow', action='store_true', help='Tell script errors, levels, your marks and the end as they come, or the steps and problems of a job. Run it under the Monitor tool')
+    standing(p)
     p.add_argument('--until-error', action='store_true', help='Follow, and end at the first new error with exit code 3')
     p.add_argument('--next-start', action='store_true', help='Wait for the next start of the game, then follow it from its first line')
     p.add_argument('--holder', metavar='NAME', help='With --next-start: hold the game folder under this name until the game has ended, for a game another program starts')
@@ -805,6 +825,11 @@ def add_commands(commands_parser, number, at_least, take_pictures, compare):
     listening(p)
     p.add_argument('--mode', choices=['auto', 'value', 'body', 'plain'], default='auto',
                    help='value: 1 expression; body: code with return; plain: code without a value')  # fmt: skip
+
+    p = command('stacks', stacks, 'Where every thread of the running game is, with the names of the functions: for a game that hangs')
+    owning(p)
+    p.add_argument('--thread', action='append', type=at_least(1), metavar='ID', help='Only this thread')
+    p.add_argument('--frames', type=at_least(1), metavar='COUNT', help='Only the innermost ones of each thread')
 
     command('state', state, 'Map, mode, game state and every player with position, view, health and weapon', 30.0)
 

@@ -34,6 +34,7 @@ These come by themselves: new script errors, script that does not compile, a sid
 - [Look at players and entities](#look-at-players-and-entities)
 - [See what changed in the picture](#see-what-changed-in-the-picture)
 - [When something fails](#when-something-fails)
+- [When the game hangs](#when-the-game-hangs)
 - [Watch a job of RUT](#watch-a-job-of-rut)
 - [Save a session and play it again](#save-a-session-and-play-it-again)
 - [Add your own fields and logs](#add-your-own-fields-and-logs)
@@ -179,6 +180,14 @@ entities --class "prop_*" --near 1 --radius 500 --keys --first 10
 
 - **A part of the answer.** A field, log or picture that does not work is named under `notRead` or `pictures.failed` with the reason. The rest of the answer still comes.
 - **The game ends or crashes.** The answer has the last lines, the last errors and the cause of the crash with its call stack. `start` begins a new game right away and first puts back the files the old one changed.
+
+## When the game hangs
+
+1. **The follower tells it by itself.** It says "THE GAME STANDS STILL" when the main thread or the server begins no new frame any more. With it come the last lines of the log, the calls each of these threads is in, and whether they wait or work without an end. Once frames come again, it says "THE GAME GOES ON".
+2. **A slow load is no hang.** The limit is what Windows itself calls not responding, or the longest pause this game already had in the same state, whichever is more. While a level loads, it also has to do nothing at all: no busy thread, nothing read from disk, no new line. Otherwise you get "Still loading". `--hang-seconds` sets a limit of your own.
+3. **See all threads at any time.** `stacks` shows where every thread of the running game is. `--thread` picks single ones, `--frames 8` shows only the innermost 8 calls. The follower writes the same list to `platform/ReSourceLiveConsole/stacks.txt`.
+
+Addresses in the game count as in its program file, from `0x140000000`. Function names come from the tables under `functionTables` in `foundation/runtime_diagnostics/game-profiles.json`, and only where the program really has a function at that address. `stacks` reads only a game that RUT started.
 
 ## Watch a job of RUT
 

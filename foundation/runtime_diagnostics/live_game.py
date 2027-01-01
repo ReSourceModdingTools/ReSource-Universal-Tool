@@ -90,13 +90,13 @@ def ending(game, rows=None, lines=10):
     return dict(crash=crash(game), lastErrors=errors[-lines:], lastLines=[f"{r['time'][11:]} {r['text']}" for r in rows[-lines:]])
 
 
-def state_of(rows):
-    """(map, state) as the log tells it: starting, loading, playable or menu."""
-    level, state = None, 'starting'
+def state_of(rows, state='starting'):
+    """(map, state) as the log tells it: starting, loading, playable or menu. state: the one before these rows."""
+    level = None
     for one in rows:
         if match := LOADING.search(one['text']):
             level, state = match[1], 'loading'
-        elif level and PLAYABLE.search(one['text']):
+        elif (level or state == 'loading') and PLAYABLE.search(one['text']):
             state = 'playable'
         elif LEFT.search(one['text']):
             level, state = None, 'menu'
@@ -110,14 +110,18 @@ def record(game):
         return None
 
 
+def started_by_rut(game, running):
+    ours = record(game)
+    return bool(ours and ours.get('pid') == running['pid'] and ours['started'] == running['started'])
+
+
 def games():
     from . import live_hold
 
     out = []
     for process in processes():
-        ours = record(process['folder'])
         entry = dict(pid=process['pid'], folder=process['folder'], map=None, state='starting')
-        entry['startedByRut'] = bool(ours and ours.get('pid') == process['pid'] and ours['started'] == process['started'])
+        entry['startedByRut'] = started_by_rut(process['folder'], process)
         try:
             log = open_log(process['folder'])
             plugin = isinstance(log, PluginLog) and log.header['started'] == process['started']

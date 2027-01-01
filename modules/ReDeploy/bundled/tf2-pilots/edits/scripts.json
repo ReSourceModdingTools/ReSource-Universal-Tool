@@ -24,7 +24,7 @@
   "source": "scripts/aisettings/npc_turret_sentry.txt",
   "sha256": "ad28ae50da538e1b482d457771e23e6733eea4060211da3a67de8b9a291850ef",
   "words": {
-   "\"mp_weapon_yh803_bullet\"": "\"mp_weapon_resource_tf2_yh803_bullet\"",
+   "\"mp_weapon_yh803_bullet\"": "\"mp_weapon_resource_r2_yh803_bullet\"",
    "npc_turret_sentry": "npc_resource_tf2_turret_sentry"
   },
   "edits": []
@@ -34,7 +34,7 @@
   "sha256": "101adadfc647bc6b105635b733bfd5a4b5074cd4b3bc8b1d1b95299ca5176f51",
   "words": {
    "\"models/Robots/turret_hitscan/turret_hitscan.mdl\"": "\"models/robots/turret_hitscan/turret_hitscan.mdl\"",
-   "\"mp_weapon_yh803_bullet\"": "\"mp_weapon_resource_tf2_yh803_bullet\"",
+   "\"mp_weapon_yh803_bullet\"": "\"mp_weapon_resource_r2_yh803_bullet\"",
    "\"npc_turret_sentry.txt\"": "\"npc_resource_tf2_turret_sentry.txt\"",
    "npc_turret_sentry_burn_card_ap": "npc_resource_tf2_turret_sentry_burn_card_ap"
   },
@@ -44,7 +44,7 @@
   "source": "scripts/aisettings/npc_turret_sentry_burn_card_at.txt",
   "sha256": "cdaa0203fee7462674a06b6804feeaa3736d987276d65170597f7d2169ee445f",
   "words": {
-   "\"mp_weapon_turretplasma\"": "\"mp_weapon_resource_tf2_turretplasma\"",
+   "\"mp_weapon_turretplasma\"": "\"mp_weapon_resource_r2_turretplasma\"",
    "\"npc_turret_sentry.txt\"": "\"npc_resource_tf2_turret_sentry.txt\"",
    "npc_turret_sentry_burn_card_at": "npc_resource_tf2_turret_sentry_burn_card_at"
   },
@@ -54,7 +54,7 @@
   "source": "scripts/aisettings/npc_turret_sentry_plasma.txt",
   "sha256": "b62604b11bf71a82aed2b1c473d084fdb71cdcbe8de1e065a381fa25f39bbcad",
   "words": {
-   "\"mp_weapon_turretplasma\"": "\"mp_weapon_resource_tf2_turretplasma\"",
+   "\"mp_weapon_turretplasma\"": "\"mp_weapon_resource_r2_turretplasma\"",
    "\"npc_turret_sentry.txt\"": "\"npc_resource_tf2_turret_sentry.txt\"",
    "npc_turret_sentry_plasma": "npc_resource_tf2_turret_sentry_plasma"
   },
@@ -502,7 +502,7 @@
   "source": "scripts/vscripts/weapons/mp_ability_grapple.nut",
   "sha256": "67d0c3159f92a7b8b98c8730cb08eae77a413158939fead02f103bbb7bf50d61",
   "words": {
-   "\"grapple\"": "\"mp_ability_resource_tf2_grapple\"",
+   "\"grapple\"": "\"mp_ability_resource_r2_grapple\"",
    "CodeCallback_OnGrapple": "ResourceTF2Ability_CodeCallback_OnGrapple",
    "DoGrappleImpactExplosion": "ResourceTF2Ability_DoGrappleImpactExplosion",
    "GetPVEAbilityLevel": "ResourceTF2Ability_GetPVEAbilityLevel",
@@ -954,12 +954,12 @@
    [
     149,
     0,
-    "RegisterBallLightningDamage( ResourceTF2Boost_GetDamageSourceID( \"mp_weapon_resource_tf2_arc_trap\" ) )\n"
+    "RegisterBallLightningDamage( ResourceTF2Boost_GetDamageSourceID( \"mp_weapon_resource_r2_arc_trap\" ) )\n"
    ],
    [
     151,
     3,
-    "ResourceTF2Boost_GetDamageSourceID( \"mp_weapon_resource_tf2_arc_trap\" )"
+    "ResourceTF2Boost_GetDamageSourceID( \"mp_weapon_resource_r2_arc_trap\" )"
    ],
    [
     315,
@@ -1027,7 +1027,7 @@
   "source": "scripts/vscripts/weapons/mp_weapon_deployable_cover.nut",
   "sha256": "368459822f363cf5540cd875622e42e81bd96af93dd4c4f0331822ceaaf47750",
   "words": {
-   "\"mp_weapon_deployable_cover\"": "\"mp_weapon_resource_tf2_deployable_cover\"",
+   "\"mp_weapon_deployable_cover\"": "\"mp_weapon_resource_r2_deployable_cover\"",
    "$\"P_pilot_amped_shield\"": "$\"resource/tf2/abilities/P_pilot_amped_shield\"",
    "$\"P_pilot_cover_shield\"": "$\"resource/tf2/abilities/P_pilot_cover_shield\"",
    "DEPLOYABLE_THROW_POWER": "ResourceTF2Ability_DEPLOYABLE_THROW_POWER",
@@ -1179,7 +1179,7 @@
   "sha256": "0b6dce50cfeedb86a5c8c08c4d42a81aaa80f4293c0f74e324be8abf3cac3573",
   "words": {
    "\"EntitySonarDetectedDisabled\"": "\"ResourceTF2Ability_EntitySonarDetectedDisabled\"",
-   "\"mp_weapon_grenade_sonar\"": "\"mp_weapon_resource_tf2_grenade_sonar\"",
+   "\"mp_weapon_grenade_sonar\"": "\"mp_weapon_resource_r2_grenade_sonar\"",
    "$\"wpn_grenade_sonar_impact\"": "$\"resource/tf2/abilities/wpn_grenade_sonar_impact\"",
    "AddCallback_ScriptTriggerEnter": "AddCallback_ScriptTriggerEnter_Deprecated",
    "AddCallback_ScriptTriggerLeave": "AddCallback_ScriptTriggerLeave_Deprecated",
@@ -1632,7 +1632,7 @@
    [
     551,
     0,
-    "stimWeapon = ent.GetOffhandWeapon( OFFHAND_TACTICAL )\n\tif ( !IsValid( stimWeapon ) || stimWeapon.GetWeaponClassName() != \"mp_ability_resource_tf2_heal\" )\n\t\treturn\n\tif ( ent != GetLocalViewPlayer() )\n\t\treturn\n\n\tentity"
+    "stimWeapon = ent.GetOffhandWeapon( OFFHAND_TACTICAL )\n\tif ( !IsValid( stimWeapon ) || stimWeapon.GetWeaponClassName() != \"mp_ability_resource_r2_heal\" )\n\t\treturn\n\tif ( ent != GetLocalViewPlayer() )\n\t\treturn\n\n\tentity"
    ]
   ]
  }

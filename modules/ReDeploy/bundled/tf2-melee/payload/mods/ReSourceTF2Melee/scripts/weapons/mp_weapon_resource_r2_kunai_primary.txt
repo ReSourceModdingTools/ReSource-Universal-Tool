@@ -14,5 +14,5 @@ WeaponData
 	"activitymodifier3P"				"kunai"
 
 	// the weapon that gives the attack while this one is in the hand
-	"resource_melee_attack_weapon"		"melee_resource_tf2_kunai"
+	"resource_melee_attack_weapon"		"melee_resource_r2_kunai"
 }

@@ -127,32 +127,32 @@ const float NPCTEST_ZIPLINE_MIN = 350.0 // the shortest line the zipline gun of 
 // A setting a test changed, and what it was
 // The ported weapons of the plugin, in the order of its own list. NpcTest_Ported() adds those that only a mod has.
 const array<string> NPC_TEST_PORTED = [
-	"mp_weapon_tf2_rspn101",
-	"mp_weapon_tf2_vinson",
-	"mp_weapon_tf2_hemlok",
-	"mp_weapon_tf2_sniper",
-	"mp_weapon_tf2_dmr",
-	"mp_weapon_tf2_doubletake",
-	"mp_weapon_tf2_g2",
-	"mp_weapon_tf2_lmg",
-	"mp_weapon_tf2_lstar",
-	"mp_weapon_tf2_esaw",
-	"mp_weapon_tf2_r97",
-	"mp_weapon_tf2_car",
-	"mp_weapon_tf2_shotgun",
-	"mp_weapon_tf2_mastiff",
-	"mp_weapon_tf2_rocket_launcher",
-	"mp_weapon_tf2_defender",
-	"mp_weapon_tf2_rspn101_og",
-	"mp_weapon_tf2_alternator_smg",
-	"mp_weapon_tf2_arc_launcher",
-	"mp_weapon_tf2_mgl",
-	"mp_weapon_tf2_softball",
-	"mp_weapon_tf2_pulse_lmg",
-	"mp_weapon_tf2_epg",
-	"mp_weapon_tf2_smr",
-	"mp_weapon_tf2_shotgun_pistol",
-	"mp_weapon_tf2_wingman_n"
+	"mp_weapon_r2_rspn101",
+	"mp_weapon_r2_vinson",
+	"mp_weapon_r2_hemlok",
+	"mp_weapon_r2_sniper",
+	"mp_weapon_r2_dmr",
+	"mp_weapon_r2_doubletake",
+	"mp_weapon_r2_g2",
+	"mp_weapon_r2_lmg",
+	"mp_weapon_r2_lstar",
+	"mp_weapon_r2_esaw",
+	"mp_weapon_r2_r97",
+	"mp_weapon_r2_car",
+	"mp_weapon_r2_shotgun",
+	"mp_weapon_r2_mastiff",
+	"mp_weapon_r2_rocket_launcher",
+	"mp_weapon_r2_defender",
+	"mp_weapon_r2_rspn101_og",
+	"mp_weapon_r2_alternator_smg",
+	"mp_weapon_r2_arc_launcher",
+	"mp_weapon_r2_mgl",
+	"mp_weapon_r2_softball",
+	"mp_weapon_r2_pulse_lmg",
+	"mp_weapon_r2_epg",
+	"mp_weapon_r2_smr",
+	"mp_weapon_r2_shotgun_pistol",
+	"mp_weapon_r2_wingman_n"
 ]
 
 // The places around a doorway, from its middle
@@ -2589,7 +2589,7 @@ void function TestFire_Thread( bool planner )
 	entity player = NpcTest_Player()
 	NpcTest_Change( "member.json", "/game/steers", planner )
 	array<entity> fighters = NpcTest_Facing( "rifleman,rifleman,smg", 700.0, 0.0 )
-	array<string> weapons = [ "mp_weapon_tf2_rspn101", "mp_weapon_rspn101" ]
+	array<string> weapons = [ "mp_weapon_r2_rspn101", "mp_weapon_rspn101" ]
 	string kind = NpcTest_SpectreKind()
 	if ( kind == "" )
 		NpcTest_Say( "This level has no Spectre loaded, so only Grunts are here" )
@@ -3255,7 +3255,7 @@ void function TestHackSpectre_Thread()
 	DispatchSpawn( spectre )
 	file.testSpawned.append( spectre )
 	// this game no longer gives him the one of his kind
-	array<string> weapons = [ "mp_weapon_tf2_rspn101", "mp_weapon_rspn101" ]
+	array<string> weapons = [ "mp_weapon_r2_rspn101", "mp_weapon_rspn101" ]
 	foreach ( string weapon in weapons )
 	{
 		if ( spectre.GetMainWeapons().len() == 0 && WeaponIsPrecached( weapon ) )
@@ -3525,8 +3525,8 @@ void function TestFairness_Thread( string level )
 	thread NpcTest_Watch( run, soldiers )
 }
 
-// Console: script DEV_TestWeapon( "mp_weapon_tf2_epg" )
-void function DEV_TestWeapon( string weapon = "mp_weapon_tf2_rspn101" )
+// Console: script DEV_TestWeapon( "mp_weapon_r2_epg" )
+void function DEV_TestWeapon( string weapon = "mp_weapon_r2_rspn101" )
 {
 	array<string> weapons = [ weapon ]
 	thread TestWeapons_Thread( weapons )
@@ -3568,7 +3568,7 @@ array<string> function NpcTest_Ported()
 	foreach ( item in expect array( getroottable()[ "resourcePortedWeapons" ] ) )
 	{
 		string weapon = expect string( item )
-		if ( weapon.find( "mp_weapon_tf2_" ) == 0 && !ported.contains( weapon ) && WeaponIsPrecached( weapon ) )
+		if ( weapon.find( "mp_weapon_r2_" ) == 0 && !ported.contains( weapon ) && WeaponIsPrecached( weapon ) )
 			ported.append( weapon )
 	}
 	return ported
@@ -4857,7 +4857,7 @@ void function DEV_TestDataKnife()
 // Console: script DEV_TestKunai()
 void function DEV_TestKunai()
 {
-	thread TestMeleeWeapon_Thread( NpcTest_Player(), "mp_weapon_resource_tf2_kunai_primary" )
+	thread TestMeleeWeapon_Thread( NpcTest_Player(), "mp_weapon_resource_r2_kunai_primary" )
 }
 
 // The weapon in the hand, a hostile Grunt ahead and a Spectre to hack beside him. Says what each attack did.

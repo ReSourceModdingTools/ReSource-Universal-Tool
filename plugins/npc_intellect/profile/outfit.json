@@ -47,13 +47,13 @@
  "roles": [
   {
    "id": "rifleman", "share": 4, "ranks": [0, 1], "when": { "mechanical": false },
-   "weapons": [["mp_weapon_tf2_rspn101", "mp_weapon_tf2_vinson", "mp_weapon_tf2_hemlok"],
+   "weapons": [["mp_weapon_r2_rspn101", "mp_weapon_r2_vinson", "mp_weapon_r2_hemlok"],
                ["mp_weapon_rspn101", "mp_weapon_vinson", "mp_weapon_hemlok"]],
-   "ordnance": ["mp_weapon_resource_tf2_frag_grenade", "mp_weapon_frag_grenade"]
+   "ordnance": ["mp_weapon_resource_r2_frag_grenade", "mp_weapon_frag_grenade"]
   },
   {
    "id": "marksman", "share": 1, "ranks": [0, 1], "when": { "mechanical": false },
-   "weapons": [["mp_weapon_tf2_dmr", "mp_weapon_tf2_g2", "mp_weapon_tf2_doubletake"],
+   "weapons": [["mp_weapon_r2_dmr", "mp_weapon_r2_g2", "mp_weapon_r2_doubletake"],
                ["mp_weapon_dmr", "mp_weapon_g2", "mp_weapon_doubletake"]],
    "traits": {
     "engage_near": { "middle": 700, "margin": 150, "least": 0 },
@@ -63,7 +63,7 @@
   },
   {
    "id": "sniper", "share": 1, "ranks": [0, 1], "when": { "mechanical": false },
-   "weapons": [["mp_weapon_tf2_sniper"],
+   "weapons": [["mp_weapon_r2_sniper"],
                ["mp_weapon_sniper"]],
    "traits": {
     "engage_near": { "middle": 1200, "margin": 200, "least": 0 },
@@ -74,7 +74,7 @@
   },
   {
    "id": "lmg", "share": 1, "ranks": [0, 1], "when": { "mechanical": false },
-   "weapons": [["mp_weapon_tf2_lmg"],
+   "weapons": [["mp_weapon_r2_lmg"],
                ["mp_weapon_lmg"]],
    "traits": {
     "engage_near": { "middle": 500, "margin": 100, "least": 0 },
@@ -84,9 +84,9 @@
   },
   {
    "id": "smg", "share": 2, "ranks": [0, 1], "when": { "mechanical": false },
-   "weapons": [["mp_weapon_tf2_car", "mp_weapon_tf2_r97", "mp_weapon_tf2_alternator_smg"],
+   "weapons": [["mp_weapon_r2_car", "mp_weapon_r2_r97", "mp_weapon_r2_alternator_smg"],
                ["mp_weapon_car", "mp_weapon_r97", "mp_weapon_alternator_smg"]],
-   "ordnance": ["mp_weapon_resource_tf2_frag_grenade", "mp_weapon_grenade_flashbang", "mp_weapon_frag_grenade"],
+   "ordnance": ["mp_weapon_resource_r2_frag_grenade", "mp_weapon_grenade_flashbang", "mp_weapon_frag_grenade"],
    "traits": {
     "engage_near": { "middle": 100, "margin": 50, "least": 0 },
     "engage_far": { "middle": 800, "margin": 150, "least": 0 },
@@ -95,7 +95,7 @@
   },
   {
    "id": "shotgunner", "share": 1, "ranks": [0, 1], "when": { "mechanical": false },
-   "weapons": [["mp_weapon_tf2_shotgun", "mp_weapon_tf2_mastiff"],
+   "weapons": [["mp_weapon_r2_shotgun", "mp_weapon_r2_mastiff"],
                ["mp_weapon_shotgun", "mp_weapon_mastiff"]],
    "ordnance": ["mp_weapon_grenade_flashbang"],
    "traits": {
@@ -106,9 +106,9 @@
   },
   {
    "id": "anti_titan", "share": 1, "ranks": [0, 1], "when": { "mechanical": false },
-   "weapons": [["mp_weapon_tf2_rocket_launcher", "mp_weapon_tf2_arc_launcher", "mp_weapon_tf2_defender", "mp_weapon_tf2_mgl"],
+   "weapons": [["mp_weapon_r2_rocket_launcher", "mp_weapon_r2_arc_launcher", "mp_weapon_r2_defender", "mp_weapon_r2_mgl"],
                ["mp_weapon_rocket_launcher", "mp_weapon_arc_launcher", "mp_weapon_defender", "mp_weapon_mgl"]],
-   "ordnance": ["mp_weapon_resource_tf2_grenade_emp", "mp_weapon_grenade_emp"],
+   "ordnance": ["mp_weapon_resource_r2_grenade_emp", "mp_weapon_grenade_emp"],
    "purposes": ["anti_armor", "stun"],
    "traits": {
     "engage_near": { "middle": 600, "margin": 100, "least": 0 },
@@ -118,10 +118,10 @@
   },
   {
    "id": "demolitionist", "share": 1, "ranks": [0, 1], "when": { "mechanical": false },
-   "weapons": [["mp_weapon_tf2_softball", "mp_weapon_tf2_pulse_lmg", "mp_weapon_tf2_epg", "mp_weapon_tf2_smr"],
+   "weapons": [["mp_weapon_r2_softball", "mp_weapon_r2_pulse_lmg", "mp_weapon_r2_epg", "mp_weapon_r2_smr"],
                ["mp_weapon_softball", "mp_weapon_pulse_lmg", "mp_weapon_epg", "mp_weapon_smr"], []],
-   "ordnance": ["mp_weapon_resource_tf2_frag_grenade", "mp_weapon_resource_tf2_satchel",
-                "mp_weapon_resource_tf2_thermite_grenade", "mp_weapon_resource_tf2_grenade_gravity",
+   "ordnance": ["mp_weapon_resource_r2_frag_grenade", "mp_weapon_resource_r2_satchel",
+                "mp_weapon_resource_r2_thermite_grenade", "mp_weapon_resource_r2_grenade_gravity",
                 "mp_weapon_frag_grenade", "mp_weapon_thermite_grenade", "mp_weapon_grenade_gravity"],
    "purposes": ["flush"],
    // explosives: the charges only he carries.
@@ -137,10 +137,10 @@
   {
    // backup_boost scales the odds that help is granted, backup_haste the time until it arrives.
    "id": "comms", "share": 1, "ranks": [0, 1], "when": { "mechanical": false },
-   "weapons": [["mp_weapon_tf2_shotgun_pistol"],
+   "weapons": [["mp_weapon_r2_shotgun_pistol"],
                ["mp_weapon_shotgun_pistol"], []],
-   "ordnance": ["mp_weapon_resource_tf2_grenade_electric_smoke", "mp_weapon_grenade_electric_smoke",
-                "mp_weapon_resource_tf2_grenade_emp", "mp_weapon_grenade_emp"],
+   "ordnance": ["mp_weapon_resource_r2_grenade_electric_smoke", "mp_weapon_grenade_electric_smoke",
+                "mp_weapon_resource_r2_grenade_emp", "mp_weapon_grenade_emp"],
    "purposes": ["scan", "screen", "stun"],
    "abilities": { "drone_recon": 1, "drone_attack": 1, "shield_drone": 1, "scan": 1, "hack": 1, "rack": 1, "titan_stun": 1,
                   "backup_boost": 1.5, "backup_haste": 0.7 },
@@ -163,9 +163,9 @@
   },
   {
    "id": "medic", "share": 1, "ranks": [0, 1], "when": { "mechanical": false },
-   "weapons": [["mp_weapon_tf2_wingman_n"],
+   "weapons": [["mp_weapon_r2_wingman_n"],
                ["mp_weapon_wingman_n"], []],
-   "ordnance": ["mp_weapon_resource_tf2_grenade_electric_smoke", "mp_weapon_grenade_electric_smoke"],
+   "ordnance": ["mp_weapon_resource_r2_grenade_electric_smoke", "mp_weapon_grenade_electric_smoke"],
    "purposes": ["screen"],
    "abilities": { "treat": 1, "stim": 1, "heal_drone": 1 },
    "auras": [
@@ -181,7 +181,7 @@
   },
   {
    "id": "crowd_control", "share": 1, "ranks": [0, 1], "when": { "mechanical": false },
-   "weapons": [["mp_weapon_tf2_esaw"],
+   "weapons": [["mp_weapon_r2_esaw"],
                ["mp_weapon_esaw"], []],
    "ordnance": ["mp_weapon_grenade_gas"],
    "purposes": ["deny", "flush"],
@@ -197,7 +197,7 @@
   {
    // The wall is all he has: grenade_rate 0 throws nothing.
    "id": "amped_wall", "share": 1, "ranks": [0, 1], "when": { "mechanical": false },
-   "weapons": [["mp_weapon_tf2_rspn101", "mp_weapon_tf2_vinson", "mp_weapon_tf2_hemlok"],
+   "weapons": [["mp_weapon_r2_rspn101", "mp_weapon_r2_vinson", "mp_weapon_r2_hemlok"],
                ["mp_weapon_rspn101", "mp_weapon_vinson", "mp_weapon_hemlok"], []],
    "abilities": { "amped_wall": 1 },
    "traits": {
@@ -210,7 +210,7 @@
   {
    // Whoever leads by rank is somebody already: he keeps his weapon. "bodies" gives him the look of the Shield Captain.
    "id": "captain", "share": 1, "ranks": [2], "when": { "mechanical": false },
-   "weapons": ["mp_weapon_tf2_lmg", []],
+   "weapons": ["mp_weapon_r2_lmg", []],
    "traits": {
     "mobility": { "middle": 0.5, "margin": 0, "least": 0, "most": 1 }
    }
@@ -227,7 +227,7 @@
  "second_weapons": [
   {
    "id": "launcher", "every": 4, "ranks": [0, 1], "when": { "mechanical": false },
-   "weapons": [["mp_weapon_npc_intellect_tf2_launcher"], ["mp_weapon_npc_intellect_launcher"]],
+   "weapons": [["mp_weapon_npc_intellect_r2_launcher"], ["mp_weapon_npc_intellect_launcher"]],
    "purposes": ["anti_armor"]
   }
  ],

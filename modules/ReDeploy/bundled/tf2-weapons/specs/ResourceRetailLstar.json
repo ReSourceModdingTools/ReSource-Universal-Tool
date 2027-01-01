@@ -277,7 +277,7 @@
   "guns": [],
   "files": [
    "scripts/weapons/{class}.txt",
-   "overrides/scripts/weapons/mp_weapon_tf2_{weapon}.txt"
+   "overrides/scripts/weapons/mp_weapon_r2_{weapon}.txt"
   ],
   "callbacks": {
    "OnWeaponReload_weapon_lstar": "ResourceRetailLstar_OnWeaponReload_weapon_lstar",

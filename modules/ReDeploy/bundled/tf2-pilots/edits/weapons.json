@@ -1,5 +1,5 @@
 {
- "scripts/weapons/mp_ability_resource_tf2_burncardweapon.txt": {
+ "scripts/weapons/mp_ability_resource_r2_burncardweapon.txt": {
   "source": "scripts/weapons/mp_ability_burncardweapon.txt",
   "change": {
    "Mods": {
@@ -51,7 +51,7 @@
    "menu_icon": "resource_titanfall_hud/rui/hud/earn_meter/burncard_icon"
   }
  },
- "scripts/weapons/mp_ability_resource_tf2_cloak.txt": {
+ "scripts/weapons/mp_ability_resource_r2_cloak.txt": {
   "source": "scripts/weapons/mp_ability_cloak.txt",
   "change": {
    "OnWeaponPrimaryAttack": "ResourceTF2Ability_OnWeaponPrimaryAttack_cloak",
@@ -61,7 +61,7 @@
    "weapon_type_flags": "WPT_TACTICAL"
   }
  },
- "scripts/weapons/mp_ability_resource_tf2_grapple.txt": {
+ "scripts/weapons/mp_ability_resource_r2_grapple.txt": {
   "source": "scripts/weapons/mp_ability_grapple.txt",
   "change": {
    "OnWeaponActivate": "ResourceTF2Ability_OnWeaponActivate_ability_grapple",
@@ -73,7 +73,7 @@
    "weapon_type_flags": "WPT_TACTICAL"
   }
  },
- "scripts/weapons/mp_ability_resource_tf2_heal.txt": {
+ "scripts/weapons/mp_ability_resource_r2_heal.txt": {
   "source": "scripts/weapons/mp_ability_heal.txt",
   "change": {
    "OnWeaponPrimaryAttack": "ResourceTF2Ability_OnWeaponPrimaryAttack_ability_heal",
@@ -83,7 +83,7 @@
    "weapon_type_flags": "WPT_TACTICAL"
   }
  },
- "scripts/weapons/mp_ability_resource_tf2_holopilot.txt": {
+ "scripts/weapons/mp_ability_resource_r2_holopilot.txt": {
   "source": "scripts/weapons/mp_ability_holopilot.txt",
   "change": {
    "OnWeaponPrimaryAttack": "ResourceTF2Ability_OnWeaponPrimaryAttack_holopilot",
@@ -93,7 +93,7 @@
    "weapon_type_flags": "WPT_TACTICAL"
   }
  },
- "scripts/weapons/mp_ability_resource_tf2_holopilot_nova.txt": {
+ "scripts/weapons/mp_ability_resource_r2_holopilot_nova.txt": {
   "source": "scripts/weapons/mp_ability_holopilot_nova.txt",
   "change": {
    "OnWeaponPrimaryAttack": "ResourceTF2Ability_OnWeaponPrimaryAttack_holopilot_nova",
@@ -102,7 +102,7 @@
    "menu_icon": "resource_titanfall_hud/rui/menu/boosts/boost_icon_holopilot"
   }
  },
- "scripts/weapons/mp_ability_resource_tf2_shifter.txt": {
+ "scripts/weapons/mp_ability_resource_r2_shifter.txt": {
   "source": "scripts/weapons/mp_ability_shifter.txt",
   "change": {
    "OnWeaponPrimaryAttack": "ResourceTF2Ability_OnWeaponPrimaryAttack_shifter",
@@ -115,7 +115,7 @@
    "weapon_type_flags": "WPT_TACTICAL"
   }
  },
- "scripts/weapons/mp_ability_resource_tf2_turretweapon.txt": {
+ "scripts/weapons/mp_ability_resource_r2_turretweapon.txt": {
   "source": "scripts/weapons/mp_ability_turretweapon.txt",
   "change": {
    "Mods": {
@@ -141,7 +141,7 @@
    "menu_icon": "resource_titanfall_hud/ui/temp"
   }
  },
- "scripts/weapons/mp_weapon_resource_tf2_arc_trap.txt": {
+ "scripts/weapons/mp_weapon_resource_r2_arc_trap.txt": {
   "source": "scripts/weapons/mp_weapon_arc_trap.txt",
   "change": {
    "OnProjectileCollision": "ResourceTF2Ability_OnProjectileCollision_weapon_deployable",
@@ -157,7 +157,7 @@
    "vortex_absorb_effect_third_person": "resource/tf2/abilities/wpn_vortex_projectile_prox_mine"
   }
  },
- "scripts/weapons/mp_weapon_resource_tf2_deployable_cover.txt": {
+ "scripts/weapons/mp_weapon_resource_r2_deployable_cover.txt": {
   "source": "scripts/weapons/mp_weapon_deployable_cover.txt",
   "change": {
    "OnProjectileCollision": "ResourceTF2Ability_OnProjectileCollision_weapon_deployable",
@@ -174,7 +174,7 @@
    "weapon_type_flags": "WPT_TACTICAL"
   }
  },
- "scripts/weapons/mp_weapon_resource_tf2_frag_drone.txt": {
+ "scripts/weapons/mp_weapon_resource_r2_frag_drone.txt": {
   "source": "scripts/weapons/mp_weapon_frag_drone.txt",
   "change": {
    "OnProjectileCollision": "ResourceTF2Ability_OnProjectileCollision_weapon_frag_drone",
@@ -193,7 +193,7 @@
    "vortex_absorb_effect_third_person": "resource/tf2/abilities/wpn_vortex_projectile_fragdrone"
   }
  },
- "scripts/weapons/mp_weapon_resource_tf2_grenade_sonar.txt": {
+ "scripts/weapons/mp_weapon_resource_r2_grenade_sonar.txt": {
   "source": "scripts/weapons/mp_weapon_grenade_sonar.txt",
   "change": {
    "Mods": {
@@ -224,7 +224,7 @@
    "weapon_type_flags": "WPT_TACTICAL"
   }
  },
- "scripts/weapons/mp_weapon_resource_tf2_hard_cover.txt": {
+ "scripts/weapons/mp_weapon_resource_r2_hard_cover.txt": {
   "source": "scripts/weapons/mp_weapon_hard_cover.txt",
   "change": {
    "activitymodifier": "ordnance",
@@ -237,7 +237,7 @@
    "vortex_absorb_effect_third_person": "resource/tf2/abilities/wpn_vortex_projectile_satchel"
   }
  },
- "scripts/weapons/mp_weapon_resource_tf2_smart_pistol.txt": {
+ "scripts/weapons/mp_weapon_resource_r2_smart_pistol.txt": {
   "source": "scripts/weapons/mp_weapon_smart_pistol.txt",
   "change": {
    "Mods": {
@@ -279,7 +279,7 @@
    "vortex_absorb_effect_third_person": "resource/tf2/abilities/wpn_vortex_projectile_rifle"
   }
  },
- "scripts/weapons/mp_weapon_resource_tf2_turretplasma.txt": {
+ "scripts/weapons/mp_weapon_resource_r2_turretplasma.txt": {
   "source": "scripts/weapons/mp_weapon_turretplasma.txt",
   "change": {
    "Mods": {
@@ -298,7 +298,7 @@
    "vortex_absorb_effect_third_person": "resource/tf2/abilities/wpn_vortex_projectile_SuperSpec"
   }
  },
- "scripts/weapons/mp_weapon_resource_tf2_yh803_bullet.txt": {
+ "scripts/weapons/mp_weapon_resource_r2_yh803_bullet.txt": {
   "source": "scripts/weapons/mp_weapon_yh803_bullet.txt",
   "change": {
    "Mods": {

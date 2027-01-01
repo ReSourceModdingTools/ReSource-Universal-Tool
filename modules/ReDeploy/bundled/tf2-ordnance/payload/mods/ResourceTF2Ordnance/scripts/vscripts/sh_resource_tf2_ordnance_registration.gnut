@@ -13,12 +13,12 @@ struct
 array<string> function ResourceTF2Ordnance_GetClasses()
 {
     return [
-        "mp_weapon_resource_tf2_frag_grenade",
-        "mp_weapon_resource_tf2_grenade_emp",
-        "mp_weapon_resource_tf2_grenade_electric_smoke",
-        "mp_weapon_resource_tf2_thermite_grenade",
-        "mp_weapon_resource_tf2_grenade_gravity",
-        "mp_weapon_resource_tf2_satchel"
+        "mp_weapon_resource_r2_frag_grenade",
+        "mp_weapon_resource_r2_grenade_emp",
+        "mp_weapon_resource_r2_grenade_electric_smoke",
+        "mp_weapon_resource_r2_thermite_grenade",
+        "mp_weapon_resource_r2_grenade_gravity",
+        "mp_weapon_resource_r2_satchel"
     ]
 }
 

@@ -101,7 +101,7 @@
        "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_dp_exit_c" } } },
       { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
        "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_dp_exit_d" } } },
-      { "type": "string", "value": "mp_weapon_tf2_rspn101 mp_weapon_rspn101" }
+      { "type": "string", "value": "mp_weapon_r2_rspn101 mp_weapon_rspn101" }
      ]
     }
    }
@@ -136,7 +136,7 @@
        "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_dp_exit_c" } } },
       { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
        "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_dp_exit_d" } } },
-      { "type": "string", "value": "mp_weapon_tf2_rspn101 mp_weapon_rspn101" }
+      { "type": "string", "value": "mp_weapon_r2_rspn101 mp_weapon_rspn101" }
      ]
     }
    }
@@ -795,7 +795,7 @@
       { "type": "float", "from": "farthest" },
       { "type": "int", "from": "tries" },
       { "type": "float", "from": "height" },
-      { "type": "string", "value": "mp_weapon_tf2_rspn101 mp_weapon_rspn101" }
+      { "type": "string", "value": "mp_weapon_r2_rspn101 mp_weapon_rspn101" }
      ]
     }
    }
@@ -810,7 +810,7 @@
      { "type": "vector", "from": "position" },
      { "type": "int", "from": "count" },
      { "type": "float", "value": 200 },
-     { "type": "string", "value": "mp_weapon_tf2_rspn101 mp_weapon_rspn101" }
+     { "type": "string", "value": "mp_weapon_r2_rspn101 mp_weapon_rspn101" }
     ]
    }
   ],

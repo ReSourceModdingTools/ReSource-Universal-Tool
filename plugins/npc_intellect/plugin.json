@@ -245,112 +245,112 @@
       "to": "mods/ResourceNpcIntellect/scripts/vscripts/sh_npc_intellect_weapons.gnut"
     },
     {
-      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_rspn101.txt",
-      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_rspn101.txt"
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_r2_rspn101.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_r2_rspn101.txt"
     },
     {
-      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_vinson.txt",
-      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_vinson.txt"
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_r2_vinson.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_r2_vinson.txt"
     },
     {
-      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_hemlok.txt",
-      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_hemlok.txt"
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_r2_hemlok.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_r2_hemlok.txt"
     },
     {
-      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_sniper.txt",
-      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_sniper.txt"
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_r2_sniper.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_r2_sniper.txt"
     },
     {
-      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_dmr.txt",
-      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_dmr.txt"
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_r2_dmr.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_r2_dmr.txt"
     },
     {
-      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_doubletake.txt",
-      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_doubletake.txt"
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_r2_doubletake.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_r2_doubletake.txt"
     },
     {
-      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_g2.txt",
-      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_g2.txt"
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_r2_g2.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_r2_g2.txt"
     },
     {
-      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_lmg.txt",
-      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_lmg.txt"
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_r2_lmg.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_r2_lmg.txt"
     },
     {
-      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_lstar.txt",
-      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_lstar.txt"
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_r2_lstar.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_r2_lstar.txt"
     },
     {
-      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_esaw.txt",
-      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_esaw.txt"
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_r2_esaw.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_r2_esaw.txt"
     },
     {
-      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_r97.txt",
-      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_r97.txt"
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_r2_r97.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_r2_r97.txt"
     },
     {
-      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_car.txt",
-      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_car.txt"
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_r2_car.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_r2_car.txt"
     },
     {
-      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_shotgun.txt",
-      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_shotgun.txt"
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_r2_shotgun.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_r2_shotgun.txt"
     },
     {
-      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_mastiff.txt",
-      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_mastiff.txt"
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_r2_mastiff.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_r2_mastiff.txt"
     },
     {
-      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_rocket_launcher.txt",
-      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_rocket_launcher.txt"
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_r2_rocket_launcher.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_r2_rocket_launcher.txt"
     },
     {
-      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_defender.txt",
-      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_defender.txt"
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_r2_defender.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_r2_defender.txt"
     },
     {
-      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_rspn101_og.txt",
-      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_rspn101_og.txt"
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_r2_rspn101_og.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_r2_rspn101_og.txt"
     },
     {
-      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_alternator_smg.txt",
-      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_alternator_smg.txt"
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_r2_alternator_smg.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_r2_alternator_smg.txt"
     },
     {
-      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_arc_launcher.txt",
-      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_arc_launcher.txt"
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_r2_arc_launcher.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_r2_arc_launcher.txt"
     },
     {
-      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_mgl.txt",
-      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_mgl.txt"
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_r2_mgl.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_r2_mgl.txt"
     },
     {
-      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_softball.txt",
-      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_softball.txt"
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_r2_softball.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_r2_softball.txt"
     },
     {
-      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_pulse_lmg.txt",
-      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_pulse_lmg.txt"
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_r2_pulse_lmg.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_r2_pulse_lmg.txt"
     },
     {
-      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_epg.txt",
-      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_epg.txt"
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_r2_epg.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_r2_epg.txt"
     },
     {
-      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_smr.txt",
-      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_smr.txt"
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_r2_smr.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_r2_smr.txt"
     },
     {
-      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_shotgun_pistol.txt",
-      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_shotgun_pistol.txt"
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_r2_shotgun_pistol.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_r2_shotgun_pistol.txt"
     },
     {
-      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_wingman_n.txt",
-      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_wingman_n.txt"
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_r2_wingman_n.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_r2_wingman_n.txt"
     },
     {
-      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_npc_intellect_tf2_launcher.txt",
-      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_npc_intellect_tf2_launcher.txt"
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_npc_intellect_r2_launcher.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_npc_intellect_r2_launcher.txt"
     },
     {
       "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_npc_intellect_launcher.txt",

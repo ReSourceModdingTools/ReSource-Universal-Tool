@@ -18,7 +18,7 @@ void function ResourceTF2Satchel_Init()
     PrecacheParticleSystem( $"resource/tf2/ordnance/wpn_laser_blink" )
     PrecacheParticleSystem( $"resource/tf2/ordnance/wpn_satchel_clacker_glow_LG_1" )
     PrecacheParticleSystem( $"resource/tf2/ordnance/wpn_satchel_clacker_glow_SM_1" )
-    file.sourceID = ResourceTF2OrdnanceOther_DamageSource( "mp_weapon_resource_tf2_satchel", "Satchel" )
+    file.sourceID = ResourceTF2OrdnanceOther_DamageSource( "mp_weapon_resource_r2_satchel", "Satchel" )
 }
 
 void function ResourceTF2Satchel_Activate( entity weapon )

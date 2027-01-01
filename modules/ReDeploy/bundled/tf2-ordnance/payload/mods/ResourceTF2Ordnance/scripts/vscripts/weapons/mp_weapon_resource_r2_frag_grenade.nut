@@ -9,7 +9,7 @@ global function ResourceTF2Frag_OnDeactivate
 global function ResourceTF2Frag_OnNpcToss
 #endif
 
-const string TF2_FRAG_CLASS = "mp_weapon_resource_tf2_frag_grenade"
+const string TF2_FRAG_CLASS = "mp_weapon_resource_r2_frag_grenade"
 const string TF2_FRAG_RELEASE = "ResourceTF2FragReleased"
 const string TF2_FRAG_DEACTIVATE = "ResourceTF2FragDeactivated"
 const string TF2_FRAG_WARNING = "weapon_vortex_gun_explosivewarningbeep"

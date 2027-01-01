@@ -15,13 +15,13 @@ void function ResourcePilotAbilities_DevEntries()
 
 void function ResourcePilotAbilities_Tacticals()
 {
-    SetupDevFunc( "#WPN_GRAPPLE", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_equip mp_ability_resource_tf2_grapple" )
-    SetupDevFunc( "#WPN_STIM", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_equip mp_ability_resource_tf2_heal" )
-    SetupDevFunc( "#WPN_HOLOPILOT", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_equip mp_ability_resource_tf2_holopilot" )
-    SetupDevFunc( "Pulse Blade", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_equip mp_weapon_resource_tf2_grenade_sonar" )
-    SetupDevFunc( "#WPN_SHIFTER", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_equip mp_ability_resource_tf2_shifter" )
-    SetupDevFunc( "Amped Wall", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_equip mp_weapon_resource_tf2_deployable_cover" )
-    SetupDevFunc( "#WPN_CLOAK", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_equip mp_ability_resource_tf2_cloak" )
+    SetupDevFunc( "#WPN_GRAPPLE", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_equip mp_ability_resource_r2_grapple" )
+    SetupDevFunc( "#WPN_STIM", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_equip mp_ability_resource_r2_heal" )
+    SetupDevFunc( "#WPN_HOLOPILOT", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_equip mp_ability_resource_r2_holopilot" )
+    SetupDevFunc( "Pulse Blade", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_equip mp_weapon_resource_r2_grenade_sonar" )
+    SetupDevFunc( "#WPN_SHIFTER", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_equip mp_ability_resource_r2_shifter" )
+    SetupDevFunc( "Amped Wall", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_equip mp_weapon_resource_r2_deployable_cover" )
+    SetupDevFunc( "#WPN_CLOAK", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_equip mp_ability_resource_r2_cloak" )
 }
 
 void function ResourcePilotAbilities_Boosts()

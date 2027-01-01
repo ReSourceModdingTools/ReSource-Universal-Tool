@@ -1,13 +1,18 @@
 {
-"_doc": "Which generator of RUT makes which names (name_audit.py). types: asset types, pattern: the names, with what the check compares as groups, check: the function of name_audit.py that makes the name again, scriptable: whether a script or setting can name it, made_from: everything that changes the name. A name belongs to the first generator that fits.",
+"_doc": "Which generator of RUT makes which names (name_audit.py). types: asset types, pattern: the names, with what the check compares as groups, check: the function of name_audit.py that makes the name again, or again: only a second build of the mod can tell, scriptable: whether a script or setting can name it, made_from: everything that changes the name. A name belongs to the first generator that fits.",
 "generators": [
-{"id": "map assets", "pattern": "[a-z_]+/mrvn/i_(?P<digest>[0-9a-f]{16})/.+", "check": "map_copy", "scriptable": false, "made_from": "the package that holds the asset, without the time of its writing"},
-{"id": "map effects", "pattern": "mrvn/map_particles/(?P<digest>[0-9a-f]{16})/.+", "check": "map_copy", "scriptable": false, "made_from": "the effect and the package that holds it"},
+{"id": "map assets", "pattern": "[a-z_]+/mrvn/i_(?P<digest>[0-9a-f]{16})/.+", "check": "again", "scriptable": false, "made_from": "the package that holds the asset, without the time of its writing"},
+{"id": "map effects", "pattern": "mrvn/map_particles/(?P<digest>[0-9a-f]{16})/.+", "check": "again", "scriptable": false, "made_from": "the effect and the package that holds it"},
 {"id": "animation libraries", "types": ["arig", "aseq"], "pattern": "(?:animseq/)?animrig/ports/(?P<stem>[^/]+)_(?P<digest>[0-9a-f]{12})/.+", "check": "library", "scriptable": true, "made_from": "the library and the libraries it includes in the source game, and the options of the port"},
 {"id": "models", "types": ["mdl_", "arig", "aseq"], "pattern": "(?:mdl|animseq|animrig)/ports/(?P<stem>[^/]+)_(?P<digest>[0-9a-f]{8})/.+", "check": "model", "scriptable": true, "made_from": "the file of the model in the source game"},
 {"id": "effects", "types": ["efct"], "pattern": "resource/(?P<source>[^/]+)/(?P<name>.+)_(?P<digest>[0-9a-f]{8})", "check": "effect", "scriptable": true, "made_from": "see effect_identity.py"},
 {"id": "effect materials", "types": ["matl"], "pattern": "material/resource/(?P<source>[^/]+)/(?P<name>.+)_(?P<digest>[0-9a-f]{8})_[a-z]+\\.rpak", "check": "material", "scriptable": true, "made_from": "the files of the material and of its textures in the source game"},
 {"id": "ported materials", "types": ["matl"], "pattern": "material/(?!resource/)(?P<name>.+)_(?P<digest>[0-9a-f]{8})(?:_colpass)?_[a-z]{4}\\.rpak", "check": "ported_material", "scriptable": true, "made_from": "the files of the material and of its textures in the source game, and the options of the port; see material_identity.py"},
-{"id": "widgets", "types": ["ui"], "pattern": "(?P<name>.+)_(?P<digest>[0-9a-f]{8})", "check": "widget", "scriptable": true, "made_from": "the mod, the widget and the package of the source game that holds it"}
+{"id": "widgets", "types": ["ui"], "pattern": "(?P<name>.+)_(?P<digest>[0-9a-f]{8})", "check": "widget", "scriptable": true, "made_from": "the mod, the widget and the package of the source game that holds it"},
+{"id": "textures", "types": ["txtr", "txan", "txls"], "pattern": ".*", "check": "again", "scriptable": false, "made_from": "the image of the source game and the options of its conversion"},
+{"id": "shaders", "types": ["shdr"], "pattern": ".*", "check": "again", "scriptable": false, "made_from": "see shader_identity.py"},
+{"id": "shader sets", "types": ["shds"], "pattern": ".*", "check": "again", "scriptable": false, "made_from": "the shaders in it, see shader_identity.py"},
+{"id": "materials", "types": ["matl"], "pattern": ".*", "check": "again", "scriptable": true, "made_from": "the route of the material in the source game and the family of its shader"},
+{"id": "other assets", "pattern": ".*", "check": "again", "scriptable": true, "made_from": "the files of the mod"}
 ]
 }

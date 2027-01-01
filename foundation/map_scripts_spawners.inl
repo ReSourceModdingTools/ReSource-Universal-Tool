@@ -367,8 +367,19 @@ entity function ResourceSpawners_Make( entity spawner )
         return spawnFunc( spawner )
     }
     entity npc = spawner.SpawnEntity()
-    if ( IsValid( npc ) )
+    if ( !IsValid( npc ) )
+        return null
+    try
+    {
         DispatchSpawn( npc )
+    }
+    catch ( error )
+    {
+        // Without this the half-made NPC stays in the level.
+        if ( IsValid( npc ) )
+            npc.Destroy()
+        throw error
+    }
     return npc
 }
 

@@ -21,7 +21,7 @@ APPROXIMATION = "Compatible two-layer VGUI modulation with authored transforms a
 # Settings that change nothing on a panel: it is flat, drawn at full brightness over everything, and never fades with the distance.
 PLAIN = {
     "$ignorez", "$znearer", "$nodecal", "$nocull", "$nofog", "$model", "$no_fullbright", "$allowoverbright", "$use_in_fillrate_mode",
-    "$shadersrgbread360", "$surfaceprop", "$detailscale", "$dofenable", "$angle", "nolod", "nonice",
+    "$shadersrgbread360", "$surfaceprop", "$detailscale", "$dofenable", "$angle", "nolod", "$nolod", "nonice",
     "$vertcoloristint", "$vertcolor_is_tint",  # The color of a panel always multiplies its image.
 }
 DRAWN = {"$translucent", "$additive", "$vertexcolor", "$vertexalpha", "$alphatest", "$alphatestreference", "$alpha", "$color", "$color2"}

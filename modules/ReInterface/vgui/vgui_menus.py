@@ -37,11 +37,11 @@ def scaled(value, factor):
 
 
 class MenuConverter(Converter):
-    """height: what the measures of the source are of, 480 in Source games with proportional panels."""
+    """height: what the measures of the source are of, 480 in Source games with proportional panels. stock: the pictures of the game."""
 
-    def __init__(self, read, scheme_text, known, prefix, height):
+    def __init__(self, read, scheme_text, known, prefix, height, stock=()):
         super().__init__(read, SourceScheme(scheme_text), known, prefix)
-        self.factor = MENUS['height'] / height
+        self.factor, self.stock = MENUS['height'] / height, stock
         self.found, self.open, self.made = [], [], {}
         self.pressed, self.buttons = [], {}  # buttons: {menu: [(path, name, classes, whether the layout itself says what it does)]}
         self.styles, self.groups, self.faces, self.texts = {}, {}, {}, set()
@@ -61,6 +61,17 @@ class MenuConverter(Converter):
                 self.result.problem(f'The font effect {effect} is left out', f'{name}')
         self.faces[font['name']] = self.faces.get(font['name'], 0) + 1
         return font['name'], max(1, int(float(font['tall']) * self.factor))
+
+    def image(self, value):
+        """A material that only names a color has no texture to convert: where the game has a picture of that name, it is that one."""
+        source = posixpath.normpath('vgui/' + value.replace('\\', '/')).casefold()
+        if source in self.stock:
+            try:
+                if '$basetexture' not in self.read(f'materials/{source}.vmt').casefold():
+                    return source
+            except ERRORS:
+                pass  # stage_pictures() names a picture that is missing
+        return super().image(value)
 
     def text(self, value):
         self.texts |= {key.casefold() for key in TEXT_KEY.findall(value)}
@@ -134,6 +145,7 @@ class MenuConverter(Converter):
         if not self.known(child.key):
             self.result.problem(f'The game has no block {child.key} for {control}', f'{route}: {"/".join(path)}')
             return None
+        control = MENUS['entry_blocks'].get(child.key.casefold(), control)
         rows = [Entry('ControlName', control), *child.children]
         made = self.element(Entry(child.key, None, rows), route, path, listed=False)
         made.children = [n for n in made.children if n.key != 'ControlName']
@@ -144,7 +156,7 @@ class MenuConverter(Converter):
         where, control = f'{route}: {"/".join(path)}', node.get('ControlName')
         if control is None:
             return None
-        placed = control if self.known(control) and control not in MENUS['drawn_by_script'] else TARGET['place_control']
+        placed = control if self.known(control) else TARGET['place_control']
         if placed != control:
             self.result.problem(f'The game has no control {control}. Only its place is kept', where)
         out, buttons = Entry(node.key, None, [Entry('ControlName', placed)]), control in MENUS['button_controls']
@@ -446,6 +458,12 @@ def own_fonts(tools, converter, files, scheme_text, game, mod, work):
     return ([vgui_fonts.build_fonts(rows, game / PAKS / 'ui.rpak', work, f'{mod.casefold()}_fonts')] if rows else []), other
 
 
+def stock_pictures(folder):
+    """The pictures that the layouts of the game name."""
+    return {found.replace('\\', '/').casefold() for path in Path(folder).rglob('*') if path.suffix in ('.menu', '.res')
+            for found in re.findall(r'(?im)^\s*"?image"?\s+"?([^"\s]+)', path.read_text('utf-8', 'replace'))}  # fmt: skip
+
+
 def all_keys(files, pattern):
     """Every text key of the source game."""
     before, after = pattern.casefold().split('{}')
@@ -464,7 +482,7 @@ def port_menus(tools, files, data, game, work, mod, report=print):
     menus = read_menus({route: files.text(route) for route in scripts})
     for route in sorted(n for n in files.names if n.endswith('.menu') and n not in {m.route for m in menus.values()}):
         menus[posixpath.basename(route)[:-5]] = Menu(posixpath.basename(route)[:-5], route)  # no script of the source opens these
-    converter = MenuConverter(files.text, scheme_text, known_to(game / 'r5apex.exe'), data['prefix'], data['height'])
+    converter = MenuConverter(files.text, scheme_text, known_to(game / 'r5apex.exe'), data['prefix'], data['height'], stock_pictures(game / 'platform'))
     result = converter.result
     report(f'Converting {len(menus)} menus')
     for name, menu in menus.items():

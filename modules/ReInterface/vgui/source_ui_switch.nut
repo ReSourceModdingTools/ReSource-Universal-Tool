@@ -23,6 +23,13 @@ struct
 	array<float> entered
 } file
 
+// The game's own player list asks this for the rank picture of each row. No script of Season 3 answers it.
+void function UICodeCallback_SetupPlayerListGenElements( table params, int gen, int rank, bool isPlayingRanked, int pilotClassIndex )
+{
+	if ( file.inside )
+		SourceUI_Call( "UICodeCallback_SetupPlayerListGenElements", [ params, gen, rank, isPlayingRanked ] )
+}
+
 void function UICodeCallback_~MOD_ModInit()
 {
 	SourceUI_Begin()

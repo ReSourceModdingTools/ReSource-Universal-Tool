@@ -163,7 +163,8 @@ def port_scripts(files, data, converter, menus, mod, report=print):
         try:
             translator.read(unit)
             good.append(unit)
-        except ScriptError as error:
+        except (ScriptError, IndexError) as error:  # IndexError: the script ends in the middle of something
+            unit.code.clear()
             converter.result.problem(f'A script could not be translated: {error}', unit.route)
     for route in absent:
         converter.result.problem('The source game has no such script. The ones that ask for it go on without it', route)

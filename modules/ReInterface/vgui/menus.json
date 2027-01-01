@@ -16,5 +16,6 @@
   "style_base": "HybridButton",
   "styles": {"1": "0", "6": "0", "7": "0", "8": "0", "9": "0", "10": "0"},
   "styles_about": "Styles that Season 3 no longer draws, and the one that is drawn for them",
-  "drawn_by_script": ["CPlaylistList", "CPlayerList"]
+  "entry_blocks": {"listentrysettings": "BaseModHybridButton"},
+  "entry_blocks_about": "Blocks that say how the rows of a list look, which are buttons"
 }

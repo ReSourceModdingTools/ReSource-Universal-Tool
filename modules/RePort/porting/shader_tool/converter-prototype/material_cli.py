@@ -3,7 +3,6 @@
 import argparse
 import json
 from pathlib import Path
-import shutil
 import struct
 from concurrent.futures import ThreadPoolExecutor
 import os
@@ -28,7 +27,7 @@ def main():
         command.add_argument("--package", required=True, help="RPAK base name")
         command.add_argument("--material", required=True, help="Material asset name")
         command.add_argument("--pack", action="store_true", help="Also build an RPAK in the project's output directory")
-        command.add_argument("--repak", metavar='FILE.exe', type=Path, help="Local RePak executable for --pack (defaults to PATH lookup)")
+        command.add_argument("--repackage", "--repak", dest="repak", metavar='FILE.exe', type=Path, help="Local RePackage executable for --pack (default: the one in RUT)")
     creator.add_argument("--type", choices=S3_MATERIAL_TYPES, required=True, help="Season 3 material type")
     creator.add_argument("--shaderset", metavar='FILE.msw', type=Path, required=True, help="Season 3 .msw file")
     creator.add_argument("--uber", metavar='FILE.uber', type=Path, required=True, help="Matching .uber file")
@@ -93,14 +92,13 @@ def main():
         return
     command = creator if args.command == "create" else converter
     if args.repak is not None and not args.pack:
-        command.error("--repak requires --pack")
+        command.error("--repackage requires --pack")
     repak = args.repak
     if args.pack:
-        local = shutil.which("RePak")
-        if repak is None and local is not None:
-            repak = Path(local)
+        if repak is None:
+            repak = Path(__file__).resolve().parents[4] / "RePackage/repackage/bin/RePackage.exe"
         if repak is None or not repak.is_file():
-            command.error("--pack requires a local RePak executable on PATH or supplied with --repak")
+            command.error("--pack needs RePackage.exe: it is not in this RUT; build it or supply it with --repackage")
 
     try:
         if args.command == "create":

@@ -392,6 +392,7 @@ Exit codes: 0 success, 2 rejected input/unsupported route/failure. Raw export is
 | `plugins voices` | Add the voice lines of installed plugins from Titanfall 2 | `--game` [`--backup on, off`] `PLUGINS` [`--source`] |
 | `plugins build` | Compile plugins that come with RUT as source, without installing them | `--game` [`--backup on, off`] `PLUGINS` [`--sdk-source`] [`--msvc-root`] [`--windows-sdk-root`] |
 | `plugins settings` | Change the settings a plugin keeps in the game | `--game` [`--backup on, off`] `PLUGINS` |
+| `plugins parts` | Switch parts of an installed pack on or off | `--game` [`--backup on, off`] `PLUGINS` |
 
 ## porting
 

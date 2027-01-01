@@ -18,6 +18,7 @@ import rut_job_log
 import porting_core as core
 import port_packages as packages
 
+PACKER = Path(__file__).resolve().parents[2] / 'RePackage/repackage/bin/RePackage.exe'  # used unless another one is chosen
 DEPENDENCIES = {
     'repak': 'RePackage: RPAK packing',
     'rsx': 'ReSource ReSearch: exact package asset export and final RPAK validation',
@@ -46,7 +47,7 @@ def read_json(path):
 def dependency_flags(parser):
     parser.add_argument('--deps', metavar='FILE.json', help='Dependency paths JSON object; individual flags override it')
     for key, description in DEPENDENCIES.items():
-        parser.add_argument('--' + key, metavar='FILE.exe', help=argparse.SUPPRESS if key == 'rsx' else description)
+        parser.add_argument(*(['--repackage', '--repak'] if key == 'repak' else ['--' + key]), dest=key, metavar='FILE.exe', help=argparse.SUPPRESS if key == 'rsx' else description)
 
 
 def common(parser, target=True, dependencies=True):
@@ -303,7 +304,7 @@ def parser():
     command = commands.add_parser(
         'pack', help='Pack and validate an existing output manifest without reconverting assets'
     )
-    command.add_argument('--manifest', required=True, metavar='FILE.json', help='Validated RePak build manifest')
+    command.add_argument('--manifest', required=True, metavar='FILE.json', help='Validated RePackage build manifest')
     command.add_argument('-o', '--output', metavar='FOLDER', help='Fresh package destination; defaults to the manifest outputDir')
     command.add_argument(
         '--report-dir', metavar='FOLDER', help='Fresh directory for normalized build map, logs and ReSource ReSearch validation'
@@ -321,7 +322,7 @@ def parser():
         'manifests',
         nargs='+',
         metavar='FILE.json',
-        help='Existing source-inclusive S3 RePak build maps; original sources remain unchanged',
+        help='Existing source-inclusive S3 RePackage build maps; original sources remain unchanged',
     )
     command.add_argument('-o', '--output', metavar='FOLDER', required=True, help='Fresh nonexistent merged-project directory')
     command.add_argument('--name', default='merged_assets', help='Name of the combined package')
@@ -363,6 +364,7 @@ def parser():
 
 def dependencies(args):
     values = {key: '' for key in DEPENDENCIES}
+    values['repak'] = str(PACKER) if PACKER.is_file() else ''
     if getattr(args, 'deps', None):
         data = read_json(args.deps)
         data = data.get('dependencies', data)
@@ -384,7 +386,7 @@ def dependencies(args):
 
 def need_packing_tools(deps):
     """Error that names every program lacking to pack and check an RPAK, and where it was looked for."""
-    lacking = [f'{key} ({deps[key] or "no path set"})' for key in ('repak', 'rsx') if not deps[key] or not Path(deps[key]).is_file()]
+    lacking = [f'{name} ({deps[key] or "no path set"})' for key, name in (('repak', 'RePackage'), ('rsx', 'ReSearch')) if not deps[key] or not Path(deps[key]).is_file()]
     if lacking:
         raise ValueError('Locate ' + ' and '.join(lacking) + ' before packing and validation.')
 
@@ -611,7 +613,7 @@ def capabilities():
                 'Tool; target-native material JSON/uber are validated.',
             'shaders': 'Exact recognized standalone shader contracts to S3 MSW shadersets/stages; unknown contracts '
                 'require another supported converter.',
-            'native_assets': 'Supported S3 model/rig/sequence, texture, settings, datatable and other RePak-profile '
+            'native_assets': 'Supported S3 model/rig/sequence, texture, settings, datatable and other RePackage-profile '
                 'sources are validated and copied with companions.',
         },
         'unsupported': [

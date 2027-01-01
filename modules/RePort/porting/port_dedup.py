@@ -2,7 +2,7 @@
 
 Named model/rig/sequence/material identities are retained. Content deduplication
 is restricted to implicit-GUID textures with byte-identical DDS files and equal
-RePak options, with explicit material-slot reference rewrites, and to render pass
+RePackage options, with explicit material-slot reference rewrites, and to render pass
 materials that differ only by their name, which other materials link to and no
 model names. No binary search
 and replace, third-party dependency code, file deletion or source-root mutation.
@@ -396,7 +396,7 @@ def deduplicate_assets(entries, assets_root, *, texture_content=True):
 def order_entries_for_packing(entries, assets_root, *, view=None):
     """Topologically order known material passes before their consumers.
 
-    RePak may auto-add a referenced material when it is not yet packed. Listing
+    RePackage may auto-add a referenced material when it is not yet packed. Listing
     that dependency explicitly afterward then fails as already added. Preserve
     every asset identity and non-material relative position; only reorder the
     material subsequence. The caller may apply its stable asset-kind ordering

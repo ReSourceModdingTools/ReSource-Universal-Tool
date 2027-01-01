@@ -59,7 +59,7 @@
     }
   },
   "asset_versions": {
-    "_doc": "Asset header version RePak writes for each asset type, per RPak version.",
+    "_doc": "Asset header version RePackage writes for each asset type, per RPak version.",
     "_target_doc": "RPak version the porter and packer write by default (the Season 3 target).",
     "_target": "8",
     "8": {

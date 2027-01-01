@@ -86,7 +86,7 @@ def prepare_model_material_names(manifest, *, namespace, route_overrides=None):
     from resource_model.identity import asset_guid
 
     document = json.loads(Path(manifest).read_text(encoding='utf-8-sig'))
-    # RePak resolves a relative assetsDir from the manifest folder; absolute paths are unchanged.
+    # RePackage resolves a relative assetsDir from the manifest folder; absolute paths are unchanged.
     root = Path(manifest).parent / document['assetsDir']
     overrides = route_overrides or {}
     materials = {}

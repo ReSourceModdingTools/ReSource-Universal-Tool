@@ -25,9 +25,17 @@ def guid(kind, name):
     return '0x' + hashlib.sha256(f'{kind}:{name}'.encode()).hexdigest()[:16]
 
 
-def listed(host, paks, *_):
+def listed(host, paks, list_packages=None, folder=None, failed=None):
     """The test paks are lists of names."""
-    return [{**row, 'package': str(pak), 'guid': guid(row["type"], row["name"])} for pak in paks for row in json.loads(Path(pak).read_bytes())]
+    rows = []
+    for pak in paks:
+        try:
+            rows += [{**row, 'package': str(pak), 'guid': guid(row["type"], row["name"])} for row in json.loads(Path(pak).read_bytes())]
+        except ValueError as error:
+            if failed is None:
+                raise
+            failed[pak] = str(error)
+    return rows
 
 
 class Case(unittest.TestCase):
@@ -135,6 +143,22 @@ class Install(Case):
         super().setUp()
         self.source = self.sets()
         self.user = self.mod('User', texts={'scripts/weapons/w.txt': WEAPON}) / 'scripts/weapons/w.txt'
+
+    def test_a_damaged_pak_or_text_of_another_mod_is_named_and_the_rest_is_checked(self):
+        self.user.with_name('bad.txt').write_bytes(b'\xff\xfe\x00')
+        (self.mod('Damaged') / 'paks/Win64/a.rpak').write_bytes(b'RPak')
+        result = redeploy.install(self.game, self.source, replace=True, other_mods='update', voices=False)
+        self.assertTrue(result['ok'])
+        self.assertEqual([row['mod'] for row in result['updated_mods']], ['User'])
+        for name in ('mods/Damaged/paks/Win64/a.rpak', 'mods/User/scripts/weapons/bad.txt'):
+            self.assertEqual(1, len([text for text in result['warnings'] if name in text and 'cannot be read' in text]), result['warnings'])
+
+    def test_a_damaged_pak_of_the_mod_itself_is_not_installed(self):
+        (self.source / 'paks/Win64/a.rpak').write_bytes(b'RPak')
+        for turned_on in (True, False):
+            with self.subTest(turned_on), self.assertRaises(ValueError):
+                redeploy.install(self.game, self.source, replace=True, enable=turned_on, other_mods='update', voices=False)
+        self.assertIn(OLD, (self.game / redeploy.MODS_DIR / 'Pack/paks/Win64/a.rpak').read_text())
 
     def state(self):
         return {p.relative_to(self.game).as_posix(): p.read_bytes() for p in (self.game / redeploy.MODS_DIR).rglob('*') if p.is_file()}

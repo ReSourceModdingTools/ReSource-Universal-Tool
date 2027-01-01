@@ -484,7 +484,7 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None, o
     if other_mods is None:
         again = {m.casefold() for i in order for m in mods[i]['mods']}
         folders = [m['folder'] for m in redeploy.scan(game)['mods'] if m['id'].casefold() in again]
-        rows = replaced_names.find(game, dict.fromkeys(folders)) if folders else []
+        rows = replaced_names.find(game, dict.fromkeys(folders), unread={}) if folders else []
         if any(not row['made_by_rut'] for row in rows):
             raise replaced_names.Question(rows, certain=False)
     done = []

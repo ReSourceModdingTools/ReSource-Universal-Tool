@@ -81,15 +81,17 @@ def message(used, room, plugin):
             'you do not need' + (f', or install the newest {plugin} plugin, which makes room for more.' if plugin else '.'))
 
 
-def check(game, mods, listed=None):
-    """Refuse a set of enabled mods with more effects than this game can name. mods: {name: (folder, paks it loads)}."""
+def check(game, mods, listed=None, unread=None):
+    """Refuse a set of enabled mods with more effects than this game can name. mods: {name: (folder, paks it loads)}.
+
+    unread: a dict that gets {pak: cause} of those that cannot be read, and the others are counted."""
     import package_listings
     import universal_tf2port as tf2port
 
     paks = list(dict.fromkeys(pak for _, own in mods.values() for pak in own))
     if listed is None:
         tools = tf2port.Tools()
-        listed = lambda paks: package_listings.listed(rut_paths.HOST, paks, tools.list, tools.cache)  # noqa: E731
+        listed = lambda paks: package_listings.listed(rut_paths.HOST, paks, tools.list, tools.cache, unread)  # noqa: E731
     rows = listed(paks) if paks else []
     every = {'': {row['name'] for row in rows if row['type'] == 'efct'}}
     # What needs a name is a part of what the paks hold: it is looked up only when all of it would not fit.

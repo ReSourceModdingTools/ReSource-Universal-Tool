@@ -79,8 +79,8 @@ def _start_values(values, proxies):
         pending.discard(_name(fields.get('resultvar', '')))
 
 
-def declared(parsed):
-    """(material without game inputs, notes), or None when it has another shader."""
+def declared(parsed, panel=False):
+    """(material without game inputs, notes), or None when it has another shader. panel: 1 image stays 1 image."""
     if parsed['shader'] not in SHADERS or parsed['other_blocks']:
         return None
     out = deepcopy(parsed)
@@ -138,7 +138,7 @@ def declared(parsed):
         del values[key]
     if values.get('$additive') == '1':
         values['$translucent'] = '1'  # Both blend; only an opaque draw needs the difference.
-    if out['shader'] == 'basic':
+    if out['shader'] == 'basic' and not panel:
         out.update(shader='unlittwotexture', single_texture=True)
         values['$texture2'] = values['$basetexture']
     if dropped:

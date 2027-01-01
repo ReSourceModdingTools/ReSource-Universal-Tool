@@ -217,7 +217,7 @@ def inspect_material(
     if result['supported'] or policy != 'compatible':
         return _follow_game(result, parsed)
     try:
-        plain = declared(parsed)
+        plain = declared(parsed, draw_family == 'rgdu' and runtime_proxy_contract is None)
     except (KeyError, ValueError):
         plain = None
     if plain:
@@ -233,12 +233,13 @@ def inspect_material(
 def _follow_game(result, parsed):
     """Let a material of the two layer shader take the values that its proxies read from the running game."""
     from port_vmt_declared import UNCONNECTED
-    from port_vmt_live import plan
+    from port_vmt_live import plan, plan_panel
 
     parameters = result.get('parameters') or {}
+    panel = 'PANEL_LAYERS' in parameters
     # A material with a contract, or 1 that a client script shows, gets its values another way.
-    if result['supported'] and 'layers' in parameters and not (result.get('runtime_proxy_contract') or 'weak_spot' in parameters):
-        if live := plan(parsed):
+    if result['supported'] and (panel or 'layers' in parameters) and not (result.get('runtime_proxy_contract') or 'weak_spot' in parameters):
+        if live := (plan_panel if panel else plan)(parsed):
             parameters['live'] = live
             result['notes'] = [*(n for n in result['notes'] if not n.startswith(UNCONNECTED)), 'These values follow the running game through the material plugin: '
                                + ', '.join(live['sinks']) + ' (' + ', '.join(live['inputs']) + ').']
@@ -260,13 +261,11 @@ def _live_inputs(parsed):
     from port_vmt_camera_monitor import CONTRACT as CAMERA, uses_camera_target
     from port_vmt_damage_arrow import CONTRACT as DAMAGE_ARROW, is_damage_arrow
     from port_vmt_projected import CONTRACT as PROJECTED, is_projected_candidate
-    from port_vmt_vgui import SCRIPT_UV_CONTRACT
 
     names = {proxy['name'].casefold() for proxy in parsed['proxies']}
     found = [CAMERA] if uses_camera_target(parsed) else []
     found += [DAMAGE_ARROW] if is_damage_arrow(parsed) else []
     found += [PROJECTED] if is_projected_candidate(parsed) else []
-    found += [SCRIPT_UV_CONTRACT] if 'scriptmodify' in names else []
     return found + [contract for contract, inputs in PROXY_NAMES.items() if inputs & names]
 
 
@@ -390,7 +389,11 @@ def _inspect_parsed(parsed, policy, *, draw_family, vertex_color_stream, runtime
     try:
         # Basic uses one layer, while the shared proxy compiler already owns
         # scrolling, vertex modulation, additive blending and distance fade.
-        if parsed['values'].get('$basetexture') and recipe_matches('basic-as-unlittwotexture', parsed):
+        from port_vmt_vgui import is_panel_image
+
+        # A flat panel draws 1 image as 1 image.
+        panel = draw_family == 'rgdu' and runtime_proxy_contract is None and is_panel_image(parsed)
+        if not panel and parsed['values'].get('$basetexture') and recipe_matches('basic-as-unlittwotexture', parsed):
             from vmt_recipe_registry import recipe
 
             rewrite = recipe('basic-as-unlittwotexture')['rewrite']
@@ -487,13 +490,11 @@ def _inspect_parsed(parsed, policy, *, draw_family, vertex_color_stream, runtime
             return result
         from port_vmt_surface_model import PROFILE as LIT_SURFACE, SHADERS as LIT_SHADERS, inspect_surface
 
-        from port_vmt_vgui import is_panel_image
-
         if draw_family == 'rgdu' and (is_panel_image(parsed) or parsed['shader'] not in LIT_SHADERS):
-            from port_vmt_vgui import APPROXIMATION as VGUI_APPROXIMATION, IMAGE_NOTE, SCRIPT_UV_CONTRACT, inspect_vgui, is_additive
+            from port_vmt_vgui import APPROXIMATION as VGUI_APPROXIMATION, IMAGE_NOTE, inspect_vgui, is_additive
 
             _check(policy == 'compatible', 'Strict material policy requires original VGUI composite pixel equivalence.')
-            parameters = inspect_vgui(parsed, runtime_proxy_contract=runtime_proxy_contract)
+            parameters = inspect_vgui(parsed)
             result.update(
                 supported=True,
                 profile='rgdu-vgui-two-layer',
@@ -503,8 +504,6 @@ def _inspect_parsed(parsed, policy, *, draw_family, vertex_color_stream, runtime
                 required_texture_refs=_references(parsed),
                 template='vgui/damageindicator_3d' if is_additive(parsed) else 'vgui/btn_bg_over',
             )
-            if isinstance(parameters, dict) and parameters.get('SCRIPT_UV'):
-                result['runtime_proxy_contract'] = SCRIPT_UV_CONTRACT
             return result
         if parsed['shader'] in LIT_SHADERS:
             _check(policy == 'compatible', 'Strict material policy requires the original lit pixel behavior.')

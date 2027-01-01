@@ -37,6 +37,16 @@ SINKS = {
     '$alpha': (96, 'float', ('GLOBAL_ALPHA',)),
 }
 ALIASES = {'$color': '$layercolor1', '$color2': '$layercolor2'}
+# A flat panel (vgui_layers_ps.hlsl): {variable: (offset in its live values, kind, what the shader calls it)}.
+PANEL_SINKS = {
+    '$basetexturetransform': (0, 'matrix', 'LIVE_UV0'),
+    '$texture2transform': (32, 'matrix', 'LIVE_UV1'),
+    '$color': (64, 'vector', 'LIVE_TINT'),
+    '$alpha': (76, 'float', 'LIVE_ALPHA'),
+    '$frame': (80, 'float', 'LIVE_FRAME0'),
+    '$frame2': (84, 'float', 'LIVE_FRAME1'),
+}
+PANEL_VALUES = 96
 # The lit model shader: {variable: (names of the shader constant, kind)}. The offsets are read from the converted shader.
 LIT_SINKS = {
     '$color': (('tint', 'c_albedoTint'), 'vector'),
@@ -89,17 +99,49 @@ def _text(values, proxies, kinds):
     return '\n'.join([*lines, '}', '}']) + '\n'
 
 
-def plan(parsed):
+def plan(parsed, sinks=SINKS, aliases=ALIASES):
     """{inputs, sinks: {variable: [offset, kind]}, text} of a VMT, or None when nothing that the shader shows follows the game."""
     if not (found := inputs(parsed)):
         return None
     values, proxies = parsed['values'], [p for p in parsed['proxies'] if p['name'].casefold() not in TEXTURE_FRAMES]
-    sinks = {}
+    shown = {}
     for name in sorted(_written(proxies)):
-        target = ALIASES.get(name, name)
-        if target in SINKS and (target == name or target not in values):  # a layer color comes before the plain color
-            sinks[name] = list(SINKS[target][:2])
-    return {'inputs': found, 'sinks': sinks, 'text': _text(values, proxies, {name: kind for name, (_, kind) in sinks.items()})} if sinks else None
+        target = aliases.get(name, name)
+        if target in sinks and (target == name or target not in values):  # a layer color comes before the plain color
+            shown[name] = list(sinks[target][:2])
+    return {'inputs': found, 'sinks': shown, 'text': _text(values, proxies, {name: kind for name, (_, kind) in shown.items()})} if shown else None
+
+
+def plan_panel(parsed):
+    """The plan of a flat panel. AnimatedTexture with its own rate stays in the shader; a frame that another proxy writes is shown."""
+    parsed = {**parsed, 'values': dict(parsed['values'])}
+    aliases = {'$color2': '$color'}
+    for proxy in parsed['proxies']:
+        if proxy['name'].casefold() == 'animatedtexture' and (name := _variable(proxy['values'].get('animatedtextureframenumvar', ''))):
+            slot = {'$basetexture': '$frame', '$texture2': '$frame2'}.get(proxy['values'].get('animatedtexturevar', '').casefold())
+            if slot:
+                aliases[name] = slot
+                parsed['values'].setdefault(name, '0')
+    live = plan(parsed, PANEL_SINKS, aliases)
+    if live:
+        live['shown'] = sorted(PANEL_SINKS[aliases.get(name, name)][2] for name in live['sinks'])
+    return live
+
+
+def panel_uber(live, constants, parameters):
+    """The constants of a panel: those of its draw state, the live values at rest, the text. Returns (buffer, first live row)."""
+    constants = constants.ljust(-(-len(constants) // 16) * 16, b'\0')
+    layers = []
+    for layer in ('LAYER1', 'LAYER2'):
+        def value(field, start, layer=layer):
+            return parameters.get(f'{layer}_{field}', start)
+        layers.append({'rotation': math.degrees(value('ROTATION', 0)), 'scale': (value('SCALE_U', 1), value('SCALE_V', 1)),
+                       'center': (value('CENTER_U', .5), value('CENTER_V', .5)),
+                       'translate': (value('TRANSLATE_U', 0), value('TRANSLATE_V', 0))})
+    values = struct.pack('<24f', *_rows(layers[0]), *_rows(layers[1]), *parameters.get('tint', (1, 1, 1)), parameters['opacity'], 0, 0, 0, 0)
+    start = len(constants)
+    sinks = {name: [start + offset, kind] for name, (offset, kind) in live['sinks'].items()}
+    return attach(constants + values, {**live, 'sinks': sinks}), start // 16
 
 
 def plan_lit(parsed, shown):

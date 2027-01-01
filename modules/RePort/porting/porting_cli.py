@@ -29,7 +29,6 @@ RUNTIME_PROXY_CONTRACTS = (
     'beacon-heat-phase-v1',
     'rgdp-sonar-tint-v1',
     'sknp-lstar-heat-v1',
-    'rgdu-script-uv-v1',
     'rgdu-projected-impact-v1',
     'sknp-damage-arrow-v1',
     'sknp-camera-monitor-v1',

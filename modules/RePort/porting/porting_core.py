@@ -1931,7 +1931,6 @@ def _convert_material_row(index, row, job, options):
             Path(row['_resolved_target']['material_json']),
             policy=options.get('material_policy', 'compatible'),
             cancel=cancel,
-            runtime_proxy_contract=row.get('_runtime_proxy_contract'),
         )
         append_material_receipt_warnings(report, job / 'material-conversion.json')
     elif row.get('_vmt_profile') == 'opaque-rigid-two-layer':

@@ -3,12 +3,22 @@ Texture2DArray<float4> artwork : register(t0);
 #else
 Texture2D<float4> artwork : register(t0);
 #endif
-#if SINGLE_PANEL
+#if SINGLE_PANEL || LIVE_ROW
 cbuffer Panel : register(b0) {
     float3 panelTint : packoffset(c22.y);
     float panelOpacity : packoffset(c9.x);
+#if LIVE_ROW
+    // port_vmt_live.py: 2 rows for each image transform, color and opacity, frame of each image.
+    float4 liveValues[6] : packoffset(LIVE_REGISTER);
+#endif
 };
-#else
+#endif
+#if LIVE_ROW
+float2 liveTransform(float2 uv, uint row) {
+    return float2(dot(liveValues[row].xyw, float3(uv, 1)), dot(liveValues[row + 1].xyw, float3(uv, 1)));
+}
+#endif
+#if !SINGLE_PANEL
 #if FRAMES_1
 Texture2DArray<float4> overlay : register(t1);
 #else
@@ -40,21 +50,6 @@ StructuredBuffer<ModelInstance> models : register(t61);
 cbuffer Model : register(b3) {
     float4 modelModulation : packoffset(c6);
 };
-#endif
-
-#if SCRIPT_UV
-struct ScriptUVRow {
-    float2 value;
-    uint generation;
-    uint reserved;
-};
-cbuffer ScriptUVCommand : register(b13) {
-    uint4 uvHeader;
-    ScriptUVRow ordinaryUV;
-};
-#ifdef BATCHED
-StructuredBuffer<ScriptUVRow> scriptUVRows : register(t127);
-#endif
 #endif
 
 #if PANEL_LAYERS || OPAQUE_PANEL || ALPHA_NOISE_PANEL
@@ -107,25 +102,7 @@ float4 main(centroid float2 uv : TEXCOORD0, centroid float4 modulation : TEXCOOR
 #else
     float modelAlpha = modelModulation.a;
 #endif
-#if SCRIPT_UV
-    if (uvHeader.x != 0x31565556 || uvHeader.y == 0) discard;
-#ifdef BATCHED
-    uint rows, stride;
-    scriptUVRows.GetDimensions(rows, stride);
-    if (instanceIndex >= rows || stride != 16) discard;
-    ScriptUVRow scriptUV = scriptUVRows[instanceIndex];
-#else
-    ScriptUVRow scriptUV = ordinaryUV;
-#endif
-    if (scriptUV.generation != uvHeader.y || !all(isfinite(scriptUV.value))) discard;
-    float2 overlayUV = uv;
-#if SCRIPT_UV_SCALE
-    float2 center = float2(UV_X, UV_Y);
-    uv = (uv - center) * scriptUV.value + center;
-#else
-    uv = (uv - 0.5) * float2(UV_X, UV_Y) + 0.5 + scriptUV.value;
-#endif
-#elif OPAQUE_PANEL || ALPHA_NOISE_PANEL
+#if OPAQUE_PANEL || ALPHA_NOISE_PANEL
     float2 overlayUV = uv;
 #elif PANEL_LAYERS
     RESOURCE_PROXY_PROGRAM
@@ -134,11 +111,15 @@ float4 main(centroid float2 uv : TEXCOORD0, centroid float4 modulation : TEXCOOR
 #else
     float2 overlayUV = uv;
 #endif
-#if MOVED_1
+#if LIVE_UV1
+    overlayUV = liveTransform(overlayUV, 2);
+#elif MOVED_1
     overlayUV = layerUV(overlayUV, float2(LAYER2_SCALE_U, LAYER2_SCALE_V), LAYER2_ROTATION, float2(LAYER2_CENTER_U, LAYER2_CENTER_V),
                         float2(LAYER2_TRANSLATE_U, LAYER2_TRANSLATE_V));
 #endif
-#if MOVED_0
+#if LIVE_UV0
+    uv = liveTransform(uv, 0);
+#elif MOVED_0
     uv = layerUV(uv, float2(LAYER1_SCALE_U, LAYER1_SCALE_V), LAYER1_ROTATION, float2(LAYER1_CENTER_U, LAYER1_CENTER_V),
                  float2(LAYER1_TRANSLATE_U, LAYER1_TRANSLATE_V));
 #endif
@@ -164,18 +145,38 @@ float4 main(centroid float2 uv : TEXCOORD0, centroid float4 modulation : TEXCOOR
 #ifdef CLAMP_1_T
     overlayUV.y = clamp(overlayUV.y, CLAMP_1_T, 1 - CLAMP_1_T);
 #endif
+#if LIVE_FRAME0
+#define FRAME_0 floor(max(0, liveValues[5].x))
+#else
+#define FRAME_0 floor(max(0, time) * FRAME_RATE_0)
+#endif
+#if LIVE_FRAME1
+#define FRAME_1 floor(max(0, liveValues[5].y))
+#else
+#define FRAME_1 floor(max(0, time) * FRAME_RATE_1)
+#endif
 #if FRAMES_0
-#define ARTWORK artwork.Sample(panelSampler, float3(uv, fmod(floor(max(0, time) * FRAME_RATE_0), FRAMES_0)))
+#define ARTWORK artwork.Sample(panelSampler, float3(uv, fmod(FRAME_0, FRAMES_0)))
 #else
 #define ARTWORK artwork.Sample(panelSampler, uv)
 #endif
 #if FRAMES_1
-#define OVERLAY overlay.Sample(panelSampler, float3(overlayUV, fmod(floor(max(0, time) * FRAME_RATE_1), FRAMES_1)))
+#define OVERLAY overlay.Sample(panelSampler, float3(overlayUV, fmod(FRAME_1, FRAMES_1)))
 #else
 #define OVERLAY overlay.Sample(panelSampler, overlayUV)
 #endif
 #if SINGLE_PANEL
-    float4 layers = ARTWORK * float4(panelTint,panelOpacity);
+#if LIVE_TINT
+#define PANEL_TINT liveValues[4].rgb
+#else
+#define PANEL_TINT panelTint
+#endif
+#if LIVE_ALPHA
+#define PANEL_OPACITY saturate(liveValues[4].a)
+#else
+#define PANEL_OPACITY panelOpacity
+#endif
+    float4 layers = ARTWORK * float4(PANEL_TINT, PANEL_OPACITY);
 #ifdef GLOBAL_ALPHA  // A proxy writes the opacity in place of the material's own.
     layers.a = ARTWORK.a * saturate(GLOBAL_ALPHA);
 #endif
@@ -185,7 +186,17 @@ float4 main(centroid float2 uv : TEXCOORD0, centroid float4 modulation : TEXCOOR
     layers *= ARTWORK;
 #endif
 #if PANEL_LAYERS
-    layers *= float4(TINT_R, TINT_G, TINT_B, saturate(GLOBAL_ALPHA));
+#if LIVE_TINT
+#define PANEL_TINT liveValues[4].rgb
+#else
+#define PANEL_TINT float3(TINT_R, TINT_G, TINT_B)
+#endif
+#if LIVE_ALPHA
+#define PANEL_OPACITY liveValues[4].a
+#else
+#define PANEL_OPACITY GLOBAL_ALPHA
+#endif
+    layers *= float4(PANEL_TINT, saturate(PANEL_OPACITY));
 #endif
 #endif
 #if NO_VERTEX_COLOR

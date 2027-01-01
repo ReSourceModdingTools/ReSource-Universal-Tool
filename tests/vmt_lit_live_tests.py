@@ -60,5 +60,31 @@ class LitLive(unittest.TestCase):
         self.assertEqual((placed, lacking), (None, ['$alpha']))
 
 
+class PanelLive(unittest.TestCase):
+    def read(self, text, constants=368):
+        parsed = port_materials.parse_vmt(text)
+        found = port_materials._follow_game(
+            {'supported': True, 'notes': [], 'parameters': {'PANEL_LAYERS': 1, 'opacity': .5}}, parsed)
+        data, row = port_vmt_live.panel_uber(found['parameters']['live'], bytes(constants), found['parameters'])
+        return found['parameters']['live'], row, port_vmt_live.read(data)
+
+    def test_a_script_picks_the_frame_of_an_image(self):
+        live, row, (values, sinks, text) = self.read('''"Basic" { "$basetexture" "a" "Proxies" {
+            AnimatedTexture { animatedtexturevar $basetexture animatedtextureframenumvar $shot animatedtextureframerate 0 }
+            ScriptModify { scriptFuncName VMTCallback_Shots resultVar $shot } } }''')
+        self.assertEqual((live['shown'], row), (['LIVE_FRAME0'], 23))
+        self.assertEqual((len(values), sinks), (368 + 96, {'$shot': (368 + 80, 'float')}))
+        self.assertIn('"$shot" "0.000000"', text)
+        self.assertNotIn('animatedtexture', text.casefold())
+
+    def test_a_script_moves_an_image(self):
+        live, row, (values, sinks, _) = self.read('''"UnlitTwoTexture" { "$basetexture" "a" "$texture2" "b" "$offset" "[0 0]" "Proxies" {
+            ScriptModify { scriptFuncName VMTCallback_Move resultVar $offset }
+            TextureTransform { translateVar $offset resultVar $basetexturetransform } } }''')
+        self.assertEqual(sinks, {'$basetexturetransform': (368, 'matrix')})
+        self.assertEqual(struct.unpack_from('<8f', values, 368), (1, 0, 0, 0, 0, 1, 0, 0))
+        self.assertEqual(struct.unpack_from('<f', values, 368 + 76), (.5,))
+
+
 if __name__ == '__main__':
     unittest.main()

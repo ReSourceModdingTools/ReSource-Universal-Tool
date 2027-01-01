@@ -13,8 +13,6 @@ SHADERS = HERE / "shader_tool" / "converter-prototype"
 LAYERS = {"0": "$basetexture", "1": "$texture2"}
 ROLES = {"0": "albedoTexture", "1": "scrollLayerTexture"}
 FLAGS = {"$translucent", "$vertexcolor", "$vertexalpha", "$ignorez", "$no_fullbright"}
-SCRIPT_UV_CONTRACT = "rgdu-script-uv-v1"
-SCRIPT_UV_COOKIE = 0x31565556  # VUV1
 APPROXIMATION = "Compatible two-layer VGUI modulation with authored transforms and source textures."
 
 
@@ -218,48 +216,6 @@ def _inspect_panel_noise(parsed):
     return {"OPAQUE_PANEL": 1, "COLOR_NOISE_MIN": low, "COLOR_NOISE_MAX": high}
 
 
-def _inspect_script_uv(parsed):
-    from port_vmt_proxies import _vector
-
-    values = parsed["values"]
-    flags = {"$translucent", "$vertexcolor", "$vertexalpha", "$ignorez"}
-    optional = {"$surfaceprop", "$additive"}
-    if (
-        parsed["shader"] != "unlittwotexture"
-        or parsed["other_blocks"]
-        or any(values.get(key) != "1" for key in flags)
-        or not all(values.get(key) for key in LAYERS.values())
-        or values.get("$surfaceprop", "default") != "default"
-        or len(parsed["proxies"]) != 2
-    ):
-        raise ValueError("Expected an explicit VGUI script UV input for a depth-disabled panel.")
-    transform, script = parsed["proxies"]
-    fields = {key: value.casefold() for key, value in transform["values"].items()}
-    script_fields = {key: value.casefold() for key, value in script["values"].items()}
-    if transform["name"] != "texturetransform" or script["name"] != "scriptmodify":
-        raise ValueError("The VGUI UV input must follow the authored transform and callback order.")
-    required = flags | set(LAYERS.values()) | {"$scale"}
-    if (
-        script_fields == {"scriptfuncname": "vmtcallback_compasstickeroffset", "resultvar": "$offset"}
-        and fields == {"scalevar": "$scale", "translatevar": "$offset", "resultvar": "$basetexturetransform"}
-        and required | {"$offset"} <= values.keys() <= required | {"$offset"} | optional
-        and values.get("$additive") == "1"
-    ):
-        scale = _vector(values["$scale"], "$scale", 2)
-        _vector(values["$offset"], "$offset", 2)
-        return {"SCRIPT_UV": 1, "SCRIPT_UV_SCALE": 0, "UV_X": scale[0], "UV_Y": scale[1]}
-    if (
-        script_fields == {"scriptfuncname": "vmtcallback_superbarfill", "resultvar": "$scale"}
-        and fields == {"scalevar": "$scale", "centervar": "$center", "resultvar": "$basetexturetransform"}
-        and required | {"$center"} <= values.keys() <= required | {"$center"} | optional
-        and values.get("$additive", "0") == "0"
-    ):
-        center = _vector(values["$center"], "$center", 2)
-        _vector(values["$scale"], "$scale", 2)
-        return {"SCRIPT_UV": 1, "SCRIPT_UV_SCALE": 1, "UV_X": center[0], "UV_Y": center[1]}
-    raise ValueError("Unsupported VGUI script callback, transform, or material state.")
-
-
 def _inspect_white(parsed):
     """The second image over the whole screen, scrolling. The first is the plain white of the engine."""
     from port_vmt_visual_math import number
@@ -287,11 +243,9 @@ def _inspect_white(parsed):
     return {"SCROLL_U": rate * math.cos(math.radians(angle)), "SCROLL_V": rate * math.sin(math.radians(angle)), "SCROLL_SCALE": scale}
 
 
-def inspect_vgui(parsed, *, runtime_proxy_contract=None):
+def inspect_vgui(parsed):
     if any(proxy["name"] == "scriptmodify" for proxy in parsed["proxies"]):
-        if runtime_proxy_contract != SCRIPT_UV_CONTRACT:
-            raise ValueError("A script of the running game moves the texture of this panel (ScriptModify).")
-        return _inspect_script_uv(parsed)
+        raise ValueError("A script of the running game sets values of this panel (ScriptModify).")
     if parsed["values"].get("$selfillum") == "1" and parsed["values"].get("$translucent") == "0":
         return _inspect_panel_noise(parsed)
     if uses_builtin_white(parsed):
@@ -311,7 +265,8 @@ def _wrapper(folder, transform, sampling=()):
         values["GLOBAL_ALPHA"] = opacity
         values.update(zip(("TINT_R", "TINT_G", "TINT_B"), values.get("tint", (1, 1, 1))))
     values.pop("tint", None)
-    preamble = "".join(f"#define {name} ({value:.17g})\n" for name, value in values.items()).encode("ascii")
+    register = f"#define LIVE_REGISTER c{values['LIVE_ROW']}\n" if "LIVE_ROW" in values else ""
+    preamble = (register + "".join(f"#define {name} ({value:.17g})\n" for name, value in values.items())).encode("ascii")
     if program:
         from port_vmt_visual_math import shader_defines
 
@@ -362,7 +317,6 @@ def convert_vgui(
     policy="compatible",
     *,
     cancel=None,
-    runtime_proxy_contract=None,
 ):
     for path in (SHADERS.parent, SHADERS):
         if str(path) not in sys.path:
@@ -374,8 +328,12 @@ def convert_vgui(
 
     if policy != "compatible":
         raise ValueError("Strict policy requires original VGUI composite pixel equivalence.")
+    inspected = materials.inspect_material(source, source_root, policy, draw_family="rgdu")
+    if not inspected["supported"] or inspected["profile"] != "rgdu-vgui-two-layer":
+        raise ValueError(inspected.get("error") or f"{Path(source).name} is not a panel material.")
     parsed = materials.parse_vmt(materials.shown_text(source, source_root))
-    transform = inspect_vgui(parsed, runtime_proxy_contract=runtime_proxy_contract)
+    transform = dict(inspected["parameters"])
+    live = transform.pop("live", None)
     state = json.loads(template.read_bytes())
     additive = is_additive(parsed)
     expected_shader = 0xADA3A7FF96EC9700 if additive else 0xF4E091DEB05F05D3
@@ -403,6 +361,11 @@ def convert_vgui(
         struct.pack_into("<3f", constants, 356, *transform.get("tint", (1, 1, 1)))
         struct.pack_into("<f", constants, 144, transform["opacity"])
         constants = bytes(constants)
+    if live:
+        import port_vmt_live
+
+        constants, row = port_vmt_live.panel_uber(live, constants, transform)
+        transform.update({"LIVE_ROW": row, **dict.fromkeys(live["shown"], 1)})
     textures = {}
     sampling = {}
     builtin_white = uses_builtin_white(parsed)
@@ -442,7 +405,7 @@ def convert_vgui(
         manifest = save_project(
             destination, package_name, material_name, state, constants, _wrapper(folder, transform, sampling), textures
         )
-    warnings = [IMAGE_NOTE if image else APPROXIMATION]
+    warnings = [*inspected["notes"]]
     if builtin_white:
         warnings.append("VGUI depth uses the selected S3 UI draw state.")
     program = transform.get("visual_program") or {"instructions": ()}
@@ -461,18 +424,5 @@ def convert_vgui(
         "builtin_white": builtin_white,
         "warnings": warnings,
     }
-    if transform.get("SCRIPT_UV"):
-        warnings.append("A script of the running game sets how this panel is filled. It is drawn only while the game sends those values.")
-        receipt["runtime_input_contract"] = {
-            "schema": SCRIPT_UV_CONTRACT,
-            "cookie": SCRIPT_UV_COOKIE,
-            "pixel_command_slot": "b13",
-            "command_bytes": 32,
-            "pixel_instanced_rows_slot": "t127",
-            "row_bytes": 16,
-            "component": "scale" if transform["SCRIPT_UV_SCALE"] else "translation",
-            "sample": "resolved transform input at native bind order before the subsequent ScriptModify write",
-            "live_verified": False,
-        }
     (destination / "material-conversion.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
     return manifest

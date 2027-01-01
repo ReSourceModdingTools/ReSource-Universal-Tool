@@ -53,6 +53,13 @@ class Limits(unittest.TestCase):
         self.assertEqual((len(set(ids.values())), data[0xF3]), (254, 255))
         self.assertRaisesRegex(ValueError, 'up to 255 voice classes: 1 are its own', pack.install_voice_classes, project(), {'classes': rows})
 
+    def test_a_curve_has_as_many_points_as_its_count_can_hold(self):
+        points = [[i, -1] for i in range(pack.U8_MAX + 1)]
+        data = bytearray(4)
+        at = pack.curve(data, points[:-1], (0, 999), (-96, 12), 'Made up')
+        self.assertEqual((data[at], len(data) - at), (255, 8 + 24 * 255))
+        self.assertRaisesRegex(ValueError, '1 to 255', pack.curve, data, points, (0, 999), (-96, 12), 'Made up')
+
     def test_an_action_of_actions_runs_at_any_depth_and_never_forever(self):
         registry = actions.Registry(load=False)
         step = leaf = next(a.id for a in registry.actions.values() if not a.custom)

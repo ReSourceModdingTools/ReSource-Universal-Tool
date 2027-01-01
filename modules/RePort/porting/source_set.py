@@ -130,11 +130,12 @@ class SourceSet:
     def lay_over(self, folder, models, *made_with):
         """Files that replace those of the set, such as the looks texture_recolor made with the options made_with. models: those of the
         set that it changes. folder None: only the names of the changed models are wanted."""
-        from resource_model.source_identity import record, source_identity
+        from resource_model.source_identity import FILE, record, source_identity, take_over
 
         before = {path: source_identity(path) for name in models if (path := (self.folder / 'models' / _plain(name).removeprefix('models/')).with_suffix('.mdl')).is_file()}
         if folder:
-            shutil.copytree(folder, self.folder, dirs_exist_ok=True)
+            shutil.copytree(folder, self.folder, dirs_exist_ok=True, ignore=shutil.ignore_patterns(FILE))
+            take_over(self.folder, folder)
         for path, identity in before.items():
             record(path, 'look', identity, *made_with)
 

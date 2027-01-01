@@ -699,6 +699,7 @@
     "OnWeaponPrimaryAttack": "ResourceTF1_FireVortex",
     "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFireVortex",
     "OnWeaponChargeBegin": "ResourceTF1_StartVortex",
+    "OnClientAnimEvent": "ResourceTF1_VortexAnimEvent",
     "OnWeaponVortexHitBullet": "ResourceTF1_VortexHitBullet",
     "OnWeaponVortexHitProjectile": "ResourceTF1_VortexHitProjectile"
    },
@@ -859,15 +860,35 @@
     "OnWeaponTossReleaseAnimEvent",
     "OnWeaponTossPrep",
     "OnWeaponDeactivate"
-   ]
+   ],
+   "set": {
+    "grenade_fuse_time": "2.55",
+    "start_fuse_on_launch": "0",
+    "max_cook_time": "2.55",
+    "sound_throw_1p": "Weapon_FragGrenade_Throw",
+    "sound_throw_3p": "Weapon_FragGrenade_Throw_3P",
+    "sound_deploy_1p": "Weapon_FragGrenade_PinPull",
+    "sound_deploy_3p": "Weapon_FragGrenade_PinPull_3P"
+   }
   },
   "mp_weapon_grenade_emp": {
    "counterpart": [
     "OnWeaponTossReleaseAnimEvent",
     "OnWeaponTossPrep",
-    "OnWeaponDeactivate",
-    "OnProjectileCollision"
-   ]
+    "OnWeaponDeactivate"
+   ],
+   "callbacks": {
+    "OnProjectileCollision": "ResourceTF1_ArcGrenadeCollision"
+   },
+   "set": {
+    "grenade_fuse_time": "1.75",
+    "start_fuse_on_launch": "0",
+    "max_cook_time": "1.75",
+    "sound_throw_1p": "Weapon_EMPGrenade_Throw",
+    "sound_throw_3p": "Weapon_EMPGrenade_Throw_3P",
+    "sound_deploy_1p": "Weapon_EMPGrenade_PinPull",
+    "sound_deploy_3p": "Weapon_EMPGrenade_PinPull_3P"
+   }
   },
   "mp_weapon_proximity_mine": {
    "callbacks": {

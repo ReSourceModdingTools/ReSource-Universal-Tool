@@ -85,7 +85,7 @@ thread void function() : ( names, modes, charges, clips, damages, views, worlds,
 		bool cloaked = player.IsCloaked( true )
 		string fired = ""
 		string view = ""
-		while ( fired == "" && IsValid( weapon ) && Time() - given < 3.5 + charges[index] )
+		while ( fired == "" && IsValid( weapon ) && Time() - given < 5.0 + charges[index] )
 		{
 			WaitFrame()
 			if ( !IsValid( weapon ) )
@@ -149,7 +149,9 @@ thread void function() : ()
 			hold = max( hold, weapon.GetWeaponSettingFloat( eWeaponVar.charge_time ) + 0.3 )
 		player.ClientCommand( "+attack" )
 		player.ClientCommand( "+offhand1" )
-		wait hold
+		float pressed = Time()
+		while ( Time() - pressed < hold && player.GetActiveWeapon( eActiveInventorySlot.mainHand ) == weapon ) // the next weapon needs its own press
+			WaitFrame()
 		player.ClientCommand( "-attack" )
 		player.ClientCommand( "-offhand1" )
 		wait 0.15
@@ -175,10 +177,11 @@ def main():
     parser.add_argument('--holder', default='tf1weapons')
     parser.add_argument('--seconds', type=float, default=90)
     parser.add_argument('--print', action='store_true', help='only write the script code out')
+    parser.add_argument('--only', default='', help='only the weapons whose name this expression finds')
     a = parser.parse_args()
     found = [p.parent.parent for p in a.game.rglob(f'mods/{a.mod}/scripts/weapons')]
     if not found: raise SystemExit(f'{a.mod} is not in {a.game}')
-    rows = list(weapons(found[0]))
+    rows = [r for r in weapons(found[0]) if re.search(a.only, r['name'])]
     sounds = sorted(set().union(*(r['sounds'] for r in rows)))
     data = (listed('string', 'names', [r['name'] for r in rows]) + listed('string', 'modes', [r['mode'] for r in rows])
             + listed('float', 'charges', [max(0.0, r['charge']) for r in rows]) + listed('int', 'clips', [r['clip'] for r in rows])

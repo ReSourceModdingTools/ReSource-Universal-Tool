@@ -19,7 +19,7 @@ namespace
 {
 using Callback = void (*)(void *, void *, void *, unsigned char *);
 constexpr std::uint32_t none = UINT32_MAX;
-constexpr unsigned maxSlots = 24; // the service count of the classic v39 table, the larger one
+constexpr unsigned maxSlots = 34; // the service count of Season 3, the larger table
 
 // Written by rui_adapter.py (_record). Offsets are signed and count from the start of the Record.
 struct Record

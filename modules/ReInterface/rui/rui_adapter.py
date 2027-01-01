@@ -41,7 +41,7 @@ from pathlib import Path
 ADAPTER = Path(__file__).with_name('ResourceRetailRui.dll')
 ENTRY = 'ResourceRetailRuiEntry1'
 NONE = 0xFFFFFFFF
-MAX_SLOTS = 24  # maxSlots in rui_retail_bridge.cpp, the size of the Season 3 service table
+MAX_SLOTS = 34  # maxSlots in rui_retail_bridge.cpp, the size of the Season 3 service table (r5apex.exe +1300AD0)
 
 # slots: the Season 3 service each source service maps to. The others name the source services the adapter serves
 # itself. Season 3 inserted localization, formatting, color and trigonometric services into the Titanfall 2 table.
@@ -49,7 +49,7 @@ PROFILES = {
     'classic-tf2-v30': dict(
         slots=(0, 1, 1, 3, 4, 5, 6, 8, 9, 10, 12, 0, 14, 15, 16, 18, 19, 20, 21, 22, 23), text=4, bounds=5, sine=11, image=15
     ),
-    'classic-s3-v39': dict(slots=tuple(range(24)), text=4, bounds=None, sine=None, image=18),
+    'classic-s3-v39': dict(slots=tuple(range(MAX_SLOTS)), text=4, bounds=None, sine=None, image=18),
 }
 
 

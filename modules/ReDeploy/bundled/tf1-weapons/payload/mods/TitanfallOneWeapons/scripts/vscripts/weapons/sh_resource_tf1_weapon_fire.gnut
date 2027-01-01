@@ -22,6 +22,7 @@ global function ResourceTF1_BulletHit
 global function ResourceTF1_ChargedBoltCollision
 global function ResourceTF1_TankBusterCollision
 global function ResourceTF1_TripleThreatCollision
+global function ResourceTF1_ArcGrenadeCollision
 global function ResourceTF1_ClusterCollision
 global function ResourceTF1_RocketCollision
 
@@ -519,6 +520,16 @@ void function WatchMine( entity nade )
 }
 #endif
 
+// It bounces until its fuse ends, or goes off at once on an enemy machine.
+void function ResourceTF1_ArcGrenadeCollision( entity projectile, vector pos, vector normal, entity hitEnt, int hitbox, bool isCritical )
+{
+#if SERVER
+	projectile.ProjectileSetDamageSourceID( eDamageSourceId.mp_weapon_grenade_emp ) // the electric damage and its effects belong to this source
+#endif
+	if ( IsValid( hitEnt ) && IsMagneticTarget( hitEnt ) && hitEnt.GetTeam() != projectile.GetTeam() )
+		projectile.ExplodeForCollisionCallback( normal )
+}
+
 void function ResourceTF1_TripleThreatCollision( entity projectile, vector pos, vector normal, entity hitEnt, int hitbox, bool isCritical )
 {
 	if ( !IsValid( hitEnt ) )
@@ -789,6 +800,13 @@ int function Shot_Smart( entity weapon, WeaponPrimaryAttackParams attackParams, 
 		if ( up != 0 && owner.IsPlayer() && IsValid( owner.GetParent() ) && owner.GetParent().IsTitan() )
 			attackParams.pos = attackParams.pos + AnglesToUp( VectorToAngles( owner.GetViewVector() ) ) * up
 	#endif
+	// Season 3 switches the locks on by the settings of the weapon. Without them there is no list of targets, and it only shoots straight.
+	if ( !weapon.SmartAmmo_IsEnabled() && SmartAmmo_GetAllowUnlockedFiring( weapon ) )
+	{
+		if ( weapon.GetWeaponSettingEnum( eWeaponVar.smart_ammo_weapon_type, eSmartAmmoWeaponType ) == eSmartAmmoWeaponType.homingMissile )
+			return Shot_Missile( weapon, attackParams, predicted )
+		return Shot_Bullet( weapon, attackParams, predicted )
+	}
 	int flags = weapon.GetWeaponDamageFlags()
 	int fired = SmartAmmo_FireWeapon( weapon, attackParams, flags, flags )
 	if ( fired > 0 )

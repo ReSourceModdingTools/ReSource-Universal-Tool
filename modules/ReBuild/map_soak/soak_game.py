@@ -1,36 +1,12 @@
-"""Runs the game for the soak test: launch as Live test does, follow the session logs, notice crashes and hangs."""
+"""Follows the game of a soak test to the end of the route and notices crashes and hangs. live_game starts and closes it."""
 
-import ctypes
-import os
 import re
-import shlex
-import subprocess
 import time
 from pathlib import Path
 
+from foundation.runtime_diagnostics import live_notice, live_process
+
 LOG_LINE = re.compile(r'^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+)\] ?(?:\[[\d.]+\] ?)?(.*)$')
-WM_SYSCOMMAND, SC_CLOSE = 0x0112, 0xF060
-
-
-def command_line(executable, map_name, settings, extra):
-    """The Live test command (formats/game_session.cpp) plus the soak options, each option once."""
-    configured = str(settings.get('liveGameArguments') or '+map {map}')
-    arguments = shlex.split(configured.replace('{map}', map_name), posix=False)
-    if '+map' not in [a.lower() for a in arguments]:
-        arguments += ['+map', map_name]
-    out = []
-    present = {a.lower() for a in arguments}
-    for options in (*extra, str(settings.get('gameLaunchOptions') or '')):
-        group = []
-        for word in shlex.split(options, posix=False) + ['+']:
-            if word[:1] in '+-' and group:
-                if group[0].lower() not in present:
-                    out += group
-                    present.add(group[0].lower())
-                group = []
-            group.append(word)
-    return [str(executable), *out, *arguments]
-
 
 class SessionLogs:
     """New lines of every log in the session folders created after this object."""
@@ -80,46 +56,12 @@ class SessionLogs:
         return rows
 
 
-def _windows(pid):
-    if os.name != 'nt':
-        return []
-    user32, found = ctypes.windll.user32, []
-    kind = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
-
-    def visit(window, _):
-        owner = ctypes.c_ulong()
-        user32.GetWindowThreadProcessId(ctypes.c_void_p(window), ctypes.byref(owner))
-        if owner.value == pid and user32.IsWindowVisible(ctypes.c_void_p(window)):
-            found.append(window)
-        return True
-
-    user32.EnumWindows(kind(visit), None)
-    return found
-
-
-def hung(pid):
-    return any(ctypes.windll.user32.IsHungAppWindow(ctypes.c_void_p(w)) for w in _windows(pid))
-
-
-def close(process, timeout):
-    """Ask our own game to quit as Alt+F4 does; end that process only if it does not. Returns how it ended."""
-    if process.poll() is not None:
-        return 'exited'
-    for window in _windows(process.pid):
-        ctypes.windll.user32.PostMessageW(ctypes.c_void_p(window), WM_SYSCOMMAND, SC_CLOSE, 0)
-    try:
-        process.wait(timeout)
-        return 'closed'
-    except subprocess.TimeoutExpired:
-        process.terminate()
-        process.wait(timeout)
-        return 'ended'
-
-
-def run(command, game, map_name, token, monitor, *, narrate=lambda text: None, is_hung=hung, clock=time.monotonic):
-    """Launch, wait for the level, follow the test to its end. Returns the lines and how the run ended."""
+def run(begin, game, map_name, token, monitor, *, narrate=lambda text: None, is_hung=live_process.hung, clock=time.monotonic):
+    """Start the game with begin, wait for the level, follow the test to its end. Returns the lines and how the run ended.
+    What live_game's follower tells, such as script errors, comes through narrate at once."""
     logs = SessionLogs(Path(game) / 'platform' / 'logs')
-    process = subprocess.Popen(command, cwd=str(game), stdin=subprocess.DEVNULL)
+    begun = begin()
+    process, watch = begun.process, live_notice.Watch(begun, narrate, monitor['load_timeout'])
     lines, ended, reason = [], None, None
     began = quiet = clock()
     loading = mounted = False
@@ -156,6 +98,8 @@ def run(command, game, map_name, token, monitor, *, narrate=lambda text: None, i
             if exit_code is not None:
                 ended = 'crash' if exit_code else 'exited'
                 reason = f'The game ended before the test did, exit code {exit_code & 0xFFFFFFFF:#x}'
+            elif watch.without:
+                ended, reason = 'failed', f'Scripts do not compile: {", ".join(watch.without)}'
             elif not mounted and clock() - began > monitor['load_timeout']:
                 ended, reason = 'load_timeout', f'{map_name} did not mount in {monitor["load_timeout"]} s'
             elif clock() - quiet > monitor['stall_timeout'] and mounted:
@@ -165,18 +109,17 @@ def run(command, game, map_name, token, monitor, *, narrate=lambda text: None, i
                 )
             else:
                 time.sleep(monitor['poll_seconds'])
-        closed = close(process, monitor['close_timeout'])
     finally:
         # Never leave the game we started running behind an error or Ctrl+C.
-        if process.poll() is None:
-            process.terminate()
-            process.wait()
+        end = watch.finish(monitor['close_timeout'])
     lines += logs.poll()
     return {
         'ended': ended,
         'reason': reason,
-        'closed': closed,
-        'exit_code': process.returncode,
+        'closed': end['closed'],
+        'command': begun.result['command'],
+        'script_errors': end.get('scriptErrors'),
+        'exit_code': process.poll(),
         'mounted': mounted,
         'level_line': level_line,
         'seconds': round(clock() - began, 1),

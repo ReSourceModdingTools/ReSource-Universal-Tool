@@ -1,5 +1,5 @@
 // Live test launch: checks that the installed mod can carry the map, starts the game with the
-// configured arguments and follows its log through the shared launcher (rsr/game_session.hpp).
+// configured arguments and follows it through the shared launcher (foundation/game_session.hpp).
 // Included by map_compile_panel.cpp inside its anonymous namespace (uses utf8).
 
 std::string live_lower(std::string text)
@@ -54,16 +54,40 @@ bool live_preflight(const std::filesystem::path &install_dir, const std::string 
     error = "The installed mod has no level named " + map;
     return false;
 }
-// Starts the game and waits for the outcome. Success means the game reported the level as loaded.
-bool launch_game(const std::filesystem::path &root, const MapLiveTestSettings &set, const std::string &map,
-                 const std::atomic<bool> &stop, std::atomic<bool> &launched, std::string &message)
+// What the game tells goes into the job log of this test at once, and the last of it to the message line of the panel.
+void live_told(LiveTest &l, const rsr::game::Notice &notice)
+{
+    using Kind = rsr::game::Notice::Kind;
+    if (notice.kind == Kind::Problem)
+        rsr::job_log::error(notice.detail);
+    else if (!notice.detail.empty())
+        rsr::job_log::info(notice.detail);
+    const std::scoped_lock lock(l.told_mutex);
+    if (notice.kind == Kind::Problem)
+    {
+        ++l.problems;
+        l.problem = notice.text;
+    }
+    if (l.ended)
+        return; // the last word about the game stands
+    l.ended = notice.kind == Kind::Ended;
+    const auto count = std::to_string(l.problems);
+    if (l.problems)
+        l.told = (l.ended ? notice.text + ". " : "") + (l.problems > 1 ? count + " problems, the last one: " : "") + l.problem;
+    else if (notice.kind == Kind::Started)
+        l.told = "Waiting for the game to load " + l.map;
+    else if (!notice.text.empty())
+        l.told = notice.text;
+}
+// Starts the game and waits for the outcome. Success means that the level can be played.
+bool launch_game(LiveTest &l, const MapLiveTestSettings &set, std::string &message)
 {
     rsr::game::Process process;
     return rsr::game::launch_map(
-        {root, set.executable, set.launch_arguments, map}, stop,
-        [&](rsr::game::Stage, const std::string &) {
-            if (process.handle)
-                launched.store(true, std::memory_order_release);
+        {l.root, set.executable, set.launch_arguments, l.map, false, rsr::universal_python()}, l.stop,
+        [&](rsr::game::Stage stage, const rsr::game::Notice &notice) {
+            if (stage != rsr::game::Stage::Checking)
+                live_told(l, notice);
         },
-        process, message);
+        process, l.follower, message);
 }

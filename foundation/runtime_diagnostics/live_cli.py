@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from contextlib import nullcontext
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -77,8 +78,9 @@ def start(args):
             say('\n'.join([line_text(error | dict(text=error['message'])), *error_lines(error)]))
 
     begun = live_game.begin(
-        args.game_root, args.map, args.arguments, args.mod, args.without_mod, args.holder, args.wait_free, args.tag or (), args.expect_error or ()
-    )
+        args.game_root, args.map, args.arguments, args.mod, args.without_mod, args.holder, args.wait_free, args.tag or (), args.expect_error or (),
+        args.only_arguments, args.executable, args.apart, args.background,
+    )  # fmt: skip
     if args.follow:
         raise NotDone(start_and_follow(args, begun))
     say(nobody_follows(begun.game))
@@ -104,9 +106,17 @@ def without_text(sides):
     return f"No scripts on this side now: {', '.join(sides)}"
 
 
+def owned(args):
+    """The game to change, which has to be the caller's own."""
+    game = live_game.find(args.game_root, args.holder)
+    live_hold.check(game, args.holder, args.anyway)
+    return game
+
+
 def notices(args):
     """What a follower of this game tells besides the errors, changed while it runs."""
-    game = live_game.find(args.game_root)
+    changes = args.tag or args.without or args.clear or args.expect_error
+    game = owned(args) if changes else live_game.find(args.game_root, args.holder)
     done = want(game, args.tag or (), (), args.without or (), args.clear)
     if args.expect_error:
         console_of(args)  # declares them
@@ -130,13 +140,25 @@ def release(args):
     return show(args, dict(folder=str(game), released=done), 'Released' if done else f'{args.holder} did not hold this game folder')
 
 
+def own_start(args):
+    """The game to close: the given one, or the only one that start has started for this caller."""
+    if not args.game_root:
+        own = [g['folder'] for g in live_game.games() if g['startedByRut']]
+        if args.holder and len(own) > 1:
+            own = [game for game in own if any(live_hold.same(one, args.holder) for one in live_hold.holders(game))]
+        if len(own) != 1:
+            raise ValueError('Name the game with --game-root' if own else 'No game that RUT started is running')
+        args.game_root = own[0]
+    return owned(args)
+
+
 def stop(args):
-    done = live_game.stop(args.game_root, args.timeout)
+    done = live_game.stop(own_start(args), args.timeout)
     text = f"{done['folder']}: {done['ended']}, files put back: {len(done['restoredFiles'])}"
     return show(args, done, text + '\n' + (errors_text(done['scriptErrors']) if 'scriptErrors' in done else f"Not read: {done['notRead']}"))
 
 
-def next_start(game, timeout):
+def next_start(game, timeout, process=None):
     """Wait until this game writes a new log, so a watcher can be there before the start."""
     def name():
         try:
@@ -148,6 +170,8 @@ def next_start(game, timeout):
     while name() in (before, None) or not live_game.running_in(game):
         if limit and time.monotonic() > limit:
             raise ValueError(f'The game did not start in {timeout:g} s')
+        if process and not live_game.started_at(process):
+            raise ValueError(f'Process {process} has ended and has started no game')
         time.sleep(0.05)
 
 
@@ -162,10 +186,10 @@ def follow(args, reader, keep, alive, **more):
 def start_and_follow(args, begun):
     """Follow a game from its first line to its end. The end result has every script error of the run."""
     args.job, args.errors, args.until_error = None, False, False
-    out = lambda value, text: print(json.dumps(value, ensure_ascii=False) if args.json else text, flush=True)
+    out = lambda value, text: print(json.dumps(value | dict(told=text), ensure_ascii=False) if args.json else text, flush=True)
     about = begun.result
     out(dict(started=about), f"{about['map']}: the game has started, process {about['pid']}. Script errors, levels and your marks are told here as they come. "
-        'Use it with separate commands such as send and script, and close it with stop')  # fmt: skip
+        'Use it with separate commands such as send and script, and close it with stop' + (f', each with --holder {args.holder}' if args.holder else ''))  # fmt: skip
     timeout, args.timeout = args.timeout, None
     reader = begun.reader(timeout)
     if not reader:
@@ -185,10 +209,23 @@ def start_and_follow(args, begun):
 def read(args):
     if args.next_start and (args.job or not args.game_root):
         raise ValueError('--next-start needs the folder of the game with --game-root')
+    if (args.holder or args.process) and not args.next_start:
+        raise ValueError('--holder and --process belong to --next-start')
+    if not args.holder:
+        return _read(args)
+    game = live_game.find(args.game_root)
+    before = live_hold.take(game, args.holder, os.getpid())
+    try:
+        return _read(args)
+    finally:
+        live_hold.release(game, args.holder, before)
+
+
+def _read(args):
     args.follow = args.follow or args.until_error or args.next_start or args.all
     game = None if args.job else live_game.find(args.game_root)
     if args.next_start:
-        next_start(game, args.timeout)
+        next_start(game, args.timeout, args.process)
         args.since = 'start'
     since = args.since or ('start' if args.reader or not (args.follow or args.wait or args.wait_pattern) else 'now')
     reader = JobReader(args.job, since, args.reader) if args.job else Reader(game, since, args.reader)
@@ -260,8 +297,9 @@ def read(args):
         raise NotDone
 
 
-def console_of(args):
-    console = live_console.Console(live_game.find(args.game_root), args.timeout, getattr(args, 'server_wait', 5))
+def console_of(args, changes=True):
+    game = owned(args) if changes else live_game.find(args.game_root)
+    console = live_console.Console(game, args.timeout, getattr(args, 'server_wait', 5))
     args.answered = console.game, console.given
     if getattr(args, 'expect_error', None):
         console.declare(args.expect_error)
@@ -389,7 +427,7 @@ def reload(args):
 
 
 def commands(args):
-    found = console_of(args).list(args.text, args.kind, args.flag or (), args.changed)
+    found = console_of(args, False).list(args.text, args.kind, args.flag or (), args.changed)
     text = []
     for one in found:
         value = f" = {one['value']} (default {one['default']})" if one['kind'] == 'convar' else ''
@@ -398,7 +436,7 @@ def commands(args):
 
 
 def convar(args):
-    console = console_of(args)
+    console = console_of(args, bool(args.set or args.restore))
     if args.restore:
         if args.set:
             raise ValueError('--restore and --set do not go together')
@@ -469,7 +507,7 @@ def group_lines(name, form, values):
 
 
 def state(args):
-    console = console_of(args)
+    console = console_of(args, False)
     done, forms = live_state.state(console)
     done['scriptErrorsGoOn'] = live_game.script_errors_go_on(console.game)
     text = [line for name, values in done['groups'].items() if values is not None for line in group_lines(name, forms[name], values)]
@@ -496,7 +534,7 @@ def entities(args):
         raise ValueError('--radius needs --near')
     keys = None if args.keys else args.key or ()
     found, bad = live_state.entities(
-        console_of(args), args.class_name, args.name, args.script_name, args.index, near, args.radius, keys
+        console_of(args, False), args.class_name, args.name, args.script_name, args.index, near, args.radius, keys
     )
     left_out = 0
     if args.first is not None:
@@ -613,6 +651,10 @@ def add_commands(commands_parser, number, at_least, take_pictures, compare):
         p.set_defaults(handler=told(handler))
         return p
 
+    def owning(p):
+        p.add_argument('--holder', metavar='NAME', help='Your name, as given when the game was started: a game that somebody else holds is refused')
+        p.add_argument('--anyway', action='store_true', help='Use the game although somebody else holds it')
+
     def declaring(p):
         p.add_argument('--expect-error', action='append', metavar='TEXT', help='A script error with this text is caused on purpose: it is marked as expected, and the console of the game says so first')
 
@@ -626,6 +668,10 @@ def add_commands(commands_parser, number, at_least, take_pictures, compare):
     p = command('start', start, 'Start a game on a map and wait until it can be played', 180.0)
     p.add_argument('--map', help='Map to load; default is the map of Live test')
     p.add_argument('--arguments', default='', help='More launch arguments, for example --arguments="+mp_gamemode survival"')
+    p.add_argument('--only-arguments', metavar='ARGUMENTS', help='Start options to use instead of those of Live test in the settings; {map} stands for the map')
+    p.add_argument('--executable', metavar='FILE', help='Another program in the game folder')
+    p.add_argument('--apart', action='store_true', help='Run beside the own game of the user: on a desktop nobody sees, with a copy of the settings')
+    p.add_argument('--background', action='store_true', help='Do not bring its window to the front')
     p.add_argument('--follow', action='store_true', help='Stay until the game ends and tell script errors, levels, your marks and the end as they come. Run it under the Monitor tool')
     p.add_argument('--go-on', action='store_true', help='Keep the game open when a side has no scripts because they do not compile; the error is still told at once')
     p.add_argument('--repair-time', type=number, default=120.0, metavar='SECONDS', help='With --follow: close the game when a side had no scripts for this long')
@@ -651,11 +697,13 @@ def add_commands(commands_parser, number, at_least, take_pictures, compare):
     p.add_argument('--without', action='append', metavar='TEXT', help='Take away this mark or expected error')
     p.add_argument('--clear', action='store_true', help='Take away all of them first')
     declaring(p)
+    owning(p)
 
-    command('stop', stop, 'Close a game that start has started and put its settings back', 20.0, 'Time to close by itself')
+    owning(command('stop', stop, 'Close a game that start has started and put its settings back', 20.0, 'Time to close by itself'))
 
     def listening(p):
         declaring(p)
+        owning(p)
         p.add_argument('--tag', metavar='TEXT', help='Your own mark in debug prints: wait for a line with it and give only those lines and script errors')
         p.add_argument('--listen', type=number, metavar='SECONDS', help='Go on listening for this long')
         p.add_argument('--until', action='append', metavar='TEXT', help='Listen until a line with this text, 60 s at most without --listen')
@@ -680,6 +728,8 @@ def add_commands(commands_parser, number, at_least, take_pictures, compare):
     p.add_argument('--follow', action='store_true', help='Tell script errors, levels, your marks and the end as they come, or the steps and problems of a job. Run it under the Monitor tool')
     p.add_argument('--until-error', action='store_true', help='Follow, and end at the first new error with exit code 3')
     p.add_argument('--next-start', action='store_true', help='Wait for the next start of the game, then follow it from its first line')
+    p.add_argument('--holder', metavar='NAME', help='With --next-start: hold the game folder under this name until the game has ended, for a game another program starts')
+    p.add_argument('--process', type=at_least(1), metavar='ID', help='With --next-start: give up when this process, which is to start the game, is gone')
     p.add_argument('--wait', action='append', metavar='TEXT', help='Wait for a line with this text')
     p.add_argument('--wait-pattern', action='append', metavar='PATTERN', help='Wait for a line that fits this pattern')
     marks(p, 'Your own mark in debug prints: only lines with it and script errors, with their values')
@@ -700,6 +750,7 @@ def add_commands(commands_parser, number, at_least, take_pictures, compare):
 
     p = command('reload', reload, 'Load script files or weapon files again without a new start of the game', 180.0)
     declaring(p)
+    owning(p)
     p.add_argument('what', choices=list(live_game.RELOAD), help='level: server and client script; ui: UI script; weapons: weapon files')
 
     p = command('commands', commands, 'Search the console commands and variables of the running game', 30.0)
@@ -712,6 +763,7 @@ def add_commands(commands_parser, number, at_least, take_pictures, compare):
     p.add_argument('names', nargs='*', metavar='NAME', help='Without a name: the ones RUT changed in this game')
     p.add_argument('--set', action='append', metavar='NAME=VALUE')
     p.add_argument('--restore', action='store_true', help='Put back the values from before the first change')
+    owning(p)
 
     p = command('script', script, 'Run script code in the running game and get its value or error', 30.0)
     p.add_argument('code', nargs='?', help='Script code, or - to read it')
@@ -756,6 +808,7 @@ def add_commands(commands_parser, number, at_least, take_pictures, compare):
     step('--pictures', 'COUNT', 'Take pictures and put them on 1 contact sheet', at_least(1), do='pictures', sheet=True, count=None)
     p.add_argument('--go-on', action='store_true', help='Go on after a step that did not work and after a script error, which otherwise end the run')
     declaring(p)
+    owning(p)
     p.add_argument('--save', metavar='FILE.json', help='Save the steps as a test for replay')
     pictures(p)
 
@@ -765,5 +818,6 @@ def add_commands(commands_parser, number, at_least, take_pictures, compare):
 
     p = command('replay', replay, 'Play a saved test again and compare what every step gives', 30.0)
     p.add_argument('test', metavar='FILE.json')
+    owning(p)
     p.add_argument('--exact', action='store_true', help='Values and output have to be the same too, not only the status')
     pictures(p)

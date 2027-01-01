@@ -31,6 +31,13 @@
       "liveTest": {
         "arguments": "-dev -devsdk -developer +fatal_script_errors 0 +script_retry_after_compile_errors 1",
         "noErrorBox": "-nomessagebox",
+        "apart": {
+          "arguments": "-multiple -allowmultiple -port {port} +clientport {clientPort}",
+          "ports": ["port", "clientPort"],
+          "settingsParent": "Respawn",
+          "settingsFolders": ["Apex_fnf", "Apex"],
+          "settingsName": "/Respawn/{name}"
+        },
         "goesOnAfterScriptErrors": { "convar": "fatal_script_errors", "value": "0" },
         "echo": "echo",
         "scripts": { "starting": "^Starting script compiler", "finished": "^Script compiler finished" },

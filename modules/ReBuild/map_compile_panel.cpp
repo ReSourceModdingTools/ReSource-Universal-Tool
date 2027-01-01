@@ -31,6 +31,7 @@
 #include <bit>
 #include <chrono>
 #include <memory>
+#include <mutex>
 #include <limits>
 #include <optional>
 #include <regex>
@@ -1054,8 +1055,13 @@ struct LiveTest
     int stage = 0; // 0 idle, 1 building, 2 installing, 3 finished
     std::thread worker;
     std::atomic<bool> done{false};
-    std::atomic<bool> stop{false};     // set on shutdown: the worker stops following the game
-    std::atomic<bool> launched{false}; // the game process was started, the worker follows its log
+    std::atomic<bool> stop{false}; // set on shutdown: the worker stops waiting for the game
+    rsr::game::Follower follower;  // the worker's while it runs
+    std::mutex told_mutex;
+    std::string told, problem; // what the game told last, and the last that went wrong; guarded by told_mutex
+    std::size_t problems = 0;
+    bool ended = false;
+    std::chrono::steady_clock::time_point looked;
     bool ok{};
     std::string message, map;
     std::filesystem::path package, root;
@@ -1115,7 +1121,13 @@ void live_poll(LiveTest &l)
         }
         l.stage = 2;
         l.done = false;
-        l.launched = false;
+        {
+            const std::scoped_lock lock(l.told_mutex);
+            l.told = "Installing the mod";
+            l.problem.clear();
+            l.problems = 0;
+            l.ended = false;
+        }
         // The worker gets its own copy of the settings; the panel may edit them while it runs.
         l.worker = std::thread([&l, set = l.set, mods = map_live_mods_folder(l.set)] {
             rsr::job_log::Job log("rebuild", "live test " + l.map, &l.stop);
@@ -1146,7 +1158,7 @@ void live_poll(LiveTest &l)
                 doing.reset();
                 doing.emplace("stage", "Start the game", false, false);
                 l.ok = live_preflight(install_dir, l.map, message) &&
-                       launch_game(l.root, set, l.map, l.stop, l.launched, message);
+                       launch_game(l, set, message);
                 l.message = message;
                 if (!l.ok && !l.stop)
                 {
@@ -1163,6 +1175,18 @@ void live_poll(LiveTest &l)
         if (l.worker.joinable())
             l.worker.join();
         l.stage = 3;
+    }
+    // The game runs on, and so does what it tells.
+    const auto now = std::chrono::steady_clock::now();
+    if (l.stage == 3 && !l.ended && now - l.looked > std::chrono::milliseconds(250))
+    {
+        l.looked = now;
+        for (const auto &notice : l.follower.read())
+        {
+            live_told(l, notice);
+            l.ok = l.ok && !l.problems && (notice.kind != rsr::game::Notice::Kind::Ended || notice.passed);
+            l.message = l.told;
+        }
     }
 }
 }
@@ -1209,8 +1233,8 @@ MapLiveTestStatus map_live_test_status()
     {
         st.busy = true;
         st.step = st.steps = 3;
-        st.message = l.launched.load(std::memory_order_acquire) ? "Waiting for the game to load " + l.map
-                                                                : "Installing the mod";
+        const std::scoped_lock lock(l.told_mutex);
+        st.message = l.told;
     }
     else if (l.stage == 3)
     {

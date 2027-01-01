@@ -2980,6 +2980,12 @@ int universal_run_capture(const std::vector<std::string> &args, std::string &out
     load(s);
     return process(args, s.python, &output, nullptr, {}, true);
 }
+std::string universal_python()
+{
+    auto &s = state();
+    load(s);
+    return s.python;
+}
 void universal_open()
 {
     state().workspace = true;

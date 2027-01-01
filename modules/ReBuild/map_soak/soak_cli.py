@@ -10,6 +10,7 @@ MOD is an installed mod (id or folder name) or a mod folder outside the game, wh
 import argparse
 import datetime
 import json
+import os
 import re
 import subprocess
 import sys
@@ -25,11 +26,12 @@ import universal_mod_rpak_only as rpak_only  # noqa: E402
 import universal_redeploy as redeploy  # noqa: E402
 from universal_transactions import keeping  # noqa: E402
 
-from foundation.runtime_diagnostics.live_log import GAMES  # noqa: E402
+from foundation.runtime_diagnostics import live_game, live_hold  # noqa: E402
 from . import soak_game, soak_map, soak_report, soak_script  # noqa: E402
 
 PROFILE = Path(__file__).resolve().parent / 'soak_profile.json'
 STATE_NAME = 'active.json'
+HOLDER = 'map-soak'
 
 
 def _merge(base, extra):
@@ -369,22 +371,25 @@ def _play(opts, profile, game, root, installed, data, items, plan, mod_files, ou
     if state_path.is_file():
         raise ValueError('An earlier soak test was interrupted; run map-soak cleanup first')
     state_path.parent.mkdir(parents=True, exist_ok=True)
-    settings = _settings()
     executable = game / (opts.executable or redeploy.game_profile()['executable'])
     if not executable.is_file():
         raise ValueError('Game executable not found: ' + str(executable))
-    # A test game goes on after a script error, so 1 run finds all of them.
-    extra = [*profile['launch']['extra_options'], GAMES['apex']['liveTest']['arguments']]
-    command = soak_game.command_line(executable, plan['map'], settings, extra)
+    extra = ' '.join(profile['launch']['extra_options'])
+
+    def begin():
+        return live_game.begin(game, plan['map'], extra, holder=HOLDER, executable=executable.name)
+
     state, skipped = {'game': str(game), 'installs': []}, []
     _narrate(f'{plan["map"]}: {brief["stops"]} stops, {brief["items"]} items, about {brief["estimated_seconds"]} s in the level')
+    before = live_hold.take(game, HOLDER, os.getpid())
     try:
         if not installed:
             _install(state, state_path, game, root, root.name)
         _install(state, state_path, game, mod_files, profile['mod']['folder'])
-        result = soak_game.run(command, game, plan['map'], profile['mod']['log_token'], profile['monitor'], narrate=_narrate)
+        result = soak_game.run(begin, game, plan['map'], profile['mod']['log_token'], profile['monitor'], narrate=_narrate)
     finally:
         problems = undo(state)
+        live_hold.release(game, HOLDER, before)
         if problems:
             _narrate('Cleanup incomplete, run map-soak cleanup: ' + '; '.join(problems))
         else:
@@ -400,7 +405,7 @@ def _play(opts, profile, game, root, installed, data, items, plan, mod_files, ou
         'schema': 'resource-map-soak-report-v1',
         'map': plan['map'],
         'mod': plan['mod'],
-        'command': command,
+        'command': result.pop('command'),
         'game_run': {k: v for k, v in result.items() if k not in ('lines', 'level_line')},
         **body,
         'crash': crash,
@@ -422,12 +427,6 @@ def _play(opts, profile, game, root, installed, data, items, plan, mod_files, ou
         **report['summary'],
         'errors': [{'message': p} for p in problems],
     }
-
-
-def _settings():
-    import universal_worker
-
-    return universal_worker.settings()
 
 
 def parser():

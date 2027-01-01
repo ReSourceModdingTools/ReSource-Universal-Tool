@@ -14,6 +14,8 @@ import shutil
 import subprocess
 import time
 
+from foundation.runtime_diagnostics import live_other
+
 
 def _tool_timeout():
     # universal-settings.json subprocessTimeoutSeconds (None: wait for the tool).
@@ -26,6 +28,7 @@ OFFICIAL_RELEASES = 'https://github.com/baldurk/renderdoc/releases/latest'
 OFFICIAL_DOWNLOADS = 'https://renderdoc.org/builds'
 CLI_REFERENCE = 'https://github.com/baldurk/renderdoc/blob/v1.x/renderdoccmd/renderdoccmd.cpp'
 CAPTURE_REFERENCE = 'https://github.com/baldurk/renderdoc/blob/v1.x/docs/how/how_capture_frame.rst'
+HOLDER = 'renderdoc'
 
 
 def _read_profile(file):
@@ -48,6 +51,7 @@ def _read_profile(file):
         or any(not isinstance(a, str) or len(a) > 4096 or any(c in a for c in '\0\r\n') for a in arguments)
     ):
         raise ValueError('Launch profile needs at most64 literal arguments without NUL/newlines')
+    arguments = live_other.options(executable, arguments, HOLDER)
     return dict(executable=str(executable), working_directory=str(cwd), arguments=arguments)
 
 
@@ -215,6 +219,7 @@ def capture(plan, allow_launch=False):
                 stderr=stderr,
                 creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
             )
+            live_other.follow(plan['launch']['executable'], HOLDER, child.pid, out / 'game.log')
             status(
                 'waiting-for-frame',
                 'RenderDoc controller started; hook readiness is NOT confirmed by this adapter. In the NEW game, wait for the RenderDoc overlay, then press and release F12 ONCE.',

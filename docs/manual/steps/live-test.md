@@ -7,7 +7,7 @@ RUT reads the log of a running Season 3 game as it comes, sends console commands
 **1 command starts the game and follows it until it ends:**
 
 ```text
-start --follow --map mp_testingsandbox --mod MyMod --tag "[mymod]" 2>&1
+start --follow --holder my-name --map mp_testingsandbox --mod MyMod --tag "[mymod]" 2>&1
 ```
 
 1. **Let it run on its own.** An AI agent runs it under its Monitor tool, so each line reaches it as a notice, without a question. A person uses a second window.
@@ -65,6 +65,11 @@ Every command here starts with `resource_universal.exe runtime-diagnostics`. Add
 2. **See what runs.** `games` lists every running game with its map and whether RUT started it.
 3. **Stop.** `stop` closes only a game that `start` has started, and puts back the video settings and the mod list.
 
+"Test in game" in ReBuild, the live game of ReInterface and the unattended map tests start the game in the same way. They tell the same errors, and the settings of the game are put back afterwards too.
+
+- **Other start options.** `--arguments` adds start options to those in the settings. `--only-arguments` uses yours in their place. Every test game also gets the options that let it go on after a script error.
+- **In the background.** `--background` does not bring the window to the front. `--apart` runs the game unseen, with a copy of the settings, beside a game that is already open.
+
 ## Follow a game
 
 `read --follow` follows a game that already runs. Only what comes from then on is told.
@@ -94,6 +99,10 @@ In a game that was started another way, an error in server or client script ends
 ## Share a game folder
 
 `start` holds the folder for the length of the run, with your name from `--holder` and the process of the game. Somebody else gets "held by", or waits with `--wait-free SECONDS`. A hold whose process is gone counts as free. Use `hold` and `release` when you change files in the folder before the start and after the stop.
+
+A game belongs to the one who holds it. `stop`, `send`, `script`, `reload`, `run`, `replay`, changes of settings and new marks need the same `--holder NAME` as the start. Without it they are refused and say who holds the game. `--anyway` uses it all the same. Reading is open to everybody: `games`, `read`, `state`, `entities` and `commands`.
+
+For a game that another program has to start, such as a debugger, use `read --next-start --holder NAME`. It holds the folder and follows the game from its first line.
 
 ## Send a command and read the answer
 

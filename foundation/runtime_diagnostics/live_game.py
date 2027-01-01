@@ -13,8 +13,7 @@ import shutil
 import subprocess
 import time
 
-from modules.ReBuild.map_soak import soak_game
-
+from . import live_process
 from .live_log import ANSWERED, FOLDER, GAMES, SCRIPT_ERROR, PluginLog, Reader, count_errors, crash, open_log, wait, want
 
 PROFILE = GAMES['apex']
@@ -69,8 +68,11 @@ def processes():
 
 
 def running_in(game):
-    game = os.path.normcase(Path(game).resolve())
-    return next((p for p in processes() if os.path.normcase(p['folder']) == game), None)
+    path = os.path.normcase(Path(game).resolve())
+    found = next((p for p in processes() if os.path.normcase(p['folder']) == path), None)
+    if not found and (ours := record(game)) and ours.get('pid') and started_at(ours['pid']) == ours['started']:
+        return dict(pid=ours['pid'], folder=str(game), started=ours['started'])  # a program with another name
+    return found
 
 
 class Ended(RuntimeError):
@@ -128,14 +130,19 @@ def games():
     return out
 
 
-def find(folder=None):
-    """The game folder to work with: the given one, or the only game that runs."""
+def find(folder=None, holder=None, executable=None):
+    """The game folder to work with: the given one, or the only game that runs, of several the only one of this holder."""
     if folder:
-        game = Path(folder).expanduser().resolve()
-        if not (game / PROFILE['executable']).is_file():
-            raise ValueError(f'There is no {PROFILE["executable"]} in {game}')
+        game, name = Path(folder).expanduser().resolve(), executable or PROFILE['executable']
+        if not (game / name).is_file() and not running_in(game):
+            raise ValueError(f'There is no {name} in {game}')
         return game
     running = list(processes())
+    if holder and len(running) > 1:
+        from . import live_hold
+
+        own = [p for p in running if any(live_hold.same(one, holder) for one in live_hold.holders(p['folder']))]
+        running = own or running
     if len(running) == 1:
         return Path(running[0]['folder'])
     if not running:
@@ -187,6 +194,12 @@ def _put_back(game, ours):
             _replace(path, copy.read_bytes())
             restored.append(name)
     shutil.rmtree(folder, ignore_errors=True)
+    for made in ours.get('made', ()):
+        for _ in range(20):  # Windows frees the files of an ended process late
+            shutil.rmtree(made, ignore_errors=True)
+            if not Path(made).exists():
+                break
+            time.sleep(0.25)
     (game / FOLDER / KEPT).unlink(missing_ok=True)
     return restored
 
@@ -212,14 +225,17 @@ def _set_mods(game, on, off):
     return path, redeploy._encode_like(raw, text)
 
 
-def command_line(game, level, arguments):
+def command_line(game, level, arguments, configured=None, executable=None, extra=''):
+    """(level, command). configured: take these start options instead of the ones in the settings of RUT."""
     import universal_worker
 
     settings = dict(universal_worker.settings())
     level = level or settings.get('liveGameMap')
     if not level:
         raise ValueError('Name a map with --map')
-    return level, soak_game.command_line(game / PROFILE['executable'], level, settings, [arguments or '', TEST['arguments'], TEST['noErrorBox']])
+    configured = str(settings.get('liveGameArguments') or '+map {map}') if configured is None else configured
+    more = [arguments or '', extra, TEST['arguments'], TEST['noErrorBox'], str(settings.get('gameLaunchOptions') or '')]
+    return level, [str(game / (executable or PROFILE['executable'])), *live_process.words(configured, level, more)]
 
 
 def script_errors_go_on(game, timeout=5.0):
@@ -234,31 +250,42 @@ def script_errors_go_on(game, timeout=5.0):
     return dict(convar=wanted['convar'], value=value, wantedValue=wanted['value'], goesOn=value == wanted['value'])
 
 
-def _launch(game, level, command, mods, without_mods, note_more):
+def _create(game, command, background):
+    flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
+    options = dict(cwd=str(game), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if background:
+        options['startupinfo'] = subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESHOWWINDOW, wShowWindow=4)  # SW_SHOWNOACTIVATE
+    try:
+        # Out of the job of the caller, which would end the game together with the terminal.
+        return subprocess.Popen(command, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB, **options)
+    except PermissionError:
+        return subprocess.Popen(command, creationflags=flags, **options)
+
+
+def _launch(game, level, command, mods, without_mods, note_more, apart=None, background=False):
     """Keep the files the game changes, switch mods and start it."""
     folder = game / FOLDER
     folder.mkdir(parents=True, exist_ok=True)
-    files, change = _settings_files(), None
+    settings, change = _settings_files(), None
+    files = [] if apart else list(settings)
     if mods or without_mods:
         change = _set_mods(game, mods, without_mods)
         if change[0].is_file():
             files.append(change[0])
     ours = dict(files=_keep_files(game, files), map=level, command=shlex.join(command), **note_more)
+    if apart:
+        ours |= dict(made=apart.folders(), desktop=apart.desktop)
     note = folder / KEPT
     note.write_text(json.dumps(ours, indent=1), encoding='utf-8')
-    if change:
-        _replace(*change)
-    before = _log_name(game)
-    began = time.monotonic()
-    flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
-    options = dict(cwd=str(game), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        try:
-            # Out of the job of the caller, which would end the game together with the terminal.
-            process = subprocess.Popen(command, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB, **options)
-        except PermissionError:
-            process = subprocess.Popen(command, creationflags=flags, **options)
-    except OSError:
+        if change:
+            _replace(*change)
+        if apart:
+            apart.make(settings)
+        before = _log_name(game)
+        began = time.monotonic()
+        process = apart.start(command, game) if apart else _create(game, command, background)
+    except BaseException:
         _put_back(game, ours)
         raise
     ours |= dict(pid=process.pid, started=started_at(process.pid))
@@ -269,17 +296,19 @@ def _launch(game, level, command, mods, without_mods, note_more):
 class Begun:
     """A game that start has just begun: its process, the hold of its folder and what has to be put back after it."""
 
-    def __init__(self, game, level, arguments, mods, without_mods, holder, wait_free, tags, expected):
-        from . import live_hold
+    def __init__(self, game, level, arguments, mods, without_mods, holder, wait_free, tags, expected, configured, executable, apart, background):
+        from . import live_apart, live_hold
         from .live_console import announcement
 
         self.game, self.holder = game, holder or f'start-{os.getpid()}'
         limit = time.monotonic() + wait_free
         said = ' '.join(f'+{command} "{text}"' for command, _, text in (announcement(one).partition(' ') for one in expected))
-        self.level, command = command_line(game, level, f'{arguments or ""} {said}')
-        self.held = live_hold.take(game, self.holder, os.getpid(), wait_free)
+        apart = live_apart.Apart(TEST['apart'], _saved_games()) if apart else None
+        self.level, command = command_line(game, level, f'{arguments or ""} {said}', configured, executable, apart.arguments if apart else '')
+        self.held = live_hold.take(game, self.holder, os.getpid(), wait_free, named=bool(holder))
         try:
-            while (other := next(processes(), None)) and time.monotonic() < limit:
+            # A game with a desktop and settings of its own runs beside the others, but 1 in a folder.
+            while (other := running_in(game) if apart else next(processes(), None) or running_in(game)) and time.monotonic() < limit:
                 time.sleep(0.25)
             if other:
                 raise ValueError(f"A game already runs from {other['folder']} (process {other['pid']}). Close it first")
@@ -287,7 +316,7 @@ class Begun:
                 _put_back(game, stale)  # its game ended without the stop command
             want(game, tags, expected, anew=True)
             note_more = dict(holder=self.holder, held=self.held)
-            self.ours, self.process, self.began, self.before = _launch(game, self.level, command, mods, without_mods, note_more)
+            self.ours, self.process, self.began, self.before = _launch(game, self.level, command, mods, without_mods, note_more, apart, background)
             if started_at(self.process.pid):  # otherwise it ended at once, which is told later
                 live_hold.give_to(game, self.holder, self.process.pid)
         except BaseException:
@@ -321,8 +350,13 @@ class Begun:
         return restored
 
 
-def begin(game, level=None, arguments='', mods=(), without_mods=(), holder=None, wait_free=0.0, tags=(), expected=()):
-    return Begun(find(game), level, arguments, mods, without_mods, holder, wait_free, tags, expected)
+def begin(game, level=None, arguments='', mods=(), without_mods=(), holder=None, wait_free=0.0, tags=(), expected=(),
+          configured=None, executable=None, apart=False, background=False):  # fmt: skip
+    """Start a game: every game RUT starts is started here. configured: start options instead of those of the settings.
+    executable: another program in the folder. apart: unseen beside the user's game, with settings folders of its own.
+    background: its window does not come to the front."""
+    return Begun(find(game, executable=executable), level, arguments, mods, without_mods, holder, wait_free, tags, expected,
+                 configured, executable, apart, background)  # fmt: skip
 
 
 def start(begun, timeout=180.0, narrate=lambda text: None, go_on=False, tell=lambda error: None):
@@ -399,7 +433,7 @@ def _log_name(game):
 
 
 class _Process:
-    """A process of an earlier call, with what soak_game.close needs of it."""
+    """A process of an earlier call, with what live_process.close needs of it."""
 
     def __init__(self, pid, started):
         self.pid, self.started = pid, started
@@ -442,21 +476,16 @@ def reload(console, what, timeout):
     return result | {key: done[key] for key in ('cursor', 'scriptErrors', 'warnings')} | dict(output=command.get('output', []))
 
 
-def stop(game=None, timeout=20.0):
+def stop(game, timeout=20.0):
     """Close a game that start() started, and put back the settings it changed."""
-    if game is None:
-        own = [g for g in games() if g['startedByRut']]
-        if len(own) != 1:
-            raise ValueError('Name the game with --game-root' if own else 'No game that RUT started is running')
-        game = own[0]['folder']
-    game = find(game)
+    game = Path(game).resolve()
     ours, now = record(game), running_in(game)
     if not ours:
         raise ValueError(f'RUT did not start the game in {game}, so it does not stop it')
     if now and (now['pid'] != ours.get('pid') or now['started'] != ours['started']):
         raise ValueError(f"The game in {game} (process {now['pid']}) was not started by RUT, so it is not stopped")
     (game / FOLDER / KEPT).write_text(json.dumps(ours | dict(stopping=True), indent=1), encoding='utf-8')
-    ended = soak_game.close(_Process(ours['pid'], ours['started']), timeout) if now else 'was not running any more'
+    ended = live_process.close(_Process(ours['pid'], ours['started']), timeout, ours.get('desktop')) if now else 'was not running any more'
     result = dict(folder=str(game), pid=ours.get('pid'), ended=ended, restoredFiles=_put_back(game, ours))
     from . import live_hold
 

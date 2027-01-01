@@ -3,6 +3,7 @@
 #include "foundation/map_mod_rpak_only.hpp"
 #include "foundation/map_vpk_source.hpp"
 #include "foundation/runtime_settings.hpp"
+#include "foundation/spawn.hpp"
 #include <sstream>
 #include <algorithm>
 #include <cctype>
@@ -43,49 +44,28 @@ std::wstring widened(const std::string &text)
 {
     return fs::path(std::u8string(text.begin(), text.end())).wstring();
 }
-// Text of a log line after the "[date] [time] Native(X):" prefix.
-std::string log_text(const std::string &line)
+// Complete lines appended to a file since the last call.
+std::vector<std::string> new_lines(const fs::path &file, std::streamoff &offset, std::string &partial)
 {
-    const auto tag = line.find("):");
-    return tag == std::string::npos ? line : line.substr(tag + 2);
-}
-std::set<std::wstring> log_sessions(const fs::path &logs)
-{
-    std::set<std::wstring> out;
-    std::error_code ec;
-    for (const auto &entry : fs::directory_iterator(logs, ec))
-        if (entry.is_directory(ec))
-            out.insert(entry.path().filename().wstring());
-    return out;
-}
-struct LogReader
-{
-    fs::path file;
-    std::streamoff offset{};
-    std::string partial;
-    // Complete lines appended since the last call.
-    std::vector<std::string> read()
-    {
-        std::vector<std::string> lines;
-        std::ifstream in(file, std::ios::binary);
-        if (!in)
-            return lines;
-        in.seekg(offset);
-        std::string chunk((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        offset += std::streamoff(chunk.size());
-        partial += chunk;
-        size_t begin = 0;
-        for (size_t end; (end = partial.find('\n', begin)) != std::string::npos; begin = end + 1)
-        {
-            auto line = partial.substr(begin, end - begin);
-            if (!line.empty() && line.back() == '\r')
-                line.pop_back();
-            lines.push_back(std::move(line));
-        }
-        partial.erase(0, begin);
+    std::vector<std::string> lines;
+    std::ifstream in(file, std::ios::binary);
+    if (!in)
         return lines;
+    in.seekg(offset);
+    std::string chunk((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    offset += std::streamoff(chunk.size());
+    partial += chunk;
+    size_t begin = 0;
+    for (size_t end; (end = partial.find('\n', begin)) != std::string::npos; begin = end + 1)
+    {
+        auto line = partial.substr(begin, end - begin);
+        if (!line.empty() && line.back() == '\r')
+            line.pop_back();
+        lines.push_back(std::move(line));
     }
-};
+    partial.erase(0, begin);
+    return lines;
+}
 constexpr std::string_view kLevel = "loading level: '";
 
 struct Windows
@@ -329,9 +309,10 @@ std::string running_map(const fs::path &root)
         }
     }
     std::string map;
-    LogReader reader{newest};
+    std::streamoff offset = 0;
+    std::string partial;
     if (!newest.empty())
-        for (const auto &line : reader.read())
+        for (const auto &line : new_lines(newest, offset, partial))
         {
             const auto low = lowered(line);
             const auto from = low.find(kLevel);
@@ -344,101 +325,207 @@ std::string running_map(const fs::path &root)
     return map;
 }
 
+namespace
+{
+// A word of a command line, as the C runtime of the started program splits it.
+std::wstring quoted(const std::wstring &word)
+{
+    std::wstring out = L"\"";
+    size_t slashes = 0;
+    for (const auto c : word)
+    {
+        if (c == L'"')
+            out.append(slashes + 1, L'\\');
+        slashes = c == L'\\' ? slashes + 1 : 0;
+        out += c;
+    }
+    out.append(slashes, L'\\');
+    return out + L"\"";
+}
+const rapidjson::Value *member(const rapidjson::Value &from, const char *key)
+{
+    const auto at = from.FindMember(key);
+    return at == from.MemberEnd() || at->value.IsNull() ? nullptr : &at->value;
+}
+std::string text_member(const rapidjson::Value &from, const char *key)
+{
+    const auto *value = member(from, key);
+    return value && value->IsString() ? std::string(value->GetString(), value->GetStringLength()) : std::string();
+}
+Notice notice_of(const std::string &line)
+{
+    Notice out;
+    rapidjson::Document row;
+    if (row.Parse(line.c_str(), line.size()).HasParseError() || !row.IsObject())
+    {
+        out.text = out.detail = line; // the reason why the worker could not start the game
+        return out;
+    }
+    out.detail = text_member(row, "told");
+    out.text = out.detail.substr(0, out.detail.find('\n'));
+    const auto level = text_member(row, "level");
+    if (const auto *started = member(row, "started"); started && started->IsObject())
+    {
+        const auto *id = member(*started, "pid");
+        out.kind = Notice::Kind::Started;
+        out.id = id && id->IsUint() ? id->GetUint() : 0;
+        out.text = text_member(*started, "command");
+    }
+    else if (member(row, "end"))
+    {
+        const auto *passed = member(row, "passed"), *ended = member(row, "ended");
+        const auto *crash = ended && ended->IsObject() ? member(*ended, "crash") : nullptr;
+        out.kind = Notice::Kind::Ended;
+        out.passed = passed && passed->IsTrue();
+        out.text = crash && !crash->IsFalse() ? "The game crashed"
+                   : out.passed               ? "The game has ended without script errors"
+                                              : "The game has ended";
+    }
+    else if (const auto *compile = member(row, "compile"); compile || member(row, "times"))
+    {
+        out.kind = member(row, "expected") ? Notice::Kind::Other : Notice::Kind::Problem;
+        out.text = (compile && compile->IsTrue() ? "Compile error, " : "Script error, ") + text_member(row, "side") + ": " +
+                   text_member(row, "message");
+    }
+    else if (const auto *without = member(row, "without"); without && without->IsArray())
+        out.kind = without->Empty() ? Notice::Kind::Other : Notice::Kind::Problem;
+    else if (level == "loading")
+        out.kind = Notice::Kind::Loading;
+    else if (level == "playable")
+        out.kind = Notice::Kind::Playable;
+    return out;
+}
+} // namespace
+
+Follower::~Follower()
+{
+    close();
+}
+void Follower::close()
+{
+    const bool over = worker && !running();
+    if (worker)
+        CloseHandle(worker);
+    worker = nullptr;
+    std::error_code ignored;
+    if (over)
+        fs::remove(file, ignored);
+}
+bool Follower::running() const
+{
+    return worker && WaitForSingleObject(worker, 0) == WAIT_TIMEOUT;
+}
+bool Follower::start(const Launch &launch, std::string &error)
+{
+    close();
+    const auto python = python_program(widened(launch.python));
+    if (python.empty())
+    {
+        error = python_missing_text();
+        return false;
+    }
+    const auto folder = cache_folder("live-game");
+    std::error_code ignored;
+    for (const auto &old : fs::directory_iterator(folder, ignored))
+        fs::remove(old.path(), ignored); // Windows keeps the one of a follower that still runs
+    file = folder / (std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()) + L".jsonl");
+    offset = 0;
+    partial.clear();
+    std::wstring own(32768, L'\0');
+    own.resize(GetModuleFileNameW(nullptr, own.data(), DWORD(own.size())));
+    std::vector<std::wstring> words{python.wstring(), L"-B", L"-u", script_path(L"universal_worker.py").wstring(),
+                                    L"--host", own, L"runtime-diagnostics", L"start", L"--follow", L"--json",
+                                    L"--holder", L"RUT", L"--game-root", launch.root.wstring(),
+                                    L"--executable", widened(launch.executable), L"--map", widened(launch.map),
+                                    L"--only-arguments=" + widened(launch.arguments)};
+    if (launch.background)
+        words.push_back(L"--background");
+    std::wstring command;
+    for (const auto &word : words)
+        command += (command.empty() ? L"" : L" ") + quoted(word);
+    SECURITY_ATTRIBUTES inherit{sizeof inherit, nullptr, TRUE};
+    const auto out = CreateFileW(file.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit, CREATE_ALWAYS, 0, nullptr);
+    if (out == INVALID_HANDLE_VALUE)
+    {
+        error = "Cannot write " + text_of(file) + " (Windows error " + std::to_string(GetLastError()) + ")";
+        return false;
+    }
+    STARTUPINFOW si{sizeof si};
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdOutput = si.hStdError = out;
+    PROCESS_INFORMATION pi{};
+    const bool started = spawn_process(nullptr, command.data(), CREATE_NO_WINDOW, install_root().c_str(), si, pi);
+    const auto code = GetLastError();
+    CloseHandle(out);
+    if (!started)
+    {
+        error = "Cannot start Python (Windows error " + std::to_string(code) + ")";
+        return false;
+    }
+    CloseHandle(pi.hThread);
+    worker = pi.hProcess;
+    return true;
+}
+std::vector<Notice> Follower::read()
+{
+    std::vector<Notice> out;
+    for (const auto &line : new_lines(file, offset, partial))
+        if (!line.empty())
+            out.push_back(notice_of(line));
+    return out;
+}
+
 bool launch_map(const Launch &launch, const std::atomic<bool> &stop,
-                const std::function<void(Stage, const std::string &)> &report, Process &process,
+                const std::function<void(Stage, const Notice &)> &report, Process &process, Follower &follower,
                 std::string &message)
 {
     LaunchSpec spec;
     const bool resolved = resolve_launch(launch, spec, message);
-    report(Stage::Checking, text_of(spec.executable));
+    report(Stage::Checking, {Notice::Kind::Other, text_of(spec.executable), {}});
     if (!resolved)
         return false;
-    const auto logs = launch.root / "platform" / "logs";
-    const auto before = log_sessions(logs);
-    report(Stage::Starting, launch.executable + " " + spec.arguments);
-    std::wstring command = L"\"" + spec.executable.wstring() + L"\" " + widened(spec.arguments);
-    STARTUPINFOW si{sizeof si};
     if (launch.background)
-    {
-        si.dwFlags = STARTF_USESHOWWINDOW;
-        si.wShowWindow = SW_SHOWNOACTIVATE;
         LockSetForegroundWindow(LSFW_LOCK); // Windows lifts it as soon as the user switches windows
-    }
-    PROCESS_INFORMATION pi{};
-    if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, 0, nullptr, spec.directory.c_str(), &si, &pi))
+    auto stage = Stage::Starting;
+    bool ok = false, started = false, over = !follower.start(launch, message);
+    while (!ok && !over)
     {
-        const auto error = GetLastError();
-        if (launch.background)
-            LockSetForegroundWindow(LSFW_UNLOCK);
-        message = "Cannot start the game (Windows error " + std::to_string(error) + ")";
-        return false;
-    }
-    CloseHandle(pi.hThread);
-    process.close();
-    process.handle = pi.hProcess;
-    process.id = pi.dwProcessId;
-    const auto key = lowered(launch.map);
-    const auto level = std::string(kLevel) + key + "'";
-    const auto bsp = "client_" + key + ".bsp";
-    const auto scripts = "scripts/levels/" + key + ".rson";
-    std::map<std::wstring, LogReader> readers;
-    bool loading = false, decided = false, ok = false;
-    std::string problem;
-    while (!decided)
-    {
-        const bool exited = WaitForSingleObject(process.handle, 250) == WAIT_OBJECT_0;
-        for (const auto &name : log_sessions(logs))
-            if (!before.count(name) && !readers.count(name))
-                readers[name].file = logs / name / "message.log";
-        std::string last;
-        for (auto &[name, reader] : readers)
-            for (const auto &line : reader.read())
+        const bool last = !follower.running(); // before reading, so nothing it wrote is missed
+        for (const auto &notice : follower.read())
+        {
+            if (notice.kind == Notice::Kind::Started)
             {
-                const auto text = log_text(line);
-                const auto low = lowered(text);
-                const bool mounted = low.find("mounted vpk file") != std::string::npos &&
-                                     low.find("unmounted") == std::string::npos && low.find(bsp) != std::string::npos;
-                if (text.find_first_not_of(" \t+-") != std::string::npos)
-                    last = text;
-                if (low.find(level) != std::string::npos)
-                {
-                    loading = true;
-                    report(Stage::Loading, launch.map);
-                }
-                else if (loading && (mounted || low.find(scripts) != std::string::npos))
-                    decided = ok = true;
-                else if (low.find("host_error") != std::string::npos ||
-                         (low.find(key) != std::string::npos && low.find("fail") != std::string::npos))
-                {
-                    problem = text;
-                    decided = true;
-                }
-                if (decided)
-                    break;
+                started = true;
+                process.close();
+                process.handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | SYNCHRONIZE, FALSE, notice.id);
+                process.id = process.handle ? notice.id : 0;
             }
-        if (decided)
-            break;
-        if (!last.empty())
-            report(loading ? Stage::Loading : Stage::Starting, last);
-        if (exited)
+            else if (notice.kind == Notice::Kind::Loading)
+                stage = Stage::Loading;
+            ok = ok || notice.kind == Notice::Kind::Playable;
+            // The reason stays when the game ends after it.
+            if (notice.kind == Notice::Kind::Problem ||
+                (message.empty() && (notice.kind == Notice::Kind::Ended || (!started && notice.kind == Notice::Kind::Other))))
+                message = notice.text;
+            over = over || notice.kind == Notice::Kind::Ended;
+            report(stage, notice);
+        }
+        over = over || last;
+        // Before the game has its process there is nothing yet that could be closed.
+        if (!ok && !over && started && stop.load(std::memory_order_acquire))
         {
-            DWORD code = 0;
-            GetExitCodeProcess(process.handle, &code);
-            char hex[16];
-            std::snprintf(hex, sizeof hex, "0x%08lX", static_cast<unsigned long>(code));
-            problem = (loading ? "The game closed while loading " : "The game closed before loading ") + launch.map +
-                      (code ? std::string(" (exit code ") + hex + ")" : std::string());
+            message = "Stopped waiting for the game";
             break;
         }
-        if (stop.load(std::memory_order_acquire))
-        {
-            problem = "Stopped waiting for the game";
-            break;
-        }
+        if (!ok && !over)
+            Sleep(100);
     }
     if (launch.background)
         LockSetForegroundWindow(LSFW_UNLOCK);
-    message = ok ? "The game is loading " + launch.map : problem;
+    if (ok)
+        message = launch.map + " can be played";
+    else if (message.empty())
+        message = "The game ended before " + launch.map + " could be played";
     return ok;
 }
 
@@ -489,6 +576,7 @@ struct Session::Impl
     std::atomic<bool> done{true};
     std::thread worker;
     Process game; // the worker's while it runs, the UI thread's after
+    Follower follower; // the worker's while it runs
     Process kept; // a game RUT started and let go of, so RUT can still close it after attaching again
     void release()
     {
@@ -554,16 +642,16 @@ struct Session::Impl
         std::string message;
         const bool ok = launch_map(
             launch, stop,
-            [&](Stage stage, const std::string &detail) {
+            [&](Stage stage, const Notice &notice) {
                 step(stage == Stage::Checking   ? "Checking paths"
                      : stage == Stage::Starting ? "Starting the game"
                                                 : "Loading the map",
-                     detail);
+                     notice.text);
                 std::scoped_lock lock(m);
                 now.pid = game.id;
                 now.ours = game.handle != nullptr;
             },
-            game, message);
+            game, follower, message);
         const bool cancelled = stop.load(std::memory_order_acquire);
         if (cancelled && game.running())
         {

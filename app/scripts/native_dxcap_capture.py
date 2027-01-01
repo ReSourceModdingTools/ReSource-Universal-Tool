@@ -13,12 +13,15 @@ import shutil
 import subprocess
 import time
 
+from foundation.runtime_diagnostics import live_other
+
 
 def _tool_timeout():
     # universal-settings.json subprocessTimeoutSeconds (None: wait for the tool).
     from universal_worker import settings
 
     return settings().get('subprocessTimeoutSeconds')
+HOLDER = 'dxcap'
 
 
 def prepare(profile_path, out):
@@ -42,6 +45,7 @@ def prepare(profile_path, out):
         or any(not isinstance(a, str) or len(a) > 4096 or any(c in a for c in '\0\r\n') for a in arguments)
     ):
         raise ValueError('Choose at most64 literal launch arguments without NUL/newlines')
+    arguments = live_other.options(executable, arguments, HOLDER)
     tool = Path(os.environ['SystemRoot']) / 'System32/dxcap.exe'
     if not tool.is_file():
         raise ValueError(
@@ -140,6 +144,7 @@ def capture(plan, allow_launch=False):
             cwd=plan['launch']['working_directory'],
             creationflags=getattr(subprocess, 'CREATE_NEW_CONSOLE', 0),
         )
+        live_other.follow(plan['launch']['executable'], HOLDER, child.pid, out / 'game.log')
         status(
             'waiting-for-manual-trigger',
             'Load the problem map in the NEW game. When its broken view is visible, return to the NEW DXCAP console and follow its capture-key prompt. Exactly ONE frame is requested.',

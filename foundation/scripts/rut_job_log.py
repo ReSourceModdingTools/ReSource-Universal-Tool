@@ -964,11 +964,12 @@ class _Owner:
     def run(self):
         with contextlib.suppress(OSError):
             self.processes.begin()
-        with contextlib.suppress(Exception):
-            clear()
         looks = 0
         while not self.stop.wait(LOOK):
             looks += 1
+            if looks == 1:  # a command that is shorter does not wait for the logs of all earlier jobs to be looked at
+                with contextlib.suppress(Exception):
+                    clear(self.stop.is_set)
             if not self.shown and (looks >= 2 or (self.folder / LOG).exists()):
                 with _write_lock:
                     if not self.shown:
@@ -1354,11 +1355,13 @@ def rule():
     return value
 
 
-def clear():
+def clear(stopped=lambda: False):
     """Remove logs the rule no longer keeps, the oldest first. A log of a job that still runs always stays."""
     keep, total, removed = rule(), 0, 0
     days, megabytes = map(keep.get, KEEP)
     for path in _folders():
+        if stopped():
+            break
         value = settle(path)
         if value and value['state'] in ('running', 'still') or os.environ.get(VARIABLE) == str(path):
             continue

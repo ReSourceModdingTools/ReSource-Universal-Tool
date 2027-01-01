@@ -1913,7 +1913,8 @@ struct RuiStage
                                    });
                 ImGui::BeginDisabled(!known || session.pid != 0);
                 if (rui_primary_button("Start game"))
-                    liveGame.start({root, options.executable, liveSettings.arguments, liveSettings.map, true});
+                    liveGame.start({root, options.executable, liveSettings.arguments, liveSettings.map, true,
+                                    rsr::universal_python()});
                 ImGui::EndDisabled();
                 tip("Starts the game in the background on this map and shows its real values here. If the game is "
                     "already open, it connects to that one.");

@@ -38,8 +38,22 @@ def holders(game):
     for folder in sorted(Path(game).glob(PREFIX + '*')):
         note = _read(folder)
         if note.get('pid') is None or live_game.started_at(note['pid']) == note['started']:
-            out.append(dict(name=folder.name[len(PREFIX) :], folder=str(folder), pid=note.get('pid'), since=note.get('since')))
+            out.append(dict(name=folder.name[len(PREFIX) :], folder=str(folder), pid=note.get('pid'), since=note.get('since'),
+                            named=note.get('named', True)))  # fmt: skip
     return out
+
+
+def same(one, holder):
+    """Whether a hold is of this name. The hold of a start without a name is of every caller without one."""
+    return one['name'].casefold() == holder.casefold() if holder else not one['named']
+
+
+def check(game, holder, anyway=False):
+    """Refuse to change or close a game that somebody else holds."""
+    others = [] if anyway else [one for one in holders(game) if not same(one, holder)]
+    if others:
+        raise Held(f"This game is not yours: {', '.join(map(told, others))} holds it. Nothing was done. Your own game needs "
+                   'the name given at its start with --holder NAME; --anyway uses the game of somebody else')  # fmt: skip
 
 
 def told(one):
@@ -47,9 +61,9 @@ def told(one):
     return f"{one['name']} ({process}, since {one['since'] or 'unknown'}, {one['folder']})"
 
 
-def _write(folder, pid):
+def _write(folder, pid, named=True):
     folder.mkdir(exist_ok=True)
-    note = dict(since=datetime.now().isoformat(sep=' ', timespec='seconds'))
+    note = dict(since=datetime.now().isoformat(sep=' ', timespec='seconds'), named=named)
     if pid is not None:
         started = live_game.started_at(pid)
         if started is None:
@@ -58,7 +72,7 @@ def _write(folder, pid):
     (folder / NOTE).write_text(json.dumps(note, indent=1), encoding='utf-8')
 
 
-def take(game, name, pid=None, seconds=0.0):
+def take(game, name, pid=None, seconds=0.0, named=True):
     """Hold the game folder for a process, or without one until release. Waits this long while somebody else holds it.
     Returns the note of a hold this name had already, otherwise None."""
     if not re.fullmatch(r'[\w.-]+', name):
@@ -75,7 +89,7 @@ def take(game, name, pid=None, seconds=0.0):
                 for folder in game.glob(PREFIX + '*'):  # what is left of processes that are gone
                     if folder != own:
                         shutil.rmtree(folder)
-                _write(own, pid)
+                _write(own, pid, named)
                 return before
         if time.monotonic() >= limit:
             raise Held('The game folder is held by ' + ', '.join(map(told, others)) + '. Wait for it with --wait-free SECONDS')
@@ -84,7 +98,8 @@ def take(game, name, pid=None, seconds=0.0):
 
 def give_to(game, name, pid):
     """The hold goes over to another process, such as the game that was just started."""
-    _write(Path(game) / (PREFIX + name), pid)
+    folder = Path(game) / (PREFIX + name)
+    _write(folder, pid, _read(folder).get('named', True))
 
 
 def release(game, name, before=None):

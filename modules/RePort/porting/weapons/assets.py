@@ -7,6 +7,7 @@ import re
 
 import rut_paths  # noqa: F401
 import effect_identity
+import material_identity
 from pilots import config_edits, effects
 import pcf_io
 import particle_render_routes
@@ -184,7 +185,7 @@ def effect_materials(routes, files, work, *, name, tools, source, profile, game)
         write_json(forms, {path.relative_to(work / 'source').as_posix(): routes[route] for route, path in found.items() if routes[route]})
 
         def convert():
-            result = tools.porter(['port', *found.values(), '--runtime-proxy-contract', PROJECTED, '--particle-types', forms, '--pack',
+            result = tools.porter(['port', *found.values(), '--runtime-proxy-contract', PROJECTED, '--particle-types', forms, '--pack', '--keep-material-names',
                                    '--name', name + '_materials', '--output', work / 'converted'])
             if result.get('status') != 'complete':
                 raise ValueError('Effect materials: ' + tf2port.porter_reason(result))
@@ -209,6 +210,9 @@ def effect_materials(routes, files, work, *, name, tools, source, profile, game)
             # A particle names a material without the shader family at the end of its asset name.
             if asset['type'] == 'matl' and (match := re.fullmatch(r'material/(.+)_[a-z]{4}\.rpak', asset['name'])):
                 made.setdefault(match[1].casefold(), (match[1], []))[1].append(asset['name'])
+    # A native material was asked for by its route in the source game, and its final name also says what it is made from.
+    final = {material_identity.source_route(name): match for match, (_, names) in made.items() for name in names}
+    wanted.update({r: final[n.replace('\\', '/').casefold()] for r, n in native.items() if n.replace('\\', '/').casefold() in final})
     if missing := [route for route, asset in wanted.items() if asset.casefold() not in made]:
         raise ValueError('No converted material for ' + ', '.join(missing))
     for route, asset in wanted.items():

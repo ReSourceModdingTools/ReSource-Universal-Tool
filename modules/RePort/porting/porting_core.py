@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 import rut_scratch  # noqa: E402
 import rut_job_log  # noqa: E402
-import private_names  # noqa: E402
+import material_identity  # noqa: E402
 from vtf_mips import drawn_mips  # noqa: E402
 
 
@@ -218,23 +218,17 @@ def material_name(relative):
     return '/'.join(parts)
 
 
-@functools.cache
-def plugin_materials():
-    """The materials that the material plugin finds by their name and GUID, without folder material/ and shader family."""
-    rows = json.loads((rut_paths.ROOT / 'plugins/material_runtime_plugin/ResourceMaterial.contracts.json').read_text(encoding='utf-8'))
-    return {material_route_key(row['route'], ('.rpak',)).rpartition('_')[0] for row in rows['contracts']}
-
-
 def own_material_name(relative, row):
-    """The name of a converted material: its route and, when only models of the port draw it, a digest of its source.
-
-    Models find it by the link that the port writes, so mods with other files under 1 route each keep their own. One that was asked
-    for by itself, or that a plugin drives, keeps the route: scripts, effects and plugins find it by that."""
+    """The name of a converted material: its route and a digest of its source, so mods with other files under 1 route each keep their
+    own. Models find it by the link that the port writes, texts of a mod through material_identity."""
     name = material_name(relative) + ('_frame_float32' if row.get('_material_frame_encoding') == 'float32' else '') + row.get('_material_variant', '')
-    source = row.get('_material_source_digest')
-    if not source or row.get('_runtime_proxy_contract') or material_route_key(relative) in plugin_materials():
-        return name
-    return f'{name}_{source[:private_names.DIGITS]}'
+    return material_identity.own_name(name, row.get('_material_source_digest'))
+
+
+def own_target_name(row):
+    """The name of a copy of a target material that stands in for one of the source, or None for the target material itself."""
+    rename = row.get('_target_rename')
+    return rename and material_identity.own_name(rename, row.get('_material_source_digest'))
 
 
 def validate_dds(path):
@@ -1901,10 +1895,10 @@ def _convert_material_row(index, row, job, options):
         original = row.get('_target_name') or json.loads(source.read_text(encoding='utf-8-sig'))['name']
         template = row['_resolved_target']
         port_materials.stage_target_material(
-            template, job, f'port_material_{index}', rename=row.get('_target_rename'), emit=emit, cancel=cancel
+            template, job, f'port_material_{index}', rename=own_target_name(row), emit=emit, cancel=cancel
         )
         selected = Path(template['material_json']).relative_to(template['assets_root'])
-        if renamed := row.get('_target_rename'):
+        if renamed := own_target_name(row):
             selected = port_materials.renamed_material(selected, renamed)
         selected_route = selected.with_suffix('.rpak').as_posix()
         if row.get('_source_material'):

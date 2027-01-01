@@ -118,7 +118,7 @@ class Generators(unittest.TestCase):
         self.assertEqual(other.keys(), first.keys())
         self.assertEqual([key for key in first if first[key] == other[key]], [])
 
-    def material(self, home, files, **row):
+    def material(self, home, files, options=None, **row):
         import port_preflight
         import porting_core
 
@@ -127,14 +127,12 @@ class Generators(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
         row = {'id': '1', '_root': str(home), 'path': str(home / 'materials/models/gun.vmt'), 'action': 'Convert material', '_drawn_by_model': True, **row}
-        named = [port_preflight.deduplicate_conversion_rows([row], {'deduplicate': on})[0][0] for on in (True, False)]
+        named = [port_preflight.deduplicate_conversion_rows([row], {'deduplicate': on, **(options or {})})[0][0] for on in (True, False)]
         found = {porting_core.own_material_name('models/gun', row) for row in named}
         self.assertEqual(len(found), 1, 'the name depends on a switch of the run')
         return found.pop()
 
     def test_materials_of_models_with_other_files_under_one_route(self):
-        import porting_core
-
         files = {'materials/models/gun.vmt': b'"VertexLitGeneric"\n{\n"$basetexture" "models/gun_col"\n}\n', 'materials/models/gun_col.vtf': b'VTF one'}
         with tempfile.TemporaryDirectory() as home:
             home = Path(home).resolve()
@@ -145,13 +143,27 @@ class Generators(unittest.TestCase):
                       self.material(home / 'three', {name: data for name, data in files.items() if name.endswith('.vmt')}),
                       self.material(home / 'four', files | {'materials/models/gun.vmt': files['materials/models/gun.vmt'] + b' '})]
             self.assertEqual(len({first, *others}), 4)
-            # What scripts, effects or a plugin find by its route keeps it.
-            self.assertEqual(self.material(home / 'five', files, _drawn_by_model=False), 'models/gun')
-            self.assertEqual(self.material(home / 'six', files, _runtime_proxy_contract='c'), 'models/gun')
-        driven = sorted(porting_core.plugin_materials())
-        self.assertTrue(driven)
-        for route in driven:
-            self.assertEqual(porting_core.own_material_name(route, {'_material_source_digest': 'f' * 64}), route)
+            # Also one that no model draws or that a plugin drives. Only a caller that gave it a name of its own keeps that.
+            self.assertEqual(self.material(home / 'five', files, _drawn_by_model=False), first)
+            self.assertEqual(self.material(home / 'six', files, _runtime_proxy_contract='c'), first)
+            self.assertEqual(self.material(home / 'seven', files, {'keep_material_names': True}, _drawn_by_model=False), 'models/gun')
+            self.assertEqual(self.material(home / 'eight', files, {'keep_material_names': True}), first)
+
+    def test_texts_get_the_final_names_of_materials(self):
+        import material_identity
+
+        rows = [{'type': 'matl', 'name': f'material/{name}_sknp.rpak'} for name in ('a/gun_0123abcd', 'a/gun_0123abcd_colpass', 'a/stock', 'a/two_0123abcd', 'a/two_4567abcd')]
+        with tempfile.TemporaryDirectory() as home:
+            script = Path(home, 'a.gnut')
+            script.write_text('"material/a/Gun_sknp.rpak" "material/a/stock_sknp.rpak" "material/a/none_sknp.rpak"')
+            material_identity.name_scripts(home, rows)
+            self.assertEqual(script.read_text(), '"material/a/gun_0123abcd_sknp.rpak" "material/a/stock_sknp.rpak" "material/a/none_sknp.rpak"')
+            script.write_text('"material/a/gun_sknp.rpak"')
+            material_identity.name_scripts(home, rows, [{"type": "matl", "name": "material/a/gun_sknp.rpak"}])
+            self.assertEqual(script.read_text(), '"material/a/gun_0123abcd_sknp.rpak"')  # its own package comes first
+            script.write_text('"material/a/two_sknp.rpak"')
+            with self.assertRaises(ValueError):
+                material_identity.name_scripts(home, rows)
 
     def test_a_shared_folder_name_is_never_a_default(self):
         """A tool that needs an owner for its names asks for it."""

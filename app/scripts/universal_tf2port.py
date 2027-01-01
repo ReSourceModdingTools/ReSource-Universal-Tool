@@ -1112,6 +1112,8 @@ class Port:
         path.write_text(json.dumps(request), encoding='utf-8')
         args = ['port', '--request', path, '--output', out, '--name', name, '--target', self.source.data['target'], '--physics', mode,
                 '--material-policy', options['material_policy'], '--deduplicate', '--no-sounds']
+        if any(u['type'] == 'matl' and u.get('guid') for u in units):  # a mod that is there already names it
+            args.append('--keep-material-names')
         # The archives of a model also hold the loose materials that are in no RPAK.
         archives = {a for u in units if u['type'] == 'mdl_' for a in (u['archive'], *u.get('loose', ()))}
         for package in [*request['packages'], *sorted(str(path) for path in map(self.source.resolve, archives) if path.is_file())]:
@@ -1484,6 +1486,9 @@ def stage_paks(paks, folder, platform, preload=True, installed=None, *, game=Non
 
     if any(row.get('guid') and guid_key(row['guid']) == name_guid(port_camos.list_route(p.stem)) for p in paks for row in content[p]):
         require_plugin(folder, port_camos.PLUGIN_FILE)
+    from weapons import material_models
+
+    material_models.write_all(folder, target, paks, content, report)
     if preload:
         rows = ''.join(f'    {Path(p).name}\n' for p in paks)
         (target / redeploy.PAKS['preload_list']).write_text(f'{redeploy.PAKS["preload_key"]}:\n[\n{rows}]\n', encoding='utf-8', newline='\n')

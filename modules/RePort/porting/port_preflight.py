@@ -298,13 +298,16 @@ class _Proof:
         return digest(files, sorted(missing), *options)
 
     def name_materials(self, rows):
-        """Give the materials that models draw what makes their names their own (porting_core.own_material_name)."""
+        """Give the materials what makes their names their own (porting_core.own_material_name).
+
+        keep_material_names: the caller named those that it asks for, and only the ones that models draw get a name here."""
         for row in rows:
-            if row.get('_drawn_by_model') and row.get('action') in _MATERIAL_ACTIONS:
+            if (row.get('_drawn_by_model') or not self.options.get('keep_material_names')) and row.get('action') in _MATERIAL_ACTIONS:
                 root = Path(row['_root']).resolve(strict=True)
                 row['_material_source_digest'] = self.source_digest(
                     _bounded(Path(row['path']), root), root, self.options.get('material_policy', 'compatible'),
-                    {key: row.get(key) for key in ('_material_geometry_target', '_vmt_vertex_color_stream')})
+                    {key: row.get(key) for key in ('_material_geometry_target', '_vmt_vertex_color_stream')},
+                    *(str(row[key]) for key in ('_target_name', '_target_guid', '_source_material', '_source_game') if row.get(key)))
 
     def closure(self, path, root, *, converted=False):
         files = {}

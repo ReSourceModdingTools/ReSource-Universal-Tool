@@ -125,6 +125,12 @@ def common(parser, target=True, dependencies=True):
                 'them',
         )
         parser.add_argument(
+            '--keep-material-names',
+            action='store_true',
+            help='Materials that are asked for keep their route as name, without the digest of their source: for callers that gave '
+                'them a name of their own',
+        )
+        parser.add_argument(
             '--source-materials-only',
             action='store_true',
             help='Require conversion of original material assets; never replace unsupported profiles with same-name '
@@ -488,6 +494,7 @@ def selection_options(args):
         raise ValueError('camo_list must be a path')
     options['camo_list'] = str(Path(camo_list).resolve(strict=True)) if camo_list else None
     options['physics_mode'] = getattr(args, 'physics', None) or plan.get('physics_mode', 'omit')
+    options['keep_material_names'] = bool(getattr(args, 'keep_material_names', False) or plan.get('keep_material_names'))
     options['material_policy'] = getattr(args, 'material_policy', None) or plan.get('material_policy', 'compatible')
     options['source_materials_only'] = getattr(args, 'source_materials_only', False) or plan.get(
         'source_materials_only', False

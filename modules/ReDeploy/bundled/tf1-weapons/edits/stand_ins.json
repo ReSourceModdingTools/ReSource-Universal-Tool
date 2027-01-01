@@ -49,6 +49,8 @@
   "ChargeRifle_Idle_MechFwd_3p": "Weapon_ChargeRifle_Idle_MechFwd_3P",
   "ChargeRifle_TriggerOff": "Weapon_ChargeRifle_TriggerOff",
   "ChargeRifle_TriggerOn": "Weapon_ChargeRifle_TriggerOn",
+  "Default.Explo_SatchelCharge_1P_vs_3P": "Explo_Satchel_Impact_3P",
+  "Default.Explo_SatchelCharge_3P_vs_3P": "Explo_Satchel_Impact_3P",
   "Player_R1Shotgun_Reload_HandGrab": "Weapon_EVA8_Reload_HandGrab",
   "Player_R1Shotgun_Reload_New_Clip": "Weapon_EVA8_Reload_InsertClip",
   "Player_R1Shotgun_Reload_Pull_Clip": "Weapon_EVA8_Reload_PullClip",
@@ -60,6 +62,7 @@
   "Weapon_ARL.Draw": "Weapon_Sidewinder_Equip",
   "Weapon_ARL.DrawFirst": "Weapon_Sidewinder_DrawFirst",
   "Weapon_ARL.Holster": "Weapon_Sidewinder_UnEquip",
+  "Weapon_ARL.Projectile": "Weapon_Sidwinder_Projectile",
   "Weapon_ARL.Reload_Beeps": "Weapon_Sidewinder_Reload_Beeps_1P",
   "Weapon_ARL.ShortReload_1": "Weapon_Sidewinder_Reload_1_1P",
   "Weapon_ARL.ShortReload_2": "Weapon_Sidewinder_Reload_2_1P",
@@ -92,6 +95,7 @@
   "Weapon_R1SMG1.magout": "Weapon_R101_Reload_MagPull",
   "Weapon_R1SMG1.slideback": "Weapon_R101_EmptyReload_BoltBack",
   "Weapon_R1SMG1.slidefront": "Weapon_R101_EmptyReload_BoltForward",
+  "Weapon_R1_MGL_Grenade_Emitter": "Weapon_MGL_Grenade_Emitter",
   "Weapon_R1_MGL_PullOut": "Weapon_MGL_Equip",
   "Weapon_R1_MGL_PutAway": "Weapon_MGL_UnEquip",
   "Weapon_R1_MGL_Reload_1": "Weapon_MGLv2_Reload_1_1P",
@@ -99,6 +103,7 @@
   "Weapon_R1_MGL_Reload_3": "Weapon_MGLv2_Reload_3_1P",
   "Weapon_R1_MGL_Reload_4": "Weapon_MGLv2_Reload_4_1P",
   "Weapon_R1_MGL_Reload_5": "Weapon_MGLv2_Reload_5_1P",
+  "Weapon_R1_MGL_Reload_Beeps": "Weapon_MGL_Reload_Beeps_1P",
   "Weapon_R1_MGL_Reload_Empty_1": "Weapon_MGLv2_Reload_1_1P",
   "Weapon_R1_MGL_Reload_Empty_2": "Weapon_MGLv2_Reload_2_1P",
   "Weapon_R1_MGL_Reload_Empty_3": "Weapon_MGLv2_Reload_3_1P",
@@ -118,21 +123,20 @@
   "Weapon_SmartAmmo_TargetLockingLoop": "Weapon_SmartPistol_TargetLockingLoop",
   "Weapon_SmartPistol.Lower": "Weapon_SmartPistol_UnEquip",
   "Weapon_SmartPistol.Raise": "Weapon_SmartPistol_Equip",
+  "Weapon_Wingman_FireSuppressed_NPC": "Weapon_Wingman_FireSuppressed_3P_enemy",
   "Weapon_hemlok.Trigger": "Weapon_Hemlok_Trigger",
   "Weapon_hemlok.weapondown": "Weapon_Hemlok_UnEquip",
   "Weapon_hemlok.weaponup": "Weapon_Hemlok_Equip",
   "Weapon_r1pistol.magin": "Weapon_P2011_Reload_MagIn",
   "Weapon_r1pistol.magout": "Weapon_P2011_Reload_MagOut",
   "Weapon_r1pistol.slidefront": "Weapon_P2011_Reload_SlideFront",
+  "titan_missle_lock_tone": "Weapon_Archer_LockOn",
   "titan_shotgun_cannister_drop_01": "Wpn_TripleThreat_1p_Reload_Pt2",
   "titan_shotgun_cannister_load_02": "Wpn_TripleThreat_1p_Reload_Pt4",
   "titan_shotgun_cannister_spin_03": "Wpn_TripleThreat_1p_Reload_Pt7",
   "titan_shotgun_lower": "titan_weapon_lower_short_1P",
   "titan_shotgun_raise": "titan_weapon_raise_short_1P",
-  "titan_weapon_lower": "titan_weapon_lower_short_1P",
-  "Default.Explo_SatchelCharge_1P_vs_3P": "Explo_Satchel_Impact_3P",
-  "Default.Explo_SatchelCharge_3P_vs_3P": "Explo_Satchel_Impact_3P",
-  "Weapon_R1_MGL_Grenade_Emitter": "Weapon_MGL_Grenade_Emitter"
+  "titan_weapon_lower": "titan_weapon_lower_short_1P"
  },
  "effects": {
   "wpn_muzzleflash_xo_sniper": "P_wpn_xo_sniper_muzzleflash",
@@ -141,16 +145,11 @@
   "weapon_tracers_sniper": "P_wpn_tracer"
  },
  "silent": {
-  "titan_shotgun_revolve": "Titanfall 2 has no sound of this kind",
-  "titan_sniper_revolve": "Titanfall 2 has no sound of this kind",
-  "Weapon_R1_Clacker.Raise": "Titanfall 2 has no sound of this kind",
-  "Weapon_R1_Clacker.TriggerPull": "Titanfall 2 has no sound of this kind",
-  "Weapon_R1_Satchel.Throw": "Titanfall 2 has no sound of this kind",
-  "Weapon_bulletCasings.Bounce": "Titanfall 2 has no sound of this kind",
-  "Weapon_R1_MGL_Reload_Beeps": "Titanfall 2 has no sound of this kind",
-  "titan_missle_lock_tone": "Titanfall 2 has no sound of this kind",
-  "Weapon_RE45Auto_FirstShot": "Titanfall 2 has no sound of this kind",
-  "Weapon_ARL.Projectile": "Titanfall 2 has no sound of this kind"
+  "titan_shotgun_revolve": "Titanfall 2 has no sound for the turning barrels of this weapon",
+  "titan_sniper_revolve": "Titanfall 1 has only the name: its event plays null.wav",
+  "Weapon_RE45Auto_FirstShot": "Titanfall 1 has only the name: its event plays null.wav",
+  "Weapon_Titan_ArcCannon.ADS_In": "Titanfall 1 has only the name: its event plays null.wav",
+  "Weapon_Titan_ArcCannon.ADS_Out": "Titanfall 1 has only the name: its event plays null.wav"
  },
  "behaviours": {
   "mp_weapon_rspn101": {
@@ -260,11 +259,22 @@
   "mp_weapon_wingman": {
    "callbacks": {
     "OnWeaponPrimaryAttack": "ResourceTF1_Fire",
-    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire"
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire",
+    "OnWeaponBulletHit": "ResourceTF1_BulletHit"
    },
    "set": {
     "damage_flags": "DF_BULLET | DF_KNOCK_BACK",
-    "resource_shot": "bullet"
+    "resource_shot": "bullet",
+    "resource_hit_damage__explosive_rounds": "100",
+    "resource_hit_damage_titan": "100",
+    "resource_hit_inner": "50",
+    "resource_hit_outer": "100",
+    "resource_hit_table": "exp_wingman_explosive_rounds"
+   },
+   "mods": {
+    "explosive_rounds": {
+     "damage_flags": "DF_BULLET | DF_GIB | DF_EXPLOSION"
+    }
    }
   },
   "mp_titanweapon_xo16": {
@@ -339,7 +349,8 @@
     "resource_shot": "missile",
     "resource_shot_drift": "1",
     "projectile_launch_speed": "2800",
-    "resource_shot_speed_scale__npc": "0.714286"
+    "resource_shot_speed_scale__npc": "0.714286",
+    "resource_shot_loop_sound": "Weapon_ARL.Projectile"
    },
    "mods": {
     "tank_buster": {
@@ -371,7 +382,8 @@
     "projectile_launch_speed": "8000",
     "projectile_gravity_scale": "0.05",
     "resource_shot__tank_buster": "grenade",
-    "resource_shot_sticks__tank_buster": "1"
+    "resource_shot_sticks__tank_buster": "1",
+    "resource_shot_loop_sound__mortar_shots": "Weapon_ARL.Projectile"
    },
    "mods": {
     "mortar_shots": {
@@ -387,8 +399,6 @@
   "mp_titanweapon_sniper": {
    "counterpart": [
     "OnWeaponActivate",
-    "OnWeaponPrimaryAttack",
-    "OnWeaponNpcPrimaryAttack",
     "OnWeaponChargeLevelIncreased",
     "OnWeaponStartZoomIn",
     "OnWeaponStartZoomOut",
@@ -396,7 +406,103 @@
    ],
    "set": {
     "projectilemodel": "models/weapons/bullets/projectile_40mm.mdl",
-    "resource_hit": "titan_sniper"
+    "resource_hit": "titan_sniper",
+    "resource_shot": "charged_bolt",
+    "projectile_launch_speed": "10000",
+    "projectile_gravity_scale": "0.001",
+    "resource_shot_level__npc": "3",
+    "resource_shot_kicks": "6",
+    "resource_shot_least_level__instant_shot": "4",
+    "resource_shot_least_kick__instant_shot": "3",
+    "resource_shot_bullets__instant_shot": "2",
+    "resource_shot_more_titan__instant_shot": "700",
+    "resource_shot_level_sound_1_1p": "Weapon_Titan_Sniper_Level_1_1P",
+    "resource_shot_level_sound_1_3p": "Weapon_Titan_Sniper_Level_1_3P",
+    "resource_shot_level_sound_2_1p": "Weapon_Titan_Sniper_Level_2_1P",
+    "resource_shot_level_sound_2_3p": "Weapon_Titan_Sniper_Level_2_3P",
+    "resource_shot_level_sound_3_1p": "Weapon_Titan_Sniper_Level_3_1P",
+    "resource_shot_level_sound_3_3p": "Weapon_Titan_Sniper_Level_3_3P",
+    "resource_shot_level_sound_4_1p": "Weapon_Titan_Sniper_Level_4_1P",
+    "resource_shot_level_sound_4_3p": "Weapon_Titan_Sniper_Level_4_3P"
+   },
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_Fire",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire",
+    "OnProjectileCollision": "ResourceTF1_ChargedBoltCollision"
+   },
+   "own_mods": {
+    "resource_kick_1": {
+     "viewkick_pitch_base": "*0.2",
+     "viewkick_pitch_random": "*0.2",
+     "viewkick_yaw_base": "*0.2",
+     "viewkick_yaw_random": "*0.2",
+     "viewkick_perm_pitch_base": "*0.2",
+     "viewkick_perm_pitch_random": "*0.2",
+     "viewkick_perm_yaw_base": "*0.2",
+     "viewkick_perm_yaw_random": "*0.2",
+     "viewkick_roll_randomMin": "*1.0",
+     "viewkick_roll_randomMax": "*1.0"
+    },
+    "resource_kick_2": {
+     "viewkick_pitch_base": "*0.3",
+     "viewkick_pitch_random": "*0.3",
+     "viewkick_yaw_base": "*0.3",
+     "viewkick_yaw_random": "*0.3",
+     "viewkick_perm_pitch_base": "*0.3",
+     "viewkick_perm_pitch_random": "*0.3",
+     "viewkick_perm_yaw_base": "*0.3",
+     "viewkick_perm_yaw_random": "*0.3",
+     "viewkick_roll_randomMin": "*1.35",
+     "viewkick_roll_randomMax": "*1.35"
+    },
+    "resource_kick_3": {
+     "viewkick_pitch_base": "*0.45",
+     "viewkick_pitch_random": "*0.45",
+     "viewkick_yaw_base": "*0.45",
+     "viewkick_yaw_random": "*0.45",
+     "viewkick_perm_pitch_base": "*0.45",
+     "viewkick_perm_pitch_random": "*0.45",
+     "viewkick_perm_yaw_base": "*0.45",
+     "viewkick_perm_yaw_random": "*0.45",
+     "viewkick_roll_randomMin": "*1.6",
+     "viewkick_roll_randomMax": "*1.6"
+    },
+    "resource_kick_4": {
+     "viewkick_pitch_base": "*0.6",
+     "viewkick_pitch_random": "*0.6",
+     "viewkick_yaw_base": "*0.6",
+     "viewkick_yaw_random": "*0.6",
+     "viewkick_perm_pitch_base": "*0.6",
+     "viewkick_perm_pitch_random": "*0.6",
+     "viewkick_perm_yaw_base": "*0.6",
+     "viewkick_perm_yaw_random": "*0.6",
+     "viewkick_roll_randomMin": "*2.0",
+     "viewkick_roll_randomMax": "*2.0"
+    },
+    "resource_kick_5": {
+     "viewkick_pitch_base": "*0.75",
+     "viewkick_pitch_random": "*0.75",
+     "viewkick_yaw_base": "*0.75",
+     "viewkick_yaw_random": "*0.75",
+     "viewkick_perm_pitch_base": "*0.75",
+     "viewkick_perm_pitch_random": "*0.75",
+     "viewkick_perm_yaw_base": "*0.75",
+     "viewkick_perm_yaw_random": "*0.75",
+     "viewkick_roll_randomMin": "*2.5",
+     "viewkick_roll_randomMax": "*2.5"
+    },
+    "resource_kick_6": {
+     "viewkick_pitch_base": "*1.0",
+     "viewkick_pitch_random": "*1.0",
+     "viewkick_yaw_base": "*1.0",
+     "viewkick_yaw_random": "*1.0",
+     "viewkick_perm_pitch_base": "*1.0",
+     "viewkick_perm_pitch_random": "*1.0",
+     "viewkick_perm_yaw_base": "*1.0",
+     "viewkick_perm_yaw_random": "*1.0",
+     "viewkick_roll_randomMin": "*3.0",
+     "viewkick_roll_randomMax": "*3.0"
+    }
    }
   },
   "mp_titanweapon_triple_threat": {
@@ -483,7 +589,8 @@
     "resource_shot_drift": "1",
     "projectile_launch_speed": "2500",
     "resource_shot_sound_1p": "ShoulderRocket_Cluster_Fire_1P",
-    "resource_shot_sound_3p": "ShoulderRocket_Cluster_Fire_3P"
+    "resource_shot_sound_3p": "ShoulderRocket_Cluster_Fire_3P",
+    "resource_shot_loop_sound": "Weapon_ARL.Projectile"
    }
   },
   "mp_titanweapon_salvo_rockets": {
@@ -504,7 +611,8 @@
     "projectile_launch_speed": "1800",
     "resource_shot_missile_lifetime": "10",
     "resource_shot_sound_1p": "ShoulderRocket_Salvo_Fire_1P",
-    "resource_shot_sound_3p": "ShoulderRocket_Salvo_Fire_3P"
+    "resource_shot_sound_3p": "ShoulderRocket_Salvo_Fire_3P",
+    "resource_shot_loop_sound": "Weapon_ARL.Projectile"
    }
   },
   "mp_titanweapon_homing_rockets": {
@@ -526,7 +634,17 @@
     "resource_shot_straight": "0.1",
     "projectile_launch_speed": "1250",
     "resource_shot_sound_1p": "ShoulderRocket_Homing_Fire_1P",
-    "resource_shot_sound_3p": "ShoulderRocket_Homing_Fire_3P"
+    "resource_shot_sound_3p": "ShoulderRocket_Homing_Fire_3P",
+    "resource_shot_homing_dodging": "62.5",
+    "resource_shot_dodge_range": "1024",
+    "resource_shot_flash_effect": "wpn_mflash_xo_rocket_shoulder_FP",
+    "resource_shot_flash_effect_3p": "wpn_mflash_xo_rocket_shoulder",
+    "resource_shot_flash_forward": "25",
+    "resource_shot_flash_right": "-30",
+    "resource_shot_flash_up": "15",
+    "resource_shot_flash_turns": "1",
+    "resource_shot_empty_sound_1p": "titan_dryfire",
+    "resource_shot_empty_sound_3p": ""
    }
   },
   "mp_titanweapon_shoulder_rockets": {
@@ -549,7 +667,14 @@
     "resource_shot_charged": "1",
     "projectile_launch_speed": "1200",
     "resource_shot_sound_1p": "ShoulderRocket_Paint_Fire_1P",
-    "resource_shot_sound_3p": "ShoulderRocket_Paint_Fire_3P"
+    "resource_shot_sound_3p": "ShoulderRocket_Paint_Fire_3P",
+    "resource_shot_homing_dodging": "62.5",
+    "resource_shot_dodge_range": "1024",
+    "resource_shot_flash_effect": "wpn_mflash_xo_rocket_shoulder_FP",
+    "resource_shot_flash_effect_3p": "wpn_mflash_xo_rocket_shoulder",
+    "resource_shot_flash_forward": "25",
+    "resource_shot_flash_right": "-30",
+    "resource_shot_flash_up": "15"
    }
   },
   "mp_titanweapon_arc_cannon": {
@@ -596,7 +721,9 @@
     "resource_shield_start_sound_1p": "vortex_shield_start_1P",
     "resource_shield_start_sound_3p": "vortex_shield_start_3P",
     "resource_shield_start_sound_1p__burn_mod_titan_vortex_shield": "vortex_shield_start_amped_1P",
-    "resource_shield_start_sound_3p__burn_mod_titan_vortex_shield": "vortex_shield_start_amped_3P"
+    "resource_shield_start_sound_3p__burn_mod_titan_vortex_shield": "vortex_shield_start_amped_3P",
+    "resource_shield_most_used": "0.8",
+    "resource_shield_endless__unlimited_charge_time": "1"
    }
   },
   "mp_titanweapon_shotgun": {
@@ -691,11 +818,22 @@
    },
    "set": {
     "damage_flags": "DF_ELECTRICAL",
-    "resource_smoke_ahead": "138",
+    "resource_smoke_ahead": "240",
     "resource_smoke_lifetime": "7.0",
     "resource_smoke_lifetime__burn_mod_titan_smoke": "12.0",
     "resource_smoke_damage_human": "150",
-    "resource_smoke_damage_titan": "2000"
+    "resource_smoke_damage_titan": "2000",
+    "resource_smoke_offset": "200",
+    "resource_smoke_up": "128",
+    "resource_smoke_height": "230",
+    "resource_smoke_damage_delay": "2.0",
+    "resource_smoke_damage_tick": "0.1",
+    "resource_smoke_damage_inner": "320",
+    "resource_smoke_damage_outer": "350",
+    "resource_smoke_sound_1p": "Titan_Offhand_ElectricSmoke_Deploy_1P",
+    "resource_smoke_sound_3p": "Titan_Offhand_ElectricSmoke_Deploy_3P",
+    "resource_smoke_sound_1p__burn_mod_titan_smoke": "Titan_Offhand_ElectricSmoke_Deploy_Amped_1P",
+    "resource_smoke_sound_3p__burn_mod_titan_smoke": "Titan_Offhand_ElectricSmoke_Deploy_Amped_3P"
    }
   },
   "mp_titanability_bubble_shield": {
@@ -709,7 +847,10 @@
     "resource_wall_radius": "180",
     "resource_wall_fov": "120",
     "resource_wall_sound_1p": "ShieldWall_Deploy",
-    "resource_wall_sound_3p": "ShieldWall_Deploy"
+    "resource_wall_sound_3p": "ShieldWall_Deploy",
+    "resource_wall_width": "156",
+    "resource_wall_charges__burn_mod_titan_bubble_shield": "2",
+    "resource_wall_charge_time": "15"
    }
   },
   "mp_weapon_frag_grenade": {
@@ -744,13 +885,44 @@
    ]
   },
   "mp_weapon_rocket_launcher": {
-   "counterpart": [
-    "OnWeaponActivate",
-    "OnWeaponDeactivate",
-    "OnWeaponPrimaryAttack",
-    "OnWeaponNpcPrimaryAttack",
-    "OnWeaponOwnerChanged"
-   ]
+   "callbacks": {
+    "OnWeaponPrimaryAttack": "ResourceTF1_Fire",
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire",
+    "OnWeaponActivate": "ResourceTF1_SmartSetup",
+    "OnWeaponDeactivate": "ResourceTF1_SmartStop"
+   },
+   "set": {
+    "damage_flags": "DF_GIB | DF_EXPLOSION",
+    "resource_shot": "smart",
+    "resource_shot__npc": "missile",
+    "resource_shot__guided_missile": "guided",
+    "projectile_launch_speed": "600",
+    "resource_shot_speed_scale__npc": "3",
+    "resource_shot_drift__npc": "1",
+    "resource_shot_no_pilots__npc": "1",
+    "resource_shot_homing": "1000",
+    "resource_shot_homing__guided_missile": "500",
+    "resource_shot_homing_dodging": "125",
+    "resource_shot_dodge_range": "1024",
+    "resource_shot_boost_speed": "2400",
+    "resource_shot_boost_speed__burn_mod_rocket_launcher": "0",
+    "resource_shot_boost_delay": "0.1",
+    "resource_shot_missile_lifetime__guided_missile": "10",
+    "resource_shot_warning_sound": "titan_cockpit_missile_close_warning",
+    "resource_shot_warning_range": "1536",
+    "resource_shot_rodeo_up": "20",
+    "resource_lock_rumble": "1",
+    "resource_lock_rumble__guided_missile": "0",
+    "resource_lock_rumble_amount": "45"
+   },
+   "mods": {
+    "guided_missile": {
+     "projectile_launch_speed": "1200"
+    },
+    "titanhammer": {
+     "projectile_launch_speed": "800"
+    }
+   }
   },
   "mp_weapon_smart_pistol": {
    "counterpart": [

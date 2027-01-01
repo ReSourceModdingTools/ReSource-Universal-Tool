@@ -72,6 +72,16 @@
       ]
     },
     {
+      "id": "ReSource.TitanfallOne.Weapons",
+      "folder": "ReSourcePackTF1Weapons",
+      "game": "tf1",
+      "label": "Titanfall 1 Weapons",
+      "about": "The weapons of Titanfall 1.",
+      "parts": [
+        {"bundled": "tf1-weapons"}
+      ]
+    },
+    {
       "id": "ReSource.TitanfallTwo.HUD",
       "folder": "ReSourcePackTF2HUD",
       "game": "tf2",

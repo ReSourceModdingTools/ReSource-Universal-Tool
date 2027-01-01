@@ -15,6 +15,9 @@ global function ResourceTF1_PlayShotSound
 global function ResourceTF1_Fire
 global function ResourceTF1_NpcFire
 global function ResourceTF1_SmartSetup
+global function ResourceTF1_SmartStop
+global function ResourceTF1_BulletHit
+global function ResourceTF1_ChargedBoltCollision
 global function ResourceTF1_TankBusterCollision
 global function ResourceTF1_TripleThreatCollision
 global function ResourceTF1_ClusterCollision
@@ -32,7 +35,10 @@ struct
 void function ResourceTF1_RegisterShots()
 {
 	RegisterSignal( "ResourceTF1_MineTrigger" )
+	RegisterSignal( "ResourceTF1_StopRumble" )
 	PrecacheParticleSystem( $"wpn_grenade_TT_activate" )
+	PrecacheParticleSystem( $"wpn_mflash_xo_rocket_shoulder_FP" )
+	PrecacheParticleSystem( $"wpn_mflash_xo_rocket_shoulder" )
 	ResourceTF1_AddShot( "bullet", Shot_Bullet )
 	ResourceTF1_AddShot( "pellets", Shot_Pellets )
 	ResourceTF1_AddShot( "bolt", Shot_Bolt )
@@ -43,6 +49,8 @@ void function ResourceTF1_RegisterShots()
 	ResourceTF1_AddShot( "ring_missile", Shot_RingMissile )
 	ResourceTF1_AddShot( "expand", Shot_Expand )
 	ResourceTF1_AddShot( "smart", Shot_Smart )
+	ResourceTF1_AddShot( "guided", Shot_Guided )
+	ResourceTF1_AddShot( "charged_bolt", Shot_ChargedBolt )
 }
 
 void function ResourceTF1_AddShot( string kind, int functionref( entity, WeaponPrimaryAttackParams, bool ) shot )
@@ -104,6 +112,13 @@ int function FireShot( entity weapon, WeaponPrimaryAttackParams attackParams, bo
 	}
 	if ( ResourceTF1_Has( weapon, "resource_shot_full_charge" ) && weapon.GetWeaponChargeFraction() < 1.0 )
 		return 0
+	entity owner = weapon.GetWeaponOwner()
+	if ( ResourceTF1_Has( weapon, "resource_shot_no_pilots" ) && IsValid( owner ) && owner.IsNPC() )
+	{
+		entity enemy = owner.GetEnemy()
+		if ( IsValid( enemy ) && enemy.IsPlayer() && !enemy.IsTitan() )
+			return 0
+	}
 
 	weapon.EmitWeaponNpcSound( LOUD_WEAPON_AI_SOUND_RADIUS_MP, 0.2 )
 	return file.shots[ kind ]( weapon, attackParams, predicted )
@@ -159,6 +174,22 @@ int function Shot_Bullet( entity weapon, WeaponPrimaryAttackParams attackParams,
 	return AmmoOf( weapon )
 }
 
+// A bullet that bursts where it hits.
+void function ResourceTF1_BulletHit( entity weapon, WeaponBulletHitParams hit )
+{
+	#if SERVER
+		entity owner = weapon.GetWeaponOwner()
+		float damage = ResourceTF1_Number( weapon, "resource_hit_damage" )
+		if ( damage <= 0 || !IsValid( owner ) )
+			return
+		RadiusDamage( hit.hitPos, owner, owner, damage, ResourceTF1_Number( weapon, "resource_hit_damage_titan" ), ResourceTF1_Number( weapon, "resource_hit_inner" ),
+			ResourceTF1_Number( weapon, "resource_hit_outer" ), 0, 0.0, 0.0, DF_EXPLOSION, weapon.GetDamageSourceID() )
+		string effects = ResourceTF1_Text( weapon, "resource_hit_table" )
+		if ( effects != "" )
+			PlayImpactFXTable( hit.hitPos, owner, effects )
+	#endif
+}
+
 int function Shot_Pellets( entity weapon, WeaponPrimaryAttackParams attackParams, bool predicted )
 {
 	ResourceTF1_PlayShotSound( weapon )
@@ -185,6 +216,86 @@ int function Shot_Bolt( entity weapon, WeaponPrimaryAttackParams attackParams, b
 	if ( bolt != null )
 		SetUpProjectile( weapon, bolt )
 	return AmmoOf( weapon )
+}
+
+// ---- The Titan sniper: the charge gives damage, trail, sound and kick
+
+int function ChargeLevel( entity weapon )
+{
+	entity owner = weapon.GetWeaponOwner()
+	if ( !IsValid( owner ) )
+		return 0
+	if ( !owner.IsPlayer() )
+		return int( ResourceTF1_Number( weapon, "resource_shot_level" ) )
+	return weapon.IsReadyToFire() ? 1 + weapon.GetWeaponChargeLevel() : 0
+}
+
+// Titanfall 1 sets the strength of the kick from its script. Season 3 has no such function, but a weapon mod scales the same settings.
+void function KickOfLevel( entity weapon, int level )
+{
+	int most = int( ResourceTF1_Number( weapon, "resource_shot_kicks" ) )
+	if ( most < 1 )
+		return
+	int wanted = minint( level, most )
+	for ( int i = 1; i <= most; i++ )
+	{
+		if ( i != wanted && weapon.HasMod( "resource_kick_" + i ) )
+			weapon.RemoveMod( "resource_kick_" + i )
+	}
+	if ( !weapon.HasMod( "resource_kick_" + wanted ) )
+		weapon.AddMod( "resource_kick_" + wanted )
+}
+
+int function Shot_ChargedBolt( entity weapon, WeaponPrimaryAttackParams attackParams, bool predicted )
+{
+	int level = ChargeLevel( weapon )
+	if ( level == 0 )
+		return 0
+	entity owner = weapon.GetWeaponOwner()
+	int least = maxint( level, int( ResourceTF1_Number( weapon, "resource_shot_least_level" ) ) )
+	ResourceTF1_PlayShotSound( weapon, "resource_shot_level_sound_" + minint( maxint( least - 1, 1 ), 4 ) )
+	if ( owner.IsPlayer() )
+		KickOfLevel( weapon, maxint( level, int( ResourceTF1_Number( weapon, "resource_shot_least_kick" ) ) ) )
+	if ( !CanShoot( weapon, predicted ) )
+		return 1
+
+	WeaponFireBoltParams params
+	params.pos = attackParams.pos
+	params.dir = attackParams.dir
+	params.speed = 1.0
+	params.scriptTouchDamageType = DF_GIB | DF_BULLET | DF_ELECTRICAL
+	params.scriptExplosionDamageType = DF_EXPLOSION | DF_RAGDOLL
+	params.clientPredicted = predicted
+	params.additionalRandomSeed = 0
+	entity bolt = weapon.FireWeaponBoltAndReturnEntity( params )
+	if ( bolt == null )
+		return 1
+	SetUpProjectile( weapon, bolt )
+	int bullets = owner.IsNPC() ? 0 : int( ResourceTF1_Number( weapon, "resource_shot_bullets", float( level ) ) )
+	bolt.s.resourceMore <- float( maxint( bullets - 1, 0 ) )
+	bolt.s.resourceMoreHuman <- ResourceTF1_Number( weapon, "damage_additional_bullets" )
+	bolt.s.resourceMoreTitan <- ResourceTF1_Number( weapon, "resource_shot_more_titan", ResourceTF1_Number( weapon, "damage_additional_bullets_titanarmor" ) )
+	if ( level > 4 )
+		bolt.SetProjectilTrailEffectIndex( 2 )
+	else if ( level > 2 )
+		bolt.SetProjectilTrailEffectIndex( 1 )
+	#if SERVER
+		bolt.SetOwner( owner )
+	#endif
+	return 1
+}
+
+void function ResourceTF1_ChargedBoltCollision( entity projectile, vector pos, vector normal, entity hitEnt, int hitbox, bool isCritical )
+{
+	#if SERVER
+		if ( !IsValid( hitEnt ) || hitEnt.IsWorld() || !( "resourceMore" in projectile.s ) )
+			return
+		float damage = expect float( projectile.s.resourceMore ) * expect float( hitEnt.IsTitan() ? projectile.s.resourceMoreTitan : projectile.s.resourceMoreHuman )
+		if ( isCritical )
+			damage *= projectile.GetProjectileWeaponSettingFloat( eWeaponVar.critical_hit_damage_scale )
+		if ( damage > 0 )
+			hitEnt.TakeDamage( int( damage ), projectile.GetOwner(), projectile, { scriptType = DF_GIB | DF_BULLET | DF_ELECTRICAL, damageSourceId = projectile.ProjectileGetDamageSourceID() } )
+	#endif
 }
 
 entity function FireMissile( entity weapon, vector pos, vector dir, bool predicted )
@@ -539,6 +650,109 @@ int function Shot_Expand( entity weapon, WeaponPrimaryAttackParams attackParams,
 
 void function ResourceTF1_SmartSetup( entity weapon )
 {
+	#if CLIENT
+		if ( ResourceTF1_Has( weapon, "resource_lock_rumble" ) && weapon.GetWeaponOwner() == GetLocalViewPlayer() )
+			thread RumbleWhileLocked( weapon, weapon.GetWeaponOwner() )
+	#endif
+	// Season 3 still has the point that a guided missile flies to.
+	if ( ResourceTF1_Text( weapon, "resource_shot" ) == "guided" )
+	{
+		OnWeaponActivate_weapon_rocket_launcher( weapon )
+		return
+	}
+	SetUpSmart( weapon )
+}
+
+void function ResourceTF1_SmartStop( entity weapon )
+{
+	#if CLIENT
+		weapon.Signal( "ResourceTF1_StopRumble" )
+	#endif
+	OnWeaponDeactivate_weapon_rocket_launcher( weapon )
+}
+
+#if CLIENT
+void function RumbleWhileLocked( entity weapon, entity player )
+{
+	weapon.Signal( "ResourceTF1_StopRumble" )
+	weapon.EndSignal( "ResourceTF1_StopRumble" )
+	weapon.EndSignal( "OnDestroy" )
+	player.EndSignal( "OnDeath" )
+	player.EndSignal( "OnDestroy" )
+	int wave = int( ResourceTF1_Number( weapon, "resource_lock_rumble" ) )
+	int amount = int( ResourceTF1_Number( weapon, "resource_lock_rumble_amount" ) )
+	OnThreadEnd(
+		function() : ( player, wave )
+		{
+			if ( IsValid( player ) )
+				player.RumbleEffect( wave, 0, RUMBLE_FLAG_STOP )
+		}
+	)
+	while ( true )
+	{
+		bool locked = false
+		if ( weapon.SmartAmmo_IsEnabled() )
+		{
+			foreach ( SmartAmmoTarget target in weapon.SmartAmmo_GetTargets() )
+				locked = locked || target.fraction >= 1.0
+		}
+		if ( locked )
+			player.RumbleEffect( wave, amount, RUMBLE_FLAG_INITIAL_SCALE )
+		else
+			player.RumbleEffect( wave, 0, RUMBLE_FLAG_STOP )
+		wait 0.2
+	}
+}
+#endif
+
+// Runs for each missile that locked on. The script of Season 3 starts it with a call through a variable, so its parameters have no type.
+function MissileThink( weapon, missile )
+{
+	expect entity( weapon )
+	expect entity( missile )
+	missile.EndSignal( "OnDestroy" )
+	float homing = ResourceTF1_Number( weapon, "resource_shot_homing" )
+	float dodging = ResourceTF1_Number( weapon, "resource_shot_homing_dodging", homing )
+	// The script of Season 3 gives the missile the scale of its speed as the speed itself, and the same turn rate against a dodging player.
+	missile.SetProjectileSpeed( weapon.GetWeaponSettingFloat( eWeaponVar.projectile_launch_speed ) )
+	missile.SetHomingSpeeds( homing, dodging )
+	#if SERVER
+		float boost = ResourceTF1_Number( weapon, "resource_shot_boost_speed" )
+		if ( boost > 0 )
+			thread BoostMissile( missile, boost, ResourceTF1_Number( weapon, "resource_shot_boost_delay" ) )
+		float near = ResourceTF1_Number( weapon, "resource_shot_dodge_range" )
+		float warn = ResourceTF1_Number( weapon, "resource_shot_warning_range" )
+		string warning = ResourceTF1_Text( weapon, "resource_shot_warning_sound" )
+		while ( true )
+		{
+			entity target = missile.GetMissileTarget()
+			if ( IsValid( target ) && target.IsPlayer() )
+			{
+				float distance = Distance( missile.GetOrigin(), target.GetOrigin() )
+				if ( distance < warn && warning != "" )
+				{
+					EmitSoundOnEntityOnlyToPlayer( target, target, warning )
+					warning = ""
+				}
+				if ( distance < near && target.IsDodging() )
+					missile.SetHomingSpeeds( missile.GetHomingSpeedAtDodgingPlayer(), missile.GetHomingSpeedAtDodgingPlayer() )
+			}
+			WaitFrame()
+		}
+	#endif
+}
+
+#if SERVER
+void function BoostMissile( entity missile, float speed, float delay )
+{
+	missile.EndSignal( "OnDestroy" )
+	wait delay
+	missile.SetVelocity( Normalize( missile.GetVelocity() ) * speed )
+}
+#endif
+
+void function SetUpSmart( entity weapon )
+{
 	if ( "resourceSmart" in weapon.s )
 		return
 	weapon.s.resourceSmart <- true
@@ -547,6 +761,7 @@ void function ResourceTF1_SmartSetup( entity weapon )
 	float homing = ResourceTF1_Number( weapon, "resource_shot_homing" )
 	if ( homing > 0 )
 	{
+		weapon.s.missileThinkThread <- MissileThink
 		SmartAmmo_SetMissileSpeed( weapon, 1.0 )
 		SmartAmmo_SetMissileHomingSpeed( weapon, homing )
 		SmartAmmo_SetUnlockAfterBurst( weapon, true )
@@ -560,11 +775,25 @@ void function ResourceTF1_SmartSetup( entity weapon )
 
 int function Shot_Smart( entity weapon, WeaponPrimaryAttackParams attackParams, bool predicted )
 {
-	ResourceTF1_SmartSetup( weapon )
+	SetUpSmart( weapon )
+	#if SERVER
+		// A player who rides a Titan shoots over it.
+		entity owner = weapon.GetWeaponOwner()
+		float up = ResourceTF1_Number( weapon, "resource_shot_rodeo_up" )
+		if ( up != 0 && owner.IsPlayer() && IsValid( owner.GetParent() ) && owner.GetParent().IsTitan() )
+			attackParams.pos = attackParams.pos + AnglesToUp( VectorToAngles( owner.GetViewVector() ) ) * up
+	#endif
 	int flags = weapon.GetWeaponDamageFlags()
 	int fired = SmartAmmo_FireWeapon( weapon, attackParams, flags, flags )
 	if ( fired > 0 )
+	{
 		ResourceTF1_PlayShotSound( weapon )
+		ShowFlash( weapon, attackParams )
+	}
+	else
+	{
+		ResourceTF1_PlayShotSound( weapon, "resource_shot_empty_sound" )
+	}
 	if ( !ResourceTF1_Has( weapon, "resource_shot_charged" ) )
 		return fired
 	if ( fired <= 0 )
@@ -572,6 +801,58 @@ int function Shot_Smart( entity weapon, WeaponPrimaryAttackParams attackParams, 
 	float most = float( maxint( weapon.GetWeaponSettingInt( eWeaponVar.smart_ammo_max_targeted_burst ), 1 ) )
 	weapon.SetWeaponChargeFractionForced( min( weapon.GetWeaponChargeFraction() + 1.0 / most, 1.0 ) )
 	return 1
+}
+
+// The flash of a launcher that the player does not see: in front of the eyes, on the side of the launcher.
+void function ShowFlash( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+	if ( ResourceTF1_Text( weapon, "resource_shot_flash_effect" ) == "" )
+		return
+	entity owner = weapon.GetWeaponOwner()
+	if ( !( "resourceFlashRight" in weapon.s ) )
+		weapon.s.resourceFlashRight <- false
+	float side = ResourceTF1_Number( weapon, "resource_shot_flash_right" )
+	if ( weapon.s.resourceFlashRight )
+		side = -side
+	if ( ResourceTF1_Has( weapon, "resource_shot_flash_turns" ) )
+		weapon.s.resourceFlashRight = !weapon.s.resourceFlashRight
+	#if CLIENT
+		if ( owner != GetLocalViewPlayer() )
+			return
+		vector place = <ResourceTF1_Number( weapon, "resource_shot_flash_forward" ), side, ResourceTF1_Number( weapon, "resource_shot_flash_up" )>
+		StartParticleEffectOnEntityWithPos( owner, GetParticleSystemIndex( weapon.GetWeaponInfoFileKeyFieldAsset( "resource_shot_flash_effect" ) ),
+			FX_PATTACH_EYES_FOLLOW, -1, owner.OffsetPositionFromView( <0, 0, 0>, place ), owner.CameraAngles() )
+	#else
+		if ( ResourceTF1_Text( weapon, "resource_shot_flash_effect_3p" ) == "" )
+			return
+		// Season 3 has no model of the rocket pod, so the others see the flash where the rocket starts.
+		entity flash = StartParticleEffectInWorld_ReturnEntity( GetParticleSystemIndex( weapon.GetWeaponInfoFileKeyFieldAsset( "resource_shot_flash_effect_3p" ) ),
+			attackParams.pos, VectorToAngles( attackParams.dir ) )
+		flash.SetOwner( owner )
+		flash.kv.VisibilityFlags = ENTITY_VISIBLE_TO_FRIENDLY | ENTITY_VISIBLE_TO_ENEMY
+	#endif
+}
+
+// The missile flies to the point that the player looks at.
+int function Shot_Guided( entity weapon, WeaponPrimaryAttackParams attackParams, bool predicted )
+{
+	if ( !weapon.IsWeaponAdsButtonPressed() )
+		return 0
+	ResourceTF1_PlayShotSound( weapon )
+	if ( !CanShoot( weapon, predicted ) )
+		return AmmoOf( weapon )
+	entity missile = FireMissile( weapon, attackParams.pos, attackParams.dir, predicted )
+	if ( missile == null )
+		return AmmoOf( weapon )
+	if ( "guidedMissileTarget" in weapon.s && IsValid( weapon.s.guidedMissileTarget ) )
+	{
+		missile.SetMissileTarget( weapon.s.guidedMissileTarget, <0, 0, 0> )
+		missile.SetHomingSpeeds( ResourceTF1_Number( weapon, "resource_shot_homing" ), 0 )
+	}
+	#if SERVER
+		missile.SetOwner( weapon.GetWeaponOwner() )
+	#endif
+	return AmmoOf( weapon )
 }
 
 // ---- Small explosions after the big one

@@ -12,6 +12,7 @@ void function ResourceTF1_RegisterAbilities()
 	// Season 3 never starts its electric smoke.
 	PrecacheParticleSystem( $"P_wpn_smk_electric" )
 	PrecacheParticleSystem( $"P_wpn_smk_electric_burn_mod" )
+	RegisterSignal( "ResourceTF1_Recharge" )
 }
 
 int function UsedAmmo( entity weapon )
@@ -90,16 +91,58 @@ var function ResourceTF1_Smoke( entity weapon, WeaponPrimaryAttackParams attackP
 		smoke.lifetime = ResourceTF1_Number( weapon, "resource_smoke_lifetime" )
 		smoke.ownerTeam = owner.GetTeam()
 		smoke.damageSource = weapon.GetDamageSourceID()
-		smoke.isElectric = true
 		smoke.attacker = owner
 		smoke.inflictor = owner
 		smoke.weaponOrProjectile = weapon
-		smoke.dpsPilot = int( ResourceTF1_Number( weapon, "resource_smoke_damage_human" ) )
-		smoke.dpsTitan = int( ResourceTF1_Number( weapon, "resource_smoke_damage_titan" ) )
+		smoke.deploySound1p = ResourceTF1_Text( weapon, "resource_smoke_sound_1p" )
+		smoke.deploySound3p = ResourceTF1_Text( weapon, "resource_smoke_sound_3p" )
+		float side = ResourceTF1_Number( weapon, "resource_smoke_offset" )
+		float up = ResourceTF1_Number( weapon, "resource_smoke_up" )
+		smoke.fxOffsets = [ <-side, 0, 0>, <0, side, 0>, <0, -side, 0>, <0, 0, up>, <-side, 0, up> ]
+		// Season 3 puts the damage and the box that blocks the view in the middle of the effects. In Titanfall 1 both stand around
+		// the origin of the smoke, so the script of Season 3 draws it and the rest is made here.
+		smoke.isElectric = false
+		smoke.blockLOS = false
+		smoke.fxXYRadius = 0
+		smoke.fxZRadius = 0
 		Smokescreen( smoke, owner )
+		thread BlockSight( origin, flat, side, ResourceTF1_Number( weapon, "resource_smoke_height" ), smoke.lifetime )
+		thread DamageInSmoke( owner, origin, smoke.lifetime, smoke.damageSource, ResourceTF1_Number( weapon, "resource_smoke_damage_delay" ),
+			ResourceTF1_Number( weapon, "resource_smoke_damage_tick" ), ResourceTF1_Number( weapon, "resource_smoke_damage_human" ),
+			ResourceTF1_Number( weapon, "resource_smoke_damage_titan" ), ResourceTF1_Number( weapon, "resource_smoke_damage_inner" ),
+			ResourceTF1_Number( weapon, "resource_smoke_damage_outer" ) )
 	#endif
 	return UsedAmmo( weapon )
 }
+
+#if SERVER
+void function BlockSight( vector origin, vector angles, float side, float height, float lifetime )
+{
+	entity volume = CreateEntity( "trace_volume" )
+	volume.kv.targetname = UniqueString( "resource_tf1_smoke" )
+	volume.kv.origin = origin
+	volume.kv.angles = angles
+	DispatchSpawn( volume )
+	volume.SetBox( <-side, -side, 0>, <side, side, height> )
+	volume.kv.contents = int( volume.kv.contents ) | CONTENTS_OPAQUE
+	volume.EndSignal( "OnDestroy" )
+	wait lifetime
+	volume.Destroy()
+}
+
+void function DamageInSmoke( entity owner, vector origin, float lifetime, int damageSource, float delay, float tick, float human, float titan, float inner, float outer )
+{
+	owner.EndSignal( "OnDestroy" )
+	float end = Time() + lifetime
+	wait delay
+	while ( Time() <= end )
+	{
+		RadiusDamage( origin, owner, owner, human * tick, titan * tick, inner, outer, SF_ENVEXPLOSION_MASK_BRUSHONLY | SF_ENVEXPLOSION_NO_DAMAGEOWNER,
+			0.0, 0.0, DF_ELECTRICAL | DF_NO_HITBEEP, damageSource )
+		wait tick
+	}
+}
+#endif
 
 // ---- Particle wall
 
@@ -123,12 +166,40 @@ var function ResourceTF1_ParticleWall( entity weapon, WeaponPrimaryAttackParams 
 		{
 			angles = <0, owner.CameraAngles().y, 0>
 		}
+		entity soul = owner.GetTitanSoul()
+		if ( !IsValid( soul ) )
+			return 0
 		int radius = int( ResourceTF1_Number( weapon, "resource_wall_radius" ) )
 		float duration = ResourceTF1_Number( weapon, "resource_wall_duration" )
 		entity wall = CreateShieldWithSettings( origin + <0, 0, -64>, angles, radius, radius * 2, int( ResourceTF1_Number( weapon, "resource_wall_fov" ) ),
 			duration, int( ResourceTF1_Number( weapon, "resource_wall_health" ) ), SHIELD_WALL_FX )
 		SetTeam( wall, owner.GetTeam() )
+		// Where the wall stands: Titans of the computer take cover behind it.
+		soul.SetDefensivePlacement( Time() + duration, ResourceTF1_Number( weapon, "resource_wall_width" ), 0, true, owner.GetOrigin(), AnglesToForward( angles ) )
+		entity ground = owner.GetGroundEntity()
+		if ( ground != null && ground.HasPusherAncestor() )
+			wall.SetParent( ground, "", true, 0 )
 		thread DrainHealthOverTime( wall, wall.e.shieldWallFX, duration )
+
+		// With more than 1 charge the full weapon starts to load again, 1 charge at a time.
+		int charges = int( ResourceTF1_Number( weapon, "resource_wall_charges" ) )
+		if ( charges > 0 && weapon.GetWeaponPrimaryClipCount() == charges )
+			thread Recharge( weapon, ResourceTF1_Number( weapon, "resource_wall_charge_time" ), charges )
 	#endif
 	return UsedAmmo( weapon )
 }
+
+#if SERVER
+void function Recharge( entity weapon, float time, int most )
+{
+	weapon.Signal( "ResourceTF1_Recharge" )
+	weapon.EndSignal( "ResourceTF1_Recharge" )
+	weapon.EndSignal( "OnDestroy" )
+	while ( true )
+	{
+		wait time
+		if ( weapon.GetWeaponPrimaryClipCount() < most )
+			weapon.SetWeaponPrimaryClipCount( weapon.GetWeaponPrimaryClipCount() + 1 )
+	}
+}
+#endif

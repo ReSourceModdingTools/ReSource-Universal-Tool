@@ -26,20 +26,23 @@ import universal_mod_packs as packs  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
 import weapon_config  # noqa: E402
 from pilots import config_edits  # noqa: E402
-from weapons.source_files import SourceFiles, decode  # noqa: E402
+from weapons import configs, stand_ins  # noqa: E402
+from weapons.source_files import SourceFiles  # noqa: E402
 
 FOLDER = 'mods/TitanfallOneTitansGameplay'
 BODIES = 'TitanfallOneTitans'  # made by tf1-titans
-WEAPONS = 'ResourceTitanWeapons'  # made by tf2-titan-weapons
+WEAPONS = 'TitanfallOneWeapons'  # made by tf1-weapons
 SYSTEMS = 'ResourceTitansCore'  # made by titan-systems
 PACK = 'resource_tf1_titan_classes'
 DATA = 'scripts/vscripts/sh_resource_tf1_titan_data.gnut'
 CORE_DATA = 'scripts/vscripts/sh_resource_tf1_titan_cores.gnut'
 HUD_DATA = 'scripts/vscripts/cl_resource_tf1_titan_huds.gnut'
-MOD = 'resource_tf1'  # the mod with the values of Titanfall 1
-# What the files of Titanfall 1 do not say: the weapon of Titanfall 2 that came from each of its weapons, and what every Titan has
-# besides the loadout of Titanfall 1. Each one lands with a dome, in the place that the kit for a Titanfall has among the passives.
-RULES = json.loads((Path(__file__).resolve().parent / 'titans.json').read_text(encoding='utf-8'))
+WEAPON = 'scripts/weapons/{}.txt'
+# What the files of Titanfall 1 do not say: what every Titan has besides the loadout of Titanfall 1. Each one lands with a dome, in
+# the place that the kit for a Titanfall has among the passives. The HUD of Titanfall 1 reads the names of the weapons here too.
+HERE = Path(__file__).resolve().parent
+RULES = json.loads((HERE / 'titans.json').read_text(encoding='utf-8'))
+TAG = json.loads((HERE.parent / 'tf1-weapons/edits/stand_ins.json').read_text(encoding='utf-8'))['tag']  # in the name of each converted weapon
 TITAN = 'titan_'  # the name of a class is this and the chassis
 LOADOUTS, CORES = 'scripts/vscripts/_loadouts.nut', 'scripts/vscripts/weapons/mp_titanability_fusion_core.nut'
 DASH = '_dash_core'  # the end of the name of the type that dodges as with the core
@@ -145,12 +148,21 @@ def dash_type(row, made):
     return '\n'.join([f'#base "{row["type"]}.txt"', '', row['type'] + DASH, '{', *(f'\t{key}\t\t"{value}"' for key, value in values.items()), '}', ''])
 
 
-def loadout_of(row):
+def converted(name, have, report):
+    """The class that the port of the weapons made of a weapon of Titanfall 1. have: the names of all its classes."""
+    own = stand_ins.own_name(name, TAG)
+    if own not in have:
+        report(f'{name} is not among the converted weapons of Titanfall 1: install {WEAPONS} again')
+    return own
+
+
+def loadout_of(row, have, report):
     """A loadout of Titanfall 1 as a row for the scripts."""
     chassis = row['setFile'].removeprefix(TITAN)
-    weapons = {part: RULES['became'].get(row[part], row[part]) for part in ('primary', 'ordnance', 'special')}
+    weapons = {part: converted(row[part], have, report) for part in ('primary', 'ordnance', 'special')}
+    every = {**RULES['every_titan'], 'antirodeo': converted(RULES['every_titan']['antirodeo'], have, report)}
     return {'titanRef': f'tf1_{chassis}', 'setFile': f'titan_tf1_{chassis}', 'mp_npcUseAllowed': 'true', 'difficulty': '1',
-            'title': chassis.capitalize(), **RULES['every_titan'], **weapons, **{f'{part}Mods': [MOD] for part in weapons}}
+            'title': chassis.capitalize(), **every, **weapons}
 
 
 CORE_STRUCT = """// What the core does for a Titan. npcType is the NPC type that an NPC has as long as the core runs.
@@ -194,15 +206,14 @@ def hud_script(rows, huds):
                       '\ttable<string, string> huds', *lines, '\treturn huds', '}', ''])
 
 
-def core(text, known):
-    """The weapon of the core: a core of Titanfall 2 with the times and the scripts of this one."""
-    tree = config_edits.block(weapon_config.parse_weapon_config(text).nodes[0].children)
+def core(read, known):
+    """The weapon of the core: a core of Titanfall 2 with the times and the scripts of this one. read(route) gives a text of Titanfall 2."""
     charge, active = known['TITAN_CORE_CHARGE_TIME'], known['TITAN_CORE_ACTIVE_TIME']
-    return config_edits.text(config_edits.edited(tree, {}, {
+    return configs.new_class(config_edits.flat(WEAPON.format(RULES['core_from']), read), {
         'printname': 'Titan Core', 'shortprintname': 'Core', 'readymessage': 'TITAN CORE ONLINE', 'readyhint': '`1%ability 1% `0Activate Titan Core',
         'OnWeaponPrimaryAttack': 'OnAbilityStart_Fusion_Core', 'OnWeaponChargeBegin': 'OnCoreCharge_Fusion_Core',
         'OnWeaponChargeEnd': 'OnCoreChargeEnd_Fusion_Core', 'charge_time': charge, 'chargeup_time': charge,
-        'core_duration': active, 'charge_cooldown_delay': active, 'core_build_time': known['TITAN_CORE_BUILD_TIME']}))
+        'core_duration': active, 'charge_cooldown_delay': active, 'core_build_time': known['TITAN_CORE_BUILD_TIME']}, {}, lambda key, value: value, 'titan')
 
 
 def build(job):
@@ -215,9 +226,6 @@ def build(job):
     files = SourceFiles(tools, source, job.work / 'files')
     old_files = SourceFiles(tools, tf2port.Source(tools, profile, 'tf1', job.sources['tf1']), job.work / 'old-files')
     old = old_files.text
-
-    def installed(mod, route):
-        return decode((packs.folder(job.game, mod) / 'overrides' / route).read_bytes())
 
     routes = json.loads((packs.folder(job.game, BODIES) / 'models.json').read_text(encoding='utf-8'))
     known = constants(old, ('TITAN_SHIELD_HEALTH', 'TITAN_DOOMED_HEALTH', 'TITAN_CORE_CHARGE_TIME', 'TITAN_CORE_ACTIVE_TIME', 'TITAN_CORE_BUILD_TIME'))
@@ -251,16 +259,10 @@ def build(job):
             write(types / f'{row["type"]}{DASH}.txt', dash_type(row, made))
     npc_mods.add_types(job.game, folder)
 
-    for name in dict.fromkeys(row[part] for row in started for part in ('primary', 'ordnance', 'special')):
-        route = f'scripts/weapons/{RULES["became"].get(name, name)}.txt'
-        text = installed(WEAPONS, route)
-        theirs, ours = ({key: value for key, (_, value) in config_edits.block(nodes).items() if isinstance(value, str)} for nodes in (
-            weapon_config.parse_weapon_config(titan_classes.multiplayer(old(f'scripts/weapons/{name}.txt'))).nodes[0].children,
-            weapon_config.parse_weapon_config(text).nodes[0].children))
-        write(folder / 'overrides' / route, titan_mods.with_mod(text, MOD, titan_mods.weapon_values(theirs, ours)))
-    write(folder / f'overrides/scripts/weapons/{RULES["every_titan"]["coreAbility"]}.txt', core(installed(WEAPONS, f'scripts/weapons/{RULES["core_from"]}.txt'), known))
+    write(folder / 'overrides' / WEAPON.format(RULES['every_titan']['coreAbility']), core(files.text, known))
 
-    write(folder / DATA, titan_npcs.more('ResourceTF1TitanData_', rows, [loadout_of(row) for row in started], models))
+    have = {path.stem for path in (packs.folder(job.game, WEAPONS) / 'overrides/scripts/weapons').glob('*.txt')}
+    write(folder / DATA, titan_npcs.more('ResourceTF1TitanData_', rows, [loadout_of(row, have, job.report) for row in started], models))
     write(folder / CORE_DATA, core_script(rows, effects))
     write(folder / HUD_DATA, hud_script(rows, RULES['huds']))
     job.report(f'Making {len(rows)} Titan classes of Titanfall 1')

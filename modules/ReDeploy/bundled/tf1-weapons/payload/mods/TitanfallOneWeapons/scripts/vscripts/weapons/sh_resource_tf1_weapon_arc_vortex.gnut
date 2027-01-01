@@ -146,8 +146,8 @@ void function ResourceTF1_StopVortex( entity weapon )
 {
 	SetUpVortex( weapon )
 	weapon.s.lastUseTime = Time()
-	weapon.StopWeaponSound( ResourceTF1_Text( weapon, "resource_shield_loop_sound_1p" ) )
-	weapon.StopWeaponSound( ResourceTF1_Text( weapon, "resource_shield_loop_sound_3p" ) )
+	foreach ( string key in [ "resource_shield_start_sound_1p", "resource_shield_start_sound_3p", "resource_shield_loop_sound_1p", "resource_shield_loop_sound_3p" ] )
+		weapon.StopWeaponSound( ResourceTF1_Text( weapon, key ) )
 	DestroyVortexSphereFromVortexWeapon( weapon )
 	weapon.Signal( "DisableAmpedVortex" )
 }
@@ -172,6 +172,15 @@ void function StartVortex( entity weapon )
 	weapon.s.shotgunPelletsToIgnore = 0
 	Vortex_SetBulletCollectionOffset( weapon, <110, -28, -22> )
 
+	// Titanfall 1 does not let the player raise a shield that is nearly used up. Season 3 asks no script of a Titan before it switches
+	// to an offhand weapon, so the shield is let go here.
+	if ( owner.IsPlayer() && weapon.GetWeaponChargeFraction() >= ResourceTF1_Number( weapon, "resource_shield_most_used", 1.0 ) )
+	{
+		weapon.s.hadChargeWhenFired = false
+		weapon.ForceRelease()
+		return
+	}
+
 	float used = weapon.GetWeaponChargeFraction() + ResourceTF1_Number( weapon, "resource_shield_start_cost" )
 	if ( used >= 1.0 )
 		weapon.ForceRelease()
@@ -184,7 +193,13 @@ void function StartVortex( entity weapon )
 		CreateVortexSphere( weapon, false, false, int( ResourceTF1_Number( weapon, "resource_shield_radius" ) ), int( ResourceTF1_Number( weapon, "resource_shield_fov" ) ) )
 		EnableVortexSphere( weapon )
 	}
-	ResourceTF1_PlayShotSound( weapon, charged ? "resource_shield_loop_sound" : "resource_shield_empty_sound" )
+	// The start of the sound lasts as long as the charge. Only a shield without an end needs the loop.
+	if ( !charged )
+		ResourceTF1_PlayShotSound( weapon, "resource_shield_empty_sound" )
+	else if ( ResourceTF1_Has( weapon, "resource_shield_endless" ) )
+		ResourceTF1_PlayShotSound( weapon, "resource_shield_loop_sound" )
+	else
+		ResourceTF1_PlayShotSound( weapon, "resource_shield_start_sound" )
 	#if SERVER
 		thread ReleaseOnEject( weapon, owner )
 	#endif
@@ -221,7 +236,7 @@ void function FireAmpedVortexBack( entity weapon )
 var function ResourceTF1_FireVortex( entity weapon, WeaponPrimaryAttackParams attackParams )
 {
 	SetUpVortex( weapon )
-	int fired = IsAmped( weapon ) ? 1 : VortexPrimaryAttack( weapon, attackParams )
+	int fired = VortexPrimaryAttack( weapon, attackParams )
 	if ( weapon.s.hadChargeWhenFired )
 	{
 		if ( fired > 0 )

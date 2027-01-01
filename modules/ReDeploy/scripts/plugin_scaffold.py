@@ -15,6 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402,F401  (finds every scripts folder and the workspace)
+import rut_scratch  # noqa: E402
 
 import argparse
 import json
@@ -96,7 +97,7 @@ def _write_new(files, target):
         for name, text in files.items():
             with (draft / name).open('w', encoding='utf-8', newline='\n') as stream:
                 stream.write(text)
-        draft.rename(target)
+        rut_scratch.publish(draft, target)
     except BaseException:
         shutil.rmtree(draft, ignore_errors=True)
         raise

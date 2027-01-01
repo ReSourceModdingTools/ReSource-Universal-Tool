@@ -464,7 +464,7 @@ def in_place(game, output):
                 if target != folder.name:
                     place.mkdir(parents=True, exist_ok=True)
                     for path in sorted(listed.parent.glob(glob.escape(Path(name).stem) + '.*')):
-                        path.rename(place / path.name)
+                        rut_scratch.publish(path, place / path.name)
                     moved.add((folder.name, target))
             listed.unlink()
     for path, names in lists.items():

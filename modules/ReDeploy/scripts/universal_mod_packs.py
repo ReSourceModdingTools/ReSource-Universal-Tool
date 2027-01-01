@@ -31,6 +31,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [p for p in (str(ROOT / 'foundation/scripts'), str(Path(__file__).resolve().parent)) if p not in sys.path]
+import rut_scratch  # noqa: E402
 import universal_mod_files as modfiles  # noqa: E402
 from script_text import active_text  # noqa: E402
 from universal_transactions import sha256, write_atomic  # noqa: E402
@@ -625,12 +626,12 @@ def _make(game, value):
         (stage / RECEIPT).write_bytes(_bytes(receipt))
         parts.mkdir(parents=True)
         for row in value['parts']:
-            row['root'].rename(parts / row['folder'])
+            rut_scratch.publish(row['root'], parts / row['folder'])
             moved.append(row)
-        stage.rename(target)
+        rut_scratch.publish(stage, target)
     except BaseException:
         for row in moved:
-            (parts / row['folder']).rename(row['root'])
+            rut_scratch.publish(parts / row['folder'], row['root'])
         _drop_empty(parts, parts.parent)
         shutil.rmtree(stage, ignore_errors=True)
         raise
@@ -692,7 +693,7 @@ def _keep(game, pack, rel, path, warnings, why):
         number += 1
         place = _home(game) / KEPT / f'{pack} {number}' / rel
     place.parent.mkdir(parents=True, exist_ok=True)
-    path.rename(place)
+    rut_scratch.publish(path, place)
     warnings.append(f'{pack}: {why}. It is kept as {place.relative_to(Path(game)).as_posix()}')
 
 
@@ -706,7 +707,7 @@ def _edits(game, name, root, receipt, warnings):
             source = _parts(_mods(game)) / name / receipt['links'][rel]
             if not source.is_file() or not path.samefile(source):
                 source.parent.mkdir(parents=True, exist_ok=True)
-                os.replace(path, source)
+                rut_scratch.replace(path, source)
         elif rel not in receipt['made']:
             _keep(game, name, rel, path, warnings, f'{rel} was added to the pack, which is made from its parts')
         elif sha256(path) != receipt['made'][rel]:
@@ -725,7 +726,7 @@ def unpack(game):
         stage = home / BUILDING / name
         shutil.rmtree(stage, ignore_errors=True)  # of a run that was stopped: only links and combined files
         stage.parent.mkdir(parents=True, exist_ok=True)
-        (mods / name).rename(stage)  # the game sees it no more, all at once; a file in use stops it before anything changed
+        rut_scratch.publish(mods / name, stage)  # the game sees it no more, all at once; a file in use stops it before anything changed
         _edits(game, name, stage, receipt, warnings)
     for place in _below(home / PARTS):
         _apart(game, place, warnings)
@@ -744,7 +745,7 @@ def _apart(game, parts, warnings):
         if place.exists():
             _keep(game, parts.name, part.name, part, warnings, f'{part.name} was installed again beside the pack, so that newer one is used')
         else:
-            part.rename(place)
+            rut_scratch.publish(part, place)
     _drop_empty(parts, parts.parent)
 
 

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -166,6 +167,16 @@ class Packs(unittest.TestCase):
         with mock.patch.object(packs, '_check', side_effect=ValueError('broken')):
             out = packs.pack(self.game)
         self.assertEqual(out['not_made'], ['The pack'])
+        self.assertEqual(self.files(), self.flat)
+
+    def test_a_reader_that_lets_go_soon(self):
+        """A virus scanner that still reads a file of a part when the pack comes apart delays it and does not stop it."""
+        packs.pack(self.game)
+        reader = (self.parts / 'BOne/old.txt.bak').open('rb')
+        timer = threading.Timer(0.4, reader.close)
+        timer.start()
+        self.addCleanup(timer.join)
+        packs.unpack(self.game)
         self.assertEqual(self.files(), self.flat)
 
     def test_a_run_that_was_stopped(self):

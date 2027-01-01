@@ -20,6 +20,7 @@
 #include "weapon_mod_names.hpp"
 #include "server_sound_registry.hpp"
 #include "sound_bank_slots.hpp"
+#include "bounds_job_hold.hpp"
 #include "bullet_map_limit.hpp"
 #include "dependents_index.hpp"
 #include "weapon_types.hpp"
@@ -39,6 +40,7 @@ WeaponModNameStorage weaponModNames;
 ServerSoundRegistry serverSounds;
 SoundBankSlots soundBanks;
 BulletMapLimit bulletLimit;
+BoundsJobHold boundsJobs;
 DependentsIndex dependentsIndex;
 WeaponTypes weaponTypes;
 KeyCallbacks keyCallbacks;
@@ -411,6 +413,8 @@ bool install()
         replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});
     for (auto &patch : bulletLimit.Prepare(host))
         replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});
+    for (auto &patch : boundsJobs.Prepare(host))
+        replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});
     for (auto &patch : dependentsIndex.Prepare(host))
         replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});
     for (auto &patch : weaponTypes.Prepare(host))
@@ -504,6 +508,7 @@ bool install()
     serverSounds.Publish();
     soundBanks.Publish();
     bulletLimit.Publish();
+    boundsJobs.Publish();
     dependentsIndex.Publish();
     weaponTypes.Publish();
     keyCallbacks.Publish();
@@ -564,6 +569,8 @@ bool install()
     std::snprintf(text, sizeof(text), "Server bullets that hit nothing end at the map limit, %.0f to %.0f",
                   BulletMapLimit::Low(), BulletMapLimit::High());
     logStatus(text);
+    logStatus("Client bounds jobs share the collision lock of the thread that waits for them; many moving entities no "
+              "longer stop the game");
     std::snprintf(text, sizeof(text), "Weapon types of client and server expanded %u -> %u",
                   WeaponTypes::stockTypes - 1, WeaponTypes::types - 1);
     logStatus(text);
@@ -587,7 +594,7 @@ bool active()
     return pool.buffer == storage.trackers && pool.capacity == expandedCapacity && pool.stride == trackerStride &&
            hash.items == storage.hashItems && hash.capacity == expandedCapacity && hash.bucketMask == 0x3ffff &&
            materialAllocator.Active() && weaponModNames.Active() && atlasMetadata.Active() &&
-           serverSounds.Active() && soundBanks.Active() && bulletLimit.Active() && dependentsIndex.Active() &&
+           serverSounds.Active() && soundBanks.Active() && bulletLimit.Active() && boundsJobs.Active() && dependentsIndex.Active() &&
            weaponTypes.Active() && keyCallbacks.Active() && particleEffectNames.Active();
 }
 }
@@ -610,6 +617,7 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
             serverSounds.DiscardUnpublished();
             soundBanks.DiscardUnpublished();
             bulletLimit.DiscardUnpublished();
+            boundsJobs.DiscardUnpublished();
             weaponTypes.DiscardUnpublished();
             keyCallbacks.DiscardUnpublished();
             particleEffectNames.DiscardUnpublished();

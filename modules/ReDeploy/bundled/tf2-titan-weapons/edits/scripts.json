@@ -50,6 +50,7 @@
 			"at": "^_count,$",
 			"do": "before",
 			"text": [
+				"\tPAS_ANTI_RODEO,",
 				"\tPAS_AUTO_EJECT,",
 				"\tPAS_BERSERKER,",
 				"\tPAS_BUBBLESHIELD,",

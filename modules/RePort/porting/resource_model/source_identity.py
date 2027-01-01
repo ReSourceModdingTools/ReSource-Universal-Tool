@@ -35,6 +35,25 @@ def source_identity(path, sha256=None):
     return row['identity'] if row and row['sha256'] == sha256 else sha256
 
 
+def carry(copies):
+    """Take the records of (file, copy of it) along to the folder of the copies."""
+    known, taken = {}, {}
+    for path, copy in copies:
+        root, home = root_of(path), root_of(copy)
+        if not root or not home or root == home:
+            continue
+        if root not in known:
+            known[root] = _read(root)
+        if row := known[root].get(_place(root, path)):
+            taken.setdefault(home, {})[_place(home, copy)] = row
+    for home, rows in taken.items():
+        _write(home, _read(home) | rows)
+
+
+def _write(root, rows):
+    (root / FILE).write_text(json.dumps(rows, indent=1, sort_keys=True) + '\n', encoding='utf-8', newline='\n')
+
+
 def record(path, *made_from):
     """Say what the file, as it is now, was made from: text, bytes or JSON values."""
     from private_names import digest
@@ -42,4 +61,4 @@ def record(path, *made_from):
     root = root_of(path)
     rows = _read(root)
     rows[_place(root, path)] = {'sha256': hashlib.sha256(Path(path).read_bytes()).hexdigest(), 'identity': digest(*made_from)}
-    (root / FILE).write_text(json.dumps(rows, indent=1, sort_keys=True) + '\n', encoding='utf-8', newline='\n')
+    _write(root, rows)

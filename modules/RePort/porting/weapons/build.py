@@ -349,8 +349,8 @@ class Mod:
         return panel_names(Path(path).read_bytes()) - panel_names(Path(made).read_bytes())
 
     def models(self, names, pack, tools, source=None):
-        """The paks with these models of source, the source game when it is left out. A model an installed mod has under the route the porter would give it is made from the same
-        source, but maybe by an older porter that left parts out. Such a model is made again."""
+        """The paks with these models of source, the source game when it is left out. A model an installed mod has under the route the
+        porter would give it is made from the same source, but maybe by an older porter that left parts out. Such a model is made again."""
         games, names = self.games, sorted(names)
         source = source or games.source
         if self.reuse:

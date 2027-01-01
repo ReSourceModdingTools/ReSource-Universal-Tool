@@ -197,7 +197,8 @@ class Weapon:
                 out[key] = [name, self._name(key, value)]
         kept = {k: v for k, v in other.items() if matching(k, patterns) or k in instead.values()}
         # The other game too names sounds that it does not have.
-        return out | {k: [name, self.stand_ins.sound(v) if isinstance(v, str) and 'sound' in k else v] for k, (name, v) in kept.items()}
+        return out | {k: [name, self.stand_ins.sound(v) if isinstance(v, str) and 'sound' in k and not NUMBER.fullmatch(v.strip()) else v]
+                      for k, (name, v) in kept.items()}
 
     def _name(self, key, value):
         plain = slashes(value.strip())

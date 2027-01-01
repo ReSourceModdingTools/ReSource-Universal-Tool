@@ -88,6 +88,7 @@ class JobKeys:
         if row['action'] == 'Convert model':
             from resource_model.break_pieces import source_pieces
             from resource_model.companions import companion_files
+            from resource_model.source_identity import source_identity
             from resource_model.source_project import resolve_libraries
 
             if libraries is None:
@@ -98,14 +99,12 @@ class JobKeys:
                 root,
             )
             # The ported physics text holds the ported piece paths, which follow the content of each piece.
-            data['break_pieces'] = (
-                {
-                    name: _sha(path) if path else None
-                    for name, path in source_pieces(
-                        source, ragdoll_only=self.options.get('physics_mode', 'omit') == 'omit'
-                    )[0].items()
-                }
-            )
+            pieces = source_pieces(source, ragdoll_only=self.options.get('physics_mode', 'omit') == 'omit')[0]
+            data['break_pieces'] = {name: _sha(path) if path else None for name, path in pieces.items()}
+            # Files with the same bytes get other names when a recipe made them from other files.
+            data['identities'] = {
+                name: source_identity(path) for name, path in {'': source, **libraries, **pieces}.items() if path
+            }
             data['model'] = {
                 k: v for k, v in self.options.items() if k.startswith('model_') or k == 'animation_projects'
             }

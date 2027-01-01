@@ -31,12 +31,14 @@ WEAPONS = 'ResourceTitanWeapons'  # made by tf2-titan-weapons
 GAMEPLAY = 'ResourceTitansGameplay'  # made by tf2-titan-gameplay
 PACK = 'resource_tf1_titan_classes'
 DATA = 'scripts/vscripts/sh_resource_tf1_titan_data.gnut'
+CORE_DATA = 'scripts/vscripts/sh_resource_tf1_titan_cores.gnut'
 MOD = 'resource_tf1'  # the mod with the values of Titanfall 1
-CORE, CORE_FROM = 'mp_titanability_fusion_core', 'mp_titancore_dash_core'
-# The Titans a player starts with in Titanfall 1, and the weapon of Titanfall 2 that came from each of its weapons.
-PRIMARY = {'atlas': 'mp_titanweapon_xo16', 'ogre': 'mp_titanweapon_40mm', 'stryder': 'mp_titanweapon_rocket_launcher'}
-SPECIAL, ORDNANCE = 'mp_titanweapon_vortex_shield', 'mp_titanweapon_salvo_rockets'
-BECAME = {'mp_titanweapon_40mm': 'mp_titanweapon_sticky_40mm', 'mp_titanweapon_rocket_launcher': 'mp_titanweapon_rocketeer_rocketstream'}
+# What the files of Titanfall 1 do not say: the weapon of Titanfall 2 that came from each of its weapons, and what every Titan has
+# besides the loadout of Titanfall 1. Each one lands with a dome, in the place that the kit for a Titanfall has among the passives.
+RULES = json.loads((Path(__file__).resolve().parent / 'titans.json').read_text(encoding='utf-8'))
+TITAN = 'titan_'  # the name of a class is this and the chassis
+LOADOUTS, CORES = 'scripts/vscripts/_loadouts.nut', 'scripts/vscripts/weapons/mp_titanability_fusion_core.nut'
+DASH = '_dash_core'  # the end of the name of the type that dodges as with the core
 # Its sounds are not in the files of the client that the port reads, and Titanfall 2 loads its assets another way.
 KEEP = re.compile(r'sound_|footstep_type|autoprecache|\w+_(imc|militia)$')
 SIDES = 'imc', 'militia'
@@ -45,9 +47,6 @@ LEAVE_OUT = {
     'heavydamagethresholdamt': 'Titanfall 1 has a part of the health here, Titanfall 2 an amount',
     'painonsurprisehit': 'the pain animations are those of Titanfall 2',
     'defaultmodelname': 'the type names its own body', 'defaultweapon': 'the loadout has the weapon'}
-DASH, DASH_TYPE = '_dash_core', 'npc_titan_stryder_rocketeer_dash_core'  # how a Titan dodges with this core
-# Every Titan of Titanfall 1 lands with a dome. It takes the place that the kit for a Titanfall has among the passives of Titanfall 2.
-PASSIVES = ['', '', 'pas_bubbleshield']
 # The icons of a Titan by the setting that names them, and what the HUD script of Titanfall 1 calls them.
 HUD_SCRIPT = 'scripts/vscripts/client/cl_replacement_titan_hud.nut'
 ICONS = {'core_building_icon': 'HUD_{}_CORE_BUILDING_ICON_MATERIAL', 'core_ready_icon': 'HUD_{}_CORE_ICON_MATERIAL',
@@ -132,8 +131,48 @@ def npc_type(row, old, made, routes, classes):
 
 def dash_type(row, made):
     """The same Titan while its dash core runs, as Titanfall 2 has it for its own. A type cannot change the body of an NPC."""
-    values = {k: v for k, v in values_of(made(DASH_TYPE)).items() if k.casefold() != 'defaultmodelname'}
+    values = {k: v for k, v in values_of(made(RULES['dash_type_from'])).items() if k.casefold() != 'defaultmodelname'}
     return '\n'.join([f'#base "{row["type"]}.txt"', '', row['type'] + DASH, '{', *(f'\t{key}\t\t"{value}"' for key, value in values.items()), '}', ''])
+
+
+def loadout_of(row):
+    """A loadout of Titanfall 1 as a row for the scripts."""
+    chassis = row['setFile'].removeprefix(TITAN)
+    weapons = {part: RULES['became'].get(row[part], row[part]) for part in ('primary', 'ordnance', 'special')}
+    return {'titanRef': f'tf1_{chassis}', 'setFile': f'titan_tf1_{chassis}', 'mp_npcUseAllowed': 'true', 'difficulty': '1',
+            'title': chassis.capitalize(), **RULES['every_titan'], **weapons, **{f'{part}Mods': [MOD] for part in weapons}}
+
+
+CORE_STRUCT = """// What the core does for a Titan. npcType is the NPC type that an NPC has as long as the core runs.
+global struct ResourceTF1TitanCore
+{
+	string titanClass
+	string passive
+	bool fillShield
+	float damageBonus
+	float dashDelayScale = 1.0
+	float dashPowerScale = 1.0
+	string npcType
+}
+"""
+
+
+def dashes(effects):
+    return 'dashDelayScale' in effects or 'dashPowerScale' in effects
+
+
+def core_script(rows, effects):
+    """The script with what the core does for each of these classes."""
+    def value(given):
+        return str(given).lower() if isinstance(given, bool) else titan_npcs.quote(given) if isinstance(given, str) else str(given)
+
+    cores = []
+    for row in rows:
+        if found := effects.get(row['chassis']):
+            kind = {'npcType': row['type'] + DASH} if dashes(found) else {}
+            cores.append([f'{key} = {value(given)}' for key, given in {'titanClass': f'tf1_{row["chassis"]}', **found, **kind}.items()])
+    name = 'ResourceTF1TitanData_Cores'
+    return '\n'.join([f'global function {name}', '', CORE_STRUCT, *titan_npcs._list('ResourceTF1TitanCore', name, cores)])
 
 
 def core(text, known):
@@ -163,7 +202,9 @@ def build(job):
 
     routes = json.loads((job.game / 'mods' / BODIES / 'models.json').read_text(encoding='utf-8'))
     known = constants(old, ('TITAN_SHIELD_HEALTH', 'TITAN_DOOMED_HEALTH', 'TITAN_CORE_CHARGE_TIME', 'TITAN_CORE_ACTIVE_TIME', 'TITAN_CORE_BUILD_TIME'))
-    rows = [titan_class(chassis, old, files.text, known) for chassis in PRIMARY]
+    started = titan_mods.starting_loadouts(old(LOADOUTS))
+    rows = [titan_class(row['setFile'].removeprefix(TITAN), old, files.text, known) for row in started]
+    effects = titan_mods.core_effects(old(CORES))
     script = old(HUD_SCRIPT)
     icons = {row['id']: icons_of(row['chassis'], script) for row in rows}
     for row in rows:
@@ -183,25 +224,21 @@ def build(job):
         def made(name):
             return installed(GAMEPLAY, f'{titan_npcs.SETTINGS}{name}.txt')
         write(types / f'{row["type"]}.txt', npc_type(row, senses, made, routes, classes))
-        if row['chassis'] == 'stryder':
+        if dashes(effects.get(row['chassis'], {})):
             write(types / f'{row["type"]}{DASH}.txt', dash_type(row, made))
     npc_mods.add_types(job.game, folder)
 
-    loadouts = [{'titanRef': f'tf1_{chassis}', 'setFile': f'titan_tf1_{chassis}', 'mp_npcUseAllowed': 'true', 'difficulty': '1',
-                 'title': chassis.capitalize(), 'passives': PASSIVES,
-                 'primary': BECAME.get(primary, primary), 'melee': 'melee_titan_punch', 'ordnance': ORDNANCE, 'special': SPECIAL,
-                 'antirodeo': 'mp_titanability_smoke', 'coreAbility': CORE,
-                 **{f'{part}Mods': [MOD] for part in ('primary', 'ordnance', 'special')}} for chassis, primary in PRIMARY.items()]
-    for name in (*PRIMARY.values(), ORDNANCE, SPECIAL):
-        route = f'scripts/weapons/{BECAME.get(name, name)}.txt'
+    for name in dict.fromkeys(row[part] for row in started for part in ('primary', 'ordnance', 'special')):
+        route = f'scripts/weapons/{RULES["became"].get(name, name)}.txt'
         text = installed(WEAPONS, route)
         theirs, ours = ({key: value for key, (_, value) in config_edits.block(nodes).items() if isinstance(value, str)} for nodes in (
             weapon_config.parse_weapon_config(titan_classes.multiplayer(old(f'scripts/weapons/{name}.txt'))).nodes[0].children,
             weapon_config.parse_weapon_config(text).nodes[0].children))
         write(folder / 'overrides' / route, titan_mods.with_mod(text, MOD, titan_mods.weapon_values(theirs, ours)))
-    write(folder / f'overrides/scripts/weapons/{CORE}.txt', core(installed(WEAPONS, f'scripts/weapons/{CORE_FROM}.txt'), known))
+    write(folder / f'overrides/scripts/weapons/{RULES["every_titan"]["coreAbility"]}.txt', core(installed(WEAPONS, f'scripts/weapons/{RULES["core_from"]}.txt'), known))
 
-    write(folder / DATA, titan_npcs.more('ResourceTF1TitanData_', rows, loadouts, models))
+    write(folder / DATA, titan_npcs.more('ResourceTF1TitanData_', rows, [loadout_of(row) for row in started], models))
+    write(folder / CORE_DATA, core_script(rows, effects))
     job.report(f'Making {len(rows)} Titan classes of Titanfall 1')
     titan_mods.add_classes(job, folder, rows, routes, source=source, tools=tools, profile=profile, mods=(BODIES, WEAPONS, GAMEPLAY),
                            drawn=pictures, name=PACK)

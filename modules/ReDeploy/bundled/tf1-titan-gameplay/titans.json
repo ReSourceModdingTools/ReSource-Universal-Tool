@@ -1,0 +1,14 @@
+{
+	"became": {
+		"mp_titanweapon_40mm": "mp_titanweapon_sticky_40mm",
+		"mp_titanweapon_rocket_launcher": "mp_titanweapon_rocketeer_rocketstream"
+	},
+	"every_titan": {
+		"melee": "melee_titan_punch",
+		"antirodeo": "mp_titanability_smoke",
+		"coreAbility": "mp_titanability_fusion_core",
+		"passives": ["", "", "pas_bubbleshield"]
+	},
+	"core_from": "mp_titancore_dash_core",
+	"dash_type_from": "npc_titan_stryder_rocketeer_dash_core"
+}

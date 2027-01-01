@@ -1,4 +1,7 @@
 // The Titans of Titanfall 1 join those of Titanfall 2, whose scripts do the rest.
+global function ResourceTF1TitanCores
+global function ResourceTF1TitanCores_Add
+
 #if SERVER
 global function CodeCallback_TitanfallOneTitansGameplay_ModInit
 #endif
@@ -11,11 +14,17 @@ global function ClientCodeCallback_TitanfallOneTitansGameplay_ModInit
 global function UICodeCallback_TitanfallOneTitansGameplay_ModInit
 #endif
 
+struct
+{
+	bool loaded = false
+	array<ResourceTF1TitanCore> cores
+} file
+
 #if SERVER
 void function CodeCallback_TitanfallOneTitansGameplay_ModInit()
 {
 	AddTitans()
-	PrecacheWeapon( "mp_titanability_fusion_core" )
+	PrecacheCores()
 	foreach ( asset model in ResourceTF1TitanData_Models() )
 		PrecacheModel( model )
 }
@@ -25,7 +34,7 @@ void function CodeCallback_TitanfallOneTitansGameplay_ModInit()
 void function ClientCodeCallback_TitanfallOneTitansGameplay_ModInit()
 {
 	AddTitans()
-	PrecacheWeapon( "mp_titanability_fusion_core" )
+	PrecacheCores()
 }
 #endif
 
@@ -39,4 +48,36 @@ void function UICodeCallback_TitanfallOneTitansGameplay_ModInit()
 void function AddTitans()
 {
 	ResourceTF2TitanList_Add( ResourceTF1TitanData_Classes(), ResourceTF1TitanData_Loadouts() )
+}
+
+#if SERVER || CLIENT
+void function PrecacheCores()
+{
+	array<string> done
+	foreach ( ResourceTF2TitanLoadout row in ResourceTF1TitanData_Loadouts() )
+	{
+		if ( done.contains( row.coreAbility ) )
+			continue
+		done.append( row.coreAbility )
+		PrecacheWeapon( row.coreAbility )
+	}
+}
+#endif
+
+// What the core of Titanfall 1 does for each Titan that has it.
+array<ResourceTF1TitanCore> function ResourceTF1TitanCores()
+{
+	if ( !file.loaded )
+	{
+		file.loaded = true
+		file.cores = ResourceTF1TitanData_Cores()
+	}
+
+	return file.cores
+}
+
+// For the ModInit of another mod whose Titans have this core.
+void function ResourceTF1TitanCores_Add( array<ResourceTF1TitanCore> cores )
+{
+	ResourceTF1TitanCores().extend( cores )
 }

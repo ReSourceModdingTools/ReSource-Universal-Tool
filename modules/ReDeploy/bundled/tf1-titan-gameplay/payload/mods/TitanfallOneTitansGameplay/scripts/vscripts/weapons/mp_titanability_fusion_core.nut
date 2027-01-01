@@ -14,10 +14,6 @@ const float SHAKE_AMPLITUDE = 16.0
 const float SHAKE_FREQUENCY = 5.0
 const float SHAKE_DURATION = 2.0
 const float SHAKE_RADIUS = 1500.0
-const float DAMAGE_BONUS = 0.4 // the damage core makes 1.4 times the damage
-const float DASH_DELAY_SCALE = 0.05
-const float DASH_POWER_SCALE = 16.0
-const string DASH_SETTINGS = "_dash_core" // the NPC type with this at the end of its name dodges as with the core
 #endif
 
 bool function OnCoreCharge_Fusion_Core( entity weapon )
@@ -64,35 +60,24 @@ void function FusionCore( entity weapon, entity titan, entity soul )
 	CreateShake( titan.GetOrigin(), SHAKE_AMPLITUDE, SHAKE_FREQUENCY, SHAKE_DURATION, SHAKE_RADIUS )
 	soul.nextRegenTime = Time() // the shield starts to charge right away
 
-	string character = ResourceTF2Titan_CharacterName( ResourceTF2Titan_SettingsOf( titan ) )
-	int passive = ePassives.PAS_FUSION_CORE
+	ResourceTF1TitanCore core = CoreOf( titan )
 	int bonus = -1
-	bool dash = false
-	switch ( character )
-	{
-		case "tf1_atlas":
-			bonus = StatusEffect_AddEndless( soul, eStatusEffect.titan_damage_amp, DAMAGE_BONUS )
-			break
+	if ( core.damageBonus > 0 )
+		bonus = StatusEffect_AddEndless( soul, eStatusEffect.titan_damage_amp, core.damageBonus )
+	if ( core.fillShield )
+		soul.SetShieldHealth( soul.GetShieldHealthMax() )
+	bool dash = core.dashDelayScale != 1.0 || core.dashPowerScale != 1.0
+	if ( dash )
+		StartDash( titan, core )
 
-		case "tf1_ogre":
-			passive = ePassives.PAS_SHIELD_BOOST
-			soul.SetShieldHealth( soul.GetShieldHealthMax() )
-			break
-
-		case "tf1_stryder":
-			dash = true
-			StartDash( titan )
-			break
-	}
-
-	GivePassive( soul, passive )
+	ResourceTF2Titan_GivePassive( soul, core.passive )
 
 	OnThreadEnd(
-		function() : ( weapon, titan, soul, passive, bonus, dash )
+		function() : ( weapon, titan, soul, core, bonus, dash )
 		{
 			if ( IsValid( soul ) )
 			{
-				TakePassive( soul, passive )
+				ResourceTF2Titan_TakePassive( soul, core.passive )
 				if ( bonus != -1 )
 					StatusEffect_Stop( soul, bonus )
 			}
@@ -108,18 +93,32 @@ void function FusionCore( entity weapon, entity titan, entity soul )
 	wait weapon.GetWeaponSettingFloat( eWeaponVar.charge_cooldown_delay )
 }
 
-void function StartDash( entity titan )
+// The core of a Titan that no row names only has the blast and the effects of the core.
+ResourceTF1TitanCore function CoreOf( entity titan )
+{
+	string character = ResourceTF2Titan_CharacterName( ResourceTF2Titan_SettingsOf( titan ) )
+	foreach ( ResourceTF1TitanCore row in ResourceTF1TitanCores() )
+	{
+		if ( row.titanClass == character )
+			return row
+	}
+
+	ResourceTF1TitanCore none
+	none.passive = "pas_fusion_core"
+	return none
+}
+
+void function StartDash( entity titan, ResourceTF1TitanCore core )
 {
 	if ( titan.IsPlayer() )
 	{
-		titan.SetDodgePowerDelayScale( DASH_DELAY_SCALE )
-		titan.SetPowerRegenRateScale( DASH_POWER_SCALE )
+		titan.SetDodgePowerDelayScale( core.dashDelayScale )
+		titan.SetPowerRegenRateScale( core.dashPowerScale )
 		return
 	}
 
-	string settings = GetSpawnAISettings( titan )
-	if ( settings != "" )
-		titan.SetAISettings( settings + DASH_SETTINGS )
+	if ( core.npcType != "" )
+		titan.SetAISettings( core.npcType )
 }
 
 void function EndDash( entity titan )

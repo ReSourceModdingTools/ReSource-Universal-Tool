@@ -5,6 +5,7 @@ Usage: python tests/bundled_titans_tests.py
 
 from pathlib import Path
 from types import SimpleNamespace
+import importlib.util
 import json
 import re
 import runpy
@@ -40,6 +41,13 @@ FILES = {
     NPCS + 'npc_soldier.txt': 'npc_soldier\n{\n\tAIClass human\n\tDefaultModelName "models/h/s.mdl"\n}\n',
     'scripts/weapons/titan_gun.txt': 'class titan',
 }
+
+
+def bundled_recipe(name):
+    spec = importlib.util.spec_from_file_location('recipe_' + name.replace('-', '_'), ROOT / 'modules/ReDeploy/bundled' / name / 'recipe.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 class Roster(unittest.TestCase):
@@ -404,10 +412,48 @@ class OlderGame(unittest.TestCase):
 
     def test_the_titans_of_titanfall_1_are_for_players_and_land_with_a_dome(self):
         folder = ROOT / 'modules/ReDeploy/bundled/tf1-titan-gameplay'
-        recipe = (folder / 'recipe.py').read_text(encoding='utf-8')
-        self.assertIn("'mp_npcUseAllowed': 'true'", recipe)
+        rules = json.loads((folder / 'titans.json').read_text(encoding='utf-8'))
+        self.assertIn("'mp_npcUseAllowed': 'true'", (folder / 'recipe.py').read_text(encoding='utf-8'))
         # The kit for a Titanfall is the third passive of a loadout.
-        self.assertIn("PASSIVES = ['', '', 'pas_bubbleshield']", recipe)
+        self.assertEqual(rules['every_titan']['passives'][2], 'pas_bubbleshield')
+
+    def test_a_new_chassis_of_titanfall_1_only_needs_its_scripts(self):
+        recipe = bundled_recipe('tf1-titan-gameplay')
+        started = titan_mods.starting_loadouts(
+            'pilotLoadouts.append( clone loadout )\n\tloadout.clear()\n\tloadout.setFile <- "titan_wasp"\n\tloadout.primary <- "mp_titanweapon_40mm"\n'
+            '\tloadout.primaryMod <- null\n\tloadout.special <- "s"\n\tloadout.ordnance <- "o"\n\ttitanLoadouts.append( clone loadout )\n')
+        effects = titan_mods.core_effects(
+            '\tswitch ( GetSoulTitanType( soul ) )\n\t{\n\t\tcase "wasp":\n\t\t\tpassive = PAS_WASP\n\t\t\tstartPlayerFunc = Sting\n\t\t\tstartSoulFunc = Fill\n\t\t\tbreak\n\t}\n'
+            'function Sting( player )\n{\n\tplayer.SetPowerRegenRateScale( 4.0 )\n}\nfunction Fill( soul )\n{\n\tAddToTitanDamageScaling( soul, 1.25 )\n}\n')
+        self.assertEqual(effects, {'wasp': {'passive': 'pas_wasp', 'dashPowerScale': 4.0, 'damageBonus': 0.25}})
+        loadout = recipe.loadout_of(started[0])
+        self.assertEqual((loadout['titanRef'], loadout['primary'], loadout['primaryMods']), ('tf1_wasp', 'mp_titanweapon_sticky_40mm', ['resource_tf1']))
+        text = recipe.core_script([{'chassis': 'wasp', 'type': 'npc_titan_tf1_wasp'}], effects)
+        for line in ('row.titanClass = "tf1_wasp"', 'row.damageBonus = 0.25', 'row.npcType = "npc_titan_tf1_wasp_dash_core"'):
+            self.assertIn(line, text)
+
+    def test_a_core_that_does_something_unknown_is_named(self):
+        with self.assertRaisesRegex(ValueError, 'wasp.*Explode'):
+            titan_mods.core_effects('switch ( GetSoulTitanType( soul ) )\n\t{\n\t\tcase "wasp":\n\t\t\tstartSoulFunc = Boom\n\t\t\tbreak\n\t}\n'
+                                    'function Boom( soul )\n{\n\tExplode( soul )\n}\n')
+
+    def test_what_a_new_passive_does_is_a_row(self):
+        rows = titan_npcs.passive_rows({'pas_new': {'coreTime': 3, 'fullClips': True}})
+        self.assertEqual(rows, [['name = "pas_new"', 'coreTime = 3.0', 'fullClips = true']])
+        with self.assertRaisesRegex(ValueError, 'pas_new.*sings'):
+            titan_npcs.passive_rows({'pas_new': {'sings': True}})
+        scripts = ROOT / 'modules/ReDeploy/bundled/tf2-titan-gameplay/payload/mods/ResourceTitansGameplay/scripts/vscripts'
+        used = ''.join(p.read_text(encoding='utf-8') for p in scripts.glob('s[hv]_*.gnut'))
+        for field in titan_npcs.PASSIVE:
+            self.assertIn(f'row.{field}', used)
+        for name in json.loads((ROOT / 'modules/ReDeploy/bundled/tf2-titan-gameplay/passives.json').read_text(encoding='utf-8')):
+            self.assertNotIn(f'"{name}"', used)
+
+    def test_the_attacks_that_make_a_titan_stumble_come_from_the_source_game(self):
+        found = titan_npcs.stagger('bool function TitanStagger( entity titan, damageInfo )\n{\n\tif ( Time() - titan.s.lastStaggerTime < 2.5 )\n\t\treturn false\n'
+                                   '\tif ( DamageInfo_GetDamage( damageInfo ) < 700 )\n\t\treturn false\n\t\t// case eDamageSourceId.mp_off:\n\t\tcase eDamageSourceId.mp_new:\n\t\tcase eDamageSourceId.mp_new:\n}\n')
+        self.assertEqual(found, {'sources': ['mp_new'], 'damage': 700.0, 'wait': 2.5})
+        self.assertIn('"mp_new"', titan_npcs.script([], [], [], [], 'd', 'e', {}, [], [], staggers=found))
 
     def test_the_icons_of_titanfall_1_come_from_its_hud_script(self):
         recipe = runpy.run_path(str(ROOT / 'modules/ReDeploy/bundled/tf1-titan-gameplay/recipe.py'))

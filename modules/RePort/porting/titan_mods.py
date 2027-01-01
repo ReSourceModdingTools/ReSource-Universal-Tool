@@ -59,6 +59,41 @@ def add_classes(job, folder, rows, routes, *, source, tools, profile, mods, draw
             tf2port.stage_paks([*drawn, pak] if platform == lacking.CLIENT else [pak], folder, platform, game=job.game, report=job.report)
 
 
+STARTING = re.compile(r'(?ms)^[ \t]*loadout\.clear\(\)(.*?)titanLoadouts\.append')
+FIELD = re.compile(r'(?m)^[ \t]*loadout\.(\w+)[ \t]*<-[ \t]*"([^"]*)"')
+
+
+def starting_loadouts(script):
+    """[{field: value}] of the Titans a player of Titanfall 1 starts with, in the order of its script. A Pilot has a list of their own."""
+    return [dict(FIELD.findall(body.rsplit('loadout.clear()', 1)[-1])) for body in STARTING.findall(script.replace('\r\n', '\n'))]
+
+
+# What a call in the script of the core of Titanfall 1 does to a Titan: our field, and its value from the number in the call.
+CORE_CALLS = {'SetShieldHealth': ('fillShield', lambda number: True), 'AddToTitanDamageScaling': ('damageBonus', lambda number: round(number - 1, 6)),
+              'SetDodgePowerDelayScale': ('dashDelayScale', float), 'SetPowerRegenRateScale': ('dashPowerScale', float)}
+READS = {'GetShieldHealthMax'}
+
+
+def core_effects(script):
+    """{chassis: {'passive': name, field of CORE_CALLS: value}}: what the core of Titanfall 1 does for each kind of Titan."""
+    script = '\n'.join(line.split('//')[0] for line in script.replace('\r\n', '\n').split('\n'))
+    cases = re.search(r'(?s)switch \( GetSoulTitanType\( soul \) \)\s*\{(.*?)\n\t\}', script)[1]
+    out = {}
+    for chassis, body in re.findall(r'(?s)case "(\w+)":(.*?)\bbreak\b', cases):
+        row = out[chassis] = {}
+        if found := re.search(r'\bpassive = (\w+)', body):
+            row['passive'] = found[1].casefold()
+        for name in re.findall(r'\bstart\w+Func = (\w+)', body):
+            start = re.search(rf'(?ms)^function {name}\(.*?\)\n\{{(.*?)^\}}', script)[1]
+            for call, number in re.findall(r'\b(\w+)\((?:[^()]*?([\d.]+))?[^()]*\)', start):
+                if call in CORE_CALLS:
+                    field, value = CORE_CALLS[call]
+                    row[field] = value(float(number or 0))
+                elif call not in READS:
+                    raise ValueError(f'The core of the {chassis} does something that the scripts of Season 3 do not know: {call}')
+    return out
+
+
 # How strong and how fast a weapon is. How it looks, sounds and spreads belongs to the weapon it is put on.
 STRENGTH = re.compile(r'(npc_)?((damage|explosion_damage)_?(near|far|heavy)?_?(distance|value|armor)?(_titanarmor)?|explosion_inner_radius|explosionradius)'
                       r'|critical_hit(_damage_scale)?|fire_rate|ammo_clip_size|reload(empty)?_time(_late\d)?|burst_fire_count|npc_(min|max)_(burst|range)'

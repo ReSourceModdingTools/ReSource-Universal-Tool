@@ -341,11 +341,11 @@ class Mod:
         self.unresolved_effects |= {n for n in unresolved if n.casefold() not in self.games.stock_effects}
         return changed
 
-    def lost_screens(self, model, package, route):
+    def lost_screens(self, model, package, route, source):
         """The panels of a source model that its port lacks. The game draws nothing for a screen on a panel that is not there."""
         games = self.games
-        (found,) = games.source.named_models([model])
-        ((path, _),) = games.source.files([found[:2]])
+        (found,) = source.named_models([model])
+        ((path, _),) = source.files([found[:2]])
         made = games.tools.extract(package, route, self.work / 'made' / Path(package).stem)
         return panel_names(Path(path).read_bytes()) - panel_names(Path(made).read_bytes())
 
@@ -355,9 +355,9 @@ class Mod:
         games, names = self.games, sorted(names)
         source = source or games.source
         if self.reuse:
-            there = {n: hits[0] for n, found in zip(names, games.source.named_models(names))
-                     if found and (hits := tf2port.ported_routes(games.profile, games.installed_models, n, found[2]))}
-            for name in [n for n, route in there.items() if self.lost_screens(n, games.installed_models[route], route)]:
+            there = {n: hits[0] for n, found in zip(names, source.named_models(names))
+                     if found and (hits := tf2port.ported_routes(games.profile, games.installed_models, n, tf2port.model_identity(*found)))}
+            for name in [n for n, route in there.items() if self.lost_screens(n, games.installed_models[route], route, source)]:
                 pak = games.installed_models[there.pop(name)]
                 games.report(f'{Path(pak).name} has {name} without its screens, so it is converted again')
             self.routes.update(there)

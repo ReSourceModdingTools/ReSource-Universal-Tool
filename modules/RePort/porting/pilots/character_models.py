@@ -79,7 +79,7 @@ def port(names, pack, *, props=(), tools, source, profile, game, work, change=No
         if not found:
             raise ValueError(f'{name} is not in the {label} files that RUT was given')
         units.append({'type': 'mdl_', 'name': name, 'source': found[1], 'archive': source.rel(found[0]), 'sha256': found[2],
-                      'materials': None, **({'collision': 'omit', 'tried': modes} if at < len(names) else {'collision': modes[0]})})
+                      'identity': tf2port.model_identity(*found), 'materials': None, **({'collision': 'omit', 'tried': modes} if at < len(names) else {'collision': modes[0]})})
     report(f'Converting {len(units)} models from {label}')
     Path(work).mkdir(parents=True, exist_ok=True)
     pak, ported, blocked = Characters(tools, source, profile, tf2port.templates(profile, game, ()), work,

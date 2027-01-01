@@ -463,6 +463,7 @@ Exit codes: 0 success, 2 rejected input/unsupported route/failure. Raw export is
 | `redeploy inspect` | One mod with its files and conflicts | [`--game`] `--mod` [`--verify`] [`--backup on, off`] [`--profile`] |
 | `redeploy conflicts` | Only the conflicts between mods | [`--game`] [`--backup on, off`] [`--profile`] |
 | `redeploy images` | Image names that are in more than 1 atlas of the enabled mods and the game: these hang the game when it closes | [`--game`] [`--backup on, off`] [`--profile`] |
+| `redeploy map` | Write a page with every installed mod and plugin: what it does, what it needs and what could go. | [`--game`] `--output` [`--notes`] [`--backup on, off`] [`--profile`] |
 | `redeploy enable` | Enable a mod in mods/mods.vdf | [`--game`] `--mod` [`--backup on, off`] [`--profile`] |
 | `redeploy disable` | Disable a mod in mods/mods.vdf | [`--game`] `--mod` [`--force`] [`--backup on, off`] [`--profile`] |
 | `redeploy remove` | Take a mod out of the game | [`--game`] `--mod` [`--backup on, off`] [`--profile`] |

@@ -1,0 +1,89 @@
+
+// What cl_resource_hud_minimap.gnut needs from this script to make the same map in another place.
+global function ResourceGameMinimap_Has
+global function ResourceGameMinimap_WidgetOf
+global function ResourceGameMinimap_BaseWidget
+global function ResourceGameMinimap_YouWidget
+global function ResourceGameMinimap_Picture
+global function ResourceGameMinimap_IsShown
+global function ResourceGameMinimap_StartBase
+global function ResourceGameMinimap_StartYou
+global function ResourceGameMinimap_StartThing
+global function ResourceGameMinimap_Forget
+
+asset function ResourceGameMinimap_BaseWidget()
+{
+	return MINIMAP_BASE_RUI
+}
+
+asset function ResourceGameMinimap_YouWidget()
+{
+	return MINIMAP_YOU_RUI
+}
+
+// A mode can have set another picture than the one of the level.
+asset function ResourceGameMinimap_Picture()
+{
+	if ( file.minimapDoBlankBackground )
+		return $""
+	return file.currentMapImage != $"" ? file.currentMapImage : Minimap_GetAssetForKey( "minimap" )
+}
+
+bool function ResourceGameMinimap_IsShown()
+{
+	return file.minimapEnabled
+}
+
+asset function ResourceGameMinimap_WidgetOf( entity ent )
+{
+	return GetMinimapAsset( expect string( ent.GetNetworkedClassName() ), ent.Minimap_GetCustomState() )
+}
+
+bool function ResourceGameMinimap_Has( entity ent, entity viewPlayer )
+{
+	return ResourceGameMinimap_WidgetOf( ent ) != $"" && ShouldCreateRuiForPlayer( ent, viewPlayer )
+}
+
+void function ResourceGameMinimap_StartBase( var rui, entity viewPlayer )
+{
+	RuiSetImage( rui, "mapImage", ResourceGameMinimap_Picture() )
+	RuiSetImage( rui, "mapBgTileImage", file.minimapDoBlankBackground ? $"" : GetMinimapBackgroundTileImage() )
+	RuiSetFloat3( rui, "mapCorner", <Minimap_GetFloatForKey( "pos_x" ), Minimap_GetFloatForKey( "pos_y" ), 0> )
+	RuiSetFloat( rui, "mapScale", file.currentMapImage != $"" ? file.mapscale : Minimap_GetFloatForKey( "scale" ) )
+	Minimap_RuiSetPlayerData( rui )
+	ResourceGameMinimap_Zoom( rui, viewPlayer )
+	RuiSetFloat( rui, "displayDist", file.threatMaxDist )
+}
+
+void function ResourceGameMinimap_StartYou( var rui, entity viewPlayer )
+{
+	ResourceGameMinimap_Zoom( rui, viewPlayer )
+	RuiTrackInt( rui, "objectFlags", viewPlayer, RUI_TRACK_MINIMAP_FLAGS )
+	RuiTrackInt( rui, "customState", viewPlayer, RUI_TRACK_MINIMAP_CUSTOM_STATE )
+	RuiTrackFloat3( rui, "playerAngles", viewPlayer, RUI_TRACK_CAMANGLES_FOLLOW )
+	RuiTrackInt( rui, "teamMemberIndex", viewPlayer, RUI_TRACK_PLAYER_TEAM_MEMBER_INDEX )
+}
+
+void function ResourceGameMinimap_StartThing( var rui, entity ent, entity viewPlayer )
+{
+	Minimap_RuiSetPlayerData( rui )
+	ResourceGameMinimap_Zoom( rui, viewPlayer )
+	RuiTrackFloat3( rui, "objectPos", ent, RUI_TRACK_ABSORIGIN_FOLLOW )
+	RuiTrackFloat3( rui, "objectAngles", ent, RUI_TRACK_EYEANGLES_FOLLOW )
+	RuiTrackInt( rui, "objectFlags", ent, RUI_TRACK_MINIMAP_FLAGS )
+	RuiTrackInt( rui, "customState", ent, RUI_TRACK_MINIMAP_CUSTOM_STATE )
+	RuiSetFloat( rui, "displayDist", file.threatMaxDist )
+	Minimap_RunInitFunction( ent, rui )
+}
+
+void function ResourceGameMinimap_Zoom( var rui, entity viewPlayer )
+{
+	RuiTrackFloat( rui, "minimapZoomScale", viewPlayer, RUI_TRACK_MINIMAP_ZOOM_SCALE )
+	RuiSetFloat( rui, "minimapSizeScale", 1.0 )
+	RuiSetBool( rui, "isNorthFacing", !GetConVarBool( "hud_setting_minimapRotate" ) )
+}
+
+void function ResourceGameMinimap_Forget( var rui )
+{
+	RemovePlayerMinimapRui( rui )
+}

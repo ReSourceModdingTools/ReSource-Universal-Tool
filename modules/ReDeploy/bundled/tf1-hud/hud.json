@@ -6,8 +6,10 @@
 		"*": {"wide": 46.0, "center": [22, 0, 0], "warp": [42, 1.22, 30, 0.96, 1.0]},
 		"vgui_fullscreen_pilot": {"wide": 426.0, "center": [208, 0, 0], "warp": [45, 1.3, 30, 1.1, 1.0]}
 	},
-	"pictures": ["HUD/empty", "HUD/rodeo_icon_friendly", "HUD/rodeo_icon_enemy", "../ui/scoreboard_imc_logo", "../ui/scoreboard_mcorp_logo"],
-	"script_texts": ["HUD_TIME_EARNED", "HUD_READY", "HUD_TITAN_CORE_READY", "HUD_TITAN_CORE_CHARGING", "HUD_TITAN_READY", "HUD_TITAN_BUILDING", "HUD_RODEO_RIDER_FRIENDLY", "HUD_RODEO_RIDER_ENEMY", "HUD_BLANK_TIME", "TEAM_IMC", "TEAM_MCOR"],
+	"pictures": ["HUD/empty", "HUD/rodeo_icon_friendly", "HUD/rodeo_icon_enemy", "HUD/riding_icon_friendly", "HUD/riding_icon_enemy", "HUD/dpad_satchel", "HUD/dpad_proximity_mine",
+		"HUD/lock_indicator_text_box", "HUD/lock_indicator_text_box_danger", "HUD/lock_indicator_up", "HUD/lock_indicator_up_danger", "HUD/lock_indicator_down", "HUD/lock_indicator_down_danger", "HUD/lock_indicator_left", "HUD/lock_indicator_left_danger", "HUD/lock_indicator_right", "HUD/lock_indicator_right_danger", "../ui/scoreboard_imc_logo", "../ui/scoreboard_mcorp_logo"],
+	"sprites": ["hud/minimap_shape_col", "hud/compass_ticker_col", "hud/compass_ticker_alpha"],
+	"script_texts": ["HUD_TIME_EARNED", "HUD_READY", "HUD_TITAN_CORE_READY", "HUD_TITAN_CORE_CHARGING", "HUD_TITAN_READY", "HUD_TITAN_BUILDING", "HUD_RODEO_RIDER_FRIENDLY", "HUD_RODEO_RIDER_ENEMY", "HUD_BLANK_TIME", "HUD_ENEMY_MULTIPLE_LOCK", "HUD_ENEMY_MULTIPLE_LOCKING", "HUD_ENEMY_PILOT_LOCK", "HUD_ENEMY_PILOT_LOCKING", "HUD_ENEMY_TITAN_LOCK", "HUD_ENEMY_TITAN_LOCKING", "TEAM_IMC", "TEAM_MCOR"],
 	"constants": {
 		"EJECT_FADE_TIME": "scripts/vscripts/_consts.nut",
 		"SHIELD_BOOST_R": "scripts/vscripts/_consts.nut",
@@ -19,7 +21,7 @@
 	"sets": {
 		"titanfall1_titan": {
 			"role": "titan",
-			"replaces": ["health", "inventory", "compass", "weapon", "tactical", "ultimate", "third_ability", "ammo_hint", "match", "titan_cockpit"],
+			"replaces": ["health", "inventory", "compass", "weapon", "tactical", "ultimate", "third_ability", "ammo_hint", "match", "minimap", "titan_cockpit"],
 			"screens": ["vgui_fullscreen_titan"],
 			"start": {
 				"ShieldBar": {"color": [176, 227, 227]},
@@ -45,12 +47,12 @@
 			},
 			"drivers": [
 				"ResourceTF1HUD_Screen", "ResourceTF1HUD_Damage", "ResourceTF1HUD_Eject", "ResourceTF1HUD_Core", "ResourceTF1HUD_Earned",
-				"ResourceTF1HUD_Weapon", "ResourceTF1HUD_Ordnance", "ResourceTF1HUD_Special", "ResourceTF1HUD_Rodeo", "ResourceTF1HUD_Score", "ResourceTF1HUD_Target"
+				"ResourceTF1HUD_Weapon", "ResourceTF1HUD_Ordnance", "ResourceTF1HUD_Special", "ResourceTF1HUD_Rodeo", "ResourceTF1HUD_Score", "ResourceTF1HUD_Target", "ResourceTF1HUD_Minimap", "ResourceTF1HUD_LockedOnto"
 			]
 		},
 		"titanfall1_pilot": {
 			"role": "pilot",
-			"replaces": ["health", "inventory", "compass", "weapon", "tactical", "ultimate", "third_ability", "ammo_hint", "match"],
+			"replaces": ["health", "inventory", "compass", "weapon", "tactical", "ultimate", "third_ability", "ammo_hint", "match", "minimap"],
 			"screens": ["vgui_fullscreen_pilot"],
 			"start": {"TitanBarEarnedLabelAnchor": {"place": [426, 240, 0]}},
 			"parts": {
@@ -62,7 +64,7 @@
 				"weaponAmmoCount": {"text": "weapon_ammo"},
 				"TitanBarEarnedLabelAnchor": {}
 			},
-			"drivers": ["ResourceTF1HUD_Screen", "ResourceTF1HUD_TitanMeter", "ResourceTF1HUD_Score", "ResourceTF1HUD_Target", "ResourceTF1HUD_Weapon", "ResourceTF1HUD_Ordnance", "ResourceTF1HUD_Special"]
+			"drivers": ["ResourceTF1HUD_Screen", "ResourceTF1HUD_TitanMeter", "ResourceTF1HUD_Score", "ResourceTF1HUD_Target", "ResourceTF1HUD_Minimap", "ResourceTF1HUD_LockedOnto", "ResourceTF1HUD_RodeoRide", "ResourceTF1HUD_Traps", "ResourceTF1HUD_AntiTitanHint", "ResourceTF1HUD_Weapon", "ResourceTF1HUD_Ordnance", "ResourceTF1HUD_Special"]
 		}
 	}
 }

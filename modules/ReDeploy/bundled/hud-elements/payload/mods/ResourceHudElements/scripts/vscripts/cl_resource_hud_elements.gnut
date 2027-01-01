@@ -16,6 +16,7 @@ global function ResourceHud_AddPicture
 global function ResourceHud_HasPicture
 global function ResourceHud_GetPicture
 global function ResourceHud_AddCurve
+global function ResourceHud_AddDrawing
 global function ResourceHud_HasPart
 global function ResourceHud_GetParts
 global function ResourceHud_PrintParts
@@ -51,10 +52,14 @@ global typedef ResourceHudValue var functionref( entity player )
 global typedef ResourceHudInput void functionref( var control, var value )
 global typedef ResourceHudCurve float functionref( float done )
 global typedef ResourceHudReady void functionref( int element, var control )
+global typedef ResourceHudDraw void functionref( int element, var surface, vector size, int order )
+global typedef ResourceHudDrawn void functionref( int element )
 
 const int SORT_KEY = 900
 const float ONE_LINE = 100000.0
 const asset PICTURE_WIDGET = $"ui/basic_image.rpak"
+const asset ADDED_WIDGET = $"ui/basic_image_add.rpak"
+const asset STRIP_WIDGET = $"ui/resource_hud_strip.rpak"
 
 global struct ResourceHudPart
 {
@@ -74,6 +79,14 @@ global struct ResourceHudPart
 	bool wraps
 	float inset
 	int order
+}
+
+// What a script puts in the place of an element, such as a map. Nothing of it is seen outside that place.
+struct Drawing
+{
+	ResourceHudDraw make     // also when the place has another size: what was made before is gone then
+	ResourceHudDrawn step    // every frame
+	ResourceHudDrawn drop
 }
 
 struct Binding
@@ -112,6 +125,11 @@ struct Element
 	array<Animation> animations
 	array<ResourceHudReady> ready
 	asset picture = $""       // a picture of the RUI system in the place of the VGUI one
+	bool isAdded = false      // that picture is added to what is behind it
+	asset mask = $""          // what is seen of that picture
+	vector strip = <0, 1, 0>  // the left and the right end of the piece that is seen: 0 to 1 is the whole picture, and it repeats
+	string drawing            // a drawing of a script in the place of the VGUI picture
+	bool isDrawn = false      // that drawing is made
 	var rui = null
 	var surface = null
 	vector placedAt = <-1, -1, 0>
@@ -128,6 +146,7 @@ struct
 	table<string, ResourceHudValue> values
 	table<string, ResourceHudCurve> curves
 	table<string, asset> pictures
+	table<string, Drawing> drawings
 	table<int, Element> elements
 	int lastId = 0
 	entity cockpit
@@ -281,6 +300,17 @@ var function ResourceHud_GetValue( string name, entity player )
 		return null
 	}
 	return file.values[name]( player )
+}
+
+// Something that only a script can draw, with as many RUIs as it needs. An element shows it with its input "drawing": the name, or "" for none.
+// make( element, surface, <units across, units down, 0>, order ), step( element ) in every frame, drop( element )
+void function ResourceHud_AddDrawing( string name, ResourceHudDraw make, ResourceHudDrawn step, ResourceHudDrawn drop )
+{
+	Drawing drawing
+	drawing.make = make
+	drawing.step = step
+	drawing.drop = drop
+	file.drawings[name] <- drawing
 }
 
 // A picture that no layout names, such as one that a script of the HUD puts in. group: that of the HUD it belongs to.
@@ -632,6 +662,11 @@ void function Unmake( Element element )
 
 void function Undraw( Element element )
 {
+	if ( element.isDrawn )
+	{
+		element.isDrawn = false
+		file.drawings[element.drawing].drop( element.id )
+	}
 	if ( element.rui != null )
 		RuiDestroyIfAlive( element.rui )
 	if ( element.surface != null )
@@ -642,9 +677,16 @@ void function Undraw( Element element )
 	element.drawn = ""
 }
 
+asset function PictureWidget( Element element )
+{
+	if ( element.mask != $"" )
+		return STRIP_WIDGET
+	return element.isAdded ? ADDED_WIDGET : PICTURE_WIDGET
+}
+
 bool function DrawsRui( Element element )
 {
-	return element.part.isText || element.picture != $"" || element.part.control == "RUI"
+	return element.part.isText || element.picture != $"" || element.drawing != "" || element.part.control == "RUI"
 }
 
 void function ApplyShown( Element element )
@@ -673,6 +715,37 @@ void function Apply( Element element, string input, var value )
 {
 	if ( element.broken )
 		return
+	if ( input == "drawing" )
+	{
+		string drawing = expect string( value )
+		if ( drawing != "" && !( drawing in file.drawings ) )
+		{
+			Failed( element.part.name + " " + drawing, "no mod has this drawing" )
+			return
+		}
+		if ( drawing == element.drawing )
+			return
+		Undraw( element )
+		element.drawing = drawing
+		ApplyShown( element )
+		return
+	}
+	// Only for pictures of the RUI system, which are drawn over the screen. A strip has a mask and is always added to what is behind it.
+	if ( input == "added" || input == "mask" )
+	{
+		if ( input == "added" )
+			element.isAdded = expect bool( value )
+		else
+			element.mask = expect asset( value )
+		Undraw( element )
+		ApplyShown( element )
+		return
+	}
+	if ( input == "strip" )
+	{
+		element.strip = expect vector( value )
+		return
+	}
 	// A picture of the game's materials goes to the control. All other pictures are RUI, in the place of the control.
 	if ( input == "image" )
 	{
@@ -843,7 +916,8 @@ void function Draw( Element element )
 	float wide = float( Hud_GetWidth( control ) )
 	float tall = float( Hud_GetHeight( control ) )
 
-	bool isNew = element.rui == null
+	bool isNew = element.surface == null
+	bool resized = element.sized != <wide, tall, 0>
 	bool moved = isNew || element.change != instance.change || element.placedAt != <x, y, 0> || element.sized != <wide, tall, 0>
 	if ( moved )
 	{
@@ -857,13 +931,26 @@ void function Draw( Element element )
 			surface = [ corner, surface[1] * ( wide / instance.screen.wide ), surface[2] * ( tall / instance.screen.tall ) ]
 		}
 		if ( element.surface == null )
-			element.surface = RuiTopology_CreatePlane( surface[0], surface[1], surface[2], false )
+			element.surface = RuiTopology_CreatePlane( surface[0], surface[1], surface[2], element.drawing != "" )
 		else
 			RuiTopology_UpdatePos( element.surface, surface[0], surface[1], surface[2] )
-		if ( isNew )
-			element.rui = RuiCreate( part.isText ? part.widget : PICTURE_WIDGET, element.surface, RUI_DRAW_COCKPIT, SORT_KEY + part.order )
+		if ( element.drawing != "" && ( isNew || resized ) )
+		{
+			if ( element.isDrawn )
+				file.drawings[element.drawing].drop( element.id )
+			element.isDrawn = true
+			file.drawings[element.drawing].make( element.id, element.surface, element.sized, SORT_KEY + part.order )
+		}
+		else if ( isNew && element.drawing == "" )
+			element.rui = RuiCreate( part.isText ? part.widget : PictureWidget( element ), element.surface, RUI_DRAW_COCKPIT, SORT_KEY + part.order )
 		if ( part.isText )
 			PlaceText( element, instance, surface )
+	}
+
+	if ( element.drawing != "" )
+	{
+		file.drawings[element.drawing].step( element.id )
+		return
 	}
 
 	array color = expect array( Hud_GetColor( control ) )
@@ -878,6 +965,19 @@ void function Draw( Element element )
 			RuiSetString( element.rui, "text", text )
 		element.drawn = text
 		RuiSetColorAlpha( element.rui, "color", SrgbToLinear( tint ), alpha )
+		return
+	}
+	if ( element.mask != $"" )
+	{
+		if ( isNew )
+		{
+			RuiSetImage( element.rui, "textureImage", element.picture )
+			RuiSetImage( element.rui, "maskImage", element.mask )
+		}
+		// The widget is made from one with other names for its 2 numbers.
+		RuiSetFloat( element.rui, "imageRotation", element.strip.x )
+		RuiSetFloat( element.rui, "basicImageAlpha", element.strip.y )
+		RuiSetFloat3( element.rui, "basicImageColor", SrgbToLinear( tint ) * alpha )
 		return
 	}
 	if ( isNew )

@@ -16,7 +16,15 @@ global function ResourceTF1HUD_Special
 global function ResourceTF1HUD_Rodeo
 global function ResourceTF1HUD_Score
 global function ResourceTF1HUD_Target
+global function ResourceTF1HUD_Minimap
+global function ResourceTF1HUD_LockedOnto
+global function ResourceTF1HUD_RodeoRide
+global function ResourceTF1HUD_Traps
+global function ResourceTF1HUD_AntiTitanHint
 
+const float LOCK_BEGINS = 0.0001   // less is no lock at all
+const string LOCK_WARNING = "lock_warning" // the part of the game's HUD with its own warning
+const float COMPASS_SEEN = 0.225 // of the picture with all directions
 const string CRITICAL_HIT = "ResourceTF1HUD_CriticalHit"
 const float TURN_TIME = 1.0
 const float PULSE_TIME = 0.6
@@ -494,6 +502,40 @@ entity function RiderOf( entity titan )
 	return null
 }
 
+void function TellRodeo( int icon, int label, string picture, bool enemy, string name )
+{
+	ResourceHud_Feed( icon, "image", ResourceHud_GetPicture( "tf1", "HUD/" + picture + ( enemy ? "_icon_enemy" : "_icon_friendly" ) ) )
+	ResourceHud_Feed( label, "text", Localize( enemy ? "#TF1_HUD_RODEO_RIDER_ENEMY" : "#TF1_HUD_RODEO_RIDER_FRIENDLY", name ) )
+	ResourceHud_Feed( label, "color", enemy ? <255, 128, 0> : <61, 211, 255> )
+	ResourceHud_Feed( label, "alpha", 200.0 / 255.0 )
+}
+
+// A Pilot sees whose Titan he rides. The Titan of nobody has no name, and nothing is shown.
+void function ResourceTF1HUD_RodeoRide( entity player, entity cockpit )
+{
+	int icon = ResourceHud_Part( "RodeoAlertIcon" )
+	int label = ResourceHud_Part( "RodeoAlertLabel" )
+	entity last = null
+	while ( true )
+	{
+		entity titan = player.GetParent()
+		if ( !IsValid( titan ) || player.IsTitan() || !titan.IsTitan() || titan == player.GetPetTitan() )
+			titan = null
+		if ( titan != last )
+		{
+			last = titan
+			entity owner = null
+			if ( titan != null )
+				owner = titan.IsPlayer() ? titan : titan.GetBossPlayer()
+			ResourceHud_SetShown( icon, IsValid( owner ) )
+			ResourceHud_SetShown( label, IsValid( owner ) )
+			if ( IsValid( owner ) )
+				TellRodeo( icon, label, "riding", titan.GetTeam() != player.GetTeam(), owner.GetPlayerName() )
+		}
+		wait 0.1
+	}
+}
+
 void function ResourceTF1HUD_Rodeo( entity player, entity cockpit )
 {
 	int icon = ResourceHud_Part( "RodeoAlertIcon" )
@@ -512,12 +554,7 @@ void function ResourceTF1HUD_Rodeo( entity player, entity cockpit )
 			ResourceHud_SetShown( label, there )
 			ResourceHud_SetShown( hint, enemy )
 			if ( there )
-			{
-				ResourceHud_Feed( icon, "image", ResourceHud_GetPicture( "tf1", enemy ? "HUD/rodeo_icon_enemy" : "HUD/rodeo_icon_friendly" ) )
-				ResourceHud_Feed( label, "text", Localize( enemy ? "#TF1_HUD_RODEO_RIDER_ENEMY" : "#TF1_HUD_RODEO_RIDER_FRIENDLY", rider.GetPlayerName() ) )
-				ResourceHud_Feed( label, "color", enemy ? <255, 128, 0> : <61, 211, 255> )
-				ResourceHud_Feed( label, "alpha", 200.0 / 255.0 )
-			}
+				TellRodeo( icon, label, "rodeo", enemy, rider.GetPlayerName() )
 		}
 		wait 0.1
 	}
@@ -673,4 +710,192 @@ bool function DrawLine( entity player, entity target, int line, int bar )
 	float ahead = DotProduct( player.GetViewVector(), Normalize( place - player.EyePosition() ) )
 	ResourceHud_Feed( line, "alpha", GraphCapped( ahead, 0.75, 0.8, 20.0, 50.0 ) / 255.0 )
 	return true
+}
+
+// ---------------------------------------------------------------- the map
+
+// The map of the game, in the frame of Titanfall 1. It is not there in a replay, and not under the large map.
+void function ResourceTF1HUD_Minimap( entity player, entity cockpit )
+{
+	int map = ResourceHud_Part( "Minimap" )
+	int frame = ResourceHud_Part( "MinimapFG" )
+	int compass = ResourceHud_Part( "MinimapCompass" )
+	array<int> all = [ ResourceHud_Part( "MinimapBG" ), map, frame, compass ]
+	// Both are over the map.
+	ResourceHud_Feed( frame, "added", true )
+	ResourceHud_Feed( frame, "image", $"tf1/hud/minimap_shape_col" )
+	ResourceHud_Feed( compass, "mask", $"tf1/hud/compass_ticker_alpha" )
+	ResourceHud_Feed( compass, "image", $"tf1/hud/compass_ticker_col" )
+	ResourceHud_Feed( map, "drawing", "minimap" )
+	while ( true )
+	{
+		bool shown = ResourceGameMinimap_IsShown() && !IsWatchingReplay() && !Fullmap_IsVisible()
+		foreach ( int part in all )
+			ResourceHud_SetShown( part, shown )
+		float turned = -player.CameraAngles().y / 360.0
+		ResourceHud_Feed( compass, "strip", <turned, turned + COMPASS_SEEN, 0> )
+		WaitFrame()
+	}
+}
+
+// ---------------------------------------------------------------- the warning of a lock
+
+// How much of a lock is not told, for weapons that do not say it themselves.
+float function LockToldFrom( entity weapon )
+{
+	float delay = SmartAmmo_GetWarningIndicatorDelay( weapon )
+	if ( delay > 0.0 )
+		return delay
+	table<string, float> known = {
+		mp_weapon_rocket_launcher = 0.0,
+		mp_titanweapon_shoulder_rockets = 0.8,
+		mp_titanweapon_homing_rockets = 0.8
+	}
+	string name = weapon.GetWeaponClassName()
+	return name in known ? known[name] : LOCK_BEGINS
+}
+
+string function LockText( entity weapon, int enemies, bool locked )
+{
+	if ( enemies > 1 )
+		return locked ? "#TF1_HUD_ENEMY_MULTIPLE_LOCK" : "#TF1_HUD_ENEMY_MULTIPLE_LOCKING"
+	if ( weapon.GetWeaponClass() == "titan" )
+		return locked ? "#TF1_HUD_ENEMY_TITAN_LOCK" : "#TF1_HUD_ENEMY_TITAN_LOCKING"
+	return locked ? "#TF1_HUD_ENEMY_PILOT_LOCK" : "#TF1_HUD_ENEMY_PILOT_LOCKING"
+}
+
+// 0: ahead, 1: behind, 2: left, 3: right
+int function SideOf( entity player, entity enemy )
+{
+	vector there = enemy.GetOrigin() - player.GetOrigin()
+	float ahead = DotProduct2D( player.GetViewVector(), there )
+	float right = DotProduct2D( player.GetViewRight(), there )
+	if ( fabs( ahead ) >= fabs( right ) )
+		return ahead >= 0 ? 0 : 1
+	return right >= 0 ? 3 : 2
+}
+
+// Who aims a lock at the player, and from where. The sound is the one of the game. Its own warning is away only as long as this one
+// is there, as it also tells of other things.
+void function ResourceTF1HUD_LockedOnto( entity player, entity cockpit )
+{
+	int box = ResourceHud_Part( "LockonDetector_CenterBox" )
+	int label = ResourceHud_Part( "LockonDetector_CenterBox_Label" )
+	array<int> arrows
+	array<string> pictures = [ "up", "down", "left", "right" ]
+	foreach ( string side in [ "Forward", "Back", "Left", "Right" ] )
+		arrows.append( ResourceHud_Part( "LockonDetector_Arrow" + side ) )
+	array<int> all = [ box, label ]
+	all.extend( arrows )
+
+	OnThreadEnd( function() : () { ResourceHud_ShowGamePart( LOCK_WARNING, true ) } )
+
+	bool wasSeen = false
+	while ( true )
+	{
+		entity weapon = null
+		array<entity> enemies
+		foreach ( entity source in player.SmartAmmo_GetHighestLocksOnMeEntities() )
+		{
+			entity owner = IsValid( source ) ? source.GetWeaponOwner() : null
+			if ( !IsValid( owner ) )
+				continue
+			if ( weapon == null )
+				weapon = source
+			enemies.append( owner )
+		}
+		float part = player.SmartAmmo_GetHighestLockOnMeFraction()
+		bool locked = part >= 1.0
+		bool seen = weapon != null && ( locked || part > LockToldFrom( weapon ) )
+		if ( seen != wasSeen )
+		{
+			wasSeen = seen
+			foreach ( int element in all )
+				ResourceHud_SetShown( element, seen )
+			ResourceHud_ShowGamePart( LOCK_WARNING, !seen )
+		}
+		if ( seen )
+		{
+			ResourceHud_Feed( box, "image", ResourceHud_GetPicture( "tf1", locked ? "HUD/lock_indicator_text_box_danger" : "HUD/lock_indicator_text_box" ) )
+			ResourceHud_Feed( label, "text", LockText( weapon, enemies.len(), locked ) )
+			ResourceHud_Feed( label, "color", locked ? <255, 122, 56> : WHITE )
+			ResourceHud_Feed( label, "alpha", max( 0.25, GetPulseFrac( 2 ) ) )
+			array<bool> from = [ false, false, false, false ]
+			foreach ( entity enemy in enemies )
+				from[SideOf( player, enemy )] = true
+			foreach ( int i, int arrow in arrows )
+				ResourceHud_Feed( arrow, "image", ResourceHud_GetPicture( "tf1", "HUD/lock_indicator_" + pictures[i] + ( from[i] ? "_danger" : "" ) ) )
+		}
+		WaitFrame()
+	}
+}
+
+// ---------------------------------------------------------------- what the Pilot has placed
+
+// 1 picture for each satchel and mine of the Pilot that is still there.
+void function ResourceTF1HUD_Traps( entity player, entity cockpit )
+{
+	array<int> places
+	for ( int i = 0; ResourceHud_HasPart( "tf1/vgui_fullscreen_pilot/activeTrap" + i ); i++ )
+		places.append( ResourceHud_Part( "activeTrap" + i ) )
+	table<string, string> pictures = { mp_weapon_satchel = "HUD/dpad_satchel", mp_weapon_proximity_mine = "HUD/dpad_proximity_mine" }
+	while ( true )
+	{
+		array<string> placed
+		foreach ( entity projectile in GetProjectileArray() )
+		{
+			if ( !IsValid( projectile ) || projectile.GetOwner() != player || projectile.IsClientOnly() )
+				continue
+			string weapon = projectile.ProjectileGetWeaponClassName()
+			if ( weapon in pictures )
+				placed.append( pictures[weapon] )
+		}
+		foreach ( int i, int place in places )
+		{
+			ResourceHud_SetShown( place, i < placed.len() )
+			if ( i < placed.len() )
+				ResourceHud_Feed( place, "image", ResourceHud_GetPicture( "tf1", placed[i] ) )
+		}
+		wait 0.1
+	}
+}
+
+// ---------------------------------------------------------------- the hint for the weapon against Titans
+
+const int HINT_USES = 4 // who took that weapon in hand more often knows it
+
+struct
+{
+	float hintNext = 0.0 // for the level, not for each life
+	int hintUses = 0
+} file
+
+// A Pilot who aims at a Titan with another weapon in hand is told the key.
+void function ResourceTF1HUD_AntiTitanHint( entity player, entity cockpit )
+{
+	int hint = ResourceHud_Part( "AntiTitanHint" )
+	bool wasInHand = false
+	while ( true )
+	{
+		WaitFrame()
+		entity weapon = player.GetNormalWeapon( WEAPON_INVENTORY_SLOT_ANTI_TITAN )
+		bool inHand = IsValid( weapon ) && player.GetActiveWeapon( eActiveInventorySlot.mainHand ) == weapon
+		if ( inHand && !wasInHand )
+		{
+			file.hintUses++
+			ResourceHud_Feed( hint, "alpha", 0.0 )
+		}
+		wasInHand = inHand
+		if ( !IsValid( weapon ) || inHand || player.IsTitan() || file.hintUses > HINT_USES || Time() < file.hintNext )
+			continue
+		var aimed = ResourceHud_GetValue( "crosshair_target", player )
+		if ( aimed == null )
+			continue
+		entity target = expect entity( aimed )
+		if ( !IsValid( target ) || !target.IsTitan() || target.GetTeam() == player.GetTeam() || player.GetParent() == target )
+			continue
+		file.hintNext = Time() + ( file.hintUses == 0 ? 30.0 : 120.0 )
+		ResourceHud_Show( hint )
+		ResourceHud_Animate( hint, "alpha", 0.0, 2.0, 3.0, "linear", 1.0 )
+	}
 }

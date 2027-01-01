@@ -346,6 +346,37 @@ void test_duplicate()
     e.push_back(new_element(open[0], open));
     check(e[3].name != e[4].name && e.back().name.starts_with("rut_selftest/spark/element_"), "a new element has a name of its own");
 }
+// The IDs of operators come from what they are: equal in every run, and never 2 times in 1 element.
+void test_operator_ids()
+{
+    const auto id = [](const EfctOperator &op) { return Bytes(op.prefix.begin() + 16, op.prefix.begin() + 32); };
+    const auto made = [&](const char *element) {
+        auto e = make_element(element);
+        for (const auto &[name, group] : {std::pair{"Lifetime Random", 0}, {"Radius Random", 0}, {"Lifetime Random", 0},
+                                          {"Lifespan Decay", 1}})
+        {
+            e.groups[group].push_back(make_operator(*Schema::get().find(name, group)));
+            identify_operator(e, e.groups[group].back());
+        }
+        return e;
+    };
+    const auto ids = [&](const EfctElement &e) {
+        std::vector<Bytes> out;
+        for (const auto &g : e.groups)
+            for (const auto &op : g)
+                out.push_back(id(op));
+        return out;
+    };
+    const auto first = ids(made("rut_selftest/ids")), again = ids(made("rut_selftest/ids"));
+    const auto other = ids(made("rut_selftest/other"));
+    check(first == again, "an operator gets another ID when it is made again");
+    std::set<Bytes> all(first.begin(), first.end());
+    all.insert(other.begin(), other.end());
+    check(all.size() == first.size() + other.size() && !all.contains(Bytes(16)), "operators share an ID");
+    auto renamed = made("rut_selftest/ids");
+    rename_element(renamed, "rut_selftest/other");
+    check(ids(renamed) == other, "a renamed element has other IDs than one made under that name");
+}
 void test_efct_edit()
 {
     const auto &schema = Schema::get();
@@ -423,6 +454,7 @@ void test_efct_edit()
     test_history(d);
     test_child_target();
     test_duplicate();
+    test_operator_ids();
     registration_order(d);
     round_trip(d);
     if (auto corpus = corpus_effect())

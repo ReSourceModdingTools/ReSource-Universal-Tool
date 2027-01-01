@@ -8,6 +8,7 @@
 #include "modules/ReIgnite/efct_rpak_patch.hpp"
 #include "foundation/guid.hpp"
 #include "foundation/package_time.hpp"
+#include "foundation/private_names.hpp"
 #include "foundation/replace_file.hpp"
 #include <foundation/core/render/preview/efct_native_class_registry.h>
 #include <rapidjson/document.h>
@@ -28,7 +29,6 @@
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
-#include <random>
 #include <set>
 #include <sstream>
 #include <tuple>
@@ -731,14 +731,30 @@ EfctOperator make_operator(const OperatorSchema &s)
         op.prefix.resize(prefix_size(s.group));
     put_n(op.prefix, 4, 2, s.group == 2 ? 96 : 0);
     put_n(op.prefix, 6, 2, s.group == 0 ? 96 : 0);
-    static std::mt19937_64 random{std::random_device{}()}; // operator GUID (+0x10): unique like a DMX element id
-    put_n(op.prefix, 16, 8, random());
-    put_n(op.prefix, 24, 8, random());
     for (const auto &f : s.fields)
         if (f.relocated && !f.default_text.empty())
             write_field(f, op, default_value(f));
     sync_operator(op);
     return op;
+}
+void identify_operator(const EfctElement &e, EfctOperator &op)
+{
+    // Operator GUID (+0x10, 16 bytes): unique in its element like a DMX element id.
+    std::set<std::string_view> taken;
+    for (const auto &g : e.groups)
+        for (const auto &other : g)
+            if (&other != &op && other.prefix.size() >= 32)
+                taken.insert(private_names::text(std::span(other.prefix).subspan(16, 16)));
+    for (std::size_t n = 0;; ++n)
+    {
+        for (const std::size_t half : {0, 1})
+            put_n(op.prefix, 16 + 8 * half, 8,
+                  std::stoull(private_names::digest({"efct-operator", e.name, op.name, std::to_string(n)})
+                                  .substr(16 * half, 16),
+                              nullptr, 16));
+        if (!taken.contains(private_names::text(std::span(op.prefix).subspan(16, 16))))
+            return;
+    }
 }
 namespace
 {
@@ -785,11 +801,11 @@ void rename_element(EfctElement &e, std::string name)
     for (auto &g : e.groups)
         for (auto &op : g)
             if (op.prefix.size() >= 32)
-            {
-                static std::mt19937_64 random{std::random_device{}()};
-                put_n(op.prefix, 16, 8, random());
-                put_n(op.prefix, 24, 8, random());
-            }
+                put_n(op.prefix, 16, 8, 0), put_n(op.prefix, 24, 8, 0);
+    for (auto &g : e.groups)
+        for (auto &op : g)
+            if (op.prefix.size() >= 32)
+                identify_operator(e, op);
     sync_header(e);
 }
 EfctDefinition duplicate_effect(const EfctDefinition &d, std::span<const EfctDefinition> open)

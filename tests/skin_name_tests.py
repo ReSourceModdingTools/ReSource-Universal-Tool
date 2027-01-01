@@ -48,7 +48,7 @@ class CamoSkins(unittest.TestCase):
         new = model([(0, 1), (1, 0)], ['elite'])
         self.assertEqual(skin_names(new), ['', 'elite'])
         for family in range(2):
-            new, _ = source_customization.append_skin_families(new, metadata, layer_count=3, base_family=family)
+            new, _ = source_customization.append_skin_families(new, metadata, layer_count=3, namespace='test', base_family=family)
         self.assertEqual(skin_names(new), ['', 'elite', 'skin2', 'skin3', 'skin4', 'skin5'])
         at = struct.unpack_from('<i', new, 232)[0]
         rows = [struct.unpack_from('<2H', new, at + 4 * i) for i in range(6)]

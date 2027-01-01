@@ -6,16 +6,14 @@ have the same name in every mod, and a different one never may. While a mod is m
 covers the converted operators, the children, the replacement effect, and the materials, textures and models of the source game.
 """
 
-import hashlib
-import json
 from pathlib import Path
 import re
 
 from particle_assets import reference_name
+from private_names import DIGITS, digest
 from resource_model.identity import asset_guid
 
 GROUPS = ('initializers', 'operators', 'renderers', 'emitters', 'forces', 'constraints')
-DIGITS = 8
 QUOTED = re.compile(r'"([^"\n]+/[^"/\n]+)"')
 MADE = re.compile(rf'_[0-9a-f]{{{DIGITS}}}$')
 ANYWHERE = re.compile(rf'_[0-9a-f]{{{DIGITS}}}(?![0-9A-Za-z])')
@@ -30,14 +28,6 @@ def prefix(source):
 def undigested(name):
     """The name of a converted asset of any kind without its digest, which can be in a folder or before the ending of a material type."""
     return ANYWHERE.sub('', name)
-
-
-def digest(*parts):
-    found = hashlib.sha256()
-    for part in parts:
-        data = part if isinstance(part, bytes) else json.dumps(part, sort_keys=True).encode()
-        found.update(len(data).to_bytes(8, 'little') + data)
-    return found.hexdigest()
 
 
 def _route(name, kind):

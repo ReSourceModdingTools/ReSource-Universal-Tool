@@ -64,6 +64,12 @@ std::filesystem::path find_loose(const std::filesystem::path &game, std::string_
 // Bytes of the entity's `filename`: baked when it has a grade, otherwise the loaded file. `load` returns no bytes for
 // a file it cannot find; so does this when an ungraded file is missing.
 Bytes entity_file(const map::Entity &entity, const std::function<Bytes(const std::string &route)> &load);
+// The file name of edited colors: made from the grade and the starting file (its name and bytes, none for unchanged
+// colors), so other colors always have another name. made_route: whether a name is one of these, not the user's own.
+std::string grade_route(const map::Entity &entity, std::span<const std::uint8_t> base);
+bool made_route(std::string_view route);
+// The file name of imported colors: the name of their file and what they hold.
+std::string import_route(std::string_view stem, std::span<const std::uint8_t> hdr);
 void write_new(const std::filesystem::path &path, std::span<const std::uint8_t> bytes, bool replace);
 
 int run_cli(const std::vector<std::string> &args);

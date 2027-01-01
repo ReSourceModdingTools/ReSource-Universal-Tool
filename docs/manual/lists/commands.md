@@ -614,8 +614,8 @@ Exit codes: 0 success, 2 rejected input/unsupported route/failure. Raw export is
 | Action | What it does | Values |
 |---|---|---|
 | `source-customization palette` |  | `--source` `--output` |
-| `source-customization model` |  | `--source` `--metadata` `--layers` [`--namespace`] `--output` |
-| `source-customization material` |  | `--metadata` `--uber` `--shader` `--palette-guid` `--source-guid` `--layer` [`--namespace`] [`--colpass-metadata`] `--output` |
+| `source-customization model` |  | `--source` `--metadata` `--layers` `--namespace` `--output` |
+| `source-customization material` |  | `--metadata` `--uber` `--shader` `--palette-guid` `--source-guid` `--layer` `--namespace` [`--colpass-metadata`] `--output` |
 
 ## source-exposure
 

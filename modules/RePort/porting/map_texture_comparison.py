@@ -177,10 +177,7 @@ def _models(root, read, receipts):
             # Do not claim original game provenance for those comparisons.
             path = (assets / route).with_suffix('.dds')
             digest = _digest(path)
-            if not route.startswith('texture/resource_shared/') or Path(route).stem == digest:
-                result[guid] = dict(
-                    route=route, sha256=digest, providers=[], origin='build-only', build_input=str(path)
-                )
+            result[guid] = dict(route=route, sha256=digest, providers=[], origin='build-only', build_input=str(path))
     return result
 
 

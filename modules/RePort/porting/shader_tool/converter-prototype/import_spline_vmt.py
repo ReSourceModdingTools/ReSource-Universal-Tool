@@ -478,6 +478,9 @@ def import_spline_vmt(vmt, destination, package_name, material_name, profile=Non
         folder = Path(temp)
         dds = folder / "albedo.dds"
         dds.write_bytes(image)
+        from batch_work_cache import made_dds
+
+        made_dds(dds, 'vtf sheet' if animated else 'vtf', original)
         wrapper = spline_shaderset(
             folder,
             profile.route,
@@ -496,6 +499,7 @@ def import_spline_vmt(vmt, destination, package_name, material_name, profile=Non
         if profile.color_ramp is not None:
             ramp_file = folder / "ramp.dds"
             ramp_file.write_bytes(vtf_to_dds(original_texture(vmt, profile.color_ramp).read_bytes()))
+            made_dds(ramp_file, 'vtf', original_texture(vmt, profile.color_ramp).read_bytes())
             textures["1"] = ramp_file
             material["$textures"]["1"] = "ramp"
             material["$textureTypes"]["1"] = "colorRampTexture"

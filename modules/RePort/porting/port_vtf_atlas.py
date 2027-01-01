@@ -398,6 +398,8 @@ def build_atlas(source, destination, cancel=None, *, srgb=False):
     linear clamp at explicit mip 0. One-pixel wrap/clamp-aware gutters avoid
     frame seams; do not generate atlas mipmaps or enable anisotropic filtering.
     """
+    from batch_work_cache import made_dds
+
     _check(isinstance(srgb, bool), 'Atlas color-space selection must be Boolean.')
     _cancel(cancel)
     source = Path(source).resolve(strict=True)
@@ -426,6 +428,7 @@ def build_atlas(source, destination, cancel=None, *, srgb=False):
         except BaseException:
             destination.unlink(missing_ok=True)
             raise
+        made_dds(destination, 'vtf frames', source_hash, srgb)
         return common | layout
     columns, rows, width, height = _grid(info["width"], info["height"], info["frames"])
     cell_width, cell_height = info["width"] + 2 * PADDING, info["height"] + 2 * PADDING
@@ -469,6 +472,7 @@ def build_atlas(source, destination, cancel=None, *, srgb=False):
         if created and destination.is_file():
             destination.unlink()
         raise
+    made_dds(destination, 'vtf frames', source_hash, srgb)
     return common | {
         "source_format": info["format_name"],
         "frame_count": info["frames"],

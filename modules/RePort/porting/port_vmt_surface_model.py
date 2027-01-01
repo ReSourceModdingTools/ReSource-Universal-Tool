@@ -194,6 +194,15 @@ def texture_references(parsed):
         return []
 
 
+def _made_from(profile, resolve):
+    """{slot: what its DDS of _maps() is made from}: the kind of conversion and the original file."""
+    kinds = {'0': ('color', 'color and alpha' if profile['alpha'] else 'color'), '1': ('normal', 'normal'),
+             '2': ('specular', 'gloss'), '3': ('specular', 'color'), '4': ('emissive', 'color')}
+    made = {slot: ('lit vtf', kind, resolve(profile['maps'][name]).read_bytes())
+            for slot, (name, kind) in kinds.items() if profile['maps'].get(name)}
+    return {slot: ('constant', dxgi, block) for slot, (dxgi, block) in DEFAULTS.items()} | made
+
+
 def _maps(profile, resolve):
     """{slot: DDS file} as the source game's lit shaders bind them."""
     slots = {}
@@ -311,7 +320,13 @@ def lift(source, folder, source_root, draw_family):
     guid = profile['shaders'][shader]
     if guid is None:
         raise ValueError('The source game has no shader for rigid models with these features: ' + ', '.join(profile['features']))
-    images = _maps(profile, lambda name: port_materials._texture_path(source, name, source_root))
+    from batch_work_cache import made_dds
+    from private_names import digest
+
+    def resolve(reference):
+        return port_materials._texture_path(source, reference, source_root)
+
+    images, made_from = _maps(profile, resolve), _made_from(profile, resolve)
     name = source.stem
     sets = folder / 'shaderset'
     sets.mkdir(parents=True)
@@ -319,8 +334,12 @@ def lift(source, folder, source_root, draw_family):
     textures = {}
     (folder / 'texture').mkdir()
     for slot, data in images.items():
-        route = f'texture/0x{sha256(data).hexdigest()[:16]}'
-        (folder / route).with_suffix('.dds').write_bytes(data)
+        route = f'texture/0x{digest(*made_from[slot])[:16]}'
+        path = (folder / route).with_suffix('.dds')
+        if path.is_file() and path.read_bytes() != data:
+            raise ValueError(f'2 different textures have the name {path.stem}.')
+        path.write_bytes(data)
+        made_dds(path, *made_from[slot])
         textures[slot] = route + '.rpak'
     width, height, *_ = struct.unpack_from('<2I', images['0'], 12)[::-1]
     none = dict.fromkeys(('$depthShadowMaterial', '$depthPrepassMaterial', '$depthVSMMaterial',

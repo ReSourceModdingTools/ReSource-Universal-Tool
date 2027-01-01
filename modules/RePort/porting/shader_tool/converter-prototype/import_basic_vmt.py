@@ -198,6 +198,9 @@ def import_basic_vmt(vmt, destination, package_name, material_name, *, parsed=No
         else:
             image = refract_dds(original) if profile.linear else vtf_to_dds(original, name=source)
         dds.write_bytes(image)
+        from batch_work_cache import made_dds
+
+        made_dds(dds, 'vtf sheet' if animated else 'vtf linear' if profile.linear else 'vtf', original)
         wrapper = basic_shaderset(folder, profile, atlas_rects)
         if animated:
             from import_animated_spline_vmt import save_animated_project

@@ -372,12 +372,18 @@ def convert_opaque(
                         + (result.stdout + result.stderr).decode(errors='replace')[-1500:]
                     )
                 profile['secondary_cube'] = True
+                from batch_work_cache import made_dds
+
+                made_dds(path, 'vtf cube', texture.read_bytes())
             elif slot == "0" and "base_animation_fps" in profile:
                 from port_vtf_atlas import build_atlas
 
                 base_atlas = build_atlas(texture, path, cancel=cancel, srgb=True)
             else:
                 path.write_bytes(_static_opaque_dds(texture))
+                from batch_work_cache import made_dds
+
+                made_dds(path, 'vtf', texture.read_bytes())
             textures[slot] = path
 
         staged = scratch / "project"

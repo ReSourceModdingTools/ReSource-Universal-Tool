@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import private_names
 import re
 from rut_file_lock import file_lock
 import rut_scratch
@@ -315,8 +316,25 @@ def held_dds(root, digest, size):
     return {'owned': owned, 'sha256': digest, 'bytes': size} if owned.is_file() else None
 
 
+_MADE = {}  # {DDS file that a converter wrote: (SHA-256 of its content, what it was made from)}
+
+
+def made_dds(path, *made_from):
+    """Tell shared_dds() what a converted DDS was made from: the kind of conversion, the original file (its bytes) and each option
+    that changes the result. Its name comes from that, so another encoder, GPU or version of RUT leaves the name as it is."""
+    path = Path(path).resolve(strict=True)
+    made_from = [hashlib.sha256(part).hexdigest() if isinstance(part, bytes) else part for part in made_from]
+    _MADE[path] = _sha(path), private_names.digest('texture', *made_from)
+
+
+def _dds_name(path, digest):
+    """The name of a DDS: what it was made from, or the hash of a file that no converter wrote, which is the original itself."""
+    content, name = _MADE.get(path, (None, None))
+    return name if content == digest else digest  # another content: the record is of an earlier file at this path
+
+
 def shared_dds(source):
-    """Preassign a complete-DDS identity and own immutable cache copy.
+    """Preassign the name of a DDS and own an immutable cache copy, which is kept by its content.
 
     Call only after the material's slot/role admission checks. This never changes
     format, color space, alpha, mips or options; all header/payload bytes are key.
@@ -343,7 +361,7 @@ def shared_dds(source):
     identity, key = _dds_identity(digest, size)
     _cached_payload(root, identity, key, None, verified=(data, digest))
     owned = root / 'dds' / (key + '.bin')
-    return {'route': 'texture/resource_shared/' + digest + '.rpak', 'owned': owned, 'sha256': digest, 'bytes': size}
+    return {'route': 'texture/resource_shared/' + _dds_name(source, digest) + '.rpak', 'owned': owned, 'sha256': digest, 'bytes': size}
 
 
 def stage_shared_dds(planned, target):
@@ -353,7 +371,7 @@ def stage_shared_dds(planned, target):
         raise ValueError('Owned DDS cache changed before staging.')
     if target.exists():
         if _sha(target) != planned['sha256']:
-            raise ValueError('Conflicting planned DDS target.')
+            raise ValueError(f'2 different textures have the name {target.stem}.')
         return
     try:
         # A link is the checked file itself.

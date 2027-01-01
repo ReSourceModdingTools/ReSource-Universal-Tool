@@ -525,10 +525,14 @@ def import_billboard_vmt(source, destination, package_name, material_name, profi
         folder = Path(temp)
         dds = folder / "original.dds"
         dds.write_bytes(image)
+        from batch_work_cache import made_dds
+
+        made_dds(dds, 'vtf sheet' if atlas_rects else 'vtf', original)
         textures = {"0": dds}
         if profile.ramp is not None:
             ramp = folder / "ramp.dds"
             ramp.write_bytes(vtf_to_dds(original_texture(source, profile.ramp).read_bytes()))
+            made_dds(ramp, 'vtf', original_texture(source, profile.ramp).read_bytes())
             textures["1"] = ramp
             state["$textures"]["1"] = "ramp"
             state["$textureTypes"]["1"] = "colorRampTexture"

@@ -280,17 +280,21 @@ def import_refract_vmt(vmt, destination, package_name, material_name, *, parsed=
     }
     with TemporaryDirectory(prefix="resource-refract-") as temp:
         folder = Path(temp)
-        rects, txan = (), None
+        rects, txan, original = (), None, normal
         if has_sheet(normal):
             if profile.opacity is not None:
                 raise ValueError("A Refract normal map with frames takes its opacity from its own alpha.")
             normal, txan, rects = sheet_frames(normal)
         normal_dds = folder / "normal.dds"
         normal_dds.write_bytes(refract_dds(normal))
+        from batch_work_cache import made_dds
+
+        made_dds(normal_dds, 'vtf sheet linear' if rects else 'vtf linear', original)
         textures = {"1": normal_dds}
         if profile.opacity is not None:
             opacity_dds = folder / "opacity.dds"
             opacity_dds.write_bytes(refract_dds(original_texture(vmt, profile.opacity).read_bytes()))
+            made_dds(opacity_dds, 'vtf linear', original_texture(vmt, profile.opacity).read_bytes())
             textures["6"] = opacity_dds
         decode = nmc_range(normal)
         wrapper = refract_shaderset(

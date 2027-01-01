@@ -423,6 +423,9 @@ def convert_vgui(
             textures[slot] = folder / f"layer-{slot}.dds"
             if frames == 1:
                 textures[slot].write_bytes(vtf_to_dds(found.read_bytes(), name=found))
+                from batch_work_cache import made_dds
+
+                made_dds(textures[slot], 'vtf', found.read_bytes())
             else:
                 atlas = build_atlas(found, textures[slot], cancel=cancel, srgb=True)
                 if not atlas.get("layers"):

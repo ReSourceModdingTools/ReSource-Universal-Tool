@@ -1,4 +1,5 @@
 #include "cloak_look.h"
+#include "plugin_report.h"
 
 #include "../../../foundation/plugin_mods.hpp"
 
@@ -87,7 +88,7 @@ float MarkedFactor(char *renderable)
 
 bool Fail(const char *reason)
 {
-    OutputDebugStringA(reason);
+    Say(true, reason);
     return false;
 }
 
@@ -146,7 +147,7 @@ bool Install()
             auto &callback = At<Factor>(Image(), FactorCallbackRva);
             ID3D11PixelShader **const place = FindMask();
             if (!place)
-                return Fail("ResourceMaterial: the cloak materials do not share 1 loaded pixel shader\n");
+                return Fail("The cloak materials do not share 1 loaded pixel shader\n");
             if (*place != ownMask.Get())
             {
                 if (!ownMask)
@@ -155,10 +156,10 @@ bool Install()
                     ComPtr<ID3D11Device> device;
                     (*place)->GetDevice(&device);
                     if (program.empty())
-                        return Fail("ResourceMaterial: no enabled mod brings resource_cloak_mask.dxbc\n");
+                        return Fail("No enabled mod brings resource_cloak_mask.dxbc\n");
                     if (!device ||
                         FAILED(device->CreatePixelShader(program.data(), program.size(), nullptr, &ownMask)))
-                        return Fail("ResourceMaterial: Direct3D refused resource_cloak_mask.dxbc\n");
+                        return Fail("Direct3D refused resource_cloak_mask.dxbc\n");
                 }
                 engineMask = *place;
                 maskPlace = place;
@@ -167,7 +168,7 @@ bool Install()
             if (callback != &MarkedFactor)
             {
                 if (callback != reinterpret_cast<Factor>(Image() + FactorFunctionRva))
-                    return Fail("ResourceMaterial: the cloak factor callback is not the engine's own\n");
+                    return Fail("The cloak factor callback is not the engine's own\n");
                 engineFactor.store(callback);
                 callback = &MarkedFactor;
             }
@@ -176,7 +177,7 @@ bool Install()
     }
     __except (EXCEPTION_EXECUTE_HANDLER)
     {
-        return Fail("ResourceMaterial: the cloak materials of this client could not be read\n");
+        return Fail("The cloak materials of this client could not be read\n");
     }
 }
 } // namespace

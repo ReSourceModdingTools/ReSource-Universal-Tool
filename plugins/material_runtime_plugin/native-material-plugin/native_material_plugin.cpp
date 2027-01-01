@@ -15,6 +15,7 @@
 #include "ordinary_native_probe.h"
 #include "projected_decal_native.h"
 #include "cloak_look.h"
+#include "plugin_report.h"
 #include <cstdio>
 #endif
 
@@ -67,6 +68,7 @@ struct PublishedOwner
 using Owners = std::map<const void *, PublishedOwner>;
 
 IPluginSystem *plugins{};
+std::atomic<IPluginSystem *> console{};
 std::thread::id clientThread{};
 std::uint64_t lastSession{};
 std::uint32_t lastOwnerGeneration{};
@@ -202,8 +204,24 @@ void ObservationStatus(char *output, std::size_t size)
 
 bool Reject(const char *message)
 {
-    OutputDebugStringA(message);
+    resource::materials::Say(true, message);
     return false;
+}
+
+// Through the SDK, as the other plugins of RUT do.
+void SendToConsole(bool warning, const char *text)
+{
+    auto *const system = console.load();
+    if (!system)
+        return;
+    const auto send = [&](const char *format, ...) {
+        va_list values;
+        va_start(values, format);
+        system->CoreMsgV(warning ? LogType_t::LOG_WARNING : LogType_t::LOG_INFO, LogLevel_t::LEVEL_NOTIFY, eDLL_T::COMMON,
+                         warning ? "sdk(warning)" : "sdk", format, values, 0, nullptr);
+        va_end(values);
+    };
+    send("[ResourceMaterial] %s\n", text);
 }
 
 bool IsAuditedImage()
@@ -514,10 +532,18 @@ void StartContractSession()
 {
     if (lastSession == UINT64_MAX || !ResourceMaterial_BeginSession(lastSession + 1))
         return;
+    std::size_t ready = 0, total = 0;
     for (const auto &contract : contracts::All())
-        if (!contract.route.empty() &&
-            !ResourceMaterial_AllowMaterial(lastSession, contract.route.c_str(), contract.material, contract.writeMask))
+    {
+        if (contract.route.empty())
+            continue;
+        ++total;
+        if (ResourceMaterial_AllowMaterial(lastSession, contract.route.c_str(), contract.material, contract.writeMask))
+            ++ready;
+        else
             models::Report(contract.route + " takes no script values: its route, material or properties do not fit");
+    }
+    Say(ready != total, std::to_string(ready) + " of " + std::to_string(total) + " materials take script values");
 #ifdef RESOURCE_ORDINARY_OBSERVER
     // Install detours at client VM registration, before the first in-game test.
     // If the immediate context is unavailable, the existing script path retries.
@@ -573,10 +599,10 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
     try
     {
         if (plugins || !sdkModule || !IsAuditedImage())
-            return Reject("ReSource material plugin: expected audited Apex Season 3 executable.\n");
+            return Reject("Expected audited Apex Season 3 executable.\n");
         const HMODULE module = GetModuleHandleA(sdkModule);
         if (!module)
-            return Reject("ReSource material plugin: SDK module is unavailable.\n");
+            return Reject("SDK module is unavailable.\n");
         using GetFactorySystemFn = IFactorySystem *(*)();
         const auto address = GetProcAddress(module, "GetFactorySystem");
         static_assert(sizeof(GetFactorySystemFn) == sizeof(address));
@@ -585,21 +611,23 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
         auto *const factory = getFactory ? getFactory() : nullptr;
         const char *const version = factory ? factory->GetVersion() : nullptr;
         if (!version || std::strcmp(version, FACTORY_INTERFACE_VERSION) != 0)
-            return Reject("ReSource material plugin: SDK factory ABI mismatch.\n");
+            return Reject("SDK factory ABI mismatch.\n");
         auto *const system = static_cast<IPluginSystem *>(factory->GetFactory(INTERFACEVERSION_PLUGINSYSTEM));
         auto *const entityList =
             static_cast<IClientEntityList *>(factory->GetFactory(VCLIENTENTITYLIST_INTERFACE_VERSION));
         auto *const squirrel =
             static_cast<CSquirrelVMBridge *>(factory->GetFactory(SQUIRRELVM_BRIDGE_INTERFACE_VERSION));
         if (!system || !entityList || !squirrel)
-            return Reject("ReSource material plugin: required client factory interface is unavailable.\n");
+            return Reject("Required client factory interface is unavailable.\n");
+        console.store(system);
+        resource::materials::reportSink.store(SendToConsole);
 
         // The SDK can unload a plugin while an existing Squirrel VM still
         // retains its native function addresses. Keep these addresses valid.
         HMODULE pinned{};
         if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
                                 reinterpret_cast<LPCWSTR>(&PluginInstance_OnLoad), &pinned))
-            return Reject("ReSource material plugin: failed to pin native bindings.\n");
+            return Reject("Failed to pin native bindings.\n");
         sdk::Host hostCallbacks{ActiveValues, ResolveMaterial, OnScriptWrite, StartContractSession};
         hostCallbacks.selectModel = SelectModelAlias;
         hostCallbacks.setCloakLook = [](std::uint32_t entityHandle, bool on) {
@@ -624,7 +652,7 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
         };
 #endif
         if (!sdk::Install(*system, *entityList, *squirrel, hostCallbacks))
-            return Reject("ReSource material plugin: script registration failed.\n");
+            return Reject("Script registration failed.\n");
         const auto game = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
         const auto table = game + EntityTableRva;
         if (reinterpret_cast<std::uintptr_t>(entityList) == table + EntityListOffset)
@@ -634,7 +662,7 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
     }
     catch (...)
     {
-        return Reject("ReSource material plugin: initialization failed.\n");
+        return Reject("Initialization failed.\n");
     }
 }
 
@@ -647,6 +675,8 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnUnload()
     native::RemoveCloakLook();
     entityTable.store(0);
     plugins = nullptr;
+    resource::materials::reportSink.store(nullptr);
+    console.store(nullptr);
     clientThread = {};
     return true;
 }

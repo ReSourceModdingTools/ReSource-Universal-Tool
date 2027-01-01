@@ -1,5 +1,6 @@
 #pragma once
 #include "../../../foundation/plugin_mods.hpp"
+#include "plugin_report.h"
 #include <Windows.h>
 #include <cstdint>
 #include <filesystem>
@@ -20,7 +21,7 @@ struct Alias
 };
 inline void Report(const std::string &message)
 {
-    OutputDebugStringA(("ReSource material plugin: " + message + "\n").c_str());
+    Say(true, message);
 }
 inline std::string Utf8(const std::filesystem::path &path)
 {

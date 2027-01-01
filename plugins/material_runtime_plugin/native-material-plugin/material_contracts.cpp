@@ -118,6 +118,9 @@ void Read(const std::filesystem::path &path, bool needed, std::vector<Contract> 
             if (std::none_of(result.begin(), result.end(),
                              [&contract](const Contract &other) { return other.model == contract.model; }))
                 result.push_back(std::move(contract));
+            else
+                models::Report(file + ", contract " + std::to_string(number) +
+                               " is not used: an earlier file or row already has one for its model");
         }
         catch (const std::exception &error)
         {

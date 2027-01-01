@@ -702,8 +702,8 @@ def main(argv=None):
     try:
         args.handler(args)
         return 0
-    except live_cli.NotDone:
-        return 1
+    except live_cli.NotDone as e:
+        return e.code
     except (ValueError, OSError, RuntimeError, subprocess.CalledProcessError) as e:
         print(f'Runtime diagnostics: {e}', file=sys.stderr)
         return 1

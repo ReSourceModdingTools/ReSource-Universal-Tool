@@ -2,11 +2,30 @@
 
 RUT reads the log of a running Season 3 game as it comes, sends console commands and script code, and gives back what the game printed because of them. So you, or an AI agent, can look at an answer and decide the next step in the same game.
 
+## The way to work
+
+**1 command starts the game and follows it until it ends:**
+
+```text
+start --follow --map mp_testingsandbox --mod MyMod --tag "[mymod]" 2>&1
+```
+
+1. **Let it run on its own.** An AI agent runs it under its Monitor tool, so each line reaches it as a notice, without a question. A person uses a second window.
+2. **Use the game with separate short commands**, such as `send`, `script`, `state` and `reload`. Do not put the whole test into 1 long batch: it hides every error until it ends.
+3. **React to the notice.** A script error comes whole, with message, file, line and call stack. Correct the file, then `reload level`, in the same game.
+4. **Close it with `stop`.** The follower ends with the result of the whole run: every different script error, by server, client and UI.
+
+These come by themselves: new script errors, script that does not compile, a side without scripts and when it has them again, a level that loads or can be played, lines with your marks, and the end or crash of the game with its cause. Everything else stays in the log for `read`. `--all` tells every line.
+
 ## Jobs on this page
 
 - [Get ready](#get-ready)
 - [In which order to test](#in-which-order-to-test)
 - [Start and stop a game](#start-and-stop-a-game)
+- [Follow a game](#follow-a-game)
+- [When script does not compile](#when-script-does-not-compile)
+- [Errors you cause on purpose](#errors-you-cause-on-purpose)
+- [Share a game folder](#share-a-game-folder)
 - [Send a command and read the answer](#send-a-command-and-read-the-answer)
 - [Use your own debug prints](#use-your-own-debug-prints)
 - [Say what you expect](#say-what-you-expect)
@@ -19,7 +38,7 @@ RUT reads the log of a running Season 3 game as it comes, sends console commands
 - [Save a session and play it again](#save-a-session-and-play-it-again)
 - [Add your own fields and logs](#add-your-own-fields-and-logs)
 
-Every command here starts with `resource_universal.exe runtime-diagnostics`. Add `--json` for an answer that a program reads. `--game-root` names the folder of the game and is not needed while only 1 game runs. A command that did not work ends with exit code 1.
+Every command here starts with `resource_universal.exe runtime-diagnostics`. Add `--json` for an answer that a program reads. `--game-root` names the folder of the game and is not needed while only 1 game runs. A command that did not work, or during which a script error came, ends with exit code 1.
 
 ## Get ready
 
@@ -37,14 +56,44 @@ Every command here starts with `resource_universal.exe runtime-diagnostics`. Add
 
 ## Start and stop a game
 
-1. **Start.** The command comes back when the level can be played, or says why it cannot, with the last lines of the log.
+1. **Start.** `start --follow` stays until the game ends. Without `--follow` the command comes back when the level can be played, or says why it cannot. Its first line says that nobody follows, with the command that does.
 
    ```text
-   start --game-root "D:\Games\R5" --map mp_testingsandbox --mod MyMod
+   start --follow --game-root "D:\Games\R5" --map mp_testingsandbox --mod MyMod
    ```
 
 2. **See what runs.** `games` lists every running game with its map and whether RUT started it.
 3. **Stop.** `stop` closes only a game that `start` has started, and puts back the video settings and the mod list.
+
+## Follow a game
+
+`read --follow` follows a game that already runs. Only what comes from then on is told.
+
+- **Marks.** `--tag` takes the mark of your debug prints and can be given several times. `notices --tag "[jump]"` adds one while the game runs, `notices --without "[jump]"` takes it away, and `notices` shows them.
+- **Repeats.** The same script error is told at the 1st, 2nd, 4th, 8th time and so on, with the count. The end result has the total.
+- **Floods.** When more than 20 lines of the same form come together (`--together`), the rest is held back and told as a count, 1 second later at first (`--gather`) and then ever less often.
+- **Only errors.** `--errors` tells nothing else. `--until-error` ends at the first new script error. `--next-start` waits for the next start of the game.
+- **How it ended.** Exit code 0: the time of `--timeout` is over, or a job is done. 3: a new script error with `--until-error`. 4: the game was closed. 5: the game crashed, or a job failed.
+
+Every other command also gives the script errors since the last answer, whether or not somebody follows. They stand under "Not from this command". `run` ends at the first script error that nobody expected; `--go-on` lets it go on.
+
+## When script does not compile
+
+A game that `start` begins goes on after a script error. `state` says so if it does not. Script that does not compile is different: that side then has no scripts at all.
+
+1. **1 error at a time.** The game stops at the first error of each side, so the next one comes only after you have corrected this one.
+2. **Correct the file.** A game that `start` has begun compiles again by itself until the file is right, then loads the level. No new start is needed. Until then it does not answer commands.
+3. **Or it is closed.** The follower closes the game when a side had no scripts for 120 seconds (`--repair-time`). Plain `start` closes it at once. `--go-on` keeps it open.
+
+In a game that was started another way, an error in server or client script ends the level for both. Correct the file, then send `disconnect` and `map NAME`. UI script is compiled again in every game.
+
+## Errors you cause on purpose
+
+`--expect-error "TEXT"` with `start`, `send`, `script`, `reload`, `run` or `notices` declares a script error that your test causes. The console of the game says "RUT test: the next error is deliberate" first, so somebody who watches knows. The error is marked as expected and does not count as a failure. `--expect` is something else: it compares a value.
+
+## Share a game folder
+
+`start` holds the folder for the length of the run, with your name from `--holder` and the process of the game. Somebody else gets "held by", or waits with `--wait-free SECONDS`. A hold whose process is gone counts as free. Use `hold` and `release` when you change files in the folder before the start and after the stop.
 
 ## Send a command and read the answer
 
@@ -79,7 +128,7 @@ script "MyMod_AddHeat( GetPlayerArray()[0], 40 )" --tag "[heat]" --expect value=
 
 ## Read everything since the last answer
 
-Every answer ends with a cursor. `read --since CURSOR` gives everything the game printed after it, also what no command caused. `read --reader NAME` remembers the place for you. `--errors` counts each different script error once. `--wait "text"` waits for a line, and `--follow` prints lines as they come.
+Every answer ends with a cursor. `read --since CURSOR` gives everything the game printed after it, also what no command caused. `read --reader NAME` remembers the place for you. `--errors` counts each different script error once. `--wait "text"` waits for a line, and `--follow` tells what comes.
 
 ## Change script without a new start
 
@@ -102,7 +151,7 @@ entities --class "prop_*" --near 1 --radius 500 --keys --first 10
 1. **Ask for it.** `send` and `script` take pictures only with `--pictures`. RUT takes 8 before (`--before` changes it, 3 is the least), runs the command, and takes as many as you say after it.
 
    ```text
-   send "cl_drawhud 0" --pictures 1 --still
+   send "r_drawviewmodel 0" --pictures 1 --still
    ```
 
 2. **Read the answer.** It says whether the picture changed, how much of it, and where. A game also moves by itself. RUT measures that with the pictures from before, and only what goes beyond it counts.
@@ -122,6 +171,8 @@ entities --class "prop_*" --near 1 --radius 500 --keys --first 10
 ```text
 read --job porting --since start --wait "texture"
 ```
+
+`read --job NAME --follow` follows it like a game: each new step and each problem comes by itself, and the end with the result.
 
 The answer also has the status of the job: step, progress, items at work, failures and the time left.
 
@@ -153,10 +204,12 @@ Put a file `live-test.json` in the folder of your mod. It works while the mod is
     }
   },
   "logs": [ { "name": "my plugin", "path": "platform/MyPlugin*.log", "kind": "my plugin" } ],
-  "kinds": [ { "kind": "heat", "pattern": "^\\[heat\\]" } ]
+  "kinds": [ { "kind": "heat", "pattern": "^\\[heat\\]" } ],
+  "notices": [ { "pattern": "^\\[heat\\] overheated (\\w+)", "say": "{1} has overheated" } ]
 }
 ```
 
 - **state**: new fields in `players`, `level` and `entities`, or a new group. `side` is server, client or ui. `each` is the list and `as` the name of 1 of its entries in the code; without them the group is 1 set of values. A field that cannot be read is named with the reason, and the others still come.
 - **logs**: more text files that are read together with the log of the game. `time` can be a pattern for the time in each line.
 - **kinds**: a name for lines that fit a pattern, for `read --kind`.
+- **notices**: lines that a follower tells by itself. `say` is the text, with `{1}` for the 1st group of the pattern. `kind` and `side` narrow it.

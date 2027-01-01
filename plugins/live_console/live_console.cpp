@@ -237,8 +237,9 @@ void answer(const std::string& id, const Buffer& text)
 
 // ---- Script ----
 
-constexpr std::size_t kContexts = 3; // server, client, UI
-CSquirrelVM* g_vms[kContexts]{};
+constexpr const char* kSides[] = {"server", "client", "ui"};
+constexpr std::size_t kContexts = std::size(kSides);
+std::atomic<CSquirrelVM*> g_vms[kContexts]{}; // the one of the server is made and destroyed on its own thread
 ScriptFunctionBinding_t g_bindings[kContexts][2];
 bool g_bound[kContexts]{};
 
@@ -342,8 +343,8 @@ void put_value(Writer& out, const SQObject& value, std::vector<const void*>& ope
 SQRESULT run_script(HSQUIRRELVM vm)
 {
     if (g_script && !g_script->ran)
-        for (CSquirrelVM* const known : g_vms)
-            if (known && known->GetVM() == vm)
+        for (const auto& one : g_vms)
+            if (CSquirrelVM* const known = one; known && known->GetVM() == vm)
             {
                 g_script->ran = true;
                 g_script->ok = g_pSquirrelVMBridge->Run(known, g_script->code.c_str());
@@ -398,6 +399,8 @@ using Dispatch = decltype(v_Cmd_Dispatch);
 AddText g_add_text = nullptr;
 Execute g_execute = nullptr;
 Dispatch g_dispatch = nullptr;
+using Shutdown = void (*)(CSquirrelVM*);
+Shutdown g_shutdown = nullptr;
 
 struct Running
 {
@@ -593,6 +596,16 @@ void script_item(Running& run, const rapidjson::Value& item)
     if (!base)
         return;
     Script script;
+    // The SDK keeps its own pointer to a script VM that the game has destroyed and would run the code in freed memory.
+    const std::size_t context = std::find(std::begin(kSides), std::end(kSides), side) - std::begin(kSides);
+    if (context == kContexts || !g_vms[context])
+    {
+        run.out.Key("ran");
+        run.out.Bool(false);
+        run.out.Key("ok");
+        run.out.Bool(false);
+        return;
+    }
     script.code = text_of(item, "code");
     CCommand command;
     command.Tokenize((name + " LiveConsole_Run()").c_str(), cmd_source_t::kCommandSrcCode);
@@ -611,6 +624,19 @@ void script_item(Running& run, const rapidjson::Value& item)
         run.out.RawValue(script.value.c_str(), script.value.size(), rapidjson::kObjectType);
         put(run.out, "text", script.text);
     }
+}
+
+// Which sides have their scripts now. A side whose scripts do not compile has none.
+void sides_item(Running& run)
+{
+    run.out.Key("sides");
+    run.out.StartObject();
+    for (std::size_t context = 0; context < kContexts; ++context)
+    {
+        run.out.Key(kSides[context]);
+        run.out.Bool(g_vms[context].load() != nullptr);
+    }
+    run.out.EndObject();
 }
 
 void convar_item(Running& run, const rapidjson::Value& item)
@@ -691,6 +717,8 @@ void work()
             convar_item(run, item);
         else if (what == "list")
             list_item(run);
+        else if (what == "sides")
+            sides_item(run);
         else
         {
             run.out.Key("unknownItem");
@@ -704,6 +732,15 @@ void work()
     run.out.EndObject();
     answer(run.request->id, run.buffer);
     g_running.reset();
+}
+
+// The game destroys a script VM: when a level ends, when UI script starts again and after a compile error.
+void on_shutdown(CSquirrelVM* vm)
+{
+    for (auto& known : g_vms)
+        if (known.load() == vm)
+            known = nullptr;
+    g_shutdown(vm);
 }
 
 // The engine calls this on its main thread every frame.
@@ -755,7 +792,11 @@ bool find_engine()
     // A call: 1 byte, then how far its target is from the end of the instruction.
     if (std::uint8_t* const call = find_code("E8 ?? ?? ?? ?? 8B ?? 0C 49 FF C7"))
         g_dispatch = reinterpret_cast<decltype(g_dispatch)>(call + 5 + *reinterpret_cast<const std::int32_t*>(call + 1));
-    return g_add_text && g_execute && g_dispatch;
+    // CSquirrelVM::Shutdown, which the SDK has no pattern for.
+    g_shutdown = reinterpret_cast<Shutdown>(
+        find_code("40 57 48 83 EC 20 48 8B F9 48 8B 49 08 48 85 C9 0F 84 ?? ?? ?? ?? 48 89 5C 24 30 48 89 6C 24 38 "
+                  "48 89 74 24 40 E8"));
+    return g_add_text && g_execute && g_dispatch && g_shutdown;
 }
 
 bool open_files()
@@ -798,9 +839,14 @@ bool hook(bool on)
     if (DetourTransactionBegin() != NO_ERROR)
         return false;
     DetourUpdateThread(GetCurrentThread());
-    PVOID* const target = &reinterpret_cast<PVOID&>(g_execute);
-    const PVOID mine = reinterpret_cast<PVOID>(&on_execute);
-    const LONG error = on ? DetourAttach(target, mine) : DetourDetach(target, mine);
+    LONG error = NO_ERROR;
+    const auto change = [&](auto& target, auto mine) {
+        if (error == NO_ERROR)
+            error = on ? DetourAttach(&reinterpret_cast<PVOID&>(target), reinterpret_cast<PVOID>(mine))
+                       : DetourDetach(&reinterpret_cast<PVOID&>(target), reinterpret_cast<PVOID>(mine));
+    };
+    change(g_execute, &on_execute);
+    change(g_shutdown, &on_shutdown);
     if (error == NO_ERROR)
         return DetourTransactionCommit() == NO_ERROR;
     DetourTransactionAbort();

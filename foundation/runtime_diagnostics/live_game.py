@@ -15,7 +15,7 @@ import time
 
 from modules.ReBuild.map_soak import soak_game
 
-from .live_log import FOLDER, GAMES, SCRIPT_ERROR, PluginLog, Reader, count_errors, crash, open_log, wait
+from .live_log import ANSWERED, FOLDER, GAMES, SCRIPT_ERROR, PluginLog, Reader, count_errors, crash, open_log, wait, want
 
 PROFILE = GAMES['apex']
 TEST = PROFILE['liveTest']
@@ -109,6 +109,8 @@ def record(game):
 
 
 def games():
+    from . import live_hold
+
     out = []
     for process in processes():
         ours = record(process['folder'])
@@ -121,6 +123,7 @@ def games():
         except (ValueError, OSError):
             plugin = False
         entry['liveConsole'] = plugin
+        entry['heldBy'] = [one['name'] for one in live_hold.holders(process['folder'])]
         out.append(entry)
     return out
 
@@ -216,17 +219,23 @@ def command_line(game, level, arguments):
     level = level or settings.get('liveGameMap')
     if not level:
         raise ValueError('Name a map with --map')
-    return level, soak_game.command_line(game / PROFILE['executable'], level, settings, [arguments or '', TEST['arguments']])
+    return level, soak_game.command_line(game / PROFILE['executable'], level, settings, [arguments or '', TEST['arguments'], TEST['noErrorBox']])
 
 
-def start(game, level=None, arguments='', mods=(), without_mods=(), timeout=180.0, narrate=lambda text: None):
-    """Start the game and wait until its level can be played. The game keeps running after this returns."""
-    game = find(game)
-    if other := next(processes(), None):
-        raise ValueError(f"A game already runs from {other['folder']} (process {other['pid']}). Close it first")
-    if stale := record(game):
-        _put_back(game, stale)  # its game ended without the stop command
-    level, command = command_line(game, level, arguments)
+def script_errors_go_on(game, timeout=5.0):
+    """Whether the running game goes on after a script error, read from its console variable."""
+    from .live_console import Console
+
+    wanted = TEST['goesOnAfterScriptErrors']
+    try:
+        value = Console(game, timeout).convars([wanted['convar']])['convars'][0].get('value')
+    except (RuntimeError, ValueError, OSError) as error:
+        return dict(convar=wanted['convar'], goesOn=None, why=str(error))
+    return dict(convar=wanted['convar'], value=value, wantedValue=wanted['value'], goesOn=value == wanted['value'])
+
+
+def _launch(game, level, command, mods, without_mods, note_more):
+    """Keep the files the game changes, switch mods and start it."""
     folder = game / FOLDER
     folder.mkdir(parents=True, exist_ok=True)
     files, change = _settings_files(), None
@@ -234,7 +243,7 @@ def start(game, level=None, arguments='', mods=(), without_mods=(), timeout=180.
         change = _set_mods(game, mods, without_mods)
         if change[0].is_file():
             files.append(change[0])
-    ours = dict(files=_keep_files(game, files), map=level, command=shlex.join(command))
+    ours = dict(files=_keep_files(game, files), map=level, command=shlex.join(command), **note_more)
     note = folder / KEPT
     note.write_text(json.dumps(ours, indent=1), encoding='utf-8')
     if change:
@@ -254,40 +263,132 @@ def start(game, level=None, arguments='', mods=(), without_mods=(), timeout=180.
         raise
     ours |= dict(pid=process.pid, started=started_at(process.pid))
     note.write_text(json.dumps(ours, indent=1), encoding='utf-8')
-    result = dict(folder=str(game), pid=process.pid, map=level, command=ours['command'])
-    alive = lambda: process.poll() is None
-    while alive() and _log_name(game) in (before, None) and time.monotonic() - began < timeout:
-        time.sleep(0.05)
-    rows, reason, reader = [], None, None
-    if _log_name(game) in (before, None):
+    return ours, process, began, before
+
+
+class Begun:
+    """A game that start has just begun: its process, the hold of its folder and what has to be put back after it."""
+
+    def __init__(self, game, level, arguments, mods, without_mods, holder, wait_free, tags, expected):
+        from . import live_hold
+        from .live_console import announcement
+
+        self.game, self.holder = game, holder or f'start-{os.getpid()}'
+        limit = time.monotonic() + wait_free
+        said = ' '.join(f'+{command} "{text}"' for command, _, text in (announcement(one).partition(' ') for one in expected))
+        self.level, command = command_line(game, level, f'{arguments or ""} {said}')
+        self.held = live_hold.take(game, self.holder, os.getpid(), wait_free)
+        try:
+            while (other := next(processes(), None)) and time.monotonic() < limit:
+                time.sleep(0.25)
+            if other:
+                raise ValueError(f"A game already runs from {other['folder']} (process {other['pid']}). Close it first")
+            if stale := record(game):
+                _put_back(game, stale)  # its game ended without the stop command
+            want(game, tags, expected, anew=True)
+            note_more = dict(holder=self.holder, held=self.held)
+            self.ours, self.process, self.began, self.before = _launch(game, self.level, command, mods, without_mods, note_more)
+            if started_at(self.process.pid):  # otherwise it ended at once, which is told later
+                live_hold.give_to(game, self.holder, self.process.pid)
+        except BaseException:
+            live_hold.release(game, self.holder, self.held)
+            raise
+        self.result = dict(folder=str(game), pid=self.process.pid, map=self.level, command=self.ours['command'])
+
+    def alive(self):
+        return self.process.poll() is None
+
+    def seconds(self):
+        return time.monotonic() - self.began
+
+    def reader(self, timeout):
+        """The log of this start from its first line, or None when the game wrote none."""
+        while _log_name(self.game) in (self.before, None):
+            if not self.alive() or self.seconds() > timeout:
+                return None
+            time.sleep(0.05)
+        return Reader(self.game)
+
+    def over(self):
+        """Put the files back after the game has ended by itself. The stop command does it for a game it closes."""
+        from . import live_hold
+
+        now = record(self.game)
+        if not now or now.get('pid') != self.process.pid or now.get('stopping'):
+            return []
+        restored = _put_back(self.game, now)
+        live_hold.release(self.game, self.holder, self.held)
+        return restored
+
+
+def begin(game, level=None, arguments='', mods=(), without_mods=(), holder=None, wait_free=0.0, tags=(), expected=()):
+    return Begun(find(game), level, arguments, mods, without_mods, holder, wait_free, tags, expected)
+
+
+def start(begun, timeout=180.0, narrate=lambda text: None, go_on=False, tell=lambda error: None):
+    """Wait until the level of a game that has begun can be played. The game keeps running after this returns, except
+    when a script does not compile: then that side has none and the game is closed, unless go_on. tell gets each script
+    error at once."""
+    game, level = begun.game, begun.level
+    result, rows, reason, reader = begun.result, [], None, begun.reader(timeout)
+    if not reader:
         reason = 'The game wrote no log'
     else:
-        reader = Reader(game)
-        loading = lambda one: (m := LOADING.search(one['text'])) and m[1].casefold() == level.casefold()
-        rows, found, reason = wait(reader, loading, timeout - (time.monotonic() - began), alive)
+        seen = dict(loading=False, broken=None)
+
+        def over(one):
+            """The level can be played, or a script does not compile."""
+            if one['kind'] == SCRIPT_ERROR:
+                tell(one)
+                if one['compile'] and not go_on:
+                    seen['broken'] = seen['broken'] or one
+                return bool(seen['broken'])
+            if (m := LOADING.search(one['text'])) and m[1].casefold() == level.casefold():
+                seen['loading'] = True
+                narrate(f'{level} is loading after {begun.seconds():.0f} s')
+            return seen['loading'] and PLAYABLE.search(one['text'])
+
+        rows, found, reason = wait(reader, over, timeout - begun.seconds(), begun.alive)
         if found:
-            narrate(f'{level} is loading after {time.monotonic() - began:.0f} s')
-            ready = lambda one: PLAYABLE.search(one['text'])
-            # Both lines can come in 1 read.
-            if not any(map(ready, rows[rows.index(found) :])):
-                more, found, reason = wait(reader, ready, timeout - (time.monotonic() - began), alive)
-                rows += more
-        if found:
-            reason = None
+            broken = seen['broken']
+            reason = f"The {broken['side']} side has no scripts, because they do not compile: {broken['message']}" if broken else None
         # Cursors of the live log and of the log files differ, so the plugin has to be there from the first line.
         result |= dict(cursor=reader.cursor, liveConsole=isinstance(open_log(game), PluginLog))
-    result |= dict(playable=reason is None, seconds=round(time.monotonic() - began, 1))
-    errors = count_errors(rows)
-    result['scriptErrors'] = errors['count']
+    result |= dict(playable=reason is None, seconds=round(begun.seconds(), 1))
+    result['scriptErrors'] = count_errors(rows)
+    if reader:
+        reader.name = ANSWERED
+        reader.keep()
+    if begun.alive() and not reason:
+        result['scriptErrorsGoOn'] = script_errors_go_on(game)
+        result['withoutScripts'] = without_scripts(game)
     if reason:
-        code = process.poll()
+        code = begun.process.poll()
         if code is not None:
             reason = f'The game ended while it was starting, exit code {code & 0xFFFFFFFF:#x}'
-        result |= dict(why=reason, state=state_of(rows)[1])
+        result |= dict(why=reason, state=state_of(rows)[1], running=code is None)
         result |= ending(game, rows) | ({} if code is not None else dict(crash=None))
         if code is not None:
-            result['restoredFiles'] = _put_back(game, ours)
+            result['restoredFiles'] = begun.over()
+        elif reader and seen['broken']:
+            closed = stop(game)
+            result |= dict(running=False, closed=closed['ended'], restoredFiles=closed['restoredFiles'])
     return result
+
+
+def without_scripts(game, timeout=5.0):
+    """The sides of the running game that have no scripts now, or None when the game cannot say it. Between 2 tries to
+    compile a side it has an empty one, which only the log tells from a working one."""
+    from .live_console import Console
+    from .live_notice import Sides
+
+    try:
+        there, log = Console(game, timeout).sides(), Sides()
+        for one in Reader(game).new():
+            log.see(one)
+        return [side for side, has in there.items() if not has or side in log.broken]
+    except (RuntimeError, ValueError, OSError, KeyError):
+        return None
 
 
 def _log_name(game):
@@ -330,12 +431,14 @@ def reload(console, what, timeout):
     began = time.monotonic()
     done, known = console.run([RELOAD[what]['command'].format(map=level)])
     ready = re.compile(RELOAD[what]['done']) if 'done' in RELOAD[what] else None
-    console.followed(done, known, timeout if ready else 1.0, ready and (lambda one: ready.search(one['text'])))
+    over = lambda one: one.get('compile') or ready.search(one['text'])
+    console.followed(done, known, timeout if ready else 1.0, ready and over)
     command = done['commands'][0]
-    worked = done.get('found', command['status'] in ('ok', 'no output'))
+    broken = next((one for one in done['scriptErrors']['different'] if one['compile']), None)
+    worked = not broken and done.get('found', command['status'] in ('ok', 'no output'))
     result = dict(done=worked, reloaded=RELOAD[what]['about'], seconds=round(time.monotonic() - began, 1))
     if not worked:
-        result['why'] = command.get('why') or done['why']
+        result['why'] = f"A script does not compile: {broken['message']}" if broken else command.get('why') or done['why']
     return result | {key: done[key] for key in ('cursor', 'scriptErrors', 'warnings')} | dict(output=command.get('output', []))
 
 
@@ -352,5 +455,15 @@ def stop(game=None, timeout=20.0):
         raise ValueError(f'RUT did not start the game in {game}, so it does not stop it')
     if now and (now['pid'] != ours.get('pid') or now['started'] != ours['started']):
         raise ValueError(f"The game in {game} (process {now['pid']}) was not started by RUT, so it is not stopped")
+    (game / FOLDER / KEPT).write_text(json.dumps(ours | dict(stopping=True), indent=1), encoding='utf-8')
     ended = soak_game.close(_Process(ours['pid'], ours['started']), timeout) if now else 'was not running any more'
-    return dict(folder=str(game), pid=ours.get('pid'), ended=ended, restoredFiles=_put_back(game, ours))
+    result = dict(folder=str(game), pid=ours.get('pid'), ended=ended, restoredFiles=_put_back(game, ours))
+    from . import live_hold
+
+    if 'holder' in ours:
+        live_hold.release(game, ours['holder'], ours['held'])
+    try:
+        errors = dict(scriptErrors=count_errors(Reader(game).new()))  # of the whole run
+    except (ValueError, OSError) as error:
+        errors = dict(notRead=str(error))
+    return result | errors

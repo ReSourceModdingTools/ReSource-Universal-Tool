@@ -10,7 +10,7 @@ from pathlib import Path
 import time
 
 from . import live_game
-from .live_log import FOLDER, Filter, Reader, count_errors, wait
+from .live_log import FOLDER, SCRIPT_ERROR, Filter, Reader, count_errors, unexpected, wait
 
 FORMAT = 'resource-live-test-v1'
 NOTES = 'steps.jsonl'
@@ -54,7 +54,8 @@ def load(path):
 
 
 class Runner:
-    def __init__(self, console, take_pictures, pictures=None):
+    def __init__(self, console, take_pictures, pictures=None, go_on=False):
+        self.go_on = go_on
         self.console, self.take_pictures, self.pictures = console, take_pictures, pictures or {}
         self.reader = Reader(console.game, 'now')
         self.cursor = self.reader.cursor
@@ -83,8 +84,15 @@ class Runner:
         self.console.restore(step.get('names', ()))
         return dict(status='ok')
 
+    def _alive(self):
+        return live_game.running_in(self.console.game) is not None
+
+    def _stops(self, one):
+        """A script error nobody expected ends the run, so waiting goes no further."""
+        return not self.go_on and one['kind'] == SCRIPT_ERROR and 'expected' not in one
+
     def _pause(self, step):
-        time.sleep(step['seconds'])
+        self.rows += wait(self.reader, self._stops, step['seconds'], self._alive)[0]
         return dict(status='ok')
 
     def _wait(self, step):
@@ -93,13 +101,12 @@ class Runner:
             if match(self.rows[number]):
                 self.looked = number + 1
                 return dict(status='ok', line=self.rows[number])
-        alive = lambda: live_game.running_in(self.console.game) is not None
-        rows, found, why = wait(self.reader, match, step.get('seconds', 60), alive)
+        rows, found, why = wait(self.reader, lambda one: match(one) or self._stops(one), step.get('seconds', 60), self._alive)
         before = len(self.rows)
         self.rows += rows
-        if not found:
+        if not found or not match(found):
             self.looked = len(self.rows)
-            return dict(status='not found', why=why)
+            return dict(status='not found', why='A script error came instead of such a line' if found else why)
         self.looked = before + next(i for i, one in enumerate(rows) if one is found) + 1
         return dict(status='ok', line=found)
 
@@ -109,22 +116,27 @@ class Runner:
 
     def errors(self):
         self.rows += self.reader.new()
+        self.console.given |= {one.get('number') for one in self.rows}
         return count_errors(self.rows)
 
 
 def run(console, steps, take_pictures, pictures=None, go_on=False):
-    """Run steps. Stops at the first one that did not work unless go_on."""
-    runner, done = Runner(console, take_pictures, pictures), []
+    """Run steps. Unless go_on it stops at the first one that did not work, and at a script error from anywhere in the
+    game that nobody expected."""
+    runner, done = Runner(console, take_pictures, pictures, go_on), []
     for step in steps:
         result = runner.step(step)
         done.append(dict(step=step, result=result))
-        if bad(result) and not go_on:
+        if not go_on and (bad(result) or unexpected(runner.errors())):
             break
     return dict(cursor=runner.cursor, steps=done, notRun=len(steps) - len(done), scriptErrors=runner.errors())
 
 
 def bad(result):
-    return result['status'] not in ('ok', 'no output', 'set', 'read') or bool(result.get('scriptErrors'))
+    errors = result.get('scriptErrors', ())
+    if any('expected' not in one for one in errors):
+        return True
+    return result['status'] not in ('ok', 'no output', 'set', 'read', *(('error',) if errors else ()))
 
 
 def replay(console, test, take_pictures, pictures=None, exact=False):

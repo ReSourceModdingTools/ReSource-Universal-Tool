@@ -16,7 +16,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).res
 
 import rut_job_log
 
-from foundation.runtime_diagnostics import live_cli, live_console, live_expect, live_fields, live_log, live_look, live_state, live_steps, runtime_diagnostics
+from foundation.runtime_diagnostics import live_cli, live_console, live_expect, live_fields, live_game, live_hold, live_log, live_look, live_notice, live_state, live_steps, runtime_diagnostics
 
 STARTED = 7
 
@@ -180,7 +180,7 @@ class Followed(Folder):
     def test_lines_no_command_caused_are_told_apart(self):
         self.add(message('answer') | dict(n=5), message('later') | dict(n=6), *ERROR)
         console = live_console.Console.__new__(live_console.Console)
-        console.game, console.alive = self.game, lambda: True
+        console.game, console.alive, console.given = self.game, lambda: True, set()
         done = console.followed(dict(cursor='start', commands=[]), {5}, 0.01, live_log.Filter(['later']))
         self.assertEqual([r['kind'] for r in done['followed']], ['script', 'script error'])
         self.assertEqual((done['found'], done['scriptErrors']['count']), (True, 1))
@@ -352,7 +352,7 @@ class Pictures(unittest.TestCase):
 
 class FakeConsole:
     def __init__(self, game, answers):
-        self.game, self.answers = game, answers
+        self.game, self.answers, self.given = game, answers, set()
         self.log = live_log.open_log(game)
 
     def run(self, lines):
@@ -369,6 +369,14 @@ class Steps(Folder):
         steps = [dict(do='command', text=text) for text in ('good', 'bad', 'good')]
         self.assertEqual(self.run_steps(steps)['notRun'], 1)
         self.assertEqual(self.run_steps(steps, go_on=True)['notRun'], 0)
+
+    def test_a_script_error_from_anywhere_ends_it_unless_expected(self):
+        steps, answer = [dict(do='command', text='good')] * 3, self.console.run
+        self.console.run = lambda lines: self.add(*ERROR) or answer(lines)
+        self.assertEqual(self.run_steps(steps)['notRun'], 2)
+        self.assertEqual(self.run_steps(steps, go_on=True)['notRun'], 0)
+        live_log.want(self.game, errors=['out of range'])
+        self.assertEqual(self.run_steps(steps)['notRun'], 0)
 
     def test_waits_find_lines_of_the_same_read_in_order(self):
         runner = live_steps.Runner(self.console, None)
@@ -393,6 +401,167 @@ class Steps(Folder):
         self.assertEqual(live_steps.noted(self.game, STARTED + 1), [])
 
 
+class Hold(Folder):
+    def test_somebody_else_waits_and_a_gone_process_counts_as_free(self):
+        alive = {5: 50, 6: 60}
+        with mock.patch.object(live_hold.live_game, 'started_at', alive.get):
+            self.assertIsNone(live_hold.take(self.game, 'hud', 5))
+            with self.assertRaisesRegex(live_hold.Held, 'hud .process 5'):
+                live_hold.take(self.game, 'verify', 6)
+            self.assertEqual(live_hold.take(self.game, 'hud', 6)['pid'], 5)
+            del alive[6]
+            live_hold.take(self.game, 'verify', 5)
+            self.assertEqual([one['name'] for one in live_hold.holders(self.game)], ['verify'])
+            alive[5] = 51  # another process with the same number
+            self.assertEqual(live_hold.holders(self.game), [])
+
+    def test_a_hold_made_by_hand_counts_and_an_earlier_own_one_comes_back(self):
+        (self.game / 'mods-held-by-verify').mkdir()
+        with self.assertRaises(live_hold.Held):
+            live_hold.take(self.game, 'hud')
+        before = live_hold.take(self.game, 'verify')
+        live_hold.release(self.game, 'verify', before)
+        self.assertEqual(live_hold.holders(self.game)[0]['name'], 'verify')
+        live_hold.release(self.game, 'verify')
+        self.assertEqual(live_hold.holders(self.game), [])
+
+
+class Watching(Folder):
+    """read --follow: script errors come at once, and the exit code says why it ended."""
+
+    def watch(self, *options, running=(), job=False, begin=()):
+        """The lines and exit code of a watcher. begin: what the game prints at each look."""
+        args = runtime_diagnostics.build_parser().parse_args(['read', '--json', *options])
+        steps, out = iter(begin), io.StringIO()
+
+        def alive():
+            more = next(steps, None)
+            if more is None:
+                return False
+            self.add(*more)
+            return True
+
+        reader = live_log.Reader(self.game)
+        ended = dict(crash=dict(cause=[], callStack=[], file='f') if 'crash' in running else None, lastErrors=[], lastLines=[])
+        with contextlib.redirect_stdout(out), mock.patch.object(live_notice.live_game, 'ending', return_value=ended):
+            code = live_cli.follow(args, reader, None, alive)
+        return [json.loads(line) for line in out.getvalue().splitlines()], code
+
+    def test_the_first_error_ends_it_whole_with_its_own_code(self):
+        rows, code = self.watch('--errors', '--until-error', begin=[[message('hello')], [*ERROR, message('after')], []])
+        self.assertEqual((code, len(rows)), (live_notice.NEW_ERROR, 2))
+        self.assertEqual((rows[0]['stack'][0]['line'], rows[0]['side'], rows[0]['times']), (52, 'server', 1))
+        self.assertIn('seenAfterMs', rows[0])
+        self.assertEqual(rows[1]['cursor'], rows[0]['cursor'])
+
+    def test_repeats_are_counted_and_never_lost(self):
+        rows, code = self.watch('--errors', begin=[ERROR] * 7)
+        self.assertEqual([r['times'] for r in rows[:-1]], [1, 2, 4, 7])
+        self.assertIn('repeated', rows[3])
+        self.assertEqual(code, live_notice.CLOSED)
+
+    def test_a_crash_has_another_code_than_a_closed_game(self):
+        self.assertEqual(self.watch('--errors', running=('crash',))[1], live_notice.BROKEN)
+
+    def test_a_compile_error_is_told_from_a_running_one(self):
+        self.add(*COMPILE_ERROR, *ERROR)
+        errors = live_log.count_errors(live_log.Reader(self.game).new())
+        self.assertEqual([(e['side'], e['compile']) for e in errors['different']], [('server', False), ('ui', True)])
+        self.assertEqual(errors['bySide'], dict(server=1, ui=1))
+
+    def test_errors_since_the_last_answer_come_once_and_without_its_own(self):
+        self.add(*(one | dict(n=5) for one in ERROR), *(one | dict(n=9) for one in COMPILE_ERROR))
+        self.assertEqual([e['side'] for e in live_log.missed(self.game, {5})['different']], ['ui'])
+        self.assertEqual(live_log.missed(self.game, set())['count'], 0)
+        self.add(*ERROR)
+        self.assertEqual(live_log.missed(self.game, set())['count'], 1)
+
+    def test_files_are_left_for_the_live_log_without_a_line_twice_or_lost(self):
+        self.live.write_text('', encoding='utf-8')
+        session = self.game / live_log.LOGS / 'one'
+        session.mkdir(parents=True)
+        line = lambda at, text: f"[{PluginTime(at)}] {text}\n"
+        PluginTime = lambda at: live_log.PluginLog.row(message('', at=at))['time']
+        (session / 'info.log').write_text(line(1, 'early') + line(3000, 'Native(S):both'), encoding='utf-8')
+        reader = live_log.Reader(self.game)
+        got = [r['text'] for r in reader.new()]
+        header = dict(format='x', pid=1, started=STARTED, t=session.stat().st_ctime * 1000 + 1000)
+        self.live.write_text(json.dumps(header) + '\n', encoding='utf-8')
+        with (session / 'info.log').open('a', encoding='utf-8') as stream:
+            stream.write(line(header['t'] - 1, 'late written'))
+        self.add(message('live', at=header['t'] + 5))
+        got += [r['text'] for r in reader.new()]
+        self.assertEqual(got, ['early', 'both', 'late written', 'live'])
+        self.assertTrue(reader.log.immediate)
+
+    def told(self, *options, begin=()):
+        rows, code = self.watch(*options, begin=begin)
+        return [r.get('notice') or r.get('sides') or r.get('text') or r.get('message') for r in rows[:-1]], rows[-1]
+
+    def test_what_matters_comes_by_itself_and_the_rest_stays_in_the_log(self):
+        loading = message("CHostState::State_NewGame: Loading level: 'mp_x'"), message('signon state: SIGNONSTATE_FULL')
+        more = (loading, [message('noise'), message('[heat] value=1')])
+        self.assertEqual(self.told('--tag', '[HEAT]', begin=more)[0], ['Level mp_x loads', 'The level can be played', '[heat] value=1'])
+        self.assertIn('noise', self.told('--all', begin=([message('noise')],))[0])
+
+    def test_marks_change_while_it_runs(self):
+        def lines():
+            yield [message('[jump] 1')]
+            live_log.want(self.game, ['[jump]'])
+            yield [message('[jump] 2')]
+            live_log.want(self.game, without=['[jump]'])
+            yield [message('[jump] 3')]
+
+        self.assertEqual(self.told(begin=lines())[0], ['[jump] 2'])
+
+    def test_a_flood_is_held_back_and_counted(self):
+        flood = [[message(f'[heat] value={n}') for n in range(500)]]
+        rows, _ = self.watch('--tag', '[heat]', '--together', '3', begin=flood)
+        self.assertEqual([r['text'][-3:] for r in rows[:-1]], ['e=0', 'e=1', 'e=2', '499'])
+        self.assertEqual(rows[3]['heldBack'], 496)
+
+    def test_the_pace_slows_down_while_a_flood_lasts_and_recovers(self):
+        now = [0.0]
+        pace, told = live_notice.Pace(1, 1, lambda: now[0]), []
+        for tenth in range(300):
+            now[0] = tenth / 10
+            told += [now[0]] * (pace.add('x', tenth) + len(pace.due()))
+        self.assertEqual([round(at) for at in told], [0, 1, 3, 7, 15])
+        now[0] += 100
+        pace.due()
+        now[0] += 100
+        self.assertTrue(pace.add('x', 1))
+
+    def test_an_expected_error_is_marked_and_does_not_count_as_a_failure(self):
+        live_log.want(self.game, errors=['out of range'])
+        rows, code = self.watch('--until-error', begin=[ERROR, COMPILE_ERROR])
+        self.assertEqual([r.get('expected') for r in rows if r.get('kind') == live_log.SCRIPT_ERROR], ['out of range', None])
+        self.assertEqual(code, live_notice.NEW_ERROR)
+        errors = live_log.count_errors(live_log.Reader(self.game).new())
+        self.assertEqual((errors['count'], live_log.unexpected(errors)), (2, 1))
+
+    def test_a_side_without_scripts_is_told_and_when_it_has_them_again(self):
+        ui = lambda text: dict(message(text), s='Native(U):')
+        begin = [COMPILE_ERROR + [ui('Script compiler finished in 1 seconds')], [ui('Starting script compiler...')], [ui('Script compiler finished in 1 seconds')]]
+        told = self.told(begin=begin)[0]
+        self.assertEqual(len(told), 3)
+        self.assertIn('The ui side has no scripts now', told[1])
+        self.assertIn('has its scripts', told[2])
+
+    def test_a_job_ends_with_its_state(self):
+        args = runtime_diagnostics.build_parser().parse_args(['read', '--job', 'x', '--errors'])
+        now = dict(state='failed', step='Pack', done=1, total=4, failed=1, id='x', items=[], failures=[], error='no room', log='l', seconds=1)
+        reader = mock.Mock(problems=[], cursor='x:1', status=lambda: now, problem=live_log.JobReader.problem)
+        line = lambda kind: dict(time='2027-01-01 00:00:00.000', kind=kind, side='job', source='1', log='x', text=kind)
+        reader.new.return_value = [line('info'), line('warn'), line('failed')]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = live_cli.follow(args, reader, None, lambda: False)
+        self.assertEqual(code, live_notice.BROKEN)
+        self.assertNotIn('info', out.getvalue())
+        self.assertIn('no room', out.getvalue())
+
+
 class OneFailureIsNotAll(Folder):
     """A part that fails is told in the answer, and everything else still comes."""
 
@@ -402,6 +571,7 @@ class OneFailureIsNotAll(Folder):
     def console(self):
         console = live_console.Console.__new__(live_console.Console)
         console.game, console.log, console.alive = self.game, live_log.open_log(self.game), lambda header=None: True
+        console.given = set()
         return console
 
     def test_bad_registered_parts_cost_only_themselves(self):
@@ -483,7 +653,7 @@ class Commands(unittest.TestCase):
         console = mock.Mock()
         console.run.return_value = (
             dict(
-                cursor='1:2', milliseconds=1.0, followed=[], scriptErrors=dict(count=0, different=[]),
+                cursor='1:2', milliseconds=1.0, followed=[], scriptErrors=dict(count=0, expected=0, different=[]),
                 commands=[dict(command='x', status='unknown', why='no', output=[])],
             ),
             set(),
@@ -496,6 +666,33 @@ class Commands(unittest.TestCase):
         ):
             code = runtime_diagnostics.main(['send', 'x', '--json'])
         self.assertEqual((code, json.loads(out.getvalue())['commands'][0]['status']), (1, 'unknown'))
+
+    def test_script_that_worked_ends_with_code_0(self):
+        done = dict(
+            status='ok', side='server', milliseconds=1.0, output=[], type='int', value=2, text='2', cursor='1:2', followed=[], warnings=[],
+            scriptErrors=dict(count=0, expected=0, different=[]),
+        )  # fmt: skip
+        console = mock.Mock()
+        console.script_and_lines.return_value = (done, set())
+        for status, code in (('ok', 0), ('error', 1)):
+            done['status'] = status
+            with (
+                mock.patch.object(runtime_diagnostics.live_cli, 'console_of', return_value=console),
+                mock.patch.object(live_steps, 'note'),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(runtime_diagnostics.main(['script', '1+1', '--json']), code)
+
+    def test_an_empty_side_between_2_tries_to_compile_has_no_scripts(self):
+        with tempfile.TemporaryDirectory() as folder:
+            there = dict(server=True, client=True, ui=True)
+            rows = [dict(kind=live_log.SCRIPT_ERROR, side='ui', compile=True, text='')]
+            with (
+                mock.patch.object(live_console.Console, '__init__', return_value=None),
+                mock.patch.object(live_console.Console, 'sides', return_value=there),
+                mock.patch.object(live_game, 'Reader', return_value=mock.Mock(new=lambda: rows)),
+            ):
+                self.assertEqual(live_game.without_scripts(Path(folder)), ['ui'])
 
     def test_entity_keys_come_from_the_maps(self):
         self.assertIn('targetname', live_state.key_names())

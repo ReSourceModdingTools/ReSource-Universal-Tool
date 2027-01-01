@@ -1,7 +1,8 @@
-"""What the live test tools read, as data: state groups and fields, more log files and kinds of lines.
+"""What the live test tools read, as data: state groups and fields, more log files, kinds of lines and
+what a follower tells by itself.
 
 RUT's own part is live-test.json beside this file. Every mod that is on can bring a live-test.json in its folder in the
-same format: it adds fields to a group, groups, logs and kinds, without a change in RUT.
+same format: it adds fields to a group, groups, logs, kinds and notices, without a change in RUT.
 """
 
 from __future__ import annotations
@@ -29,8 +30,8 @@ def _mods(game):
 
 
 def load(game):
-    """{state: {group: {..., fields: {name: (code, from)}}}, logs, kinds, problems}"""
-    done = dict(state={}, logs=[], kinds=[], problems=[])
+    """{state: {group: {..., fields: {name: (code, from)}}}, logs, kinds, notices, problems}"""
+    done = dict(state={}, logs=[], kinds=[], notices=[], problems=[])
     files = [(OWN, 'RUT'), *((folder / NAME, folder.name) for folder in _mods(Path(game)))]
     for path, owner in files:
         if not path.is_file():
@@ -40,7 +41,7 @@ def load(game):
             if data.get('format') != FORMAT:
                 raise ValueError(f'its format is not {FORMAT}')
             groups = {name: (group, dict(group['fields'])) for name, group in data.get('state', {}).items()}
-            logs, kinds = list(data.get('logs', ())), list(data.get('kinds', ()))
+            lists = {key: list(data.get(key, ())) for key in ('logs', 'kinds', 'notices')}
         except (ValueError, OSError, KeyError, TypeError, AttributeError) as error:
             done['problems'].append(f'{owner}: {NAME} cannot be used: {error!r}')
             continue
@@ -51,8 +52,8 @@ def load(game):
                     done['problems'].append(f"{owner}: {name}.{field} is already given by {known['fields'][field][1]}")
                 else:
                     known['fields'][field] = (code, owner)
-        done['logs'] += logs
-        done['kinds'] += kinds
+        for key, more in lists.items():
+            done[key] += more
     return done
 
 

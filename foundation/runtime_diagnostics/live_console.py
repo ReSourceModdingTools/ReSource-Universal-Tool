@@ -14,7 +14,7 @@ import secrets
 import time
 
 from . import live_game
-from .live_log import FOLDER, SCRIPT_ERROR, PluginLog, Reader, count_errors, group_errors, open_log, wait
+from .live_log import FOLDER, GAMES, SCRIPT_ERROR, PluginLog, Reader, count_errors, expect, group_errors, open_log, wait, want
 
 # ConVar flags of the SDK, public/tier1/iconvar.h.
 FLAGS = (
@@ -43,6 +43,7 @@ class Console:
         self.game = Path(game)
         self.requests = self.game / FOLDER / 'requests'
         self.timeout, self.server_wait = timeout, server_wait
+        self.given = set()  # numbers of the log lines the answers have already
         self.running = live_game.running_in(self.game)
         if not self.running:
             raise live_game.Ended(f'No game runs from {self.game}. This is how the last one ended', live_game.ending(self.game))
@@ -91,6 +92,7 @@ class Console:
         answer = json.loads(text.decode('utf-8', 'replace'), strict=False)
         if error := answer.get('error'):
             raise RuntimeError(error)
+        self.given |= numbers_of(answer['items'])
         return answer['items'], cursor, round(took, 1)
 
     # ---- Commands ----
@@ -98,6 +100,7 @@ class Console:
     def run(self, lines):
         items, cursor, took = self.ask([{'do': 'command', 'text': line} for line in lines])
         done = dict(cursor=cursor, milliseconds=took, commands=[command_result(t, i, self.sent) for t, i in zip(lines, items)])
+        expect(self.game, [e for one in done['commands'] for e in one.get('scriptErrors', ())])
         return done, numbers_of(items)
 
     def followed(self, done, known, seconds, match=None):
@@ -105,6 +108,7 @@ class Console:
         reader = Reader(self.game, done['cursor'])
         rows, found, why = wait(reader, match or (lambda one: False), seconds, self.alive, known=known)
         self.reader = reader
+        self.given |= {one.get('number') for one in rows}
         done |= dict(cursor=reader.cursor, followed=rows, **({'notRead': reader.problems} if reader.problems else {}))
         if not self.alive():
             done['ended'] = live_game.ending(self.game)
@@ -189,6 +193,15 @@ class Console:
 
     # ---- Script ----
 
+    def sides(self):
+        """{side: whether it has its scripts now}. A side whose scripts do not compile has none."""
+        return self.ask([{'do': 'sides'}])[0][0]['sides']
+
+    def declare(self, texts):
+        """Errors with these texts are caused on purpose: mark them from now on, and say so in the console of the game."""
+        want(self.game, errors=texts)
+        self.run([announcement(text) for text in texts])
+
     def script(self, code, side='server', value=None):
         """Run script code and return its value. value: True an expression, False only statements, None find out."""
         return self.script_and_lines(code, side, value)[0]
@@ -196,7 +209,9 @@ class Console:
     def script_and_lines(self, code, side='server', value=None):
         """script, and the numbers of the log lines its answer holds."""
         items, cursor, took = self.ask([{'do': 'script', 'side': side, 'code': wrap(code, value)}])
-        return script_result(side, items[0], self.sent) | dict(cursor=cursor, milliseconds=took), numbers_of(items)
+        done = script_result(side, items[0], self.sent)
+        expect(self.game, done.get('scriptErrors', ()))
+        return done | dict(cursor=cursor, milliseconds=took), numbers_of(items)
 
     def scripts(self, parts):
         """[(code, side, value)] in 1 request, so they run right after each other in the same frame."""
@@ -204,6 +219,12 @@ class Console:
             [{'do': 'script', 'side': side, 'code': wrap(code, value)} for code, side, value in parts]
         )
         return [script_result(side, i, self.sent) for (_, side, _), i in zip(parts, items)], cursor, took
+
+
+def announcement(text):
+    """The console command that tells whoever looks at the game that an error comes on purpose."""
+    plain = re.sub(r'[";\r\n]+', ' ', text)
+    return f"{GAMES['apex']['liveTest']['echo']} RUT test: the next error is deliberate: {plain}"
 
 
 def parts_of(line):

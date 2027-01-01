@@ -29,8 +29,12 @@
         "kSdkHash": "gamesdk.dll"
       },
       "liveTest": {
-        "arguments": "-dev -devsdk -developer -nomessagebox +fatal_script_errors 0",
-        "loading": "Loading level: '([^']+)'",
+        "arguments": "-dev -devsdk -developer +fatal_script_errors 0 +script_retry_after_compile_errors 1",
+        "noErrorBox": "-nomessagebox",
+        "goesOnAfterScriptErrors": { "convar": "fatal_script_errors", "value": "0" },
+        "echo": "echo",
+        "scripts": { "starting": "^Starting script compiler", "finished": "^Script compiler finished" },
+        "loading": "(?:Loading level|Changing multiplayer level to): '([^']+)'",
         "playable": "^signon state: SIGNONSTATE_FULL",
         "left": "^signon state: SIGNONSTATE_NONE",
         "log": {
@@ -58,6 +62,7 @@
           },
           "scriptError": {
             "first": "^\\s*(\\w+ )?SCRIPT( COMPILE)? ERROR\\b",
+            "compile": "^\\s*(\\w+ )?SCRIPT COMPILE ERROR\\b",
             "parts": "^\\s*(->|CALLSTACK|LOCALS|DIAGPRINTS|\\*FUNCTION)|^\\S+ line \\[-?\\d+\\] column",
             "stack": "^\\*?FUNCTION \\[(.*?)\\] (.*?) line \\[(-?\\d+)\\]",
             "place": "^(\\S+) line \\[(-?\\d+)\\] column",

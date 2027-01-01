@@ -4,11 +4,15 @@
   package_map_load.py --game GAME --work DIR --map MAP [--package DIR]... [--on MOD]... [--off MOD]... [--keep]
 
 GAME is only read. A package is a folder with the layout of the game folder (mods/, bin/, ...).
-Passes when the map reaches the spawn state and the game is still running afterwards.
+Passes when the map reaches the spawn state, the game is still running afterwards and no script error came.
 The game's own error box is read, so a fatal error is reported with its text.
 """
 import argparse, collections, ctypes, glob, os, re, shutil, struct, subprocess, sys, threading, time
 from ctypes import wintypes as W
+from pathlib import Path
+
+sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[1] / 'foundation/scripts')]
+from foundation.runtime_diagnostics import live_cli, live_log  # noqa: E402
 
 # containers the game only reads: these are linked. Everything else can be written by the game and is copied.
 LINKED = {'.rpak', '.starpak', '.vpk', '.mstr', '.mbnk', '.bsp', '.bsp_lump', '.bik', '.dll', '.dds'}
@@ -216,7 +220,7 @@ def run(copy, game_map, port, seconds, settle):
             source = os.path.join(saved, 'Apex_fnf/local', name)
             if os.path.isfile(source): shutil.copyfile(source, os.path.join(own[0], 'local', name))
         game = Game(os.path.join(copy, 'r5apex.exe').replace('/', '\\'), ['-multiple', '-allowmultiple', '-port', str(port), '+clientport', str(port + 10),
-                    '-dev', '-devsdk', '-windowed', '-w', '640', '-h', '360', '-nosound', '+map', game_map], copy.replace('/', '\\'), folders, 'rut' + tag)
+                    *live_log.GAMES['apex']['liveTest']['arguments'].split(), '-windowed', '-w', '640', '-h', '360', '-nosound', '+map', game_map], copy.replace('/', '\\'), folders, 'rut' + tag)
         threading.Thread(target=game.boxes, args=(found,), daemon=True).start()
         spawned = None
         while time.time() - start < seconds and game.poll() is None:
@@ -232,9 +236,14 @@ def run(copy, game_map, port, seconds, settle):
         if game and game.poll() is None: game.stop()
         for path in own: remove(path)
     state = ''.join(open(f, errors='replace').read() for f in glob.glob(logs + '/*/*.log'))
-    good = spawned is not None and code is None and not found
+    try:
+        errors = live_log.count_errors(live_log.Reader(copy).new())
+    except ValueError as error:  # the game wrote no log
+        errors = dict(count=0, bySide={}, different=[]); print(error)
+    good = spawned is not None and code is None and not found and not errors['count']
     print('PASS' if good else 'FAIL', f'{game_map}: spawned={spawned is not None} seconds={time.time() - start:.0f} ended by itself={code}')
     for text in found: print('error box:', text)
+    if errors['count']: print(live_cli.errors_text(errors))
     print('materials in use of the room for them (seconds, (used, room)):', fill[:3], '...', fill[-5:])
     if fill: print('most materials in use:', max(count[1][0] for count in fill))
     paks = list(dict.fromkeys(re.findall(r"Loading pak file: '([^']+)'", state)))

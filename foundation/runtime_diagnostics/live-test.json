@@ -56,5 +56,10 @@
     }
   },
   "logs": [],
-  "kinds": []
+  "kinds": [],
+  "notices": [
+    { "pattern": "(?:Loading level|Changing multiplayer level to): '([^']+)'", "say": "Level {1} loads" },
+    { "pattern": "^signon state: SIGNONSTATE_FULL", "say": "The level can be played" },
+    { "pattern": "^signon state: SIGNONSTATE_NONE", "say": "No level is loaded now" }
+  ]
 }

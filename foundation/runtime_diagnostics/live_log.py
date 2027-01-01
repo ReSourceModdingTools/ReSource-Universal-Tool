@@ -29,7 +29,7 @@ ALL_KINDS = (*KINDS, SCRIPT_ERROR)
 SIDE_NAMES = (*SIDES.values(), 'engine')
 LOG_LINE, SOURCE = re.compile(LOG['line']), re.compile(LOG['source'])
 # A script error: its first message, what the script engine prints after it, and the places in both.
-ERROR, ERROR_PARTS = (re.compile(LOG['scriptError'][key]) for key in ('first', 'parts'))
+ERROR, ERROR_PARTS, COMPILE = (re.compile(LOG['scriptError'][key]) for key in ('first', 'parts', 'compile'))
 STACK, COMPILE_PLACE = (re.compile(LOG['scriptError'][key], re.M) for key in ('stack', 'place'))
 
 
@@ -85,14 +85,9 @@ class PluginLog:
         kind = KINDS[value['k']] if value['k'] < len(KINDS) else 'info'
         return row(stamp, kind, value['s'].rstrip(':'), value['x'], value['g']) | dict(number=value['n'])
 
-    def early(self):
-        """What the game printed before its plugins were loaded, from the log files of the SDK."""
-        folder = _newest_session(self.path.parents[2])
-        if folder is None:
-            return []
-        loaded = datetime.fromtimestamp(self.header['t'] / 1000).isoformat(sep=' ', timespec='milliseconds')
-        rows, _ = FileLog(folder).read({})
-        return [one for one in rows if one['time'] < loaded]
+    @property
+    def loaded(self):
+        return datetime.fromtimestamp(self.header['t'] / 1000).isoformat(sep=' ', timespec='milliseconds')
 
 
 class FileLog:
@@ -233,7 +228,8 @@ def parse_error(rows):
     # Below this function is only how the code of a script command was started.
     own = next((n for n, s in enumerate(stack) if s['function'] == LOG['scriptError']['runFrom']), len(stack))
     stack = stack[:own] or [dict(function='', file=file, line=int(line)) for file, line in COMPILE_PLACE.findall(text)]
-    return rows[0] | dict(kind=SCRIPT_ERROR, text=text, message=first, code=code, stack=stack)
+    compiling = bool(COMPILE.search(rows[0]['text']))
+    return rows[0] | dict(kind=SCRIPT_ERROR, text=text, message=first, code=code, stack=stack, compile=compiling)
 
 
 def group_errors(rows):
@@ -252,16 +248,79 @@ def group_errors(rows):
     return [parse_error(one) if isinstance(one, list) else one for one in out]
 
 
+def place_of(error):
+    """What makes 2 script errors the same one: the entity numbers in a message differ, the place in the script does not."""
+    return error['side'], json.dumps(error['stack']) if error['stack'] else error['message'], error['code']
+
+
 def count_errors(rows):
-    """Every different script error once, with how often it came."""
+    """Every different script error once, with how often it came, side by side."""
     errors = [r for r in rows if r['kind'] == SCRIPT_ERROR]
-    # The entity numbers in a message differ each time; the place in the script does not.
-    place = lambda e: (e['side'], json.dumps(e['stack']) if e['stack'] else e['message'], e['code'])
-    counts = Counter(map(place, errors))
+    counts, sides = Counter(map(place_of, errors)), Counter(r['side'] for r in errors)
     first = {}
     for error in errors:
-        first.setdefault(place(error), error)
-    return dict(count=len(errors), different=[error | dict(times=counts[key]) for key, error in first.items()])
+        first.setdefault(place_of(error), error)
+    different = [error | dict(times=counts[key]) for key, error in first.items()]
+    different.sort(key=lambda error: SIDE_NAMES.index(error['side']))
+    expected = sum('expected' in error for error in errors)
+    return dict(count=len(errors), expected=expected, bySide={side: sides[side] for side in SIDE_NAMES if sides[side]}, different=different)
+
+
+def unexpected(errors):
+    """How many of the counted errors nobody has declared."""
+    return errors['count'] - errors['expected']
+
+
+# What the caller wants to be told of this start of the game: own marks, and texts of errors that are caused on purpose.
+WANTED = 'wanted.json'
+
+
+def wanted(game):
+    try:
+        return dict(tags=[], errors=[]) | json.loads((Path(game) / FOLDER / WANTED).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return dict(tags=[], errors=[])
+
+
+def want(game, tags=(), errors=(), without=(), anew=False):
+    """Add and take away marks and expected errors; a running follower sees it at its next look."""
+    now = dict(tags=[], errors=[]) if anew else wanted(game)
+    for key, more in (('tags', tags), ('errors', errors)):
+        now[key] = [text for text in dict.fromkeys([*now[key], *more]) if text not in without]
+    path = Path(game) / FOLDER / WANTED
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name(f'{WANTED}.{os.getpid()}.part')
+    part.write_text(json.dumps(now, ensure_ascii=False, indent=1), encoding='utf-8')
+    part.replace(path)
+    return now
+
+
+def expect(game, rows):
+    """Mark the script errors that were declared as caused on purpose."""
+    errors = [one for one in rows if one['kind'] == SCRIPT_ERROR]
+    texts = wanted(game)['errors'] if errors else ()
+    for one in errors:
+        text = next((text for text in texts if text.casefold() in one['text'].casefold()), None)
+        if text is not None:
+            one['expected'] = text
+    return rows
+
+
+class Repeats:
+    """Says of each script error whether to tell it: the first in full, then its count each time that has doubled."""
+
+    def __init__(self):
+        self.errors, self.told = {}, {}
+
+    def add(self, error):
+        """How often it came when it is to be told now, otherwise None."""
+        key = place_of(error)
+        known = self.errors.setdefault(key, dict(error, times=0))
+        known['times'] += 1
+        if known['times'] < 2 * self.told.get(key, 0):
+            return None
+        self.told[key] = known['times']
+        return known['times']
 
 
 class Filter:
@@ -282,6 +341,10 @@ class Filter:
         return any(t in text.casefold() for t in self.contains) or any(p.search(text) for p in self.patterns)
 
 
+# The place up to which answers of commands have told the script errors of a game.
+ANSWERED = 'RUT: last answer'
+
+
 class Reader:
     """Reads the log of a game from a cursor on. A cursor is text a caller keeps; a name makes RUT keep it."""
 
@@ -293,32 +356,38 @@ class Reader:
         added = live_fields.load(self.game)
         began = self.log.header['t'] if self.log.immediate else self.log.folder.stat().st_ctime * 1000
         self.problems = list(added['problems'])  # what cannot be read; everything else still comes
-        self.more, self.kinds = [], []
+        self.more, self.kinds, self.notices = [], [], []
         for one in added['logs']:
             with self._part('log', one):
                 self.more += [TextLog(one, path, began) for path in sorted(self.game.glob(one['path']))]
         for one in added['kinds']:
             with self._part('kind of line', one):
                 self.kinds.append((one['kind'], re.compile(one['pattern'])))
+        for one in added.get('notices', ()):
+            with self._part('notice', one):
+                self.notices.append((re.compile(one.get('pattern', '')), one.get('kind'), one.get('side'), one.get('say')))
         self.restarted = False
+        # What the game printed before its plugins were loaded is only in the files, which the SDK writes later.
+        self.before, self.before_at, self.given, self.twice = None, {}, [], Counter()
         kept = self._kept().get(name) if name else None
         since = kept or since
         place = 'end' if since == 'now' else 'start'
         self.more_at = {log.key: getattr(log, place)() for log in self.more}
         if since == 'start':
-            self.at = self.log.start()
+            self._from_start()
         elif since == 'now':
             self.at = self.log.end()
         else:
             since, *others = since.split(';')
-            start, _, at = since.partition(':')
-            try:
-                self.at = self.log.unpack(at)
-            except ValueError:
-                raise BadCursor(f'This is not a place in the log: {since}. Use start, now or a cursor RUT gave') from None
-            if start != self.log.name:
-                self.restarted, self.at = True, self.log.start()
+            start, colon, at = since.partition(':')
+            if colon and start != self.log.name:
+                self.restarted = True
+                self._from_start()
             else:
+                try:
+                    self.at = self.log.unpack(at)
+                except ValueError:
+                    raise BadCursor(f'This is not a place in the log: {since}. Use start, now or a cursor RUT gave') from None
                 self.more_at |= {name: int(offset) for name, _, offset in (one.rpartition('=') for one in others)}
 
     @contextmanager
@@ -327,7 +396,7 @@ class Reader:
         try:
             yield
         except (KeyError, TypeError, ValueError, OSError, re.error) as error:
-            name = entry.get('name') or entry.get('kind') if isinstance(entry, dict) else entry
+            name = entry.get('name') or entry.get('kind') or entry.get('pattern') if isinstance(entry, dict) else entry
             problem = f'The {what} {name} cannot be read: {error!r}'
             if problem not in self.problems:
                 self.problems.append(problem)
@@ -346,10 +415,46 @@ class Reader:
     def cursor(self):
         return ';'.join([self.log.pack(self.at), *(f'{log.key}={self.more_at[log.key]}' for log in self.more)])
 
+    def _from_start(self):
+        self.at = self.log.start()
+        if self.log.immediate and (folder := _newest_session(self.game)):
+            self.before = FileLog(folder)
+
+    def _to_plugin(self):
+        """Go over to the live log of the same start when the plugin is loaded while the files are read."""
+        newer = open_log(self.game)
+        if newer.immediate and _newest_session(self.game) == self.log.folder:
+            self.twice.update((one['source'], one['text']) for one in self.given if one['time'] >= newer.loaded)
+            self.given = []
+            self.before, self.before_at = self.log, self.at
+            self.log, self.at = newer, newer.start()
+
+    def _early(self):
+        rows, self.before_at = self.before.read(self.before_at)
+        early = [one for one in rows if one['time'] < self.log.loaded]
+        if len(early) < len(rows):
+            self.before = None  # from here on the live log has everything
+        return early
+
     def raw(self):
-        from_start = self.log.immediate and self.at == self.log.start()
-        rows, self.at = self.log.read(self.at)
-        return self.log.early() + rows if from_start else rows
+        if not self.log.immediate:
+            self._to_plugin()
+        rows = self._early() if self.before else []
+        new, self.at = self.log.read(self.at)
+        if not self.log.immediate:
+            self.given += new
+        elif self.twice:
+            fresh = []
+            for one in new:  # the files can have given some of the first lines of the live log already
+                key = one['source'], one['text']
+                if self.twice[key] > 0:
+                    self.twice[key] -= 1
+                else:
+                    fresh.append(one)
+            new = fresh
+            if fresh:
+                self.twice.clear()
+        return rows + new
 
     def new(self, known=()):
         """The lines since the last call, without the ones whose numbers are known already."""
@@ -370,8 +475,9 @@ class Reader:
         if others:
             rows = sorted(rows + others, key=lambda one: one['time'])
         for one in rows:
-            one['kind'] = next((kind for kind, pattern in self.kinds if pattern.search(one['text'])), one['kind'])
-        return rows
+            if one['kind'] != SCRIPT_ERROR:  # no name a mod gives to lines hides one
+                one['kind'] = next((kind for kind, pattern in self.kinds if pattern.search(one['text'])), one['kind'])
+        return expect(self.game, rows)
 
     def keep(self):
         if not self.name:
@@ -380,6 +486,18 @@ class Reader:
         part = self._file.with_name(f'{self._file.name}.{os.getpid()}.part')
         part.write_text(json.dumps(self._kept() | {self.name: self.cursor}, indent=1), encoding='utf-8')
         part.replace(self._file)
+
+
+def missed(game, given):
+    """The script errors since the last answer of any command, without the lines of these numbers."""
+    reader = Reader(game, 'start', ANSWERED)
+    rows = [one for one in reader.new() if one.get('number') not in given]
+    reader.keep()
+    return count_errors(rows)
+
+
+# The marks of rut_job_log for what went wrong or may have.
+JOB_PROBLEMS = ('warn', 'error', 'fail', 'lost', 'failed', 'crashed', 'cancelled')
 
 
 class JobReader(Reader):
@@ -393,7 +511,7 @@ class JobReader(Reader):
         if not folders:
             raise ValueError(f'There is no job with {job} in its name. The command jobs lists them')
         self.folder, self.name, self.problems, self.restarted = folders[0], name, [], False
-        self.log, self.more = self, []
+        self.log, self.more, self.notices = self, [], []
         self.path, self.immediate = self.folder / rut_job_log.LOG, True
         since = (self._kept().get(name) if name else None) or since
         if since in ('start', 'now'):
@@ -417,6 +535,10 @@ class JobReader(Reader):
 
     def running(self):
         return self.status()['state'] in ('running', 'still')
+
+    @staticmethod
+    def problem(one):
+        return one['kind'] in JOB_PROBLEMS
 
     def new(self, known=()):
         with self.path.open('rb') as stream:

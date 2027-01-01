@@ -10,6 +10,14 @@
   "back_functions": ["PCBackButton_Activate"],
   "text_controls": ["Label", "TextEntry", "RichText"],
   "child_group_keys": ["childgroupnormal", "childgroupfocused", "childgrouplocked", "childgroupselected", "childgroupdisabled", "childgroupalways", "childgroupnew", "childgroupfocusnew"],
+  "button_texts": {
+    "childGroupNormal": {"name": "ButtonTextNormal", "color": "textcolor", "above": 1},
+    "childGroupDisabled": {"name": "ButtonTextDisabled", "color": "disabledcolor", "above": 1},
+    "childGroupLocked": {"name": "ButtonTextLocked", "color": "lockedcolor", "above": 2, "over": ["textcolor", "disabledcolor"]},
+    "childGroupFocused": {"name": "ButtonTextFocused", "color": "focuscolor", "above": 3},
+    "childGroupSelected": {"name": "ButtonTextSelected", "color": "selectedcolor", "above": 4, "over": ["textcolor", "focuscolor", "disabledcolor"]}
+  },
+  "button_texts_about": "Season 3 draws the text of a button with fonts that it only loads for its tools, so each state of a button has a label. The first 3 states of a button replace each other, and those with 'over' come on top: they have a label where their color is another one than those",
   "text_keys": ["labeltext", "title", "keyboardtitle", "keyboarddescription"],
   "class_names": {"DefaultFocus": "ResourceDefaultFocus"},
   "default_style": "DefaultButton",

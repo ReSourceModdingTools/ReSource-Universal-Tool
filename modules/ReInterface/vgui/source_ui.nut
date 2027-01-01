@@ -401,6 +401,12 @@ function SourceUI_Hud_GetParentMenu( elem )
 	return above != null ? above : Hud_GetParent( elem )
 }
 
+// A value that the source keeps in a field of its elements and Season 3's elements do not have.
+function SourceUI_Held( elem, name )
+{
+	return name in elem.s ? elem.s[ name ] : null
+}
+
 function SourceUI_Hud_GetPanel( elem )
 {
 	return elem
@@ -421,6 +427,7 @@ function SourceUI_Hud_GetTextEntryUTF8Text( elem )
 	return Hud_GetUTF8Text( elem )
 }
 
+// Season 3 draws the text of a button only with its tools: the label of each of its states draws it (see "button_texts" in menus.json).
 function SourceUI_Hud_SetText( elem, text, a = null, b = null, c = null, d = null, e = null )
 {
 	local values = []
@@ -430,25 +437,35 @@ function SourceUI_Hud_SetText( elem, text, a = null, b = null, c = null, d = nul
 			break
 		values.append( type( value ) == "string" ? SourceUI_Text( value ) : value )
 	}
+	SourceUI_WriteText( elem, SourceUI_Text( text ), values )
+	foreach ( name in [ ~BUTTON_TEXTS ] )
+	{
+		if ( Hud_HasChild( elem, name ) )
+			SourceUI_WriteText( Hud_GetChild( elem, name ), SourceUI_Text( text ), values )
+	}
+}
+
+function SourceUI_WriteText( elem, text, values )
+{
 	switch ( values.len() )
 	{
 		case 0:
-			Hud_SetText( elem, SourceUI_Text( text ) )
+			Hud_SetText( elem, text )
 			break
 		case 1:
-			Hud_SetText( elem, SourceUI_Text( text ), values[ 0 ] )
+			Hud_SetText( elem, text, values[ 0 ] )
 			break
 		case 2:
-			Hud_SetText( elem, SourceUI_Text( text ), values[ 0 ], values[ 1 ] )
+			Hud_SetText( elem, text, values[ 0 ], values[ 1 ] )
 			break
 		case 3:
-			Hud_SetText( elem, SourceUI_Text( text ), values[ 0 ], values[ 1 ], values[ 2 ] )
+			Hud_SetText( elem, text, values[ 0 ], values[ 1 ], values[ 2 ] )
 			break
 		case 4:
-			Hud_SetText( elem, SourceUI_Text( text ), values[ 0 ], values[ 1 ], values[ 2 ], values[ 3 ] )
+			Hud_SetText( elem, text, values[ 0 ], values[ 1 ], values[ 2 ], values[ 3 ] )
 			break
 		default:
-			Hud_SetText( elem, SourceUI_Text( text ), values[ 0 ], values[ 1 ], values[ 2 ], values[ 3 ], values[ 4 ] )
+			Hud_SetText( elem, text, values[ 0 ], values[ 1 ], values[ 2 ], values[ 3 ], values[ 4 ] )
 	}
 }
 

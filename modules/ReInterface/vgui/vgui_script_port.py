@@ -13,6 +13,7 @@ import vgui_scripts
 from vgui_scripts import ScriptError, Translator, units_of
 
 HERE = Path(__file__).resolve().parent
+MENUS = json.loads((HERE / 'menus.json').read_text(encoding='utf-8'))
 RULES = json.loads((HERE / 'source_menus.json').read_text(encoding='utf-8'))
 ENGINE = json.loads((HERE / 'engine_functions.json').read_text(encoding='utf-8'))
 MADE = re.compile(r'^(?:[\w<> ]+ )?function SourceUI_(\w+)\(', re.M)
@@ -180,6 +181,10 @@ def port_scripts(files, data, converter, menus, mod, report=print):
     natives = {name: (row[0], row[1:]) for name, row in ENGINE['functions'].items()}
     rules = {**RULES, 'also_called': [*RULES['also_called'], *data['on_level'], *data.get('test_first', []), *re.findall(r'@(\w+)', json.dumps(data.get('test_state', {}))), *(e['call'] for e in data['entries'] if e['call']), data['show'], data['close_all']]}
     units, absent = units_of(files.text, data['scripts_first'], rules)
+    try:
+        rules |= vgui_scripts.element_additions(units, files.text, rules['element_class'], {*ENGINE['element_members'], *rules['methods']})
+    except (ScriptError, ValueError, OSError, KeyError) as error:
+        converter.result.problem(f'What the source adds to the elements of its menus could not be read: {error}', rules['element_class']['file'])
     translator, good = translated(units, rules, natives, code_prefix, converter)
     for route in absent:
         converter.result.problem('The source game has no such script. The ones that ask for it go on without it', route)
@@ -234,9 +239,10 @@ def port_scripts(files, data, converter, menus, mod, report=print):
     for menu, state in data.get('test_state', {}).items():
         test.append(f'\t\tcase "{menu}":')
         if 'if' in state:
-            test += [f'\t\t\tif ( !{names[state["if"].removeprefix("@")]}() )', '\t\t\t\treturn false']
+            asked = re.sub(r'@(\w+)(?!\w|\()', r'@\1()', state['if'])  # a name alone is a question without values
+            test += [f'\t\t\tif ( !( {re.sub(r"@(\w+)", lambda m: names[m[1]], asked)} ) )', '\t\t\t\treturn false']
         for place, value in state.get('set', {}).items():
-            text = literal(value) if not isinstance(value, str) else re.sub(r'@(\w+)', lambda m: names[m[1]], value) if '@' in value else f'{table}.{value}'
+            text = literal(value) if not isinstance(value, str) else value if value.startswith('"') else re.sub(r'@(\w+)', lambda m: names[m[1]], value) if '@' in value else f'{table}.{value}'
             test.append(f'\t\t\t{table}.{place} = {text}')
         test.append('\t\t\tbreak')
     test += ['\t}', '\treturn true', '}']
@@ -254,7 +260,8 @@ def port_scripts(files, data, converter, menus, mod, report=print):
             for name, given in data['on_level'].items()) + '}',
     ]  # fmt: skip
 
-    marks = {'~KEYS': data['prefix'].upper(), '~SETTING': data['setting'], '~MOD': mod.name, '~TITLE': data['title'], '~HOST': host}
+    marks = {'~KEYS': data['prefix'].upper(), '~SETTING': data['setting'], '~MOD': mod.name, '~TITLE': data['title'], '~HOST': host,
+             '~BUTTON_TEXTS': ', '.join(literal(state['name']) for state in MENUS['button_texts'].values())}
     name = mod.name.casefold()
     texts = {f'{name}_runtime': template, f'{name}_engine': 'untyped\n\n' + '\n\n'.join(engine), f'{name}_data': 'untyped\n\n' + '\n\n'.join(ours)}
     texts |= {f'{name}_{unit.key}': f'untyped\n\n// Translated from {unit.route}\n\n{body}' for unit, body in bodies.items() if body}
@@ -292,8 +299,10 @@ def write_engine_functions(table, bindings, scripts, there):
 
     there: the names that the menus can use. Ask the running game on its menu side with compilestring( "return " + name ): a name that
     only the server or the players' side has does not compile there."""
+    element = RULES['element_class']
+    members = vgui_scripts.class_members((Path(scripts) / posixpath.relpath(element['file'], 'scripts/vscripts')).read_text(encoding='utf-8', errors='replace'), element['name'])
     functions = {name: [returns, *types] for name, (returns, types) in sorted(vgui_scripts.natives_of(table, bindings, there).items())}
     rows = {'about': 'Functions of the engine of Season 3 with the type of the result and of each value, and the names of its values. Made by vgui_script_port.py.'}
-    text = json.dumps({**rows, 'values': sorted(vgui_scripts.engine_values(scripts) & set(there))}, indent=1)[:-2] + ',\n "functions": {\n'
+    text = json.dumps({**rows, 'values': sorted(vgui_scripts.engine_values(scripts) & set(there)), 'element_members': sorted({*members[0], *members[1]})}, indent=1)[:-2] + ',\n "functions": {\n'
     text += ',\n'.join(f'  {json.dumps(k)}: {json.dumps(v)}' for k, v in functions.items()) + '\n }\n}\n'
     (HERE / 'engine_functions.json').write_text(text, encoding='utf-8', newline='\n')

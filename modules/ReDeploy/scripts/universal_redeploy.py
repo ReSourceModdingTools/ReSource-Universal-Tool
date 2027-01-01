@@ -1204,6 +1204,11 @@ def status_text(text, mod_id, enabled):
     return head + '\t' + modfiles.kv_quote(mod_id) + '\t\t"' + value + '"' + line + text[close:]
 
 
+def without_status(text, mod_id):
+    """Status list text without the lines of mod_id, for a mod that is no longer there."""
+    return re.sub(r'^[ \t]*"' + re.escape(mod_id) + r'"[ \t]+"?[^"\r\n]*"?[^\r\n]*(?:\r?\n|$)', '', text, flags=re.M | re.I)
+
+
 def _encode_like(raw, text):
     if raw[:2] == b'\xff\xfe':
         return b'\xff\xfe' + text.encode('utf-16-le')
@@ -1420,7 +1425,7 @@ def set_enabled(game, ident, enabled, force=False):
 
 @packs.on_parts
 def uninstall(game, ids, files=()):
-    """Delete the folders of these mods and the given files, and disable the mods, in one transaction."""
+    """Delete the folders of these mods and the given files, and take the mods out of the status list, in one transaction."""
     game = _home(game)
     wanted = {i.casefold() for i in ids}
     folders = [m['folder'] for m in scan(game)['mods'] if m['id'].casefold() in wanted]
@@ -1433,10 +1438,9 @@ def uninstall(game, ids, files=()):
         routes = [_rel(f, game) for folder in folders for f in _tree(game / MODS_DIR / folder)]
         for route in dict.fromkeys([*routes, *files]):
             txn.change(route)
-        listed = _status_values(text)
-        for ident in ids:
-            if ident.casefold() in listed:
-                text = status_text(text, ident, False)
+        if text is not None:
+            for ident in ids:
+                text = without_status(text, ident)
         merged = _finish(game, txn, raw, text)[0] if text is not None else []
     for folder in folders:
         _drop_folders(game / MODS_DIR / folder)
@@ -1476,8 +1480,8 @@ def remove(game, ident):
         for file in _tree(root):
             txn.change(_rel(file, game))
         if text is not None:
-            if mod['id'] and not shared and mod['id'].casefold() in _status_values(text):
-                text = status_text(text, mod['id'], False)
+            if mod['id'] and not shared:
+                text = without_status(text, mod['id'])
             merged = _finish(game, txn, raw, text)[0]
     _drop_folders(root)
     return {'ok': True, 'removed': mod['folder'], 'transaction': txn.id, 'backup': str(txn.folder), 'merged': merged,

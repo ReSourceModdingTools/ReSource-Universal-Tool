@@ -26,6 +26,7 @@ PLAIN = {
 }
 DRAWN = {"$translucent", "$additive", "$vertexcolor", "$vertexalpha", "$alphatest", "$alphatestreference", "$alpha", "$color", "$color2"}
 TRANSFORMS = {"$basetexturetransform": 1, "$texture2transform": 2}
+ON_SCREEN = "$screenspacecoordssquare2"  # The 2nd image lies on the screen, as wide as it is high, and not on the panel.
 IMAGE_NOTE = "This image is drawn by a panel of the game's menus or HUD (VGUI)."
 
 
@@ -107,7 +108,7 @@ def _inspect_layers(parsed):
         for value in proxy["values"].values() if value.startswith("$")
     }
     scratch = (references(proxies) | read) - DRAWN - set(LAYERS.values()) - TRANSFORMS.keys()
-    unknown = values.keys() - PLAIN - DRAWN - scratch - set(LAYERS.values()) - TRANSFORMS.keys()
+    unknown = values.keys() - PLAIN - DRAWN - scratch - set(LAYERS.values()) - TRANSFORMS.keys() - (set() if single else {ON_SCREEN})
     if left := {*(name for name in unknown if values[name].strip() not in {"0", "0.0"}), *parsed["other_blocks"]}:  # 0 is off.
         raise ValueError("A panel image has no conversion for: " + ", ".join(sorted(left)))
 
@@ -120,6 +121,8 @@ def _inspect_layers(parsed):
     result = {"PANEL_LAYERS": 1, "opacity": opacity}
     if single:
         result["SINGLE_PANEL"] = 1
+    elif on(ON_SCREEN):
+        result["SCREEN_OVERLAY"] = 1
     if on("$alphatest"):
         result["ALPHA_TEST"] = number(values.get("$alphatestreference", "0.5"))
     result.update({macro: 1 for macro, name in (("NO_VERTEX_COLOR", "$vertexcolor"), ("NO_VERTEX_ALPHA", "$vertexalpha")) if not on(name)})
@@ -324,7 +327,7 @@ def _wrapper(folder, transform, sampling=()):
         for key in ("set", "ps", "vs")
     )
     varying = 0x0000004002000000
-    pixel_inputs = varying | int(bool(values.get("SCREEN_SQUARE")))
+    pixel_inputs = varying | int(bool(values.get("SCREEN_SQUARE") or values.get("SCREEN_OVERLAY")))
     pixel_stage = build_stage(
         0x020002000100FF,
         [

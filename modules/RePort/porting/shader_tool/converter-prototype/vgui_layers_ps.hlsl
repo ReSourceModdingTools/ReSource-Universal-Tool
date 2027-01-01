@@ -95,7 +95,7 @@ float2 layerUV(float2 uv, float2 scale, float turn, float2 center, float2 move) 
 #endif
 
 float4 main(centroid float2 uv : TEXCOORD0, centroid float4 modulation : TEXCOORD3
-#if SCREEN_SQUARE
+#if SCREEN_SQUARE || SCREEN_OVERLAY
             , float4 screen : SV_Position
 #endif
 #ifdef BATCHED
@@ -129,9 +129,13 @@ float4 main(centroid float2 uv : TEXCOORD0, centroid float4 modulation : TEXCOOR
     float2 overlayUV = uv;
 #elif PANEL_LAYERS
     RESOURCE_PROXY_PROGRAM
+#if SCREEN_OVERLAY
+    float2 overlayUV = screen.xy * reciprocalTargetHeight;
+#else
     float2 overlayUV = uv;
+#endif
 #if MOVED_1
-    overlayUV = layerUV(uv, float2(LAYER2_SCALE_U, LAYER2_SCALE_V), LAYER2_ROTATION, float2(LAYER2_CENTER_U, LAYER2_CENTER_V),
+    overlayUV = layerUV(overlayUV, float2(LAYER2_SCALE_U, LAYER2_SCALE_V), LAYER2_ROTATION, float2(LAYER2_CENTER_U, LAYER2_CENTER_V),
                         float2(LAYER2_TRANSLATE_U, LAYER2_TRANSLATE_V));
 #endif
 #if MOVED_0

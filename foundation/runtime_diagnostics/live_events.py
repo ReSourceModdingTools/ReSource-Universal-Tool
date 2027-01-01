@@ -137,25 +137,38 @@ class Maker:
         start, here = self.place(start, list(steps), entry)
         # The conditions of a value are about the place it starts from; those of a type about where it is used.
         when = [*when, *self.conditions(entry.get('from') or start, [] if 'from' in entry else list(steps), entry)]
-        kind, names = entry['type'], entry.get('names')
+        kind, names, source = entry['type'], entry.get('names'), entry.get('namesFrom')
         while kind not in self.PLAIN:
             if kind not in self.types or kind in within:
                 raise ValueError(f'there is no type {kind}' if kind not in self.types else f'the type {kind} is made of itself')
             about, within = self.types[kind], (*within, kind)
             when = [*when, *self.conditions(start, here, about)]
             here = [*here, *self.steps(about.get('path', ''))]
-            names = names or about.get('names')
+            names, source = names or about.get('names'), source or about.get('namesFrom')
             if 'fields' in about:
                 return [field for part, one in about['fields'].items() for field in self.flat(f'{name}.{part}', one, start, here, when, within)]
             kind = about['as']
-        return [{'name': name, 'from': start, 'steps': here, 'type': kind} | (dict(when=when) if when else {}) | (dict(names=names) if names else {})]
+        return [{'name': name, 'from': start, 'steps': here, 'type': kind} | (dict(when=when) if when else {}) | (dict(names=names) if names else {}) | (dict(namesFrom=source) if source else {})]
+
+    @staticmethod
+    def ways(fields):
+        """(name, 1 way to its value). A value can have several ways. One with "repeat": [first, last] stands for a row
+        of values: {n} is the number of each, {n+1} the one behind it."""
+        for name, ways in fields.items():
+            for way in ways if isinstance(ways, list) else [ways]:
+                if 'repeat' not in way:
+                    yield name, way
+                    continue
+                first, last = way['repeat']
+                text = json.dumps([name, {key: value for key, value in way.items() if key != 'repeat'}])
+                for n in range(first, last + 1):
+                    yield json.loads(text.replace('{n}', str(n)).replace('{n+1}', str(n + 1)))
 
     def source(self, name, entry):
         out = dict(name=name, owner=entry['owner'], about=entry.get('about', ''), on=entry.get('on', True))
-        if entry.get('side'):
-            out['side'] = entry['side']
+        out |= {key: entry[key] for key in ('side', 'trace', 'ends') if entry.get(key)}
         try:
-            fields = [field for part, ways in entry.get('fields', {}).items() for way in (ways if isinstance(ways, list) else [ways]) for field in self.flat(part, way)]
+            fields = [field for part, way in self.ways(entry.get('fields', {})) for field in self.flat(part, way)]
             when = self.conditions(None, [], entry)
             return out | dict(at=self.program.function(entry['pattern']), fields=fields) | (dict(when=when) if when else {})
         except (LookupError, ValueError, TypeError, AttributeError) as error:
@@ -214,6 +227,11 @@ class Ring:
             self.close()
             raise ValueError('This start of the game has no recorded events')
         _, self.pid, self.started, self.capacity, _, self.first_row, self.first, *_ = head
+        from . import live_facts
+
+        known = live_facts.names(game, self.started)
+        for field in (field for one in self.plan['sources'] for field in one.get('fields', ()) if 'namesFrom' in field):
+            field['names'] = known.get(field['namesFrom'], {}) | field.get('names', {})
 
     def close(self):
         self.map.close()
@@ -310,6 +328,10 @@ class Ring:
             if value is not None and value != '':
                 out[field['name']] = field.get('names', {}).get(str(value), value)
         return out
+
+    def recorded_since(self):
+        """The time of the oldest event that is still there."""
+        return next((record[4] for _, record, _ in self.records(self.oldest(), self.written)), None)
 
     def sources(self):
         """Every source with how often it came and what it costs, in ms per second of the game."""
@@ -533,7 +555,7 @@ def now(game, seconds=5.0, lines=12):
             found['lastFrame'] = ring.until()
             end = min(end, ring.until() + seconds * 100)  # a game that stopped: what was before it
             found['costMsPerSecond'] = round(sum(one['costMsPerSecond'] or 0 for one in ring.sources()), 3)
-            found['recordedSince'] = next((record[4] for _, record, _ in ring.records(ring.oldest(), ring.written)), None)
+            found['recordedSince'] = ring.recorded_since()
     except ValueError as error:
         found['problems'].append(str(error))
     events, bad = find(game, end - seconds * 1000)

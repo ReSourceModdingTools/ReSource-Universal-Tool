@@ -48,8 +48,18 @@ def _process(api, pid):
 
 
 def started_at(pid):
-    found = _process(_api(), pid)
-    return found[1] if found else None
+    """Start time of a process, None once it is gone. Its end time and name change before it lets go of its files."""
+    api = _api()
+    handle = api.k.OpenProcess(0x101000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE
+    if not handle:
+        return None
+    try:
+        api.k.WaitForSingleObject.argtypes = [W.HANDLE, W.DWORD]
+        times = [C.c_uint64() for _ in range(4)]
+        api.require(api.k.GetProcessTimes(handle, *map(C.byref, times)))
+        return times[0].value if api.k.WaitForSingleObject(handle, 0) else None
+    finally:
+        api.k.CloseHandle(handle)
 
 
 def processes():

@@ -32,7 +32,7 @@
           "attacker": { "path": "+0x2c", "type": "entityHandle" },
           "inflictor": { "path": "+0x28", "type": "entityHandle" },
           "weapon": { "path": "+0x30", "type": "entityHandle" },
-          "source": { "path": "+0x60", "type": "int32" },
+          "source": { "path": "+0x60", "type": "int32", "namesFrom": "eDamageSourceId" },
           "type": { "path": "+0x4c", "type": "int32" },
           "hitbox": { "path": "+0x58", "type": "int32" },
           "distance": { "path": "+0x68", "type": "float" }
@@ -61,6 +61,7 @@
         "about": "An entity of the server is taken out of the level (UpdateOnRemove)",
         "side": "server",
         "pattern": "48 89 5C 24 20 55 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 D9",
+        "ends": { "event": "entity.spawned", "by": "entity.index" },
         "fields": { "entity": { "from": "rcx", "type": "entity" } }
       },
       "entity.killed": {
@@ -137,6 +138,7 @@
       "thread.ended": {
         "about": "A thread of script is over",
         "pattern": "48 89 5C 24 10 48 89 74 24 18 57 48 83 EC 20 41 80 78 49 00",
+        "ends": { "event": "thread.started", "by": "thread.function" },
         "when": [{ "from": "r8", "path": "+0x49", "type": "uint8", "equal": 0 }],
         "fields": { "side": { "from": "rdx", "type": "scriptSideNumber" }, "thread": { "from": "r8", "path": "+0x78", "type": "scriptFunction" } }
       },
@@ -148,6 +150,44 @@
           "signal": { "from": "r9", "type": "scriptText" },
           "owner": { "from": "r8", "type": "scriptEntity", "when": [{ "from": "rdx", "path": "+0x10", "type": "int32", "equal": 0 }] },
           "value": { "from": "stack5", "type": "script" }
+        }
+      },
+      "call.closure": {
+        "about": "Script calls a script function through a value, or the game calls it (SQVM::StartCall)",
+        "on": false,
+        "trace": "function",
+        "pattern": "48 89 5C 24 08 44 89 44 24 18 48 89 54 24 10 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 40 4C 8B 72 58",
+        "fields": {
+          "side": { "from": "rcx", "type": "scriptSide" },
+          "function": { "from": "rdx", "path": "+0x58 * +0x60 * +0x40", "type": "text" },
+          "file": { "from": "rdx", "path": "+0x58 * +0x50 * +0x40", "type": "text" },
+          "argument{n}": { "repeat": [1, 16], "from": "rcx", "path": "+0x88 * [stack5 {n}]*16", "type": "script", "when": [{ "from": "r9", "type": "int32", "atLeast": "{n+1}" }] },
+          "argumentsWithThis": { "from": "r9", "type": "int32" }
+        }
+      },
+      "call.direct": {
+        "about": "Script calls a script function by its name (SQVM::StartCallProto)",
+        "on": false,
+        "trace": "function",
+        "pattern": "44 89 44 24 18 53 56 57 41 57 48 83 EC 48",
+        "fields": {
+          "side": { "from": "rcx", "type": "scriptSide" },
+          "function": { "from": "rdx", "path": "+0x60 * +0x40", "type": "text" },
+          "file": { "from": "rdx", "path": "+0x50 * +0x40", "type": "text" },
+          "argument{n}": { "repeat": [1, 16], "from": "rcx", "path": "+0x88 * [stack5 {n}]*16", "type": "script", "when": [{ "from": "r9", "type": "int32", "atLeast": "{n+1}" }] },
+          "argumentsWithThis": { "from": "r9", "type": "int32" }
+        }
+      },
+      "call.native": {
+        "about": "Script calls a function of the game (SQVM::CallNative)",
+        "on": false,
+        "trace": "function",
+        "pattern": "48 89 5C 24 18 55 56 57 41 56 41 57 48 83 EC 40 33 FF",
+        "fields": {
+          "side": { "from": "rcx", "type": "scriptSide" },
+          "function": { "from": "rdx", "path": "+0x88 * +0x40", "type": "text" },
+          "argument{n}": { "repeat": [1, 16], "from": "rcx", "path": "+0x88 * [r9 {n}]*16", "type": "script", "when": [{ "from": "r8", "type": "int32", "atLeast": "{n+1}" }] },
+          "argumentsWithThis": { "from": "r8", "type": "int32" }
         }
       }
     }

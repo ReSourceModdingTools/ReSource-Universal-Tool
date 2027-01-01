@@ -140,7 +140,7 @@ int main(int count, char** given)
     std::thread other([&] { time_of(20000); });
     const double recorded = time_of(kCalls);
     other.join();
-    check(recorder::set("test.quick", true, "value", "77*"), "a filter is set");
+    check(recorder::set("test.quick", true, "value", "no|77*"), "a filter is set");
     check(!recorder::set("test.quick", true, "nothing", "1") && !recorder::set("nothing", true), "what is not there is refused");
     time_of(1000);
     check(recorder::set("test.quick", false), "a source is switched off");

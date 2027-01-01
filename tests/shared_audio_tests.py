@@ -187,9 +187,9 @@ class SharedAudio(unittest.TestCase):
         self.voices.assert_called_once()
         bank = shared_bank.Bank(self.ship / 'resource_shared_audio.mbnk')
         self.assertEqual(set(bank.events), {'Shot', 'only_one', 'quiet', 'shot_one_bank'})
-        self.assertEqual(played(bank, 'shot'), [16, 18, b'two tones', 16, 18, b'the same'])  # the bank loaded last
-        self.assertEqual(played(bank, 'shot_one_bank'), [12, 14, b'one tone'])  # what the call of the other bank plays
-        self.assertEqual(played(bank, 'only_one'), [12, 14, b'the same', 'resource_shared_audio/shot_one_bank'])
+        self.assertEqual(played(bank, 'shot'), [6, 7, b'two tones', 6, 7, b'the same'])  # the bank loaded last
+        self.assertEqual(played(bank, 'shot_one_bank'), [4, 5, b'one tone'])  # what the call of the other bank plays
+        self.assertEqual(played(bank, 'only_one'), [4, 5, b'the same', 'resource_shared_audio/shot_one_bank'])
         self.assertEqual(played(bank, 'quiet'), ['/resource_shared_audio/Shot'])
         self.assertEqual(len(bank.sources), 3)
 
@@ -318,8 +318,11 @@ class MadeEarlier(unittest.TestCase):
                     self.assertIn(name.encode(), played(bank, name))
                 self.assertIn(made[order[1]].name.encode(), played(bank, 'shot'))  # the one installed last
                 self.assertEqual([name for name, _ in read_project(path)[2]], ['general', 'both'])
+                size = bank.data[0xC4:0xC8], bank.stream.stat().st_size
                 mod_banks.fit(game, made[order[0]], Path(folder, 'again'))  # the sounds of the other stay when 1 comes again
                 self.assertEqual(set(shared_bank.Bank(made[order[0]] / mod_banks.SHIP / 'both.mbnk').events), {'first', 'second', 'shot'})
+                again = shared_bank.Bank(made[order[0]] / mod_banks.SHIP / 'both.mbnk')
+                self.assertEqual((again.data[0xC4:0xC8], again.stream.stat().st_size), size)  # and the bank does not grow by it
 
 
 class EndedTexts(unittest.TestCase):

@@ -164,7 +164,7 @@ def add_bank(game, folder, output, work, name, *, sources, needs=(), events=(), 
     folder: the mod folder in output, which is laid out like the game. needs: banks of mods this one needs.
     renames: source event -> its new name, for a name Season 3 uses for another sound.
     ahead: what bank_ahead() of the same game, work folder and name gave.
-    The bank replaces the installed one of the same name, so it keeps every event of that: other mods play them too.
+    The bank replaces the installed one of the same name, so fit() joins them: other mods play the events of that one too.
     Another installed mod may bank the same event, so the result does not depend on the order of installs: the client
     plays the row of the bank loaded last (r5apex 0x1409AFB70, 0x14095B480) and the server keeps 1 row (0x14103DDF0).
     Returns the report of port_sounds.deliver(). Sounds that could not be brought are listed there.
@@ -175,7 +175,6 @@ def add_bank(game, folder, output, work, name, *, sources, needs=(), events=(), 
     banks, project, known = _place(game, work, name, needs)
     installed, bank = game / PROJECT, name + '_audio'
     names, old = bank_names(installed), installed.read_bytes()
-    events = sorted({*events, *replaced_events(game / SHIP / f'{bank}.mbnk')})
     package = work / 'package'
     if package.exists():
         shutil.rmtree(package)
@@ -201,6 +200,7 @@ def add_bank(game, folder, output, work, name, *, sources, needs=(), events=(), 
         (output / PROJECT).write_bytes(new)
         if not grows(installed, output / PROJECT):
             raise ValueError('The sound project of the game cannot take one more bank')
+    fit(game, output, work / 'joined')
     write_lists(folder, bank)
     for path in sorted((package / 'mods').rglob('scripts/vscripts/*')):
         raise ValueError(f'The bank needs a script the mod does not load: {path.name}')

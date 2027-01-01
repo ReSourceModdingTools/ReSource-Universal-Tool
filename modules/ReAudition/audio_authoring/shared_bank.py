@@ -10,7 +10,7 @@ from pathlib import Path
 import hashlib
 import struct
 
-from bank_states import EXTERNAL, NONE, event_records, free_start, is_authored, references, used
+from bank_states import EXTERNAL, NONE, event_records, free_start, is_authored, moved, references
 from miles_records import u32
 from miles_v40_pack import add_bank_row, align, append, bank_file, bank_tables, stream_header
 
@@ -46,7 +46,7 @@ class Bank:
         with self.stream.open('rb') as stream:
             head = stream.read(STREAM_HEAD)
         self.resident = u32(head, 0x08)
-        self.build_tag, (self.first_state, self.end_state) = u32(data, 0x10), used(data)
+        self.build_tag = u32(data, 0x10)
         if u32(data, 0xAC) != 1 or head[:4] != b'RTSC' or u32(head, 0x10) != self.build_tag:
             raise ValueError(f'{self.path.name} and its stream do not belong together')
         rows, first = u32(data, 0x48), u32(data, 0x50)
@@ -133,11 +133,7 @@ def merge(paths, name, slot, bank_hash, languages, out, found=None):
     intern(name)
     expressions, chains, placed = bytearray(), bytearray(), {}
     sources, by_content, used_names = {}, {}, {}
-    state_base, states = {}, 0
-    for bank in banks:
-        state_base[bank.key] = states - bank.first_state
-        states += bank.end_state - bank.first_state
-    first_state = free_start(banks[0].path.parent, name, states, found)
+    states = {}  # only the numbers of events that stay, so a bank does not grow when a mod is installed again
     files = {bank.key: bank.stream.open('rb') for bank in banks}
 
     def expression(bank, ref):
@@ -207,7 +203,7 @@ def merge(paths, name, slot, bank_hash, languages, out, found=None):
     writers = {
         'name': lambda bank, ref: intern(bank.text(ref)), 'source': source, 'event': event,
         'target': lambda bank, ref: event(bank, ref, True), 'expression': expression, 'chain': chain,
-        'state': lambda bank, ref: first_state + state_base[bank.key] + ref,
+        'state': lambda bank, ref: states.setdefault((bank.key, ref), len(states)),
     }
     # Both constants every bank starts with stay at the start: a play that sets no curve refers to offset 0.
     expression(banks[0], 0)
@@ -224,6 +220,8 @@ def merge(paths, name, slot, bank_hash, languages, out, found=None):
         for label in sorted(blobs, key=str.casefold):
             directory += struct.pack('<II', intern(label), len(data))
             data += struct.pack('<HH', len(blobs[label]), len(blobs[label])) + blobs[label]
+        first_state = free_start(banks[0].path.parent, name, max(1, len(states)), found)
+        data = moved(directory, data, first_state)
 
         out.mkdir(parents=True, exist_ok=True)
         source_directory, source_data, moves = bytearray(), bytearray(), ([], [])
@@ -260,7 +258,7 @@ def merge(paths, name, slot, bank_hash, languages, out, found=None):
         for file in files.values():
             file.close()
     tables = bank_tables(source_directory, source_data, directory, data, strings, expressions, chains, resident, len(languages))
-    bank_data = bank_file(name, slot, bank_hash, build_tag, tables, len(by_content), len(blobs), 4 * (first_state + max(1, states)))
+    bank_data = bank_file(name, slot, bank_hash, build_tag, tables, len(by_content), len(blobs), 4 * (first_state + max(1, len(states))))
     (out / f'{name}.mbnk').write_bytes(bank_data)
     for index, language in enumerate(languages):
         (out / f'{name}_{language}.mstr').write_bytes(stream_header(index, STREAM_HEAD, build_tag))

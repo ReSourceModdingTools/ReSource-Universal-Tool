@@ -39,7 +39,7 @@ MENU = '''"any.menu"
 		White { ControlName ImagePanel xpos 1 ypos 1 wide 9 tall 9 image "white" }
 	}
 }'''
-KEYS = {'controlname', 'frame', 'imagepanel', 'basemodhybridbutton', 'cplayerlist', 'xpos', 'ypos', 'wide', 'tall', 'visible', 'labeltext', 'image', 'style',
+KEYS = {'controlname', 'font', 'fontheight', 'auto_wide_tocontents', 'frame', 'imagepanel', 'basemodhybridbutton', 'cplayerlist', 'xpos', 'ypos', 'wide', 'tall', 'visible', 'labeltext', 'image', 'style',
         'teamrelationshipfilter', 'listentrysettings', '%s.style', 'textinsetx', '%s.textcolor', '%s.focuscolor', '%s.disabledcolor', '%s.selectedcolor', '%s.lockedcolor'}
 CONSTS = 'const SIZE = 4\n'
 ROOT_SCRIPT = '''
@@ -125,6 +125,13 @@ class Layouts(unittest.TestCase):
             self.assertTrue(found, state)
             self.assertRegex(scheme, rf'"{found[1]}"\s*\{{\s*"ButtonText{state}"\s*\{{[^}}]*"labelText" "#OLD_GO"')
         self.assertRegex(scheme, r'"ButtonTextNormal"\s*\{[^}]*"xpos" "4"[^}]*"fgcolor_override" "1 2 3 255"')
+
+    def test_the_text_of_a_button_that_is_as_wide_as_its_text_is_too(self):
+        made = converter(Files(**{'resource/any.menu': re.sub(r'("?Go"?\s*\{)', r'\1 "auto_wide_tocontents" "1" ', MENU, count=1)}))
+        made.result.layouts[made.menu('Any', 'resource/any.menu')]
+        scheme = made.scheme_with('"s"\n{\n\tBaseSettings\n\t{\n\t}\n\tButtonChildGroups\n\t{\n\t}\n}\n')
+        self.assertRegex(scheme, r'"ButtonTextNormal"\s*\{[^}]*"auto_wide_tocontents" "1"')
+        self.assertRegex(made.result.layouts[made.menu('Any', 'resource/any.menu')], r'"Go"\s*\{[^}]*"font" "[^}]*"fontHeight" "')  # and it measures with the font of the label
 
     def test_the_list_of_players_is_the_one_of_the_game_with_rows_that_are_buttons(self):
         self.assertIn('"CPlayerList"', self.text)
@@ -225,9 +232,16 @@ class Scripts(unittest.TestCase):
         data = dict(self.DATA, test_state={'Any': {'if': '@CloseAllMenus', 'set': {'uiGlobal.picked': 'uiGlobal.menus', 'uiGlobal.none': None}}})
         with unittest.mock.patch.object(self, 'DATA', data):
             text = self.port(Files())[1]['oldmenus_data.nut']
-        self.assertRegex(text, r'if \( !OldMenu_CloseAllMenus\(\) \)\s+return false')
+        self.assertRegex(text, r'if \( !\( OldMenu_CloseAllMenus\(\) \) \)\s+return false')
         self.assertIn('level.oldmenu.uiGlobal.picked = level.oldmenu.uiGlobal.menus', text)
         self.assertIn('level.oldmenu.uiGlobal.none = null', text)
+
+    def test_the_test_can_ask_with_values_and_set_a_text(self):
+        data = dict(self.DATA, test_state={'Any': {'if': '@CloseAllMenus( 1 ).len() > 0', 'set': {'uiGlobal.kind': '"pilot"'}}})
+        with unittest.mock.patch.object(self, 'DATA', data):
+            text = self.port(Files())[1]['oldmenus_data.nut']
+        self.assertIn('if ( !( OldMenu_CloseAllMenus( 1 ).len() > 0 ) )', text)
+        self.assertIn('level.oldmenu.uiGlobal.kind = "pilot"', text)
 
     def test_menus_have_a_name_that_the_engine_takes_for_a_menu(self):
         text = self.port(Files())[1]['oldmenus_runtime.nut']

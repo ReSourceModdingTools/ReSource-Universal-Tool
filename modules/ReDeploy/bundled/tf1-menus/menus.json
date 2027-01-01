@@ -69,8 +69,24 @@
  "settings": {
   "mp_gamemode": "tdm"
  },
- "test_first": ["ClearEOGData", "GetEOGChallenges", "GetEOGUnlockedItems"],
- "test_state": {"EOG_Challenges": {"if": "@EOGHasChallengesToShow"}, "BurnCards_pickcard": {"if": "@ShouldShowBurnCardMenu"}, "Advocate_Letter": {"set": {"menu_advocate_letter_file.newAdvocateLineDelay": null}}, "AbilitySelectMenu": {"set": {"uiGlobal.itemTypeBeingEdited": "itemType.PILOT_SPECIAL", "uiGlobal.loadoutBeingEdited": "@UI_GetCustomPilotLoadouts()[ 0 ]"}}, "BlackMarketMenu": {"set": {"uiGlobal.blackMarketItemType": "eShopItemType.PERISHABLE"}}},
+ "test_first": ["PopulateNewUnlockTables", "ClearEOGData", "GetEOGChallenges", "GetEOGUnlockedItems"],
+ "test_state": {
+  "EOG_Challenges": {"if": "@EOGHasChallengesToShow"},
+  "BurnCards_pickcard": {"if": "@ShouldShowBurnCardMenu"},
+  "Advocate_Letter": {"set": {"menu_advocate_letter_file.newAdvocateLineDelay": null}},
+  "AbilitySelectMenu": {"set": {"uiGlobal.itemTypeBeingEdited": "itemType.PILOT_SPECIAL", "uiGlobal.loadoutBeingEdited": "@UI_GetCustomPilotLoadouts()[ 0 ]"}},
+  "BlackMarketMenu": {"set": {"uiGlobal.blackMarketItemType": "eShopItemType.PERISHABLE"}},
+  "WeaponSelectMenu": {"set": {"uiGlobal.itemTypeBeingEdited": "itemType.PILOT_PRIMARY", "uiGlobal.loadoutBeingEdited": "@UI_GetCustomPilotLoadouts()[ 0 ]"}},
+  "PassiveSelectMenu": {"set": {"uiGlobal.itemTypeBeingEdited": "itemType.PILOT_PASSIVE1", "uiGlobal.loadoutBeingEdited": "@UI_GetCustomPilotLoadouts()[ 0 ]"}},
+  "DecalSelectMenu": {"set": {"uiGlobal.itemTypeBeingEdited": "itemType.TITAN_DECAL", "uiGlobal.loadoutBeingEdited": "@UI_GetCustomTitanLoadouts()[ 0 ]"}},
+  "TitanSelectMenu": {"set": {"uiGlobal.itemTypeBeingEdited": "itemType.TITAN_SETFILE", "uiGlobal.loadoutBeingEdited": "@UI_GetCustomTitanLoadouts()[ 0 ]"}},
+  "TitanOSSelectMenu": {"set": {"uiGlobal.itemTypeBeingEdited": "itemType.TITAN_OS", "uiGlobal.loadoutBeingEdited": "@UI_GetCustomTitanLoadouts()[ 0 ]"}},
+  "EOG_Ranked": {"if": "@EOGPageEnabled( @GetMenu( \"EOG_Ranked\" ) )"},
+  "EOG_Unlocks": {"if": "@EOGPageEnabled( @GetMenu( \"EOG_Unlocks\" ) )"},
+  "EOG_Scoreboard": {"if": "@EOGPageEnabled( @GetMenu( \"EOG_Scoreboard\" ) )"},
+  "RankedModesMenu": {"if": "@GetSupportedGameModes().len() > 0"},
+  "ViewStats_Weapons_Menu": {"set": {"uiGlobal.weaponStatListType": "\"pilot\""}}
+ },
  "player": {"usedLoadoutCrate": false, "inGracePeriod": false, "restockAmmoTime": 0, "restockAmmoCrate": null, "pilotLoadout": null, "titanLoadout": null},
  "values": {
   "GetDeveloperLevel": 0,

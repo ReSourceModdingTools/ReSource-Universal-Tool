@@ -25,6 +25,7 @@ from vgui_hud import TARGET, Part, read_layout
 
 MENUS = json.loads(Path(__file__).with_name('menus.json').read_text(encoding='utf-8'))
 NUMBER = re.compile(r'(?i)([a-z]?)([-+]?\d+(?:\.\d+)?)f?$')
+FITS = 'auto_wide_tocontents'  # an element with this is as wide as its text
 ERRORS = (KeyError, ValueError, IndexError, FileNotFoundError, RecursionError)
 
 
@@ -127,6 +128,13 @@ class MenuConverter(Converter):
         for key, less in (('wide', inset if side != 'center' else 0), ('tall', down)):
             if own[key].lstrip('-').isdigit():
                 own[key] = str(max(1, int(own[key]) - less))
+        if value(FITS, '0') != '0':  # the button is as wide as its text, so the label is too: without this it keeps the width of an empty panel
+            own[FITS] = '1'
+            for key, kept in (('font', look['ruifont']), ('fontHeight', look['ruifontheight'])):  # the button measures its text with the font of its label: the style alone does not give it that
+                if key.casefold() in at:
+                    at[key.casefold()].value = kept
+                else:
+                    out.children.append(Entry(key, kept))
         rows = {'ControlName': 'Label', 'xpos': str(inset if side == 'west' else 0), 'ypos': str(down), **{k: v for k, v in own.items() if v}, 'visible': '1',
                 'labelText': value('labeltext'), 'textAlignment': {'west': 'north-west', 'east': 'north-east', 'center': 'north'}[side],
                 'allCaps': look.get('allcaps', '0'), 'font': look['ruifont'], 'fontHeight': look['ruifontheight'], 'MouseInputEnabled': '0'}

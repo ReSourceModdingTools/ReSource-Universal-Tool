@@ -239,9 +239,10 @@ def port_scripts(files, data, converter, menus, mod, report=print):
     for menu, state in data.get('test_state', {}).items():
         test.append(f'\t\tcase "{menu}":')
         if 'if' in state:
-            test += [f'\t\t\tif ( !{names[state["if"].removeprefix("@")]}() )', '\t\t\t\treturn false']
+            asked = re.sub(r'@(\w+)(?!\w|\()', r'@\1()', state['if'])  # a name alone is a question without values
+            test += [f'\t\t\tif ( !( {re.sub(r"@(\w+)", lambda m: names[m[1]], asked)} ) )', '\t\t\t\treturn false']
         for place, value in state.get('set', {}).items():
-            text = literal(value) if not isinstance(value, str) else re.sub(r'@(\w+)', lambda m: names[m[1]], value) if '@' in value else f'{table}.{value}'
+            text = literal(value) if not isinstance(value, str) else value if value.startswith('"') else re.sub(r'@(\w+)', lambda m: names[m[1]], value) if '@' in value else f'{table}.{value}'
             test.append(f'\t\t\t{table}.{place} = {text}')
         test.append('\t\t\tbreak')
     test += ['\t}', '\treturn true', '}']

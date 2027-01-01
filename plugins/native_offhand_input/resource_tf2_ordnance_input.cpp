@@ -236,15 +236,6 @@ bool supportedImage()
                                   "address") &&
            keys;
 }
-std::filesystem::path modulePath()
-{
-    HMODULE self = nullptr;
-    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                       reinterpret_cast<LPCWSTR>(&modulePath), &self);
-    std::wstring file(32768, L'\0');
-    file.resize(GetModuleFileNameW(self, file.data(), static_cast<DWORD>(file.size())));
-    return file;
-}
 }
 
 extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const char *)
@@ -263,8 +254,7 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
         plugin_output::log("Nothing to do: this program is not the game's client");
         return true;
     }
-    const auto self = modulePath();
-    if (!loadProfile(gameRoot / "platform" / self.filename().replace_extension(L".profile")))
+    if (!loadProfile(gameRoot / "platform" / std::filesystem::path(plugin_output::file()).replace_extension(L".profile")))
         return fail("Missing or invalid native input profile; no hook installed: " + profileProblem);
     for (const auto &mod : modfiles::findRoots(gameRoot, {}, [](const std::string &text) { line(text); }))
     {

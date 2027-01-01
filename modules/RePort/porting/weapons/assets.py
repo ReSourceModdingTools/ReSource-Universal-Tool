@@ -31,6 +31,16 @@ def is_widget(name, key=''):
     return name.startswith('ui/') and (name.endswith('.rpak') or key == 'ui')
 
 
+def shared_tables(tables, begin):
+    """{impact table: its name in every mod of this source game}. tables: {name: text}.
+    A level has room for 256 tables, so the mods share them, and those that say the same are 1 table."""
+    first, out = {}, {}
+    for name in sorted(tables, key=lambda name: (len(name), name)):
+        says = ' '.join(re.sub(r'//[^\n]*', '', tables[name]).split()).casefold()
+        out[name] = f'{begin}/{first.setdefault(says, name)}'
+    return out
+
+
 class Names:
     """Turns source names into names of the target game. What it met is kept, so a first pass tells what must be converted."""
 
@@ -43,7 +53,7 @@ class Names:
         self.made_widgets, self.made_models = widgets or {}, {}
         self.models, self.effects, self.images, self.widgets = {}, {}, set(), set()
         self.impacts = dict(spec.get('impacts', {}))
-        self.own_impacts = set()  # the impact tables of the source game that come along as soon as a setting names them
+        self.own_impacts = {}  # the impact tables of the source game that come along as soon as a setting names them, see shared_tables
         self.own_springs, self.springs = {}, {}  # {view kick spring that is another one in the target game: its name there}, and those a setting names
 
     def model(self, name):
@@ -85,7 +95,7 @@ class Names:
         if low.startswith(('rui/', 'r2_ui/')):
             return value if key in self.spec.get('keep', ()) else self.image(value)
         if 'table' in key and low in self.own_impacts:
-            self.impacts.setdefault(low, f'{self.namespace}_{low}')
+            self.impacts.setdefault(low, self.own_impacts[low])
         if 'table' in key and low in self.impacts:
             return self.impacts[low]
         if key in springs.SETTINGS and low in self.own_springs:

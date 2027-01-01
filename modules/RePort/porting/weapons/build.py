@@ -115,6 +115,12 @@ class Games:
         self.files.unpack([r for r in self.files.names if any(r.startswith(start) and r.endswith(end) for start, end in kinds)])
         return assets.effect_names(self.files), assets.labels(self.files, self.game)
 
+    def by_game(self, routes):
+        """{source game: those of these files that are from it}."""
+        added = [r for r in routes if self.added and (self.added.folder / r).is_file()]
+        rest = [r for r in routes if r not in set(added)]
+        return {of: rows for of, rows in ((self.model_source, added), (self.source, rest)) if rows}
+
     @cached_property
     def asset_constants(self):
         """{name: asset} of the constants that every script of the source game can use."""
@@ -246,7 +252,9 @@ class Mod:
         self.names.own_springs = games.own_springs
         if spec.get('classes', {}).get('impacts') == 'own':
             folder = 'scripts/impacts/'
-            self.names.own_impacts = {n[len(folder):-4] for n in map(str.casefold, games.files.names) if n.startswith(folder) and n.endswith('.txt')}
+            found = [n for n in map(str.casefold, games.files.names) if n.startswith(folder) and n.endswith('.txt')]
+            for of, listed in games.by_game(found).items():
+                self.names.own_impacts |= assets.shared_tables({n[len(folder):-4]: games.files.text(n) for n in listed}, effect_identity.prefix(of))
         self.unresolved_effects, self.document, self.routes = set(), {'effects': []}, {}
         self.final = {}  # the names of effect_identity
         self.effect_materials, self.effect_models, self.sounds = {}, [], set()

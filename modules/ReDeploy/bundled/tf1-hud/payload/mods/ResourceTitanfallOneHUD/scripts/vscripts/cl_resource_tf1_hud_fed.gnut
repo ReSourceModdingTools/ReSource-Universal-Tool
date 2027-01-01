@@ -421,15 +421,19 @@ int function StatusOf( entity player )
 void function ResourceTF1HUD_PlayerStatus( entity player, entity cockpit )
 {
 	array<string> sides = [ "Friendly", "Enemy" ]
-	array< array<int> > icons = [ [], [] ]
-	array< array<int> > backs = [ [], [] ]
+	array< array<int> > icons
+	array< array<int> > backs
 	foreach ( int side, string name in sides )
 	{
+		array<int> sideIcons
+		array<int> sideBacks
 		for ( int i = 0; ResourceHud_HasPart( ResourceHud_GetScreens( ResourceHud_GetSet() )[0] + "/" + name + "_Player_Status_" + i ); i++ )
 		{
-			icons[side].append( ResourceHud_Part( name + "_Player_Status_" + i ) )
-			backs[side].append( ResourceHud_Part( name + "_Player_Status_" + i + "_Burncard_BG" ) )
+			sideIcons.append( ResourceHud_Part( name + "_Player_Status_" + i ) )
+			sideBacks.append( ResourceHud_Part( name + "_Player_Status_" + i + "_Burncard_BG" ) )
 		}
+		icons.append( sideIcons )
+		backs.append( sideBacks )
 	}
 	while ( true )
 	{
@@ -510,7 +514,8 @@ vector function EdgeOf( entity player, int id, vector place, float across, float
 	bool outside = over > 1.0
 	if ( outside )
 		away = away * ( 1.0 / over )
-	return <middle.x + away.x, middle.y + away.y, outside ? 1.0 : 0.0>
+	float shown = outside ? 1.0 : 0.0
+	return <middle.x + away.x, middle.y + away.y, shown>
 }
 
 void function PutMiddle( int id, vector at )

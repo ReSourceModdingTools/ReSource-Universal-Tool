@@ -12,6 +12,7 @@ import unittest
 import unittest.mock
 from unittest import mock
 from pathlib import Path
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'modules/RePort/porting'), str(ROOT / 'foundation/scripts'), str(ROOT / 'modules/ReBuild/ai_authoring')]
@@ -89,6 +90,10 @@ def model(version, screen_names):
 def names(**changes):
     spec = {'name': 'pack', 'namespace': 'ns', 'impacts': {'gun': 'pack_gun'}} | changes
     return assets.Names(spec, effects=['P_Muzzle'])
+
+
+class NamedGame(NamedTuple):
+    id: str
 
 
 class DamageNumbers(unittest.TestCase):
@@ -752,12 +757,17 @@ class Classes(unittest.TestCase):
     def rules(self, folder):
         return json.loads((BUNDLED / f'tf2-weapons/specs/{folder}.json').read_text(encoding='utf-8'))['classes']
 
+    def test_mods_of_1_game_share_its_impact_tables(self):
+        made = assets.shared_tables({'gun_long': 'FX { "C" "a" } // note', 'gun': 'FX\n{\n"C" "A"\n}', 'other': 'FX { "C" "b" }'}, 'resource/tf2')
+        self.assertEqual(made, {'gun': 'resource/tf2/gun', 'gun_long': 'resource/tf2/gun', 'other': 'resource/tf2/other'})
+
     def made_mod(self, folder, files):
         """The mod with the real operations of a folder, over a small source game."""
         shown = types.SimpleNamespace(names={n.casefold() for n in files}, text=lambda route: files[route])
         guns = {'mp_weapon_defender': 'mp_weapon_resource_r2_defender'}
+        tf2 = NamedGame('tf2')
         games = types.SimpleNamespace(class_guns=lambda kind: guns, work=Path(), effects=['P_Hit'], stock_images={'r2_ui/gun': 1}, stock_widgets=(), label=str, files=shown,
-                                      source=types.SimpleNamespace(id='tf2'),
+                                      source=tf2, by_game=lambda found: {tf2: found},
                                       replaced_settings=lambda place: {}, own_springs={})
         spec = {'name': 'pack', 'namespace': 'ns', 'images': 'own', 'classes': self.rules(folder) | {'guns': [*guns]}}
         return build.Mod(games, spec, 'f')
@@ -772,9 +782,9 @@ class Classes(unittest.TestCase):
         self.assertNotIn('#base', text)
         found = values(text)
         self.assertEqual((found['viewmodel'], found['playermodel']), ('mdl/ports/ptpov_gun.rmdl', 'mdl/ports/w_gun.rmdl'))
-        self.assertEqual((found['hud_icon'], found['impact_effect_table']), ('pack/r2_ui/gun', 'ns_exp_gun'))
+        self.assertEqual((found['hud_icon'], found['impact_effect_table']), ('pack/r2_ui/gun', 'resource/tf2/exp_gun'))
         self.assertEqual((found['onweaponprimaryattack'], found['npc_max_range']), ('ResourceTF2_FireDefender', '5000'))
-        self.assertIn('"ns/P_Hit"', made['scripts/impacts/ns_exp_gun.txt'][0])
+        self.assertIn('"ns/P_Hit"', made['scripts/impacts/resource/tf2/exp_gun.txt'][0])
 
     def test_every_ported_weapon_of_the_plugin_is_replaced_by_a_complete_one(self):
         place = 'overrides/scripts/weapons/mp_weapon_r2_{weapon}.txt'

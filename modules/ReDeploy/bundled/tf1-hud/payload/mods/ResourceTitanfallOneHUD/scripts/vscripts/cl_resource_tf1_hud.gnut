@@ -580,7 +580,7 @@ void function ResourceTF1HUD_Score( entity player, entity cockpit )
 		all.append( ResourceHud_Part( name ) )
 	array<int> titanBars = [ ResourceHud_Part( "FriendlyTitanCount" ), ResourceHud_Part( "FriendlyTitanReadyCount" ), ResourceHud_Part( "EnemyTitanCount" ) ]
 	if ( GAMETYPE in GAMETYPE_TEXT )
-		ResourceHud_Feed( ResourceHud_Part( "GameModeLabel" ), "text", Localize( expect string( GAMETYPE_TEXT[GAMETYPE] ) ) )
+		ResourceHud_Feed( ResourceHud_Part( "GameModeLabel" ), "text", Localize( GAMETYPE_TEXT[GAMETYPE] ) )
 	int clock = ResourceHud_Part( "GameInfoLabel" )
 	bool knowsReady = true
 	while ( true )

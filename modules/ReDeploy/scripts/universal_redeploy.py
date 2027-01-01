@@ -45,6 +45,7 @@ import os
 import re
 import struct
 import sys
+import time
 
 HOME = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(HOME))
@@ -1125,6 +1126,24 @@ def _game_closed(game):
     from universal_map_delivery_run import _game_closed as closed
 
     closed(game)
+
+
+def wait_until_closed(game, report=lambda text: None, every=2.0):
+    """Return once no program of the game folder runs. What is made beside the game needs no closed game, only the change of its files."""
+    from universal_map_delivery_run import GameRunning
+
+    waiting = False
+    while True:
+        try:
+            _game_closed(game)
+            break
+        except GameRunning:
+            if not waiting:
+                report('Ready to install. Waiting until the game is closed')
+            waiting = True
+            time.sleep(every)
+    if waiting:
+        report('The game is closed. Installing')
 
 
 def status_text(text, mod_id, enabled):

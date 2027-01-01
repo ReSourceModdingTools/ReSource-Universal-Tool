@@ -757,6 +757,10 @@ class Delivery:
         return self.state
 
 
+class GameRunning(ValueError):
+    """A program of the game folder runs, so its files cannot be changed now."""
+
+
 def _game_closed(game_root):
     if os.name != 'nt':
         raise ValueError('Automatic selected-mod installation currently supports Windows only')
@@ -788,7 +792,7 @@ def _game_closed(game_root):
             'Could not establish whether the game is closed: ' + result.stderr.decode(errors='replace').strip()[:300]
         )
     if state == 'running':
-        raise ValueError('Close the game before installing the selected mod; package remains ready')
+        raise GameRunning('Close the game before installing the selected mod; package remains ready')
 
 
 def install_existing(source, destination, map_name, cancel):

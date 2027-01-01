@@ -6,6 +6,7 @@
 #include <dxgi.h>
 #include <wrl/client.h>
 #include <tlhelp32.h>
+#include "../../foundation/pause_threads.hpp"
 #include <detours.h>
 #include <filesystem>
 #include <fstream>
@@ -799,56 +800,26 @@ DWORD WINAPI Start(void *)
 #define PLACE(VAR, FN) {#FN, reinterpret_cast<const void *>(VAR)},
         const std::pair<const char *, const void *> places[] = {HOOKS(PLACE)};
 #undef PLACE
-        bool ok = DetourTransactionBegin() == NO_ERROR;
-        ok = ok && DetourUpdateThread(GetCurrentThread()) == NO_ERROR;
-        std::vector<HANDLE> threads;
-        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
-        THREADENTRY32 e{sizeof(e)};
-        if (snap != INVALID_HANDLE_VALUE)
-        {
-            if (Thread32First(snap, &e))
-                do
-                {
-                    if (e.th32OwnerProcessID == GetCurrentProcessId() && e.th32ThreadID != GetCurrentThreadId())
-                    {
-                        HANDLE h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_SET_CONTEXT |
-                                                  THREAD_QUERY_INFORMATION,
-                                              FALSE, e.th32ThreadID);
-                        if (h)
-                        {
-                            threads.push_back(h);
-                            ok = ok && DetourUpdateThread(h) == NO_ERROR;
-                        }
-                        else
-                            ok = false;
-                    }
-                } while (Thread32Next(snap, &e));
-            CloseHandle(snap);
-        }
-        else
-            ok = false;
+        const std::string failed = resource::change_with_threads_paused([&] {
+            bool ok = true;
 #define HOOK(VAR, FN) ok = ok && Attach(VAR, FN);
-        HOOKS(HOOK)
+            HOOKS(HOOK)
 #undef HOOK
-        if (ok)
-            ok = DetourTransactionCommit() == NO_ERROR;
-        else
-            DetourTransactionAbort();
-        for (auto h : threads)
-            CloseHandle(h);
+            return ok;
+        });
         ic.Reset();
         dev.Reset();
         sc.Reset();
         DestroyWindow(hidden);
         for (const auto &[name, at] : places)
-            if (ok)
+            if (failed.empty())
                 plugin_output::hook_set(name, at);
             else
-                plugin_output::hook_failed(name, at, "Detours could not set all hooks, so none is");
-        if (ok)
+                plugin_output::hook_failed(name, at, failed);
+        if (failed.empty())
             Log("Hooks installed; waiting for game Present");
         else
-            Log("Hook transaction failed", plugin_output::Level::warn);
+            Log("Hooks not installed: " + failed, plugin_output::Level::warn);
     }
     catch (...)
     {

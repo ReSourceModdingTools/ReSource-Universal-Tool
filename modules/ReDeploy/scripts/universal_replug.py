@@ -515,8 +515,10 @@ def _running(root):
 
 
 def _game_closed(game):
+    from universal_map_delivery_run import GameRunning
+
     if _running(game):
-        raise ValueError('The game is running. Close it to install, remove or roll back plugins.')
+        raise GameRunning('The game is running. Close it to install, remove or roll back plugins.')
 
 
 def _other_build(layout, name, dll):

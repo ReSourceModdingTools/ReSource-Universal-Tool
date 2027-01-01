@@ -249,6 +249,14 @@ def installed_path(plugins, component):
     return plugins / LAYOUT[component]['installPath']
 
 
+def carrying_pack(root):
+    """Names the plugin pack that the game loads with a component inside, or None for one that is in no pack."""
+    import universal_replug
+
+    layout = universal_replug.Layout(root)
+    return lambda component: layout.carrier(COMPONENTS[component][2])
+
+
 def install(args):
     root, plugins = game_layout(args.game, args.game_root)
     names = chosen(args.component)
@@ -258,11 +266,9 @@ def install(args):
         raise ValueError(
             f"{game['label']} does not support {', '.join(unsupported)}; choose from {', '.join(game['components'])}"
         )
-    import universal_replug
-
-    layout = universal_replug.Layout(root)
+    pack_of = carrying_pack(root)
     for name in names:
-        if pack := layout.carrier(COMPONENTS[name][2]):
+        if pack := pack_of(name):
             raise ValueError(f'{COMPONENTS[name][2]} is inside {pack}, which the game loads. Install that one with RePlug.')
     if 'capacity' in names:
         profile = (Path(__file__).resolve().parents[2] / 'plugins/engine_capacity/profile.inl').read_text(encoding='utf-8')
@@ -382,7 +388,7 @@ def read_finished(path):
 def take_pictures(args):
     """Ask the running game for 1 picture or a series, and wait until they are saved."""
     root, plugins = game_layout(args.game, args.game_root)
-    if not installed_path(plugins, 'graphics').is_file():
+    if not installed_path(plugins, 'graphics').is_file() and not carrying_pack(root)('graphics'):
         raise ValueError(
             f"{COMPONENTS['graphics'][0]} is not installed in {root}. Install it with RePlug or the install action"
         )
@@ -523,6 +529,7 @@ def settings(args):
 def status(args):
     root, plugins = game_layout(args.game, args.game_root)
     entries = []
+    pack_of = carrying_pack(root)
     for name, (_, _, dll) in COMPONENTS.items():
         staged = ROOT / 'build' / dll
         installed = installed_path(plugins, name)
@@ -536,6 +543,7 @@ def status(args):
                 installed=str(installed),
                 installedSha256=installed_hash,
                 matchesStaged=bool(staged_hash and staged_hash == installed_hash),
+                insidePack=pack_of(name),
             )
         )
     return emit(

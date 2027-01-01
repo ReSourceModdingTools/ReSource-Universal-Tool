@@ -49,7 +49,7 @@ live::Config testNames(const fs::path &config)
           "wildcards");
     auto out = live::readConfig(config);
     std::vector<live::Root> mods;
-    const auto shipped = config.parent_path().parent_path().parent_path() / "modules/ReDeploy/bundled";
+    const auto shipped = config.parent_path().parent_path().parent_path() / "mods";
     for (const auto *mod : {"loose-assets/payload/mods/ReSourceLooseAssets",
                             "on-disk-datatables/payload/mods/ReSourceOnDiskDatatables"})
         mods.push_back({mod, shipped / mod, {}});

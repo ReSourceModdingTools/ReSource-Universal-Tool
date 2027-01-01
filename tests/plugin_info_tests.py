@@ -10,6 +10,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'modules/ReDeploy/scripts'))
+import rut_paths  # noqa: E402
 import universal_replug as replug  # noqa: E402
 from universal_transactions import keeping  # noqa: E402
 
@@ -119,9 +120,9 @@ class PluginInfo(unittest.TestCase):
         def built(info):
             return bool(info['binaries']) and all((ROOT / info['binaries'] / file).is_file() for file in info['files'])
 
-        for path in (ROOT / 'modules/ReDeploy/bundled').glob('*/mod.json'):
+        for ident, path in rut_paths.mod_entries().items():
             for name in json.loads(path.read_text(encoding='utf-8')).get('plugins', []):
-                with self.subTest(mod=path.parent.name, plugin=name):
+                with self.subTest(mod=ident, plugin=name):
                     holders = [i for i in plugins.values() if name in [p['id'] for p in i.get('parts', ())]]
                     self.assertTrue(any(map(built, [plugins[name], *holders])), 'Neither the plugin nor a pack with it is built')
 

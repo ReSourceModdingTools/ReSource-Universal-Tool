@@ -21,7 +21,7 @@ rut_paths.bootstrap()
 from pilots import boosts, character_models, config_edits, effects, movement_profile, pilot_classes, player_settings, script_edits  # noqa: E402
 from resource_model import concurrency  # noqa: E402
 
-BUNDLED = ROOT / 'modules/ReDeploy/bundled'
+BUNDLED = ROOT / 'mods'
 MODS = ('tf2-movement', 'tf2-pilots')
 
 

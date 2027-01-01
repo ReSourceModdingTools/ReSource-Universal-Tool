@@ -7,7 +7,7 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-BUNDLED = ROOT / 'modules/ReDeploy/bundled'
+BUNDLED = ROOT / 'mods'
 MENU = BUNDLED / 'dev-menu/payload/mods/ResourceDevMenu/scripts/vscripts'
 REGISTERED = re.compile(r'resourceDevMenu\s*\[\s*"([^"]+)"\s*\]\s*<-\s*"(\w+)"')
 STRING = r'"((?:[^"\\]|\\.)*)"'

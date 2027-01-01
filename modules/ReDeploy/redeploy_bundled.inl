@@ -1,4 +1,4 @@
-/* Mods that come with RUT (modules/ReDeploy/bundled): the worker lists, installs and removes them. Part of
+/* Mods that come with RUT (mods, and plugins/<name>/mod.json): the worker lists, installs and removes them. Part of
    redeploy_ui.inl; drawn by redeploy_bundled_yard.inl. */
 /* Installs or removes 1 bundled mod with what it needs. It is not stopped half way: each step is journaled. */
 void run_bundled(Ui &u, State &s, std::vector<std::string> a, std::string id, std::string label);

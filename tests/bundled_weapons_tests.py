@@ -30,7 +30,7 @@ from rui_engine_slots import provided_fonts  # noqa: E402
 from weapons import assets, attachments, build, configs, damage_numbers, keep, lacking, material_twins, screens, sequence_effects, springs, stand_ins, status_effects  # noqa: E402
 
 PLUGIN = ROOT / 'plugins/npc_intellect'
-BUNDLED = ROOT / 'modules/ReDeploy/bundled'
+BUNDLED = ROOT / 'mods'
 MODS = ('tf2-weapons', 'tf2-ordnance')
 SOURCE = '''WeaponData
 {
@@ -716,7 +716,7 @@ class Classes(unittest.TestCase):
         self.assertGreater(float(core['mods'][1][configs.NPC_CORE_MOD][1]['charge_time'][1]), 0)
         for other in (made('0.5'), made('0.0', '')):
             self.assertNotIn(configs.NPC_CORE_MOD, other['mods'][1])
-        script = rut_paths.ROOT / 'modules/ReDeploy/bundled/titan-systems/payload/mods/ResourceTitansCore/scripts/vscripts/sh_resource_tf2_titans.gnut'
+        script = rut_paths.ROOT / 'mods/titan-systems/payload/mods/ResourceTitansCore/scripts/vscripts/sh_resource_tf2_titans.gnut'
         self.assertIn(f'NPC_CORE_MOD = "{configs.NPC_CORE_MOD}"', script.read_text(encoding='utf-8'))
 
     def test_an_unknown_meaning_is_refused(self):
@@ -763,7 +763,7 @@ class Classes(unittest.TestCase):
 
     def test_only_the_server_has_the_shots_of_npcs(self):
         """The engine stops at a weapon whose NPC shot is also in the client's scripts."""
-        folder = Path(__file__).resolve().parents[1] / 'modules/ReDeploy/bundled/tf1-weapons'
+        folder = Path(__file__).resolve().parents[1] / 'mods/tf1-weapons'
         named = set(re.findall(r'"OnWeaponNpcPrimaryAttack": "(\w+)"', (folder / 'edits/stand_ins.json').read_text('utf-8')))
         self.assertTrue(named)
         only = set()

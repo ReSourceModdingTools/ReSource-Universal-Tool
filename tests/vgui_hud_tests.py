@@ -88,7 +88,7 @@ class Screens(unittest.TestCase):
 class TitanfallOne(unittest.TestCase):
     """The data of the mod tf1-hud against its script, and the Titans that use its HUD."""
 
-    MODS = ROOT / 'modules/ReDeploy/bundled'
+    MODS = ROOT / 'mods'
     DATA = json.loads((MODS / 'tf1-hud/hud.json').read_text(encoding='utf-8'))
     SCRIPT = '\n'.join(path.read_text(encoding='utf-8') for path in sorted((MODS / 'tf1-hud/payload').rglob('cl_resource_tf1_hud*.gnut')))
 

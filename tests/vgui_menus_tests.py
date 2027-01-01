@@ -13,7 +13,7 @@ sys.path[:0] = [str(ROOT / 'modules/ReInterface/vgui'), str(ROOT / 'foundation/s
 import vgui_menus  # noqa: E402
 import vgui_script_port  # noqa: E402
 
-MOD = ROOT / 'modules/ReDeploy/bundled/tf1-menus'
+MOD = ROOT / 'mods/tf1-menus'
 SCHEME = '''Scheme
 {
 	Colors { "Blue" "0 0 255 255" }

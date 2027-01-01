@@ -273,7 +273,7 @@ The mods that come with RUT as a few large ones. The game sees 1 mod for each pa
 4. **Switch a part.** Click the switch of the part in ReDeploy, as with every mod. The pack is made again without it, and nothing has to be converted again. Pack in the details names the pack of a mod, and the search finds it too.
 5. **Switch a whole pack.** Run `universal_worker.py redeploy disable --game <game folder> --mod ReSource.TitanfallTwo.Titans`. `enable` brings back the parts that were on before.
 6. **Separate mods again.** Run `universal_worker.py redeploy unpack --game <game folder>`, or roll back the change in History.
-7. **Your own mods.** They are never put in a pack. The packs and their parts are listed in `modules/ReDeploy/bundled/packs.json`. A new pack or part is a new entry there.
+7. **Your own mods.** They are never put in a pack. The packs and their parts are listed in `mods/packs.json`. A new pack or part is a new entry there.
 
 ## ReDeploy: a map of everything installed
 

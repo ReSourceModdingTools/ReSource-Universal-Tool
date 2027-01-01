@@ -29,7 +29,7 @@ from resource_model import project_execution  # noqa: E402
 import universal_mod_merge  # noqa: E402
 import universal_worker  # noqa: E402,F401  (every module of RUT is on the path, as in the app)
 
-BUNDLED = ROOT / 'modules/ReDeploy/bundled'
+BUNDLED = ROOT / 'mods'
 MODS = ('tf2-human-npcs', 'tf2-robot-npcs', 'tf2-turrets', 'tf2-spectre-racks', 'tf2-leeching',
         'tf2-pilot-health', 'tf2-utility-wheel', 'tf2-utility-wheel-battery', 'tf2-melee', 'tf2-utility-wheel-melee')
 CLASSES = 'classes\n{\n\timport npc_one.txt\n\timport npc_two.txt\n}\n'

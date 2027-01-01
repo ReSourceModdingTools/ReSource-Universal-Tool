@@ -1,4 +1,4 @@
-"""Packs: 1 installed mod made of several parts (bundled/packs.json).
+"""Packs: 1 installed mod made of several parts (mods/packs.json).
 
 Every part stays a mod of its own, in its own folder. A pack only shows them to the game as 1 mod:
 
@@ -31,12 +31,13 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [p for p in (str(ROOT / 'foundation/scripts'), str(Path(__file__).resolve().parent)) if p not in sys.path]
+import rut_paths  # noqa: E402
 import rut_scratch  # noqa: E402
 import universal_mod_files as modfiles  # noqa: E402
 from script_text import active_text  # noqa: E402
 from universal_transactions import sha256, write_atomic  # noqa: E402
 
-CATALOG = ROOT / 'modules/ReDeploy/bundled/packs.json'
+CATALOG = rut_paths.MODS / 'packs.json'
 FORMAT = 'resource-mod-packs-v1'
 RECEIPT, RECEIPT_FORMAT = 'pack.json', 'resource-mod-pack-v1'
 WANTED, FLAT, PACKED, ASLEEP = 'packs.json', 'flat.vdf', 'packed.vdf', 'asleep.json'
@@ -65,7 +66,7 @@ def _catalog(file, stamp, _bundled):
     value = json.loads(Path(file).read_text(encoding='utf-8'))
     if value.get('format') != FORMAT:
         raise ValueError(f'{file} is not in the format {FORMAT}')
-    taken, names = {}, set()
+    taken, names, entries = {}, set(), rut_paths.mod_entries(Path(file).parent)
     for pack in value['packs']:
         for key in ('id', 'folder', 'label', 'about'):
             if not isinstance(pack.get(key), str) or not pack[key].strip():
@@ -79,8 +80,8 @@ def _catalog(file, stamp, _bundled):
         members, pack['absent'] = {}, []
         for part in pack['parts']:
             if 'bundled' in part:
-                manifest = Path(file).parent / part['bundled'] / 'mod.json'
-                if not manifest.is_file():  # a part that this RUT does not have yet: its entry is all it needs here
+                manifest = entries.get(part['bundled'])
+                if not manifest:  # a part that this RUT does not have yet: its entry is all it needs here
                     pack['absent'].append(part['bundled'])
                     continue
                 mod = json.loads(manifest.read_text(encoding='utf-8-sig'))
@@ -99,7 +100,7 @@ def catalog(file=None):
     """packs.json, each pack with members: {casefold mod id: {id, label, bundled}} and absent: [bundled parts this RUT does not have].
     The game of a pack says whose content it is. One without works for the packs of every game, which may need nothing else."""
     file = Path(file or CATALOG)
-    stamp = tuple((p.name, p.stat().st_mtime_ns) for p in [file, *sorted(file.parent.glob('*/mod.json'))])
+    stamp = tuple((str(p), p.stat().st_mtime_ns) for p in [file, *rut_paths.mod_entries(file.parent).values()])
     return _catalog(str(file), stamp, file.parent)
 
 

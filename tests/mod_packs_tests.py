@@ -209,7 +209,7 @@ class Packs(unittest.TestCase):
         self.assertEqual(packs._late([{**r, 'pack': None} for r in rows], assets, {}), {})
 
     def test_the_data_of_rut(self):
-        value = packs.catalog(ROOT / 'modules/ReDeploy/bundled/packs.json')
+        value = packs.catalog(ROOT / 'mods/packs.json')
         for rule in value['combine']:
             self.assertIn(rule['how'], packs.COMBINE)
         for pack in value['packs']:  # a part this RUT does not have yet is named, and nothing else of the pack depends on it
@@ -218,7 +218,7 @@ class Packs(unittest.TestCase):
 
 class Games(unittest.TestCase):
     """The packs of a game work with every pack of the other game off. Only a pack without a game may be needed by both."""
-    bundled = ROOT / 'modules/ReDeploy/bundled'
+    bundled = ROOT / 'mods'
 
     def setUp(self):
         self.packs = packs.catalog(self.bundled / 'packs.json')['packs']

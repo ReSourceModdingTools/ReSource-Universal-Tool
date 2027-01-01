@@ -13,6 +13,10 @@ What the game itself has too is no use of another mod, also when a mod brings it
 import json
 from pathlib import Path
 import re
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_paths  # noqa: E402
 
 COMMENT = re.compile(r'/\*.*?\*/|//[^\n]*', re.S)
 TEXT = re.compile(r'"(?:[^"\\\n]|\\.)*"')
@@ -90,10 +94,12 @@ def uses(groups, stock, shared=()):
 
 
 def needs(bundled, parts):
-    """{mod folder id below bundled: every mod it needs, also through others} for these ids."""
+    """{mod id: every mod it needs, also through others} for these ids."""
+    entries = rut_paths.mod_entries(bundled)
+
     def of(ident):
-        path = Path(bundled) / ident / 'mod.json'
-        return json.loads(path.read_text(encoding='utf-8-sig')).get('needs', []) if path.is_file() else []
+        path = entries.get(ident)
+        return json.loads(path.read_text(encoding='utf-8-sig')).get('needs', []) if path else []
     out = {}
     for part in parts:
         open_, seen = [part], set()

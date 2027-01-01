@@ -33,7 +33,7 @@ import sound_names  # noqa: E402
 from formats.menu_scene_lighting import append_source_cubemap as cube  # noqa: E402
 from pilot_menu import catalog, kv, layouts, lighting, menu, scene, scripts, stock, widgets  # noqa: E402
 
-BUNDLED = ROOT / 'modules/ReDeploy/bundled/tf2-lobby-loadouts'
+BUNDLED = ROOT / 'mods/tf2-lobby-loadouts'
 PAYLOAD = BUNDLED / 'payload/mods/ResourceTF2PilotLoadouts/scripts/vscripts'
 GENERATED = {'sh_tf2_pilot_loadouts_catalog.gnut', 'cl_tf2_menu_lights.gnut', 'cl_tf2_preview_bodygroups.gnut', 'ui/ui_tf2_weapon_stats.gnut'}
 CONFIG = """WeaponData
@@ -597,7 +597,7 @@ class Mod(unittest.TestCase):
         data = json.loads((BUNDLED / 'mod.json').read_text(encoding='utf-8'))
         self.assertEqual(data['mods'], [menu.MENU['id'], menu.LIGHT['id']])
         for name in data['needs']:
-            self.assertTrue((BUNDLED.parent / name / 'mod.json').is_file(), name)
+            self.assertIn(name, rut_paths.mod_entries())
 
     def test_every_listed_script_is_ours_or_generated(self):
         listed = {n for _, names in menu.GROUPS for n in names}

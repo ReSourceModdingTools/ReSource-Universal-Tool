@@ -25,7 +25,7 @@ from rui_retail_bridge import adapter_widget, install_program, mesh_widgets  # n
 from rui_retail_converter import atlas_catalog, sprite_hash, sprite_source  # noqa: E402
 
 # What is converted from Titanfall 2 is a list of the bundled mod. A new widget, group or key cap is a new row there.
-LIST = json.loads((rut_paths.ROOT / 'modules/ReDeploy/bundled/tf2-hud-parts/parts.json').read_text(encoding='utf-8'))
+LIST = json.loads((rut_paths.MODS / 'tf2-hud-parts/parts.json').read_text(encoding='utf-8'))
 FOLDER, NAME = LIST['mod'], LIST['name']
 PARTS = 'hud-parts.json'  # what the scripts of the HUD need to know about the packages beside it
 PAKS = 'paks/Win64'

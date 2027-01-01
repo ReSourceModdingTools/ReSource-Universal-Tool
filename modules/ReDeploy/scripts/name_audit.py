@@ -119,7 +119,7 @@ class Names:
             names = [name for owner, name in self._model_files[1] if owner is game]
             files += [(path, game.label, False) for path in _with_includes(game.files, names)]
         roots = {name: game.source.root for game in self.games for name in (game.source_id, game.id)}
-        for plan_file in sorted((rut_paths.ROOT / 'modules/ReDeploy/bundled').glob('*/edits/models.json')):
+        for plan_file in sorted(rut_paths.MODS.glob('*/edits/models.json')):
             plan, mod = json.loads(plan_file.read_text(encoding='utf-8')), plan_file.parents[1]
             if 'counterparts' not in plan and 'game' not in plan:
                 continue
@@ -251,7 +251,7 @@ class Names:
 
 def worlds():
     """The rules of the included mods for copies of effects that are drawn in the world."""
-    for path in sorted((rut_paths.ROOT / 'modules/ReDeploy/bundled').glob('*/specs/*.json')):
+    for path in sorted(rut_paths.MODS.glob('*/specs/*.json')):
         if rules := (json.loads(path.read_text(encoding='utf-8')).get('effects') or {}).get('world'):
             yield rules
 

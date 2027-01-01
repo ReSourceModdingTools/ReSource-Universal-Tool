@@ -157,7 +157,7 @@ class Moves(unittest.TestCase):
 
     def test_a_script_edit_that_shows_the_moves_comes_with_their_cameras(self):
         """The edit of the Titans keeps the names that the script of Titanfall 2 takes away, so the pilots must finish the moves."""
-        bundled, keeps = ROOT / 'modules/ReDeploy/bundled', []
+        bundled, keeps = ROOT / 'mods', []
         for path in bundled.glob('*/edits/*.json'):
             scripts = json.loads(path.read_text(encoding='utf-8'))
             for script, edits in scripts.items() if isinstance(scripts, dict) else ():

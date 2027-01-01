@@ -1,9 +1,11 @@
 """Mods that come with RUT: list, install with everything they need, and remove (universal_worker.py bundled).
 
-Each mod is a folder modules/ReDeploy/bundled/<id> with a mod.json. Nothing here names a mod; a new folder is a new mod.
+Each mod is a folder mods/<id> with a mod.json. One that only installs a plugin has it in the plugin's folder, plugins/<name>.
+Nothing here names a mod; a new folder is a new mod.
 mod.json (format resource-bundled-mod-v1):
+  id             default the name of the folder
   label, about   shown text
-  category       a key of bundled/categories.json, whose order is the list's order
+  category       a key of mods/categories.json, whose order is the list's order
   order          place in the category
   required       true: installed before any other bundled mod
   needs          ids of bundled mods installed first
@@ -50,7 +52,7 @@ from universal_map_delivery_run import GameRunning  # noqa: E402
 from universal_mod_files import add_start_functions  # noqa: E402
 from universal_transactions import inside, keeping, sha256, write_atomic  # noqa: E402
 
-FOLDER = rut_paths.ROOT / 'modules/ReDeploy/bundled'
+FOLDER = rut_paths.MODS
 FORMAT = 'resource-bundled-mod-v1'
 MANIFEST = 'mod.json'
 RECEIPT = 'bundled-mods.json'  # in ReDeploy's backup folder of the game
@@ -116,7 +118,7 @@ def read_manifest(path):
             raise ValueError(f'{path}: {key} is outside the mod folder')
     if not value['plugins'] and not value['mods']:
         raise ValueError(f'{path} installs no plugin and no mod')
-    return {'order': 0, 'required': False, 'payload': None, 'recipe': None, 'sounds': None, **value, 'id': folder.name, 'folder': folder}
+    return {'order': 0, 'required': False, 'payload': None, 'recipe': None, 'sounds': None, 'id': folder.name, **value, 'folder': folder}
 
 
 def catalog(folder=None):
@@ -124,7 +126,7 @@ def catalog(folder=None):
     folder = folder or FOLDER
     categories = json.loads((folder / 'categories.json').read_text(encoding='utf-8'))
     place = {row['id']: at for at, row in enumerate(categories)}
-    mods = [read_manifest(path) for path in sorted(folder.glob('*/' + MANIFEST))]
+    mods = [read_manifest(path) for path in rut_paths.mod_entries(folder).values()]
     for mod in mods:
         if mod['category'] not in place:
             raise ValueError(f"{mod['id']} has an unknown category: {mod['category']}")

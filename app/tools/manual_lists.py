@@ -20,6 +20,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / folder) for folder in ('app/scripts', 'foundation/scripts', 'modules/ReAudition/audio_authoring')]
 import rut_job_log  # noqa: E402
+import rut_paths  # noqa: E402
 import universal_worker as worker  # noqa: E402
 
 # Tools that _run answers itself, before it opens a project.
@@ -185,7 +186,7 @@ def commands():
 
 
 def bundled_mods():
-    mods = {file.parent.name: json.loads(file.read_text(encoding='utf-8')) for file in (ROOT / 'modules/ReDeploy/bundled').glob('*/mod.json')}
+    mods = {ident: json.loads(file.read_text(encoding='utf-8')) for ident, file in rut_paths.mod_entries(ROOT / 'mods').items()}
     lines = [
         '# Mods that come with RUT',
         '',

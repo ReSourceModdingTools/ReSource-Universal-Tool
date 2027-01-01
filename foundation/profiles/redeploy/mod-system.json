@@ -168,7 +168,7 @@
     "before": "before"
   },
   "packs": {
-    "_doc": "Under the game folder, on the same drive as mods_dir and not inside it: the parts of each pack (bundled/packs.json) as they were installed, and the lists of the packs. What reads mods_dir finds only the finished packs there.",
+    "_doc": "Under the game folder, on the same drive as mods_dir and not inside it: the parts of each pack (mods/packs.json) as they were installed, and the lists of the packs. What reads mods_dir finds only the finished packs there.",
     "dir": "platform/RUT-mod-parts"
   },
   "install": {

@@ -44,7 +44,7 @@ FILES = {
 
 
 def bundled_recipe(name):
-    spec = importlib.util.spec_from_file_location('recipe_' + name.replace('-', '_'), ROOT / 'modules/ReDeploy/bundled' / name / 'recipe.py')
+    spec = importlib.util.spec_from_file_location('recipe_' + name.replace('-', '_'), ROOT / 'mods' / name / 'recipe.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -125,7 +125,7 @@ class Cockpits(unittest.TestCase):
 class Keys(unittest.TestCase):
     def test_only_the_use_button_lets_the_pilot_out(self):
         """The engine makes a Titan use itself with every use button; the second use key is the eject key."""
-        edits = json.loads((ROOT / 'modules/ReDeploy/bundled/titan-systems/edits/player.json').read_text(encoding='utf-8'))
+        edits = json.loads((ROOT / 'mods/titan-systems/edits/player.json').read_text(encoding='utf-8'))
         (edit,) = [e for e in edits['sh_codecallbacks.gnut'] if e['in'] == 'CodeCallback_OnUseEntity']
         text = '\n'.join(edit['text'])
         self.assertRegex(text, r'if \(.*IsTitan\(\) && \( useInputFlags & \( USE_INPUT_DEFAULT \| USE_INPUT_LONG \) \) \)\s+ClientCommand_TitanDisembark')
@@ -135,7 +135,7 @@ class Keys(unittest.TestCase):
 class InAndOut(unittest.TestCase):
     """What a Pilot who gets into or out of a Titan, or dies in one, must have back."""
 
-    MOD = ROOT / 'modules/ReDeploy/bundled/titan-systems'
+    MOD = ROOT / 'mods/titan-systems'
     SCRIPTS = MOD / 'payload/mods/ResourceTitansCore/scripts/vscripts'
 
     def edits(self, function):
@@ -222,7 +222,7 @@ class InAndOut(unittest.TestCase):
 
 class Loot(unittest.TestCase):
     def test_the_weapons_of_a_titan_are_no_loot(self):
-        edits = json.loads((ROOT / 'modules/ReDeploy/bundled/titan-systems/edits/player.json').read_text(encoding='utf-8'))
+        edits = json.loads((ROOT / 'mods/titan-systems/edits/player.json').read_text(encoding='utf-8'))
         script = 'array<entity> function GetPrimaryWeapons_( entity player )\n{\n\tarray<entity> results\n\tforeach ( w in weapons )\n\t\tresults.append( w )\n\treturn results\n}\n'
         new = npc_mods.edit_script(script, edits['sh_survival_loot.gnut'], ROOT)
         self.assertRegex(new, r'array<entity> results\n.*\n\tif \( player.IsTitan\(\) \)\n\t\treturn results\n\tforeach')
@@ -408,11 +408,11 @@ class OlderGame(unittest.TestCase):
     def test_the_impact_tables_of_a_landing_are_loaded(self):
         text = titan_npcs.script('mdl/dome.rmdl', 'dome', {}, [], [], impacts=['resource/tf2/landing_a'])
         self.assertIn('"resource/tf2/landing_a"', text)
-        server = ROOT / 'modules/ReDeploy/bundled/titan-systems/payload/mods/ResourceTitansCore/scripts/vscripts/sv_resource_tf2_titan_npcs.gnut'
+        server = ROOT / 'mods/titan-systems/payload/mods/ResourceTitansCore/scripts/vscripts/sv_resource_tf2_titan_npcs.gnut'
         self.assertIn('in ResourceTF2TitanData_Impacts() )\n\t\tPrecacheImpactEffectTable( impact )', server.read_text(encoding='utf-8'))
 
     def test_the_titans_of_titanfall_1_are_for_players_and_land_with_a_dome(self):
-        folder = ROOT / 'modules/ReDeploy/bundled/tf1-titan-gameplay'
+        folder = ROOT / 'mods/tf1-titan-gameplay'
         rules = json.loads((folder / 'titans.json').read_text(encoding='utf-8'))
         self.assertIn("'mp_npcUseAllowed': 'true'", (folder / 'recipe.py').read_text(encoding='utf-8'))
         # The kit for a Titanfall is the third passive of a loadout.
@@ -438,7 +438,7 @@ class OlderGame(unittest.TestCase):
             self.assertIn(line, text)
 
     def test_the_titans_of_titanfall_1_need_no_weapons_of_titanfall_2(self):
-        folder = ROOT / 'modules/ReDeploy/bundled/tf1-titan-gameplay'
+        folder = ROOT / 'mods/tf1-titan-gameplay'
         needs = json.loads((folder / 'mod.json').read_text(encoding='utf-8'))['needs']
         self.assertEqual([n for n in needs if n.startswith('tf2-')], [])
         recipe = bundled_recipe('tf1-titan-gameplay')
@@ -460,11 +460,11 @@ class OlderGame(unittest.TestCase):
         self.assertEqual(rows, [['name = "pas_new"', 'coreTime = 3.0', 'fullClips = true']])
         with self.assertRaisesRegex(ValueError, 'pas_new.*sings'):
             titan_npcs.passive_rows({'pas_new': {'sings': True}})
-        scripts = ROOT / 'modules/ReDeploy/bundled/titan-systems/payload/mods/ResourceTitansCore/scripts/vscripts'
+        scripts = ROOT / 'mods/titan-systems/payload/mods/ResourceTitansCore/scripts/vscripts'
         used = ''.join(p.read_text(encoding='utf-8') for p in scripts.glob('s[hv]_*.gnut'))
         for field in titan_npcs.PASSIVE:
             self.assertIn(f'row.{field}', used)
-        for name in json.loads((ROOT / 'modules/ReDeploy/bundled/titan-systems/passives.json').read_text(encoding='utf-8')):
+        for name in json.loads((ROOT / 'mods/titan-systems/passives.json').read_text(encoding='utf-8')):
             self.assertNotIn(f'"{name}"', used)
 
     def test_the_attacks_that_make_a_titan_stumble_come_from_the_source_game(self):
@@ -474,7 +474,7 @@ class OlderGame(unittest.TestCase):
         self.assertIn('"mp_new"', titan_npcs.script('d', 'e', {}, [], [], staggers=found))
 
     def test_the_icons_of_titanfall_1_come_from_its_hud_script(self):
-        recipe = runpy.run_path(str(ROOT / 'modules/ReDeploy/bundled/tf1-titan-gameplay/recipe.py'))
+        recipe = runpy.run_path(str(ROOT / 'mods/tf1-titan-gameplay/recipe.py'))
         script = ('const HUD_DPAD_TITAN_FOLLOW_MATERIAL = "HUD/follow"\nconst HUD_DPAD_TITAN_GUARD_MATERIAL = "HUD/guard"\n'
                   'const HUD_OGRE_CORE_BUILDING_ICON_MATERIAL = "HUD/a"\nconst HUD_OGRE_CORE_ICON_MATERIAL = "HUD/b"\n')
         self.assertEqual(recipe['icons_of']('ogre', script), {
@@ -505,7 +505,7 @@ class OlderGame(unittest.TestCase):
         self.assertEqual(draw(bytes([0, 188, 0, 255]), additive=True, premultiplied=False), bytes([0, 255, 0, 128]))
 
     def test_the_effects_the_scripts_name_are_the_ones_that_get_converted(self):
-        folder = ROOT / 'modules/ReDeploy/bundled/titan-systems'
+        folder = ROOT / 'mods/titan-systems'
         recipe = runpy.run_path(str(folder / 'recipe.py'))
         found = recipe['script_effects'](folder / 'payload/mods/ResourceTitansCore')
         self.assertIn('P_titan_state_change', found)
@@ -533,7 +533,7 @@ class OlderGame(unittest.TestCase):
             titan_impacts.with_tables(text, {'c': 'mod_x'})
 
     def test_every_script_reads_the_titans_of_all_mods(self):
-        scripts = ROOT / 'modules/ReDeploy/bundled/titan-systems/payload/mods/ResourceTitansCore/scripts/vscripts'
+        scripts = ROOT / 'mods/titan-systems/payload/mods/ResourceTitansCore/scripts/vscripts'
         for path in scripts.rglob('*.gnut'):
             self.assertNotRegex(path.read_text(encoding='utf-8'), r'ResourceTF[12]Titan(Data|Roster|VoiceLines)_(Classes|Loadouts|Models|NoseArts|Voices|Of)\(', path.name)
 

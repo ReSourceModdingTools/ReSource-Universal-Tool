@@ -320,7 +320,7 @@ class OwnAnimations(unittest.TestCase):
     def test_no_named_character_is_given_a_grunt(self):
         import json
 
-        plan = json.loads((ROOT / 'modules/ReDeploy/bundled/tf1-npcs/edits/models.json').read_text(encoding='utf-8'))
+        plan = json.loads((ROOT / 'mods/tf1-npcs/edits/models.json').read_text(encoding='utf-8'))
         for start, body in plan['counterparts'].items():
             for named in ('models/humans/mcor_hero/', 'models/humans/imc_villain/'):
                 self.assertFalse('/grunts/' in body and (start.startswith(named) or named.startswith(start)), start)

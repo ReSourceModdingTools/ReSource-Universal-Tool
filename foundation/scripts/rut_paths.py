@@ -1,6 +1,6 @@
 """Layout of the ReSource Universal Tool, shared by every Python entry point.
 
-Source folders are grouped by level (foundation, formats, engine, plugins, modules/<Module>, app). Scripts live in the
+Source folders are grouped by level (foundation, formats, engine, plugins, mods, modules/<Module>, app). Scripts live in the
 `scripts` folder of the level or module they belong to and are found by looking, so a new folder needs no entry here.
 WORKSPACE holds everything that is not source: settings, projects, caches, logs. It is created beside the tool on first
 use; RUT_WORKSPACE overrides it. The native host resolves the same places through rsr::script_path(),
@@ -14,6 +14,7 @@ from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent
 ROOT = SCRIPTS.parents[1]
+MODS = ROOT / 'mods'  # the mods that come with RUT
 # The program that runs a job names itself for the scripts it starts, so 1 job never mixes 2 builds.
 HOST = Path(os.environ.get('RESOURCE_RESEARCH_HOST') or ROOT / 'build' / 'resource_universal.exe')
 
@@ -59,6 +60,22 @@ def folder(name):
 def script(name):
     """A top-level script by file name, wherever its level or module keeps it."""
     return next((p / name for p in folders('scripts') if (p / name).is_file()), SCRIPTS / name)
+
+
+def mod_entries(mods=None):
+    """{id: mod.json} of everything RUT can install into a game: the mods in the mods folder, and the plugins beside it that
+    have such an entry. The id is the folder's name unless the entry has its own."""
+    mods, found = Path(mods or MODS), {}
+    for path in [p for folder in (mods, mods.with_name('plugins')) for p in sorted(folder.glob('*/mod.json'))]:
+        try:
+            value = json.loads(path.read_text(encoding='utf-8-sig'))
+        except ValueError as error:
+            raise ValueError(f'{path} is not valid JSON: {error}') from error
+        ident = isinstance(value, dict) and value.get('id') or path.parent.name
+        if ident in found:
+            raise ValueError(f'{path} and {found[ident]} have the same id: {ident}')
+        found[ident] = path
+    return found
 
 
 def extended_path(path, *, force=False):

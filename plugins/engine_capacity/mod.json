@@ -1,5 +1,6 @@
 {
   "format": "resource-bundled-mod-v1",
+  "id": "asset-limits",
   "label": "Asset Limit Expansion",
   "about": "Raises the number of assets and UI images the game can hold, so large sets of mods load together.",
   "category": "general",

@@ -141,7 +141,7 @@ class AdapterTests(unittest.TestCase):
             rui_adapter.write_adapter(self.folder / 'x.dll', [dict(row, image_aliases={'A/b': 'x', 'a\\b': 'y'})])
 
 
-BUNDLED = ROOT / 'modules/ReDeploy/bundled/tf2-hud'
+BUNDLED = ROOT / 'mods/tf2-hud'
 
 
 def recipe():

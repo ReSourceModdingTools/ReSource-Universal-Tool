@@ -13,7 +13,9 @@ global function ResourceTF1_Number
 global function ResourceTF1_Has
 global function ResourceTF1_PlayShotSound
 global function ResourceTF1_Fire
+#if SERVER
 global function ResourceTF1_NpcFire
+#endif
 global function ResourceTF1_SmartSetup
 global function ResourceTF1_SmartStop
 global function ResourceTF1_BulletHit
@@ -97,10 +99,12 @@ var function ResourceTF1_Fire( entity weapon, WeaponPrimaryAttackParams attackPa
 	return FireShot( weapon, attackParams, true )
 }
 
+#if SERVER
 var function ResourceTF1_NpcFire( entity weapon, WeaponPrimaryAttackParams attackParams )
 {
 	return FireShot( weapon, attackParams, false )
 }
+#endif
 
 int function FireShot( entity weapon, WeaponPrimaryAttackParams attackParams, bool predicted )
 {
@@ -112,6 +116,7 @@ int function FireShot( entity weapon, WeaponPrimaryAttackParams attackParams, bo
 	}
 	if ( ResourceTF1_Has( weapon, "resource_shot_full_charge" ) && weapon.GetWeaponChargeFraction() < 1.0 )
 		return 0
+#if SERVER
 	entity owner = weapon.GetWeaponOwner()
 	if ( ResourceTF1_Has( weapon, "resource_shot_no_pilots" ) && IsValid( owner ) && owner.IsNPC() )
 	{
@@ -119,6 +124,7 @@ int function FireShot( entity weapon, WeaponPrimaryAttackParams attackParams, bo
 		if ( IsValid( enemy ) && enemy.IsPlayer() && !enemy.IsTitan() )
 			return 0
 	}
+#endif
 
 	weapon.EmitWeaponNpcSound( LOUD_WEAPON_AI_SOUND_RADIUS_MP, 0.2 )
 	return file.shots[ kind ]( weapon, attackParams, predicted )

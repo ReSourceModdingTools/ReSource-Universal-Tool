@@ -5,7 +5,13 @@ untyped
 global function ResourceTF1_RegisterAbilities
 global function ResourceTF1_Sonar
 global function ResourceTF1_Smoke
+#if SERVER
+global function ResourceTF1_NpcSmoke
+#endif
 global function ResourceTF1_ParticleWall
+#if SERVER
+global function ResourceTF1_NpcParticleWall
+#endif
 
 void function ResourceTF1_RegisterAbilities()
 {
@@ -116,6 +122,13 @@ var function ResourceTF1_Smoke( entity weapon, WeaponPrimaryAttackParams attackP
 }
 
 #if SERVER
+var function ResourceTF1_NpcSmoke( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+	return ResourceTF1_Smoke( weapon, attackParams )
+}
+#endif
+
+#if SERVER
 void function BlockSight( vector origin, vector angles, float side, float height, float lifetime )
 {
 	entity volume = CreateEntity( "trace_volume" )
@@ -188,6 +201,13 @@ var function ResourceTF1_ParticleWall( entity weapon, WeaponPrimaryAttackParams 
 	#endif
 	return UsedAmmo( weapon )
 }
+
+#if SERVER
+var function ResourceTF1_NpcParticleWall( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+	return ResourceTF1_ParticleWall( weapon, attackParams )
+}
+#endif
 
 #if SERVER
 void function Recharge( entity weapon, float time, int most )

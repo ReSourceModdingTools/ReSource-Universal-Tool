@@ -4,7 +4,9 @@ untyped
 
 global function ResourceTF1_RegisterArcVortex
 global function ResourceTF1_FireArcCannon
+#if SERVER
 global function ResourceTF1_NpcFireArcCannon
+#endif
 global function ResourceTF1_ActivateArcCannon
 global function ResourceTF1_DeactivateArcCannon
 global function ResourceTF1_ReloadArcCannon
@@ -15,7 +17,9 @@ global function ResourceTF1_ActivateVortex
 global function ResourceTF1_StopVortex
 global function ResourceTF1_StartVortex
 global function ResourceTF1_FireVortex
+#if SERVER
 global function ResourceTF1_NpcFireVortex
+#endif
 global function ResourceTF1_VortexHitBullet
 global function ResourceTF1_VortexHitProjectile
 
@@ -63,8 +67,8 @@ void function ResourceTF1_ReloadArcCannon( entity weapon, int milestone )
 void function ResourceTF1_ArcCannonOwnerChanged( entity weapon, WeaponOwnerChangedParams changeParams )
 {
 	#if CLIENT
-		entity local = GetLocalViewPlayer()
-		if ( changeParams.oldOwner != local && changeParams.newOwner != local )
+		entity viewer = GetLocalViewPlayer()
+		if ( changeParams.oldOwner != viewer && changeParams.newOwner != viewer )
 			return
 	#endif
 	if ( IsValid( changeParams.oldOwner ) )
@@ -97,11 +101,13 @@ var function ResourceTF1_FireArcCannon( entity weapon, WeaponPrimaryAttackParams
 	return FireArcCannon( weapon, attackParams )
 }
 
+#if SERVER
 var function ResourceTF1_NpcFireArcCannon( entity weapon, WeaponPrimaryAttackParams attackParams )
 {
 	thread ArcCannon_HideIdleEffect( weapon, weapon.GetWeaponSettingFloat( eWeaponVar.fire_rate ) )
 	return FireArcCannon( weapon, attackParams )
 }
+#endif
 
 // ---- Vortex shield
 
@@ -250,6 +256,7 @@ var function ResourceTF1_FireVortex( entity weapon, WeaponPrimaryAttackParams at
 	return fired
 }
 
+#if SERVER
 var function ResourceTF1_NpcFireVortex( entity weapon, WeaponPrimaryAttackParams attackParams )
 {
 	SetUpVortex( weapon )
@@ -257,6 +264,7 @@ var function ResourceTF1_NpcFireVortex( entity weapon, WeaponPrimaryAttackParams
 	DestroyVortexSphereFromVortexWeapon( weapon )
 	return fired
 }
+#endif
 
 bool function ResourceTF1_VortexHitBullet( entity weapon, entity vortexSphere, var damageInfo )
 {

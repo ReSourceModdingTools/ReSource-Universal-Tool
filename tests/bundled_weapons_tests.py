@@ -761,6 +761,17 @@ class Classes(unittest.TestCase):
         made = assets.shared_tables({'gun_long': 'FX { "C" "a" } // note', 'gun': 'FX\n{\n"C" "A"\n}', 'other': 'FX { "C" "b" }'}, 'resource/tf2')
         self.assertEqual(made, {'gun': 'resource/tf2/gun', 'gun_long': 'resource/tf2/gun', 'other': 'resource/tf2/other'})
 
+    def test_only_the_server_has_the_shots_of_npcs(self):
+        """The engine stops at a weapon whose NPC shot is also in the client's scripts."""
+        folder = Path(__file__).resolve().parents[1] / 'modules/ReDeploy/bundled/tf1-weapons'
+        named = set(re.findall(r'"OnWeaponNpcPrimaryAttack": "(\w+)"', (folder / 'edits/stand_ins.json').read_text('utf-8')))
+        self.assertTrue(named)
+        only = set()
+        for script in (folder / 'payload').rglob('*.gnut'):
+            for block in re.findall(r'^#if SERVER\n(.*?)^#endif', script.read_text('utf-8'), re.M | re.S):
+                only.update(re.findall(r'^global function (\w+)', block, re.M))
+        self.assertEqual(named - only, set())
+
     def made_mod(self, folder, files):
         """The mod with the real operations of a folder, over a small source game."""
         shown = types.SimpleNamespace(names={n.casefold() for n in files}, text=lambda route: files[route])

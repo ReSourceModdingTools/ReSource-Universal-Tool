@@ -814,7 +814,7 @@
   "mp_titanability_smoke": {
    "callbacks": {
     "OnWeaponPrimaryAttack": "ResourceTF1_Smoke",
-    "OnWeaponNpcPrimaryAttack": "ResourceTF1_Smoke"
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcSmoke"
    },
    "set": {
     "damage_flags": "DF_ELECTRICAL",
@@ -839,7 +839,7 @@
   "mp_titanability_bubble_shield": {
    "callbacks": {
     "OnWeaponPrimaryAttack": "ResourceTF1_ParticleWall",
-    "OnWeaponNpcPrimaryAttack": "ResourceTF1_ParticleWall"
+    "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcParticleWall"
    },
    "set": {
     "resource_wall_health": "200",

@@ -434,7 +434,7 @@ class Source:
         self._cache = self._models = None
         self._surfaces, self._making_surfaces = {}, threading.Lock()
         self._holders, self._contents, self._loose, self._newest = {}, {}, None, {}
-        self._reading = threading.Lock()
+        self._reading, self._reading_loose = threading.Lock(), threading.Lock()
         self._skins, self._reading_skins = None, threading.Lock()
         self._companions, self._reading_companions = None, threading.Lock()
         self._cockpits, self._reading_cockpits = None, threading.Lock()
@@ -557,13 +557,15 @@ class Source:
     def loose_file(self, kind, archive, name):
         """(archive, name in it) of a loose material or texture, first from the given archive, else None."""
         kinds = [[part.replace('\\', '/').casefold() for part in self.data[k]] for k in ('loose_material', 'loose_texture')]
-        if self._loose is None:
-            archives, self._loose = self.archives(), {}
-            for first in dict.fromkeys(first for first, _ in kinds):
-                for row in self.tools.list(archives, '--match', first) if archives else ():
-                    found = row['name'].replace('\\', '/').casefold()
-                    if any(found.startswith(a) and found.endswith(b) for a, b in kinds):
-                        self._loose.setdefault(found, []).append((row['package'], row['name']))
+        with self._reading_loose:  # models ask at the same time, and a list that is still being made would lack materials
+            if self._loose is None:
+                archives, loose = self.archives(), {}
+                for first in dict.fromkeys(first for first, _ in kinds):
+                    for row in self.tools.list(archives, '--match', first) if archives else ():
+                        found = row['name'].replace('\\', '/').casefold()
+                        if any(found.startswith(a) and found.endswith(b) for a, b in kinds):
+                            loose.setdefault(found, []).append((row['package'], row['name']))
+                self._loose = loose
         first, last = (part.replace('\\', '/').casefold() for part in self.data[kind])
         holders = self._loose.get(first + name.replace('\\', '/').casefold().removeprefix(first).removesuffix(last) + last, ())
         return min(holders, default=None, key=lambda h: (self._places[_same_file(h[0])][0], _same_file(h[0]) != _same_file(archive), h))
@@ -703,18 +705,19 @@ class Source:
         with self._reading_skins:
             if self._skins is None:
                 guid = name_guid(runtime_skins.LIST)
-                self._skins = {'data': []}
+                skins = {'data': []}
                 if packages := self.holders([guid])[guid]:
                     with rut_scratch.TemporaryDirectory() as folder:
                         self.tools.export(runtime_skins.newest(packages), guid, folder)
-                        self._skins = runtime_skins.exported(folder)
+                        skins = runtime_skins.exported(folder)
+                self._skins = skins  # only a whole list: after an error the next question reads it again
             return self._skins
 
     def cockpits(self):
         """Models, in lower case, that the player settings of the game name as a cockpit. Empty for a game without such settings."""
         with self._reading_cockpits:
             if self._cockpits is None:
-                self._cockpits = set()
+                cockpits = set()
                 if rule := self.data.get('cockpits'):
                     folder, key = rule
                     archives, first = self.archives(), {}
@@ -725,7 +728,8 @@ class Source:
                     paths = [path for path, _ in self.files(first.values())]
                     line = re.compile(rf'^\s*"?{re.escape(key)}"?\s+"([^"\r\n]+)"', re.I | re.M)
                     for path in paths:
-                        self._cockpits.update(re.sub(r'[\\/]+', '/', m).casefold() for m in line.findall(Path(path).read_text(encoding='utf-8', errors='replace')))
+                        cockpits.update(re.sub(r'[\\/]+', '/', m).casefold() for m in line.findall(Path(path).read_text(encoding='utf-8', errors='replace')))
+                self._cockpits = cockpits
             return self._cockpits
 
     def model_files(self, names):

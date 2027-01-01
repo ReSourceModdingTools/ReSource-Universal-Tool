@@ -1,5 +1,6 @@
 """The folders of a source game: installed, packed and unpacked files, several folders, and what each reader finds in them."""
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -7,6 +8,8 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 import zlib
@@ -168,6 +171,30 @@ class Folders(unittest.TestCase):
             made[form] = {p.relative_to(taken.folder).as_posix(): p.read_bytes() for p in sorted(taken.folder.rglob('*')) if p.is_file()}
         self.assertEqual(made['loose'], files)
         self.assertEqual(made['packed'], files)
+
+
+class SharedLists(unittest.TestCase):
+    def test_a_list_that_is_still_being_made_is_not_answered_from(self):
+        """Models ask for their loose materials at the same time. The list takes a moment, and each of them needs all of it."""
+        first, last = PROFILE['sources']['tf2']['loose_material']
+        name = first.replace('\\', '/') + 'models/made_up/one' + last
+        asked = threading.Event()
+
+        class Slow:
+            def list(self, archives, *_):
+                asked.set()
+                time.sleep(0.2)
+                return [{'name': name, 'package': str(archives[0])}]
+
+        with tempfile.TemporaryDirectory() as folder:
+            source = tf2port.Source(Slow(), PROFILE, 'tf2', folder)
+            archive = Path(folder) / 'a.vpk'
+            source._places = {tf2port._same_file(archive): (0,)}
+            with mock.patch.object(source, 'archives', return_value=[archive]), ThreadPoolExecutor() as pool:
+                one = pool.submit(source.loose_file, 'loose_material', archive, 'models/made_up/one')
+                self.assertTrue(asked.wait(5))
+                others = [pool.submit(source.loose_file, 'loose_material', archive, 'models/made_up/one') for _ in range(4)]
+                self.assertEqual([(str(archive), name)] * 5, [job.result() for job in (one, *others)])
 
 
 if __name__ == '__main__':

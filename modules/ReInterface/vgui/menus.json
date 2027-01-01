@@ -1,0 +1,21 @@
+{
+  "about": "How the menus of older Source games are written for Season 3. Measures are of a screen with this height, as in both schemes.",
+  "height": 1080,
+  "menus": "scripts/resource/ui/menus",
+  "scheme": "resource/basemodui_scheme.res",
+  "size_keys": ["xpos", "ypos", "wide", "tall", "textinsetx", "textinsety", "linespacing", "chatborderthickness"],
+  "style_size_keys": ["textinsetx", "textinsety", "cursorheight", "multiline", "listinsetx", "rightinset"],
+  "button_controls": ["BaseModHybridButton", "RuiButton"],
+  "own_function_keys": ["convar", "concommand", "command", "list"],
+  "back_functions": ["PCBackButton_Activate"],
+  "text_controls": ["Label", "TextEntry", "RichText"],
+  "child_group_keys": ["childgroupnormal", "childgroupfocused", "childgrouplocked", "childgroupselected", "childgroupdisabled", "childgroupalways", "childgroupnew", "childgroupfocusnew"],
+  "text_keys": ["labeltext", "title", "keyboardtitle", "keyboarddescription"],
+  "class_names": {"DefaultFocus": "ResourceDefaultFocus"},
+  "default_style": "DefaultButton",
+  "style_base": "HybridButton",
+  "styles": {"1": "0", "6": "0", "7": "0", "8": "0", "9": "0", "10": "0"},
+  "styles_about": "Styles that Season 3 no longer draws, and the one that is drawn for them",
+  "entry_blocks": {"listentrysettings": "BaseModHybridButton"},
+  "entry_blocks_about": "Blocks that say how the rows of a list look, which are buttons"
+}

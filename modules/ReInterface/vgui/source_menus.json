@@ -1,0 +1,19 @@
+{
+  "about": "How vgui_scripts.py reads the menu scripts of Titanfall 1.",
+  "before": ["scripts/vscripts/_consts.nut"],
+  "includes": {"IncludeScript": true, "IncludeFile": false, "IncludeFileAllowMultipleLoads": false},
+  "sides": {"IsUI": true, "IsClient": false, "IsServer": false},
+  "called_by_engine": "UICodeCallback_|ServerCallback_|SCB_",
+  "same": ["printt", "print", "printl", "format", "type", "Signal", "EndSignal", "WaitSignal", "OnThreadEnd", "WaitEndFrame", "WaitFrame"],
+  "instead": ["CreateKeyBindingMenu", "CreateVideoOptionsMenu"],
+  "stands_for": {"level.ui": "_uiVars"},
+  "also_files": ["scripts/vscripts/_menu_callbacks.nut", "scripts/vscripts/menu/_burncards_lobby.nut"],
+  "sides_of": {
+    "scripts/vscripts/_persistentdata.nut": {"IsUI": false, "IsServer": true},
+    "scripts/vscripts/_menu_callbacks.nut": {"IsUI": false, "IsServer": true},
+    "scripts/vscripts/menu/_burncards_lobby.nut": {"IsUI": false, "IsServer": true}
+  },
+  "also_called": ["InitPersistentData"],
+  "not_needed": ["Globalize"],
+  "methods": ["SetText", "GetChild", "Hide", "Show", "SetImage", "SetColor", "SetEnabled", "SetAlpha", "FadeOverTime", "AddEventHandler", "GetScriptID", "GetBasePos", "SetNew", "SetPos", "GetName", "MoveOverTime", "SetLocked", "SetFocused", "SetScaleX", "SetSelected", "SetVisible", "IsLocked", "ReturnToBasePos", "SetParentMenu", "GetBaseWidth", "EnableKeyBindingIcons", "ScaleOverTime", "GetBaseHeight", "GetWidth", "SetScale", "GetSize", "SetUTF8Text", "RunAnimationScript", "SetPanelAlpha", "GetHeight", "IsFocused", "SetWidth", "GetAbsPos", "SetY", "GetType", "SetBarProgress", "ColorOverTime", "SetRotation", "SetHeight", "ReturnToBaseSize", "ClearPulsate", "SetAutoText", "GetPos", "FadeOverTimeDelayed", "GetParentMenu", "SetColorBG", "IsEnabled", "ReturnToBaseColor", "GetBaseY", "SetDisplayName", "SetPulsate", "GetPanel", "IsAutoText", "DisableAutoText", "IsVisible", "SetZ", "SetAutoTextWithAlternates", "SetX", "GetParent", "GetBaseAlpha", "SelectAll", "GetListSelectedItem", "SetBaseSize", "SetSize", "OffsetOverTime", "RunAnimationCommand", "SetBarProgressRemap", "SetBarProgressOverTime", "GetX", "GetY", "SetScaleY", "GetAlpha", "GetPanelAlpha", "RemoveEventHandler", "ReturnToBasePosOverTime", "HasChild", "GetTextEntryUTF8Text", "GetDisplayName", "SetName", "SetType"]
+}

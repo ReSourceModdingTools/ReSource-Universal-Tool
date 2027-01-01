@@ -1,0 +1,299 @@
+{
+ "about": "How the menus of Titanfall 1 are read. Which menus there are comes from its files and scripts.",
+ "prefix": "tf1_menus",
+ "height": 480,
+ "scheme": "resource/basemodui_scheme.res",
+ "texts": "resource/r1_{}.txt",
+ "scripts": [
+  "scripts/vscripts/ui/",
+  "scripts/vscripts/vscript_ui"
+ ],
+ "scripts_first": "scripts/vscripts/vscript_ui.nut",
+ "code": {
+  "prefix": "TF1Menu",
+  "runtime": "TF1UI"
+ },
+ "setting": "tf1_menus",
+ "title": "Titanfall 1 menus",
+ "entries": [
+  {
+   "stock": "MainMenu",
+   "menu": "MainMenu",
+   "call": "UICodeCallback_ActivateMenus",
+   "close": false,
+   "fresh": false
+  },
+  {
+   "stock": "LobbyMenu",
+   "menu": "LobbyMenu",
+   "call": "",
+   "close": false,
+   "fresh": false
+  },
+  {
+   "stock": "SystemMenu",
+   "menu": "InGameMenu",
+   "call": "UICodeCallback_ToggleInGameMenu",
+   "close": true,
+   "fresh": true
+  }
+ ],
+ "show": "AdvanceMenu",
+ "close_all": "CloseAllMenus",
+ "on_level": {
+  "UICodeCallback_LevelLoadingStarted": [
+   "level"
+  ],
+  "UICodeCallback_LevelInit": [
+   "level"
+  ],
+  "InitPersistentData": [
+   "player"
+  ],
+  "UICodeCallback_LevelLoadingFinished": [
+   false
+  ]
+ },
+ "constants": {
+  "CodeRandomInt": "SourceUI_RandomInt",
+  "GameRules": "SourceUI_GameRules()",
+  "HATT_NONE": "",
+  "HATT_COUNTDOWN_TIME": "time",
+  "HATT_GAME_COUNTDOWN_SECONDS": "seconds",
+  "HATT_UI_COUNTDOWN_SECONDS": "seconds",
+  "HATT_UI_COUNTDOWN_DAYS_HOURS_MINUTES_SECONDS": "days",
+  "C_VGuiScreen": null,
+  "INTERPOLATOR_FLICKER": 4,
+  "Remote": "SourceUI_Remote()"
+ },
+ "settings": {
+  "mp_gamemode": "tdm"
+ },
+ "test_first": ["ClearEOGData", "GetEOGChallenges", "GetEOGUnlockedItems"],
+ "test_state": {"EOG_Challenges": {"if": "@EOGHasChallengesToShow"}, "BurnCards_pickcard": {"if": "@ShouldShowBurnCardMenu"}, "Advocate_Letter": {"set": {"menu_advocate_letter_file.newAdvocateLineDelay": null}}, "AbilitySelectMenu": {"set": {"uiGlobal.itemTypeBeingEdited": "itemType.PILOT_SPECIAL", "uiGlobal.loadoutBeingEdited": "@UI_GetCustomPilotLoadouts()[ 0 ]"}}, "BlackMarketMenu": {"set": {"uiGlobal.blackMarketItemType": "eShopItemType.PERISHABLE"}}},
+ "player": {"usedLoadoutCrate": false, "inGracePeriod": false, "restockAmmoTime": 0, "restockAmmoCrate": null, "pilotLoadout": null, "titanLoadout": null},
+ "values": {
+  "GetDeveloperLevel": 0,
+  "Durango_IsDurango": false,
+  "Durango_CheckPermissions": false,
+  "Durango_HasPermissionToPlayMultiplayer": false,
+  "Durango_IsGuest": false,
+  "Durango_IsSigningIn": false,
+  "Durango_InErrorScreen": false,
+  "Durango_SkippedSignIn": false,
+  "Durango_CanInviteFriends": false,
+  "Durango_IsJoinable": false,
+  "Origin_IsJoinable": false,
+  "IsPrivateMatch": false,
+  "IsCoopMatch": false,
+  "AreWeMatchmaking": false,
+  "WaitingForLeader": false,
+  "KeyBindings_NeedApply": false,
+  "ScriptExists": false,
+  "EverythingUnlockedConVarEnabled": false,
+  "GetLobbyTeamsShowAsBalanced": false,
+  "GetTrainingHasEverBeenStartedUI": false,
+  "Durango_IsGameFullyInstalled": true,
+  "Durango_IsOnline": true,
+  "Durango_IsSignedIn": true,
+  "Origin_IsEnabled": true,
+  "Origin_IsOnline": true,
+  "Origin_IsReady": true,
+  "IsDLCMapGroupEnabledForLocalPlayer": true,
+  "ServerHasDLCMapGroupEnabled": true,
+  "DoWeHaveRequiredDLCForPlaylist": true,
+  "AmIPartyLeader": true,
+  "IsIntroViewed": true,
+  "IsMultiplayer": true,
+  "IsAlive": true,
+  "GetTrainingHasEverFinished": true,
+  "GetTeam": 2,
+  "GetTeamSize": 1,
+  "GetPlaylistCount": 0,
+  "GetMapCountForPlaylist": 0,
+  "GetPlayerTrainingResumeChoiceUI": -1,
+  "GetDLCMapGroupForMap": 0,
+  "GetCurrentPlaylistName": "",
+  "GetCurrentPlaylistVar": "",
+  "GetPlaylistVar": "",
+  "GetCurrentPlaylistMapByIndex": "",
+  "GetCurrentPlaylistGamemodeByIndex": "",
+  "GetPlaylistGamemodeByIndex": "",
+  "GetPlaylistName": "",
+  "GetMyTeamMatchmakingStatus": "",
+  "GetMyTeamMatchmakingParam": "",
+  "GetPlaylistCountDescForMonthly": "",
+  "GetPlaylistCountDescForRegion": "",
+  "GetPlaylistCountDescForWorld": "",
+  "GetPlaylistCountDescForWorldTotal": "",
+  "GetLobbyDevString": "",
+  "GetPartyMembers": [],
+  "GetTeamHashtag": "",
+  "GetPlayerStoredBurnCardCount": 0,
+  "GetPlayerStoredBurnCardRef": null,
+  "PrecacheHUDMaterial": null,
+  "RegisterFunctionDesc": null,
+  "SmartGlass_SendEvent": null,
+  "SmartGlass_SetGameState": null,
+  "SmartGlass_SetGameStateProperty": null,
+  "SmartGlass_SetGlobalProperty": null,
+  "SmartGlass_SetScriptVersion": null,
+  "SmartGlass_StartCountdown": null,
+  "SmartGlass_StopCountdown": null,
+  "SetIntroViewed": null,
+  "VPKNotifyFile": null,
+  "ClientMountVPK": null,
+  "Durango_OnLobbySessionStart": null,
+  "Durango_OnMultiplayerRoundStart": null,
+  "HasCinematicFlag": null,
+  "TakeAllWeapons": null,
+  "TakeAllPassives": null
+ },
+ "stored": [{"end": "trackedchallengerefs", "value": ""}, {"end": "savedscoreboarddata.gamemode", "value": 0}, {"end": "savedscoreboarddata.map", "value": 0}, 
+  {
+   "end": ".name",
+   "value": ""
+  },
+  {
+   "end": "name",
+   "value": ""
+  },
+  {
+   "end": "ref",
+   "value": ""
+  },
+  {
+   "end": "hash",
+   "value": ""
+  },
+  {
+   "end": "race",
+   "value": ""
+  },
+  {
+   "end": "setfile",
+   "value": ""
+  },
+  {
+   "end": "primary",
+   "value": ""
+  },
+  {
+   "end": "secondary",
+   "value": ""
+  },
+  {
+   "end": "sidearm",
+   "value": ""
+  },
+  {
+   "end": "attachment",
+   "value": ""
+  },
+  {
+   "end": "mod",
+   "value": ""
+  },
+  {
+   "end": "special",
+   "value": ""
+  },
+  {
+   "end": "ordnance",
+   "value": ""
+  },
+  {
+   "end": "passive1",
+   "value": ""
+  },
+  {
+   "end": "passive2",
+   "value": ""
+  },
+  {
+   "end": "decal",
+   "value": ""
+  },
+  {
+   "end": "voice",
+   "value": ""
+  },
+  {
+   "end": "gamemode",
+   "value": ""
+  },
+  {
+   "end": ".map",
+   "value": ""
+  },
+  {
+   "end": "rodeomodel",
+   "value": ""
+  }
+ ],
+ "lists": {
+  "maps": {
+   "from": "eMaps",
+   "numbered": true
+  },
+  "gameModes": {
+   "names": [
+    "tdm",
+    "cp",
+    "at",
+    "ctf",
+    "lts",
+    "wlts",
+    "mfd",
+    "coop",
+    "ps",
+    "ctfp",
+    "mfdp",
+    "ctt",
+    "tt",
+    "scv",
+    "te"
+   ]
+  },
+  "gameModesWithLoadouts": {
+   "names": [
+    "at",
+    "cp",
+    "lts",
+    "ctf",
+    "tdm",
+    "mfd"
+   ]
+  },
+  "gameModesWithStars": {
+   "names": [
+    "at",
+    "cp",
+    "lts",
+    "ctf",
+    "tdm",
+    "mfd"
+   ]
+  },
+  "pilotRace": {
+   "names": [
+    "race_human_male",
+    "race_human_female"
+   ]
+  },
+  "unlockRefs": {
+   "from": "unlockLevels"
+  },
+  "challenge": {
+   "from": "level.challengeData"
+  },
+  "titanDecals": {
+   "grows": true
+  }
+ },
+ "counts": {
+  "bm.blackMarketPerishables": 9,
+  "pilotLoadouts": "NUM_CUSTOM_LOADOUTS",
+  "titanLoadouts": "NUM_CUSTOM_LOADOUTS"
+ }
+}

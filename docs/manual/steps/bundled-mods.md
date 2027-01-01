@@ -7,6 +7,7 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 ## Jobs on this page
 
 - [Install a mod from the list](#install-a-mod-from-the-list)
+- [Switch to the menus of Titanfall 1](#switch-to-the-menus-of-titanfall-1)
 - [Choose the Titanfall folders](#choose-the-titanfall-folders)
 - [Install again, or update](#install-again-or-update)
 - [Backups and undo](#backups-and-undo)
@@ -27,6 +28,18 @@ RUT converts what the mod needs and puts it into the game.
 A mod that did not come from RUT can have a name that the install wants to use. RUT then asks whether to update that mod or keep it.
 
 For a mod folder or a .zip from somewhere else, use "From somewhere else" at the end of the list. See [ReDeploy: undo with history](packages-and-mods.md#redeploy-undo-with-history).
+
+## Switch to the menus of Titanfall 1
+
+The mod "Titanfall 1 Menus" adds them beside those of Season 3. You choose which ones you see, and can change it while you play.
+
+1. **All of them.** Open the console and enter `tf1_menus all`. The choice is kept for the next start.
+2. **Only some.** Enter their names with a space between them, for example `tf1_menus "MainMenu InGameMenu"`. The names are `MainMenu`, `LobbyMenu` and `InGameMenu`. The menus that open from these come with them.
+3. **Back to Season 3.** Enter `tf1_menus ""`.
+4. **If a menu does not answer.** Press Back 4 times within 2 seconds. Season 3's menus come back and stay until you change the setting. A menu that does not open gives the screen back by itself.
+5. **See what is going on.** The console shows a line that starts with `[Menus]` for everything that failed or is missing. With developer mode, the developer menu has "Titanfall 1 menus: state" and "Titanfall 1 menus: open each one".
+
+What came from the online services of Titanfall 1 has its standard value there: your own list of matches, friends and the store is empty. What you choose in these menus is not saved yet.
 
 ## Choose the Titanfall folders
 

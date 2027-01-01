@@ -36,9 +36,12 @@ VERTICAL = {'top': 0.0, 'center': 0.5, 'bottom': 1.0}
 
 
 def restyle(project, look):
-    """Change the extracted project of the label widget to a look. Gives its vertical place and the values the callback must keep."""
+    """Change the extracted project of the label widget to a look. Gives its vertical place and the values the callback must keep.
+    native: the engine itself draws its VGUI text with the widget, so place and stretch stay those of the game's own."""
     words, = project['layout']['style_words']
-    words[BLEND], words[TEXT_WIDTH], words[OUTLINE_ALPHA] = ONE, STRETCH, COLOR + 12
+    words[OUTLINE_ALPHA] = COLOR + 12
+    if not look.get('native'):
+        words[BLEND], words[TEXT_WIDTH] = ONE, STRETCH
     glow, outline, size = look.get('glow'), look.get('outline'), 0.0
     words[OUTLINE] = {0: ZERO, 1: ONE}.get(outline or 0, SIZE)
     if words[OUTLINE] == SIZE:
@@ -52,6 +55,8 @@ def restyle(project, look):
         words[SHADOW_OPACITY], words[SHADOW_BLUR] = ONE, SIZE
     elif look.get('shadow'):
         words[SHADOW_OPACITY] = words[SHADOW_X] = words[SHADOW_Y] = ONE
+    if look.get('native'):
+        return None, {SIZE: size}
     row, = project['transform_records']
     operands = list(row['words'])
     operands[PIVOT_X], operands[PIVOT_Y] = ALIGN, PLACE
@@ -70,8 +75,9 @@ def build_text_widgets(looks, target, work, paks, name):
         project = json.loads(source.read_text(encoding='utf-8'))
         place, fixed = restyle(project, look)
         defaults = bytearray((source.parent / 'defaults.bin').read_bytes())
-        struct.pack_into('<f', defaults, PLACE, place)
-        struct.pack_into('<I', defaults, FACE, look['face'])
+        if place is not None:  # else the engine gives the place and the font
+            struct.pack_into('<f', defaults, PLACE, place)
+            struct.pack_into('<I', defaults, FACE, look['face'])
         project['section_edits'] = {'defaults': defaults.hex()}
         copies.append((title, source, project, fixed))
     return write_copies(copies, target, work, paks, name)

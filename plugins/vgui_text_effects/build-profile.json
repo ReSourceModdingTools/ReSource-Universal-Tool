@@ -1,0 +1,27 @@
+{
+ "format": "resource-plugin-build-v1",
+ "name": "ResourceVguiTextEffects",
+ "standard": "c++20",
+ "sources": [
+  "vgui_text_effects.cpp",
+  "../../foundation/mod_packages.cpp",
+  "../../foundation/plugin_mods.cpp",
+  "../../formats/guid.cpp",
+  "../../foundation/plugin_output.cpp"
+ ],
+ "defines": [
+  "_CRT_SECURE_NO_WARNINGS"
+ ],
+ "includes": [
+  "../.."
+ ],
+ "libraries": [
+  "advapi32.lib"
+ ],
+ "sdkIncludes": [
+  "src/thirdparty/detours/include"
+ ],
+ "sdkLibraries": [
+  "lib/libdetours/Release/libdetours.lib"
+ ]
+}

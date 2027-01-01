@@ -12,6 +12,7 @@ from material_creator import ASSET_NAME, OPAQUE_TEXTURE_ROLES, PACKAGE_NAME, add
 from rut_scratch import TemporaryDirectory
 from shader_contract import material_shader, contract_digest, shader_contract
 from source_lighting_features import source_lighting_flags
+from shader_identity import shader_identity
 from windows_shader_compiler import compile_hlsl
 from sknp_instancing import color_stages, compile_variant
 
@@ -435,7 +436,7 @@ def skin_color_wrapper(folder, layout=SEVEN_MAP_SKIN, *, variable_weights=True, 
 
 
 def write_skin_color_wrapper(folder, pixel, vertex, pixel_count, *, vertex_color=False, instanced=None, blended=False):
-    identity = sha256(pixel + vertex + (b"".join(instanced) if instanced else b"")).hexdigest()
+    identity = shader_identity(pixel, vertex, *(instanced or ()))
     guid, ps, vs = (
         int.from_bytes(
             sha256(

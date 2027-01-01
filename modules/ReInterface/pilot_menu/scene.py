@@ -45,7 +45,7 @@ def motes(game, work, name):
     materials, models = effects.needs(document)
     if models:
         raise ValueError(f'{MOTES} draws models: ' + ', '.join(models))
-    document, final = effect_identity.of_mod(document, game.files, materials, models)
+    document, final = effect_identity.of_mod(document, game.files)
     files, bound, assets = work / 'files', {}, {}
     for route, path in game.files.materials(materials, work / 'source').items():
         place = path.relative_to(work / 'source/materials').with_suffix('')

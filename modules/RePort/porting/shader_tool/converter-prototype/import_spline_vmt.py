@@ -14,6 +14,7 @@ from vtf_mips import drawn_mips  # noqa: E402
 
 from material_creator import OPAQUE_PASS_FIELDS, save_project
 from particle_vmt import base_texture_reference, card_channels, parse_spritecard, texture_transform
+from shader_identity import shader_identity
 from windows_shader_compiler import compile_hlsl
 
 SPLINE_VMT_ROUTE = ("SpriteCard VMT", "PTCS", "Unlit translucent spline with additive self-blend")
@@ -401,7 +402,7 @@ def spline_shaderset(
         preamble += shader_preamble(atlas_rects).decode('ascii')
     pixel = compile_hlsl(SHADERS / "spline-card-pixel.hlsl", "ps_5_0", preamble=preamble.encode("ascii"))
     vertex = compile_hlsl(SHADERS / "spline-card-vertex.hlsl", "vs_5_0", preamble=preamble.encode("ascii"))
-    identity = sha256(pixel + vertex).hexdigest()
+    identity = shader_identity(pixel, vertex)
     set_guid, ps_guid, vs_guid = (
         int.from_bytes(sha256(f"resource-converter:ptcs:{identity}:{stage}".encode()).digest()[:8], "little")
         for stage in ("set", "pixel", "vertex")
@@ -478,6 +479,9 @@ def import_spline_vmt(vmt, destination, package_name, material_name, profile=Non
         folder = Path(temp)
         dds = folder / "albedo.dds"
         dds.write_bytes(image)
+        from batch_work_cache import made_dds
+
+        made_dds(dds, 'vtf sheet' if animated else 'vtf', original)
         wrapper = spline_shaderset(
             folder,
             profile.route,
@@ -496,6 +500,7 @@ def import_spline_vmt(vmt, destination, package_name, material_name, profile=Non
         if profile.color_ramp is not None:
             ramp_file = folder / "ramp.dds"
             ramp_file.write_bytes(vtf_to_dds(original_texture(vmt, profile.color_ramp).read_bytes()))
+            made_dds(ramp_file, 'vtf', original_texture(vmt, profile.color_ramp).read_bytes())
             textures["1"] = ramp_file
             material["$textures"]["1"] = "ramp"
             material["$textureTypes"]["1"] = "colorRampTexture"

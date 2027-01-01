@@ -2276,6 +2276,7 @@ void apply_row_edit(const RowEdit &m)
         auto &list = def.elements[m.e].groups[m.g];
         auto copy = list[m.a];
         copy.source = {};
+        ee::identify_operator(def.elements[m.e], copy);
         list.insert(list.begin() + m.a + 1, std::move(copy));
         s.sel = {d, m.e, m.g, m.a + 1, -1};
         commit(d, "Duplicate operator");
@@ -2947,6 +2948,7 @@ void tutorial_add_operator(std::string_view name)
             {
                 auto &list = current()->def.elements[e].groups[g];
                 list.push_back(ee::make_operator(*o));
+                ee::identify_operator(current()->def.elements[e], list.back());
                 tutorial_select({s.sel.doc, e, g, int(list.size()) - 1, -1});
                 commit("Add " + o->name);
                 return;

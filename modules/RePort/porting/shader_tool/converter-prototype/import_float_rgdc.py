@@ -18,6 +18,7 @@ from import_opaque_fix import (
 from material_creator import ASSET_NAME, MATERIAL_STATE_FIELDS, PACKAGE_NAME, add_pass_material, save_project, publish_project
 from rut_scratch import TemporaryDirectory
 from shader_contract import material_shader, analyze, pass_features, verified_shaderset
+from shader_identity import shader_identity
 from windows_shader_compiler import compile_hlsl
 from write_shaderset import write_shaderset
 from sknp_instancing import color_stages, compile_variant
@@ -142,7 +143,7 @@ def float_wrapper(
     interface = struct.pack('<HHQQ', pixel_count, samplers, pixel_flags, vertex_flags)
     if (instanced_pixel is None) != (instanced_vertex is None) and not cut_depth:
         raise ValueError('RGDC color instancing requires both matching stages')
-    identity = sha256(interface + pixel + vertex + (instanced_pixel or b'') + (instanced_vertex or b'')).hexdigest()
+    identity = shader_identity(interface, pixel, vertex, instanced_pixel, instanced_vertex)
     shaderset, ps, vs = (
         int.from_bytes(sha256(f"resource-converter:rgdc:{identity}:{stage}".encode()).digest()[:8], "little")
         for stage in ("set", "pixel", "vertex")
@@ -173,7 +174,7 @@ def depth_wrapper(folder, vsm):
         HERE / "rigid-float-depth-vs.hlsl", "vs_5_0", preamble=b"#define RESOURCE_VSM 1\n" if vsm else b""
     )
     pixel = compile_hlsl(HERE / "rigid-vsm-ps.hlsl", "ps_5_0") if vsm else None
-    identity = sha256(vertex + (pixel or b"")).hexdigest()
+    identity = shader_identity(vertex, pixel)
     instanced = compile_variant(
         HERE / "rigid-float-depth-vs.hlsl", 'vs_5_0', preamble=b"#define RESOURCE_VSM 1\n" if vsm else b''
     )

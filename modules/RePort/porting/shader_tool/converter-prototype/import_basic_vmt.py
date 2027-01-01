@@ -1,7 +1,6 @@
 """Import verified flat TF|2 Basic and Sprite VMTs into Season 3 PTCU."""
 
 from dataclasses import dataclass
-from hashlib import sha256
 import math
 from pathlib import Path, PurePosixPath
 import struct
@@ -11,6 +10,7 @@ from import_refract_vmt import refract_dds
 from import_spline_vmt import original_texture, vtf_to_dds
 from material_creator import OPAQUE_PASS_FIELDS, save_project
 from particle_vmt import base_texture_reference, read_particle_vmt, texture_transform
+from shader_identity import shader_identity
 from windows_shader_compiler import compile_hlsl
 from write_shaderset import write_shaderset
 
@@ -148,7 +148,7 @@ def basic_shaderset(folder, profile, atlas_rects=()):
         preamble += shader_preamble(atlas_rects)
     pixel = compile_hlsl(HERE / "sprite-card-pixel.hlsl", "ps_5_0", preamble=preamble)
     vertex = compile_hlsl(HERE / "sprite-card-vertex.hlsl", "vs_5_0", preamble=preamble)
-    identity = f"particle-basic:{sha256(pixel + vertex).hexdigest()}"
+    identity = f"particle-basic:{shader_identity(pixel, vertex)}"
     varyings = 0x0000000472000011
     if profile.lighting:
         varyings |= 0x0000400000000000
@@ -198,6 +198,9 @@ def import_basic_vmt(vmt, destination, package_name, material_name, *, parsed=No
         else:
             image = refract_dds(original) if profile.linear else vtf_to_dds(original, name=source)
         dds.write_bytes(image)
+        from batch_work_cache import made_dds
+
+        made_dds(dds, 'vtf sheet' if animated else 'vtf linear' if profile.linear else 'vtf', original)
         wrapper = basic_shaderset(folder, profile, atlas_rects)
         if animated:
             from import_animated_spline_vmt import save_animated_project

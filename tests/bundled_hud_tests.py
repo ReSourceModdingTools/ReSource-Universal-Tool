@@ -345,13 +345,12 @@ class HudTests(unittest.TestCase):
             'retail/scripts/players/mp/titan_one.set',
             '#base "titan_base.set"\nplayer\n{\n  global\n  {\n    "titanCharacterName" "one"\n    "health" "1" [$sp]\n    "health" "200" [$mp]\n  }\n  mods { a { "healthPerSegment" "9" } }\n}\n')
         self.write('game/platform/resource/localization/base_english.txt', '"lang" { "Language" "english" "Tokens" { "KNOWN" "Known" } }')
-        self.write('game/mods/Other/scripts/a.nut', 'x = $"ui/resource_titanfall_hud_ammo_counter_00c0ffee.rpak"\n')
         self.write('retail/r2/paks/Win64/ui.rpak', '')
         for stem in ('ui(02)', 'ui(11)', 'common', 'common_mp', 'ui_mp'):
             self.write(f'retail/r2/paks/Win64/{stem}.rpak', '')
         return self.folder / 'game'
 
-    def convert(self, source, output, *, assets, name, also_named, **_):
+    def convert(self, source, output, *, assets, name, **_):
         self.assertEqual(source.name, 'ui(11).rpak')
         (output / 'paks/Win64').mkdir(parents=True)
         (output / 'paks/Win64/widgets.rpak').write_bytes(b'pak')
@@ -361,7 +360,7 @@ class HudTests(unittest.TestCase):
                 folder.mkdir(parents=True)
                 (folder / 'control.json').write_text(json.dumps(data))
         return dict(
-            widgets=[dict(source_name=w, name=f'{name}_{w}_new', other_names=also_named.get(w, [])) for w in assets],
+            widgets=[dict(source_name=w, name=f'{name}_{w}_new', other_names=[]) for w in assets],
             image_aliases={'rui/hud/gun': f'{name}/rui/hud/gun'}, missing_images=[],
         )
 
@@ -452,7 +451,6 @@ class HudTests(unittest.TestCase):
         # Only a set-up of this script that sets nothing the widget of Titanfall 2 lacks: not DroneInit, and VaultInit is elsewhere.
         self.assertEqual(re.findall(r'setup == (\w+)', minimap), ['TitanInit'])
         contracts = (mod / 'scripts/vscripts/cl_resource_titanfall_hud_contracts.gnut').read_text()
-        self.assertIn('// also ui/resource_titanfall_hud_ammo_counter_00c0ffee.rpak', contracts)
         self.assertNotIn('not_the_hud', contracts)
         self.assertNotIn('\r', contracts)
 
@@ -707,20 +705,6 @@ class DefaultImages(unittest.TestCase):
                 found = {a['name']: a['default'] for a in project['argument_descriptors'] if a['type'] == 'Image' and 'default' in a}
                 self.assertTrue(found)
                 self.assertLessEqual({image for image in found.values() if image}, set(report['image_aliases'].values()), row['source_name'])
-
-
-class InstalledNames(unittest.TestCase):
-    def test_names_of_other_mods_are_kept_and_the_ones_made_now_are_not_made_again(self):
-        import rui_hud
-
-        cut = 'resource_titanfall_hud_' + 'w' * 31
-        now = {'w' * 40 + 'a': cut + '_00000001', 'w' * 40 + 'b': cut + '_00000002'}
-        with tempfile.TemporaryDirectory() as top:
-            for folder, name in (('mods/Other', cut + '_00000001'), ('mods/Other2', cut + '_0000000f'), (rui_hud.FOLDER, cut + '_0000000e')):
-                (Path(top) / folder).mkdir(parents=True)
-                (Path(top) / folder / 'a.gnut').write_text(f'$"ui/{name}.rpak"')
-            found = rui_hud.installed_names(Path(top), now)
-        self.assertEqual([names for names in found.values()], [[cut + '_0000000f']])
 
 
 if __name__ == '__main__':

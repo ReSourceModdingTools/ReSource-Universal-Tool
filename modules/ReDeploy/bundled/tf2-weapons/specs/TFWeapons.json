@@ -108,12 +108,8 @@
  "ui": {
   "name": "resource_tfweapons_ui",
   "widgets": {
-   "r101_sights": [
-    "resource_retail_soar_r101_sights_25049ba6"
-   ],
-   "r101_ammo_counter": [
-    "resource_retail_soar_r101_ammo_counter_ef5e1a7b"
-   ]
+   "r101_sights": [],
+   "r101_ammo_counter": []
   }
  },
  "asset_script": {

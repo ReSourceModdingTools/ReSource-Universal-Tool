@@ -12,6 +12,7 @@ from import_spline_vmt import original_texture, vtf_to_dds
 from material_creator import OPAQUE_PASS_FIELDS, save_project
 from particle_atlas_sheet import has_sheet, shader_preamble, sheet_frames
 from particle_vmt import base_texture_reference, read_particle_vmt
+from shader_identity import shader_identity
 from windows_shader_compiler import compile_hlsl
 
 SHADERS = Path(__file__).resolve().parent
@@ -222,7 +223,7 @@ def refract_shaderset(folder, *, normal_decode, blur=False, vertex_modulation=Tr
     ).encode()
     pixel = compile_hlsl(SHADERS / "particle-refract-ps.hlsl", "ps_5_0", preamble=preamble)
     vertex = compile_hlsl(SHADERS / ("spline-card-vertex.hlsl" if spline else "particle-refract-vs.hlsl"), "vs_5_0", preamble=preamble)
-    identity = sha256(pixel + vertex).hexdigest()
+    identity = shader_identity(pixel, vertex)
     wrapper_guid, ps_guid, vs_guid = (
         int.from_bytes(sha256(f"resource-converter:{'ptcs' if spline else 'ptcu'}:refract:{identity}:{stage}".encode()).digest()[:8], "little")
         for stage in ("set", "pixel", "vertex")
@@ -280,17 +281,21 @@ def import_refract_vmt(vmt, destination, package_name, material_name, *, parsed=
     }
     with TemporaryDirectory(prefix="resource-refract-") as temp:
         folder = Path(temp)
-        rects, txan = (), None
+        rects, txan, original = (), None, normal
         if has_sheet(normal):
             if profile.opacity is not None:
                 raise ValueError("A Refract normal map with frames takes its opacity from its own alpha.")
             normal, txan, rects = sheet_frames(normal)
         normal_dds = folder / "normal.dds"
         normal_dds.write_bytes(refract_dds(normal))
+        from batch_work_cache import made_dds
+
+        made_dds(normal_dds, 'vtf sheet linear' if rects else 'vtf linear', original)
         textures = {"1": normal_dds}
         if profile.opacity is not None:
             opacity_dds = folder / "opacity.dds"
             opacity_dds.write_bytes(refract_dds(original_texture(vmt, profile.opacity).read_bytes()))
+            made_dds(opacity_dds, 'vtf linear', original_texture(vmt, profile.opacity).read_bytes())
             textures["6"] = opacity_dds
         decode = nmc_range(normal)
         wrapper = refract_shaderset(

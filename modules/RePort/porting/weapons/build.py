@@ -411,7 +411,7 @@ class Mod:
             self.effect_materials, self.effect_models = effects.needs(self.document)
             self.sequence_effects(m for m in self.effect_models if m.casefold() not in ours)
         if known:
-            self.document, self.final = effect_identity.of_mod(self.document, games.files, self.effect_materials, self.effect_models)
+            self.document, self.final = effect_identity.of_mod(self.document, games.files)
         return self
 
     @rut_job_log.tracked('mod effects', name=lambda self, *a: self.folder.name)

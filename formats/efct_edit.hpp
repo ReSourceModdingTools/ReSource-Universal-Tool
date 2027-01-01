@@ -94,7 +94,9 @@ Value read_header(const FieldSchema &, const EfctElement &);
 void write_header(const FieldSchema &, EfctElement &, const Value &);
 
 // ---- structural edits ---------------------------------------------------------------------
-EfctOperator make_operator(const OperatorSchema &); // defaults from profile
+EfctOperator make_operator(const OperatorSchema &); // defaults from profile, without an ID
+// Gives an operator the first ID of its kind that nothing in the element has: made from the names of both and a number.
+void identify_operator(const EfctElement &, EfctOperator &);
 EfctElement make_element(std::string name);         // header defaults (engine defaults)
 EfctDefinition make_definition(std::string name);   // one element, no operators
 // Element that a new child link of `element` can point at without a loop: the next one it has no link to, else the next

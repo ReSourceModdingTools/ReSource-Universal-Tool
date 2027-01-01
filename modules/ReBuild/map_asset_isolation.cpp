@@ -4,6 +4,7 @@
 #include "foundation/map_naming.hpp"
 #include "formats/native_package_revision.hpp"
 #include "foundation/guid.hpp"
+#include "foundation/private_names.hpp"
 #include "formats/rpak.hpp"
 #include "foundation/rb_profile.hpp"
 #include "formats/studio_model.hpp"
@@ -329,6 +330,21 @@ std::shared_ptr<const Layout> shared_layout(const Package &p, const std::string 
     std::erase_if(kept, [](const auto &entry) { return entry.second.storage.expired(); });
     kept.insert_or_assign(sha256, Entry{p.storage, p.segments, p.assets.size(), read});
     return read;
+}
+// What a package holds as the owner of private names, without the time it was written at. Kept by its whole hash, so each
+// package is read for it once.
+std::string package_owner(const ByteStorage &package, const std::string &sha256)
+{
+    static std::mutex mutex;
+    static std::map<std::string, std::string> kept;
+    {
+        std::lock_guard lock(mutex);
+        if (const auto found = kept.find(sha256); found != kept.end())
+            return found->second;
+    }
+    auto made = private_names::package_digest(package.span());
+    std::lock_guard lock(mutex);
+    return kept.emplace(sha256, std::move(made)).first->second;
 }
 // The layouts of the loaded packages by package index; a package that was not read has an empty one.
 struct Layouts
@@ -1837,6 +1853,28 @@ struct Builder
             guid_index = loaded_guid_index(packages);
         if (clock)
             clock->mark("loaded GUID index");
+        // The owner part of a private name: what the source package holds. Its own hash also covers the time it was
+        // written at, so the same package made on another PC would give other names.
+        std::vector<std::string> owners(packages.size());
+        {
+            std::vector<std::size_t> used;
+            for (std::size_t i = 0; i < packages.size(); ++i)
+                if (std::any_of(nodes.begin(), nodes.end(), [&](const auto &n) { return n.package == i; }))
+                    used.push_back(i);
+            ParallelOptions naming;
+            naming.cancel = o.cancel;
+            map_parallel_for(used.size(), naming, [&](std::size_t i) {
+                owners[used[i]] = package_owner(*packages[used[i]].storage, source_hashes[used[i]]);
+            });
+            check();
+            // Copies of 1 package that were written at different times hold the same: each keeps names of its own.
+            std::map<std::string, std::size_t> copies;
+            for (const auto i : used)
+                if (const auto copy = copies[owners[i]]++)
+                    owners[i] = private_names::digest({owners[i], std::to_string(copy)});
+        }
+        if (clock)
+            clock->mark("package contents for names");
         std::set<U> given;
         const auto &space = o.identity_namespace.empty() ? o.map_name : o.identity_namespace;
         const auto ns = sha256_hex(std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t *>(space.data()),
@@ -1896,7 +1934,7 @@ struct Builder
                 identity_hashes.push_back(source_hashes[n.package]);
                 continue;
             }
-            auto owner = source_hashes[n.package].substr(0, 8);
+            const auto owner = owners[n.package].substr(0, 8);
             std::string route = prefix + "/mrvn/i_" + ns + "/" + owner + "/" + hex64(a.guid);
             if (a.type == "matl")
             {

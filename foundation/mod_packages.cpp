@@ -301,7 +301,7 @@ std::size_t readRows(const std::vector<fs::path> &mods, std::string_view plugin,
             fs::recursive_directory_iterator at(mod, fs::directory_options::skip_permission_denied, error), end;
             for (; !error && at != end; at.increment(error))
             {
-                if (modfiles::hidden(at) || !at->is_regular_file(error))
+                if (!at->is_regular_file(error))
                     continue;
                 const auto file = modfiles::lower(modfiles::text(at->path().filename()));
                 inside.emplace(file, at->path());

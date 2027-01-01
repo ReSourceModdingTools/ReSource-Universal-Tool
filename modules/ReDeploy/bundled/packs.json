@@ -9,10 +9,6 @@
     {"files": "resource_material_models.txt", "how": "lines"}
   ],
   "one_per_mod": ["scripts/audio/banks.rson", "scripts/levels/settings/*", "mods/*/scripts/levels/settings/*", "vpk/enable.txt"],
-  "plugins": {
-    "that_read_mods": "so this mod is not used",
-    "and_know_packs": "folders in mods start with a dot and are not read"
-  },
   "packs": [
     {
       "id": "ReSource.Core",

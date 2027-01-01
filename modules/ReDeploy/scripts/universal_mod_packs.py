@@ -2,17 +2,21 @@
 
 Every part stays a mod of its own, in its own folder. A pack only shows them to the game as 1 mod:
 
-    mods/<pack>/.parts/<part>/...   the mod folder of each part as it was installed; the game and ReDeploy skip names with a dot
-    mods/<pack>/...                 the same files again as hard links, and the files all parts need 1 of together, combined
-    mods/<pack>/pack.json           what came from where
+    <packs dir>/parts/<pack>/<part>/...   the mod folder of each part as it was installed
+    mods/<pack>/...                       the same files again as hard links, and the files all parts need 1 of together, combined
+    mods/<pack>/pack.json                 what came from where
+
+<packs dir> is packs.dir in the ReDeploy profile. It is beside mods and not in it: the game and every plugin that reads mods find
+1 complete mod there and nothing else, so none of them has to know about packs.
 
 flat() is the door for every change: inside it each part is at mods/<part> again with its own line in mods.vdf, so installing,
 switching, combining and undoing work on parts exactly as they do on separate mods. When it ends the packs are made again.
 A part is off: its files are not in the pack. A part that cannot be in a pack stays a mod of its own, with the cause.
 
-    mods/.resource-packs/packs.json   which packs are wanted. The only file a transaction holds: undoing it takes the packs apart
-    mods/.resource-packs/flat.vdf     mods.vdf with the parts, and packed.vdf: the one with the packs, as written
-    mods/.resource-packs/asleep.json  the parts that are off because their pack was switched off
+    <packs dir>/packs.json    which packs are wanted. The only file a transaction holds: undoing it takes the packs apart
+    <packs dir>/flat.vdf      mods.vdf with the parts, and packed.vdf: the one with the packs, as written
+    <packs dir>/asleep.json   the parts that are off because their pack was switched off
+    <packs dir>/kept          files that somebody changed or added in a pack and that belong to no part
 """
 
 import contextlib
@@ -34,10 +38,8 @@ from universal_transactions import sha256, write_atomic  # noqa: E402
 CATALOG = ROOT / 'modules/ReDeploy/bundled/packs.json'
 FORMAT = 'resource-mod-packs-v1'
 RECEIPT, RECEIPT_FORMAT = 'pack.json', 'resource-mod-pack-v1'
-PARTS, HOME = '.parts', '.resource-packs'
 WANTED, FLAT, PACKED, ASLEEP = 'packs.json', 'flat.vdf', 'packed.vdf', 'asleep.json'
-BUILDING, KEPT = 'building', 'kept'
-ASLEEP_ROUTE = f'mods/{HOME}/{ASLEEP}'
+PARTS, BUILDING, KEPT = 'parts', 'building', 'kept'
 STREAMS = ('.starpak',)
 
 
@@ -103,7 +105,26 @@ def _mods(game):
 
 
 def _home(game):
-    return _mods(game) / HOME
+    return Path(game) / _redeploy().PACKS_DIR
+
+
+def home_route(name):
+    """The path of a file of the packs below the game folder, for a transaction."""
+    return f'{_redeploy().PACKS_DIR}/{name}'
+
+
+def _parts(mods):
+    """The folder with the parts of every pack, for a mods folder. It is not below mods, so nothing that reads mods sees them."""
+    return _home(Path(mods).parents[len(PurePosixPath(_redeploy().MODS_DIR).parts) - 1]) / PARTS
+
+
+def _below(folder):
+    return sorted(folder.iterdir()) if folder.is_dir() else []
+
+
+def parts_folder(mods, pack):
+    """The folder with the parts of the pack in mods/<pack>."""
+    return _parts(mods) / pack
 
 
 def _json(path, default):
@@ -120,7 +141,7 @@ def wanted(game):
 
 def _receipt(folder):
     value = _json(folder / RECEIPT, {})
-    return value if isinstance(value, dict) and value.get('format') == RECEIPT_FORMAT and (folder / PARTS).is_dir() else None
+    return value if isinstance(value, dict) and value.get('format') == RECEIPT_FORMAT and (_parts(folder.parent) / folder.name).is_dir() else None
 
 
 def composed(mods):
@@ -138,7 +159,7 @@ def entries(mods):
     packs = composed(mods)
     out = {p.name: p for p in mods.iterdir() if p.name not in packs}
     for name in packs:
-        for part in (mods / name / PARTS).iterdir():
+        for part in _below(parts_folder(mods, name)):
             out.setdefault(part.name, part)  # a folder of that name beside the pack was written later
     return dict(sorted(out.items(), key=lambda row: row[0].upper()))
 
@@ -148,8 +169,8 @@ def folder(game, name):
     mods, name = _mods(game), str(name)
     if not (mods / name).is_dir():
         for pack in composed(mods):
-            if (mods / pack / PARTS / name).is_dir():
-                return mods / pack / PARTS / name
+            if (place := _parts(mods) / pack / name).is_dir():
+                return place
     return mods / name
 
 
@@ -162,9 +183,10 @@ def real(game, route):
 
 
 def route(mods, path):
-    """The path of a file below mods as it is with every pack taken apart."""
-    parts = Path(path).relative_to(mods).parts
-    return PurePosixPath(*(parts[2:] if len(parts) > 2 and parts[1] == PARTS else parts)).as_posix()
+    """The path of a file below mods as it is with every pack taken apart. It may be the file of a part."""
+    path, parts = Path(path), _parts(mods)
+    inside = path.relative_to(parts).parts[1:] if path.is_relative_to(parts) else path.relative_to(mods).parts
+    return PurePosixPath(*inside).as_posix()
 
 
 # ---------------------------------------------------------------- mods.vdf
@@ -574,7 +596,7 @@ def _check(stage, value):
 def _make(game, value):
     """Put 1 pack in place of its parts. What fails leaves the parts as they were."""
     mods, pack = _mods(game), value['pack']
-    target, stage = mods / pack['folder'], _home(game) / BUILDING / pack['folder']
+    target, stage, parts = mods / pack['folder'], _home(game) / BUILDING / pack['folder'], _parts(mods) / pack['folder']
     if target.exists():
         raise ValueError(f'mods/{pack["folder"]} is there already and is not this pack')
     moved = []
@@ -596,14 +618,15 @@ def _make(game, value):
             'made': {rel: sha256(stage / rel) for rel in value['texts']},
         }
         (stage / RECEIPT).write_bytes(_bytes(receipt))
-        (stage / PARTS).mkdir()
+        parts.mkdir(parents=True)
         for row in value['parts']:
-            row['root'].rename(stage / PARTS / row['folder'])
+            row['root'].rename(parts / row['folder'])
             moved.append(row)
         stage.rename(target)
     except BaseException:
         for row in moved:
-            (stage / PARTS / row['folder']).rename(row['root'])
+            (parts / row['folder']).rename(row['root'])
+        _drop_empty(parts, parts.parent)
         shutil.rmtree(stage, ignore_errors=True)
         raise
 
@@ -615,7 +638,7 @@ def compose(game):
     if not wanted(game):
         for name in (FLAT, PACKED, ASLEEP):
             _put(home / name, None)
-        _drop_empty(home / BUILDING, home)
+        _drop_empty(home / BUILDING, home / PARTS, home)
         return out
     values = plan(game)
     raw = _read(mods / redeploy.STATUS_LIST)
@@ -665,17 +688,17 @@ def _keep(game, pack, rel, path, warnings, why):
         place = _home(game) / KEPT / f'{pack} {number}' / rel
     place.parent.mkdir(parents=True, exist_ok=True)
     path.rename(place)
-    warnings.append(f'{pack}: {why}. It is kept as {place.relative_to(_mods(game)).as_posix()}')
+    warnings.append(f'{pack}: {why}. It is kept as {place.relative_to(Path(game)).as_posix()}')
 
 
 def _edits(game, name, root, receipt, warnings):
     """Files that somebody changed or added in a pack: a change of a part's file goes into the part, the rest is kept aside."""
-    for path in sorted(p for p in root.rglob('*') if p.is_file() and p.relative_to(root).parts[0] != PARTS):
+    for path in sorted(p for p in root.rglob('*') if p.is_file()):
         rel = path.relative_to(root).as_posix()
         if rel == RECEIPT:
             continue
         if rel in receipt['links']:
-            source = root / PARTS / receipt['links'][rel]
+            source = _parts(_mods(game)) / name / receipt['links'][rel]
             if not source.is_file() or not path.samefile(source):
                 source.parent.mkdir(parents=True, exist_ok=True)
                 os.replace(path, source)
@@ -690,35 +713,34 @@ def unpack(game):
     redeploy, mods, home = _redeploy(), _mods(game), _home(game)
     warnings = []
     packs = composed(mods)
-    if not packs and not (home / FLAT).is_file() and not (home / BUILDING).is_dir():
+    if not packs and not (home / FLAT).is_file() and not any((home / n).is_dir() for n in (BUILDING, PARTS)):
         return warnings
     raw, asleep = _flat_status(game)
     for name, receipt in packs.items():
         stage = home / BUILDING / name
+        shutil.rmtree(stage, ignore_errors=True)  # of a run that was stopped: only links and combined files
         stage.parent.mkdir(parents=True, exist_ok=True)
-        if stage.exists():
-            _apart(game, stage, warnings)
         (mods / name).rename(stage)  # the game sees it no more, all at once; a file in use stops it before anything changed
         _edits(game, name, stage, receipt, warnings)
-    for stage in sorted((home / BUILDING).iterdir()) if (home / BUILDING).is_dir() else ():
-        _apart(game, stage, warnings)
+    for place in _below(home / PARTS):
+        _apart(game, place, warnings)
+    shutil.rmtree(home / BUILDING, ignore_errors=True)
     if raw is not None:
         _put(mods / redeploy.STATUS_LIST, raw)
     _put(home / ASLEEP, _bytes(asleep) if asleep else None)
     _put(home / FLAT, None)
     _put(home / PACKED, None)
-    _drop_empty(home / BUILDING)
     return warnings
 
 
-def _apart(game, stage, warnings):
-    for part in sorted((stage / PARTS).iterdir()) if (stage / PARTS).is_dir() else ():
+def _apart(game, parts, warnings):
+    for part in _below(parts):
         place = _mods(game) / part.name
         if place.exists():
-            _keep(game, stage.name, part.name, part, warnings, f'{part.name} was installed again beside the pack, so that newer one is used')
+            _keep(game, parts.name, part.name, part, warnings, f'{part.name} was installed again beside the pack, so that newer one is used')
         else:
             part.rename(place)
-    shutil.rmtree(stage, ignore_errors=True)
+    _drop_empty(parts, parts.parent)
 
 
 _open = {}  # {mods folder: depth}
@@ -777,21 +799,6 @@ def _ids(names):
     return out
 
 
-def old_plugins(game):
-    """Why the packs have to wait: plugins of the game that read the mods by themselves and would also read the parts of a pack."""
-    import universal_replug as replug
-    try:
-        layout = replug.Layout(game)
-    except (OSError, ValueError, KeyError, TypeError):
-        return None  # not a game with plugins
-    texts, old = catalog()['plugins'], []
-    for path in sorted(layout.folder.glob('*.dll')) if layout.folder.is_dir() else ():
-        data = path.read_bytes() if layout.loads(path.name) else b''
-        if texts['that_read_mods'].encode() in data and texts['and_know_packs'].encode() not in data:
-            old.append(path.name)
-    return f'Update these plugins in ReDeploy first, they do not know packs yet: {", ".join(old)}' if old else None
-
-
 def pack(game, names=(), dry_run=False):
     """Make packs of the installed mods: all packs, or the named ones beside those the game has. 1 transaction, which a rollback undoes."""
     before = wanted(game)
@@ -804,10 +811,6 @@ def pack(game, names=(), dry_run=False):
            + [f'{v["pack"]["label"]}: {n}' for v in values for n in v['notes']]}
     if ids == before:
         return out
-    if wait := old_plugins(game):
-        if not dry_run:
-            raise ValueError(wait)
-        out['warnings'].insert(0, wait)
     return out if dry_run else _want(game, ids, 'pack', out)
 
 
@@ -822,11 +825,10 @@ def unpack_packs(game, names=(), dry_run=False):
 def _want(game, ids, action, out):
     redeploy = _redeploy()
     redeploy._game_closed(Path(game))
-    place = f'{redeploy.MODS_DIR}/{HOME}/{WANTED}'
     _home(game).mkdir(parents=True, exist_ok=True)
     with flat(game) as report:
         with redeploy._begin(Path(game), action, ', '.join(ids) or 'packs') as txn:
-            txn.change(place, _bytes({'packs': ids}) if ids else None)
+            txn.change(home_route(WANTED), _bytes({'packs': ids}) if ids else None)
     made = {row['id'] for row in report['packs']}
     missing = [v['label'] for v in out['packs'] if v['id'] in ids and v['parts'] and v['id'] not in made]
     return {**out, 'packs': report['packs'], 'warnings': report['warnings'], 'transaction': txn.id, 'backup': str(txn.folder),
@@ -843,8 +845,6 @@ def adopt(game, bundled):
         parts = [m for key, m in value['members'].items() if key in there]
         if value['id'] not in have and any(m['bundled'] in bundled for m in parts) and all(m['bundled'] in (*bundled, None) for m in parts):
             ids.append(value['id'])
-    if ids and (wait := old_plugins(game)):
-        return {'packs': [], 'warnings': [f'The mods are installed separately and not as packs. {wait}']}
     return pack(game, ids) if ids else None
 
 

@@ -21,7 +21,6 @@ def catalog(folder):
     value = {
         'format': packs.FORMAT, 'author': 'a', 'version': '1', 'leave_out': ['*.bak'],
         'combine': [{'files': 'paks/*/preload.rson', 'how': 'arrays'}, {'files': 'needs.json', 'how': 'json'}, {'files': 'aliases.txt', 'how': 'lines'}],
-        'plugins': {'that_read_mods': 'reads mods', 'and_know_packs': 'knows packs'},
         'one_per_mod': ['scripts/audio/banks.rson', 'mods/*/scripts/levels/settings/*'],
         'packs': [{'id': 'Test.Pack', 'folder': 'MPack', 'label': 'The pack', 'about': 'Parts.', 'parts': [
             {'bundled': 'one'}, {'mod': 'Part.Two', 'label': 'Two'}, {'mod': 'Part.Three'}, {'mod': 'Part.Gone'}]}],
@@ -54,6 +53,7 @@ class Packs(unittest.TestCase):
         self.mod('ZThree', 'Part.Three', {'scripts/three.txt': '3'}, on=False)
         self.mod('Own', 'User.Own', {'same.txt': 'own', 'overrides/x.txt': 'own'})
         self.flat = self.files()
+        self.parts = packs.parts_folder(self.mods, 'MPack')
 
     def mod(self, folder, ident, files, more='', on=True):
         for name, data in {'mod.vdf': VDF.format(folder, ident, more), **files}.items():
@@ -68,7 +68,7 @@ class Packs(unittest.TestCase):
 
     def view(self):
         root = self.mods / 'MPack'
-        return {p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file() and p.relative_to(root).parts[0] != packs.PARTS}
+        return {p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file()}
 
     def said(self):
         return redeploy._status_values((self.mods / 'mods.vdf').read_text())
@@ -81,13 +81,13 @@ class Packs(unittest.TestCase):
 
     def test_pack_and_undo(self):
         out = packs.pack(self.game)
-        self.assertEqual(sorted(p.name for p in self.mods.iterdir()), [packs.HOME, 'MPack', 'Own', 'mods.vdf'])
+        self.assertEqual(sorted(p.name for p in self.mods.iterdir()), ['MPack', 'Own', 'mods.vdf'])
         self.assertEqual(self.said(), {'user.own': '1', 'test.pack': '1'})
         self.assertLessEqual({'scripts/vscripts/one.gnut', 'scripts/vscripts/two.nut', 'paks/Win64/one.rpak', 'mods/BOne/paks/Win64/one.starpak',
                               'mods/MPack/scripts/levels/settings/mp_x.json', 'overrides/x.txt', 'same.txt'}, self.view())
         self.assertFalse({'scripts/three.txt', 'old.txt.bak'} & self.view())
         pack = self.mods / 'MPack'
-        self.assertTrue((pack / 'paks/Win64/one.rpak').samefile(pack / '.parts/BOne/paks/Win64/one.rpak'))
+        self.assertTrue((pack / 'paks/Win64/one.rpak').samefile(self.parts / 'BOne/paks/Win64/one.rpak'))
         self.assertEqual((pack / 'aliases.txt').read_text(), 'a b\nc d\n')
         self.assertEqual(json.loads((pack / 'needs.json').read_text()), {'plugins': [1, 2]})
         fields, problems, words, *_ = redeploy._settings(pack)
@@ -98,7 +98,7 @@ class Packs(unittest.TestCase):
             self.assertIn(call + '_ModInit()', body)
             self.assertNotIn(other, body)
         redeploy.rollback(self.game, out['transaction'])
-        self.assertEqual({k: v for k, v in self.files().items() if not k.startswith(packs.HOME)}, self.flat)
+        self.assertEqual(self.files(), self.flat)
 
     def test_scan_shows_the_parts(self):
         before = redeploy.scan(self.game)
@@ -108,7 +108,7 @@ class Packs(unittest.TestCase):
         self.assertEqual(said(after), said(before))
         self.assertEqual([m['pack'] for m in after['mods']], ['Test.Pack', 'Test.Pack', None, 'Test.Pack'])
         self.assertEqual([(p['folder'], p['on']) for p in after['packs'][0]['parts']], [('BOne', True), ('CTwo', True), ('ZThree', False)])
-        self.assertEqual(packs.real(self.game, 'mods/BOne/same.txt'), self.mods / 'MPack/.parts/BOne/same.txt')
+        self.assertEqual(packs.real(self.game, 'mods/BOne/same.txt'), self.parts / 'BOne/same.txt')
 
     def test_switch_a_part_and_the_pack(self):
         (self.mods / 'BOne/paks/Win64/one.rpak').unlink()  # not a real package
@@ -143,7 +143,7 @@ class Packs(unittest.TestCase):
         (pack / 'added.txt').write_text('added')
         packs.unpack_packs(self.game)
         self.assertEqual((self.mods / 'BOne/scripts/vscripts/one.gnut').read_text(), 'changed')
-        self.assertEqual({p.name: p.read_text() for p in (self.mods / packs.HOME / 'kept/MPack').iterdir()}, {'aliases.txt': 'mine', 'added.txt': 'added'})
+        self.assertEqual({p.name: p.read_text() for p in (packs._home(self.game) / 'kept/MPack').iterdir()}, {'aliases.txt': 'mine', 'added.txt': 'added'})
 
     def test_a_part_that_does_not_fit_stays_a_mod(self):
         (self.mods / 'CTwo/paks/Win64').mkdir(parents=True)
@@ -165,16 +165,16 @@ class Packs(unittest.TestCase):
         with mock.patch.object(packs, '_check', side_effect=ValueError('broken')):
             out = packs.pack(self.game)
         self.assertEqual(out['not_made'], ['The pack'])
-        self.assertEqual({k: v for k, v in self.files().items() if not k.startswith(packs.HOME)}, self.flat)
+        self.assertEqual(self.files(), self.flat)
 
     def test_a_run_that_was_stopped(self):
         packs.pack(self.game)
-        stage = self.mods / packs.HOME / 'building/MPack'
+        stage = packs._home(self.game) / 'building/MPack'
         stage.parent.mkdir()
         (self.mods / 'MPack').rename(stage)
-        (stage / '.parts/BOne').rename(self.mods / 'BOne')
+        (self.parts / 'BOne').rename(self.mods / 'BOne')
         packs.unpack(self.game)
-        self.assertEqual({k: v for k, v in self.files().items() if not k.startswith(packs.HOME)}, self.flat)
+        self.assertEqual(self.files(), self.flat)
 
     def test_install_over_a_part(self):
         (self.mods / 'BOne/paks/Win64/one.rpak').unlink()  # not a real package
@@ -189,18 +189,6 @@ class Packs(unittest.TestCase):
         self.assertIn('fresh.txt', self.view())
         self.assertNotIn('scripts/vscripts/one.gnut', self.view())
         self.assertFalse((self.mods / 'BOne').exists())
-
-    def test_old_plugins_come_first(self):
-        folder = self.game / 'plugins'
-        folder.mkdir()
-        (folder / 'Old.dll').write_bytes(b'..reads mods..')
-        layout = mock.Mock(folder=folder, loads=lambda name: True)
-        with mock.patch('universal_replug.Layout', return_value=layout):
-            self.assertIn('Old.dll', packs.pack(self.game, dry_run=True)['warnings'][0])
-            self.assertRaisesRegex(ValueError, 'Old.dll', packs.pack, self.game)
-            self.assertEqual(packs.adopt(self.game, ['one'])['packs'], [])
-            (folder / 'Old.dll').write_bytes(b'..reads mods..knows packs')
-            self.assertEqual(len(packs.adopt(self.game, ['one'])['packs']), 1)
 
     def test_the_order_of_assets(self):
         rows = [{'folder': 'A', 'pack': None}, {'folder': 'B', 'pack': {'folder': 'ZPack'}}, {'folder': 'C', 'pack': None}]

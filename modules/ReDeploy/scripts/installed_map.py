@@ -283,12 +283,10 @@ class Map:
                 self.go.append(dict(kind=item['kind'], level=item['go']['level'], name=item['name'], place=item['place'], bytes=item['bytes'],
                                     why=item['go']['why'], state=item['state'], key=item['key'], files=[]))
         mods = self.game / redeploy.MODS_DIR
-        used = {Path(i['path']).relative_to(mods).parts[0] for i in self.items if i['kind'] == 'mod'}
+        used = self._tops()
         self.folders, self.loose = [], []
         listed, _ = redeploy._status_list(self.game)
         for entry in sorted(os.scandir(mods), key=lambda e: e.name.casefold()) if mods.is_dir() else ():
-            if redeploy.HIDDEN_PREFIX and entry.name.startswith(redeploy.HIDDEN_PREFIX):
-                continue
             if not entry.is_dir():
                 self.loose.append(entry.name)
                 continue
@@ -344,14 +342,19 @@ class Map:
                                 place='game folder' if top == '.' else top, bytes=sum(f['bytes'] for f in files), why=why, state='backup', key='',
                                 files=sorted(files, key=lambda f: f['path'])))
 
+    def _tops(self):
+        """The folders right in mods that the mods are in. That of a part is the folder of its pack."""
+        packs = {row['id']: row['folder'] for row in self.scan['packs']}
+        return {packs.get(mod.get('pack')) or Path(mod['folder']).parts[0] for mod in self.scan['mods']}
+
     def _count(self):
         """What is on the disk, counted apart from the readers, beside what the page lists."""
         mods = self.game / redeploy.MODS_DIR
-        folders = sum(e.is_dir() and not (redeploy.HIDDEN_PREFIX and e.name.startswith(redeploy.HIDDEN_PREFIX)) for e in os.scandir(mods)) if mods.is_dir() else 0
+        folders = sum(e.is_dir() for e in os.scandir(mods)) if mods.is_dir() else 0
         dlls = len({str(Path(b, n)) for folder in self.plugin_folders for b, _, names in os.walk(folder) for n in names if n.casefold().endswith('.dll')})
         rows = [i for i in self.items if i['kind'] == 'mod']
         plugins = [i for i in self.items if i['kind'] == 'plugin']
-        tops = {Path(i['path']).relative_to(mods).parts[0] for i in rows}
+        tops = self._tops()
         self.counts = dict(
             mods=len(rows), mods_on=sum(i['state'] == 'on' for i in rows), mods_off=sum(i['state'] == 'off' for i in rows),
             mods_skipped=sum(i['state'] == 'skipped' for i in rows), plugins=len(plugins), plugins_on=sum(i['state'] == 'on' for i in plugins),

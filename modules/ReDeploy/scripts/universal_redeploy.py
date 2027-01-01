@@ -81,7 +81,7 @@ def configure(profile=None, use_settings=False):
     global PROFILE, MODS_DIR, STATUS_LIST, REQUIRED_LIST, SETTINGS_FILE, MAX_MODS_TO_LOAD, HIDDEN_PREFIX
     global REQUIRED_KEYS, ID_KEY, ID_NORMALIZE, STATUS, SETTINGS_LISTS, SCRIPT_ROOT, SCRIPT_LIST, SCRIPT_LIST_KEY
     global SHARED_AUDIO, PATCH_LISTS, SEARCH_PATH_STATES, ORDER_BASIS, PAKS, PAKS_DIR, OVERRIDES, OVERRIDES_DIR, CONFLICT_RULES, MANIFEST
-    global BACKUPS, BACKUP_DIR, INSTALL, GAME, SOUNDS
+    global BACKUPS, BACKUP_DIR, PACKS_DIR, INSTALL, GAME, SOUNDS
     data = json.loads(PROFILE_FILE.read_text(encoding='utf-8-sig'))
     if use_settings:
         try:
@@ -104,6 +104,7 @@ def configure(profile=None, use_settings=False):
     PATCH_LISTS = data['patch_lists']
     b = data['backups']
     BACKUP_DIR = b['dir']
+    PACKS_DIR = data['packs']['dir']
     BACKUPS = Store(b['dir'], b['prefix'], JOURNAL_SCHEMA, b['journal'], b['before'])
     INSTALL, GAME, SOUNDS = data['install'], data['game'], data['sound_banks']
     return data
@@ -293,7 +294,7 @@ def _walk(mods_root, unreadable):
                 entries = [e for e in entries if e.name not in made]
                 names = {e.name.casefold() for e in entries}
                 for pack in made:
-                    entries += [e for e in os.scandir(Path(folder, pack, packs.PARTS)) if e.name.casefold() not in names]
+                    entries += [e for e in os.scandir(packs.parts_folder(mods_root, pack)) if e.name.casefold() not in names]
             entries.sort(key=lambda e: e.name.upper())
         except OSError as exc:
             unreadable.append({'path': str(folder), 'error': exc.strerror or str(exc)})
@@ -1377,7 +1378,7 @@ def set_enabled(game, ident, enabled, force=False):
     with _begin(game, 'enable' if enabled else 'disable', mod['id']) as txn:
         merged, needed = _finish(game, txn, raw, text)
         if asleep is not None:
-            txn.change(packs.ASLEEP_ROUTE, asleep)
+            txn.change(packs.home_route(packs.ASLEEP), asleep)
     voices = refresh_voices(game, project)
     warnings = [text + ('; enable one of them too, the game crashes on an empty slot' if enabled else '; it now reads an empty slot and the game crashes on use')
                 for text in broken] + needed + unchecked

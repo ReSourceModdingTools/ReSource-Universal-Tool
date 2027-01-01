@@ -243,6 +243,16 @@ class Scripts(unittest.TestCase):
         self.assertIn('if ( !( OldMenu_CloseAllMenus( 1 ).len() > 0 ) )', text)
         self.assertIn('level.oldmenu.uiGlobal.kind = "pilot"', text)
 
+    def test_the_buttons_at_the_bottom_lead_back_to_season_3(self):
+        ways = {'function': 'AdvanceMenu', 'buttons': [{'label': 'Back to it', 'stock': '', 'off': True, 'inLevel': False}]}
+        with unittest.mock.patch.object(self, 'DATA', dict(self.DATA, ways_out=ways)):
+            _, texts, problems = self.port(Files())
+        self.assertRegex(texts['oldmenus_root.nut'], r'function OldMenu_AdvanceMenu\( (\w+) \)\n\{\n\tOldUI_AddWaysOut\( \1 \)')
+        self.assertIn('Back to it', texts['oldmenus_data.nut'])
+        self.assertNotIn('AddWaysOut', ' '.join(sum(map(list, problems.values()), [])))
+        with unittest.mock.patch.object(self, 'DATA', dict(self.DATA, ways_out=dict(ways, function='NotThere'))):
+            self.assertIn('NotThere', ' '.join(sum(map(list, self.port(Files())[2].values()), [])))
+
     def test_menus_have_a_name_that_the_engine_takes_for_a_menu(self):
         text = self.port(Files())[1]['oldmenus_runtime.nut']
         self.assertEqual(set(re.findall(r'CreateMenu\( "([a-z]+)_', text)), {'menu'})
@@ -252,6 +262,10 @@ class TheMod(unittest.TestCase):
     def test_its_setting_is_season_3s_menus_until_the_player_chooses(self):
         data, text = json.loads((MOD / 'menus.json').read_text(encoding='utf-8')), next(MOD.rglob('mod.vdf')).read_text(encoding='utf-8')
         self.assertRegex(text, rf'"{data["setting"]}"[\s\S]*?"default" ""')
+
+    def test_a_menu_that_replaces_one_of_season_3_has_a_way_back(self):
+        ways = json.loads((MOD / 'menus.json').read_text(encoding='utf-8'))['ways_out']['buttons']
+        self.assertTrue([w for w in ways if w['off'] and not w['inLevel']])
 
     def test_it_needs_no_other_game_and_no_other_mod(self):
         mod = json.loads((MOD / 'mod.json').read_text(encoding='utf-8'))

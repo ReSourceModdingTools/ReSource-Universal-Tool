@@ -6,6 +6,8 @@ untyped
 // The menus of the source keep their own list of open menus. For Season 3 all of them are 1 menu, the host: its Back is given to the source,
 // and when the source has closed its last menu the host closes too. So the game never waits for a menu that is not there.
 //
+// The menus that stand in for one of Season 3 have buttons of their own that lead back to Season 3's menus (SourceUI_AddWaysOut).
+//
 // script_ui SourceUI_Open( "name" )   opens 1 menu of the source
 // script_ui SourceUI_OpenEach()       opens every menu for a moment and says which ones fail
 // script_ui SourceUI_Leave()          back to Season 3's menus
@@ -18,6 +20,7 @@ struct
 	bool   off           // Season 3's menus stay until the setting changes
 	string offSetting
 	string levelName
+	var    entry         // the one of SourceUI_Entries() that is shown, null for a menu opened by name
 	int    backs
 	float  lastBack
 	array<float> entered
@@ -148,6 +151,7 @@ void function SourceUI_Enter( entry )
 	if ( entry.close )
 		CloseActiveMenu()
 	file.inside = true
+	file.entry = "stock" in entry ? entry : null
 	if ( GetActiveMenu() != file.host )
 		AdvanceMenu( file.host )
 
@@ -177,13 +181,18 @@ void function SourceUI_TellLevel()
 		SourceUI_OnLevel( now )
 }
 
-// The source has closed its last menu: the host goes too.
+// The source has closed its last menu, or the setting no longer asks for this one: the host goes too.
 void function SourceUI_CloseWithTheLast()
 {
 	int empty = 0
 	while ( file.inside )
 	{
 		WaitFrame()
+		if ( file.inside && file.entry != null && !SourceUI_IsWanted( expect string( file.entry.menu ) ) )
+		{
+			SourceUI_LeaveTo( SourceUI_StockToShow() )
+			return
+		}
 		empty = level.sourceUI.opened.len() == 0 ? empty + 1 : 0
 		if ( empty > 2 )
 		{
@@ -212,6 +221,50 @@ void function SourceUI_OnBack()
 		file.backs = 0
 		SourceUI_GiveUp( "Back was pressed 4 times and the menu stayed" )
 	}
+}
+
+// The menu of Season 3 that was closed for the one of the source, "" when it is still open below the host.
+string function SourceUI_StockToShow()
+{
+	return file.entry != null && file.entry.close ? expect string( file.entry.stock ) : ""
+}
+
+void function SourceUI_LeaveTo( string stock )
+{
+	SourceUI_Leave()
+	if ( stock in uiGlobal.menus )
+		AdvanceMenu( uiGlobal.menus[ stock ] )
+}
+
+// The source is about to show these buttons at the bottom of its menu: lists "pc" and "gamepad" of { label, func }.
+function SourceUI_AddWaysOut( footer )
+{
+	if ( !file.inside || file.entry == null || level.sourceUI.opened.len() == 0 )
+		return
+	if ( SourceUI_Hud_GetName( level.sourceUI.opened[ level.sourceUI.opened.len() - 1 ] ) != file.entry.menu )
+		return
+	foreach ( way in SourceUI_WaysOut() )
+	{
+		string stock = expect string( way.stock )
+		if ( stock != "" && !( stock in uiGlobal.menus ) || way.inLevel && ( !IsConnected() || IsLobby() ) )
+			continue
+		bool off = expect bool( way.off )
+		footer.pc.append( { label = way.label, func = function( button ) : ( stock, off ) { thread SourceUI_TakeWayOut( stock, off ) } } )
+	}
+	// The source looks into the list for the gamepad at the place of each button for the mouse.
+	while ( footer.gamepad.len() < footer.pc.len() )
+		footer.gamepad.append( { label = "" } )
+}
+
+void function SourceUI_TakeWayOut( string stock, bool off )
+{
+	WaitFrame()  // the button is done first
+	if ( !file.inside )
+		return
+	string next = stock != "" ? stock : SourceUI_StockToShow()
+	if ( off )
+		SetConVarString( "~SETTING", "" )
+	SourceUI_LeaveTo( next )
 }
 
 void function SourceUI_Leave()

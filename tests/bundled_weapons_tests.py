@@ -1243,6 +1243,15 @@ class StandInTests(unittest.TestCase):
         made = self.weapon._block({}, self.weapon.other)
         self.assertEqual({k: v for k, (_, v) in made.items()}, {'fire_sound_1': 'Gun.Fire', 'sound_lost': '', 'sound_count': '1'})
 
+    def test_the_group_of_a_weapon_comes_from_the_list_of_its_game(self):
+        script = self.PLAN['categories']['script']
+        rows = ('\tCreateWeaponData( itemType.PILOT_SIDEARM, \tDEV_ENABLED,\t0, \tnull, \tnull, "mp_weapon_gun", "../ui/gun" )\n'
+                '\t//CreateWeaponData( itemType.PILOT_PRIMARY, DEV_ENABLED, 0, null, null, "mp_weapon_old", "../ui/old" )\n')
+        files = types.SimpleNamespace(names={script}, text=lambda route: rows)
+        self.assertEqual(stand_ins.categories(self.PLAN, files), {'mp_weapon_gun': 'pilot_sidearm'})
+        self.assertEqual(stand_ins.categories({}, files), {})
+        self.assertEqual(stand_ins.categories(self.PLAN, types.SimpleNamespace(names=set(), text=None)), {})
+
     def test_every_class_has_a_name_of_its_own(self):
         self.assertEqual(stand_ins.own_name('mp_weapon_car', 'tf1'), 'mp_weapon_tf1_car')
         self.assertEqual(stand_ins.own_name('mp_titanweapon_40mm', 'tf1'), 'mp_titanweapon_tf1_40mm')

@@ -171,15 +171,26 @@ def translated(units, rules, natives, prefix, converter):
             unit.functions -= names
 
 
+def add_ways_out(units, name):
+    """The function of the source that shows the buttons at the bottom of a menu also gets those that lead back to Season 3. Gives if it is there."""
+    for unit in units:
+        if name in unit.code:
+            unit.code[name], done = re.subn(r'^(function \w+\( *(\w+)[^\n]*\n\{\n)', r'\1\tSourceUI_AddWaysOut( \2 )\n', unit.code[name], count=1)
+            if done:
+                return True
+    return False
+
+
 def port_scripts(files, data, converter, menus, mod, report=print):
     """Write the scripts of the menus into a mod. Gives what was found, for the report.
 
-    data: what the "menus.json" of the mod says: scripts_first, also_scripts, code {prefix, runtime}, setting, title, entries, on_level, values,
+    data: what the "menus.json" of the mod says: scripts_first, also_scripts, code {prefix, runtime}, setting, title, entries, ways_out {function, buttons}, on_level, values,
     constants, settings, stored, lists, counts."""
     code_prefix, runtime = data['code']['prefix'], data['code']['runtime']
     table = f'level.{code_prefix.lower()}'
     natives = {name: (row[0], row[1:]) for name, row in ENGINE['functions'].items()}
     rules = {**RULES, 'also_called': [*RULES['also_called'], *data['on_level'], *data.get('test_first', []), *re.findall(r'@(\w+)', json.dumps(data.get('test_state', {}))), *(e['call'] for e in data['entries'] if e['call']), data['show'], data['close_all']]}
+    ways = data.get('ways_out', {})
     units, absent = units_of(files.text, data['scripts_first'], rules)
     try:
         rules |= vgui_scripts.element_additions(units, files.text, rules['element_class'], {*ENGINE['element_members'], *rules['methods']})
@@ -197,12 +208,14 @@ def port_scripts(files, data, converter, menus, mod, report=print):
     if 'main' in main.code:
         main.uses[''] = main.uses[''] | {(main, 'main')}
         used = translator.reached([*first])
+    if ways and not add_ways_out(good, ways['function']):
+        converter.result.problem('The source has no such function for the buttons at the bottom of a menu: the way back to Season 3 is only in the Dev Menu and the console', ways['function'])
     bodies = {unit: '\n\n'.join(unit.code[name] for name in unit.code if (unit, name) in used) for unit in good}
     code = '\n'.join(bodies.values())
 
     template, switch = ((HERE / name).read_text(encoding='utf-8') for name in ('source_ui.nut', 'source_ui_switch.nut'))
     made = set(MADE.findall(template))
-    called = sorted(set(re.findall(r'\bSourceUI_(\w+)', code + template)) - {'Data', 'Load', 'Call'})
+    called = sorted(set(re.findall(r'\bSourceUI_(\w+)', code + template)) - {'Data', 'Load', 'Call', 'AddWaysOut'})
     values = {**rules.get('values', {}), **data['values']}
     engine, kinds = engine_part(translator, called, made, values)
 
@@ -250,6 +263,7 @@ def port_scripts(files, data, converter, menus, mod, report=print):
     ours = [
         *chunks('SourceUI_Data', rows), load_part(good, first, data, table), include_part(good, used, code_prefix, table), '\n'.join(calls), '\n'.join(test),
         f'function SourceUI_Entries()\n{{\n\treturn {entries}\n}}',
+        f'function SourceUI_WaysOut()\n{{\n\treturn {literal(ways.get("buttons", []))}\n}}',
         f'function SourceUI_MenuNames()\n{{\n\treturn {literal(sorted(n for n in converter.made if re.search(chr(34) + re.escape(n) + chr(34), code)))}\n}}',
         f'function SourceUI_HasMenu( name )\n{{\n\treturn name in {table}.uiGlobal.menus\n}}',
         'function SourceUI_Show( name )\n{\n\t' + f'if ( !( name in {table}.uiGlobal.menus ) )\n\t{{\n\t\tprintt( "[Menus] There is no menu " + name )\n\t\treturn\n\t}}\n'

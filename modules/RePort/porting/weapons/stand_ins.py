@@ -17,6 +17,8 @@ plan is data of the mod that asks for it:
                      own_mods: the same as mods, for weapon mods that only the script here uses
   weapons            the same, for 1 weapon; it comes after that of its script
   leave_out          {weapon: why}
+  categories         where the source game sorts its weapons, when its weapon files do not say it: script, and row, a pattern
+                     with the groups category and weapon. It becomes menu_category.
 A name that is in neither game and in no row is reported and left empty, never guessed.
 """
 
@@ -225,6 +227,13 @@ def script_functions(folders):
     return {name for folder in folders for path in sorted(Path(folder).rglob('*nut')) for name in FUNCTION.findall(texts.decode(path.read_bytes())[0])}
 
 
+def categories(plan, files):
+    """{weapon: its group in the menus of the source game}, in lower case."""
+    if not (where := plan.get('categories')) or where['script'] not in files.names:
+        return {}
+    return {row['weapon'].casefold(): row['category'].casefold() for row in re.finditer(where['row'], files.text(where['script']), re.M)}
+
+
 def prepare(plan, sources, work, scripts, report=print):
     """(folder, [weapon class], facts). scripts: the folders with the scripts that Season 3 and the mod have."""
     profile, tools, work = tf2port.load_profile(), tf2port.Tools(), Path(work)
@@ -252,6 +261,9 @@ def prepare(plan, sources, work, scripts, report=print):
         report(f'{source.data["label"]} itself does not have the material {material}')
 
     functions, classes = script_functions(scripts), []
+    groups = categories(plan, files)
+    if plan.get('categories'):
+        report(f'{sum(n.casefold() in groups for n in trees)} of {len(trees)} weapons have a group in {plan["categories"]["script"]}')
     for name, tree in trees.items():
         try:
             tree = Weapon(name, tree, plan, stand_ins, models, functions, report).made()
@@ -259,6 +271,8 @@ def prepare(plan, sources, work, scripts, report=print):
             skipped[name] = str(error)
             report(f'{name} cannot be made: {error}')
             continue
+        if group := groups.get(name.casefold()):
+            tree.setdefault('menu_category', ['menu_category', group])
         classes.append(own_name(name, plan['tag']))
         _write(folder / f'{WEAPONS}{classes[-1]}.txt', config_edits.text(tree))
     for route in (r for r in files.names if r.startswith(IMPACTS)):

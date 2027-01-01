@@ -36,7 +36,15 @@ const table<string, string> WEAPON_KINDS = {
 	handgun = "Pistols",
 	special = "Grenadiers",
 	at = "Anti-Titan",
-	ordnance = "Grenades"
+	ordnance = "Grenades",
+	pilot_primary = "Primary weapons",
+	pilot_secondary = "Anti-Titan",
+	pilot_sidearm = "Sidearms",
+	pilot_ordnance = "Grenades",
+	pilot_special = "Pilot abilities",
+	titan_primary = "Titan weapons",
+	titan_ordnance = "Titan ordnance",
+	titan_special = "Titan abilities"
 }
 
 const string MELEE_KEY = "resource_melee_attack_weapon" // a weapon file that has it is a melee weapon to hold

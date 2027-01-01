@@ -15,6 +15,13 @@
  },
  "setting": "tf1_menus",
  "title": "Titanfall 1 menus",
+ "ways_out": {
+  "function": "UpdateFooters",
+  "buttons": [
+   {"label": "Season 3 menus", "stock": "", "off": true, "inLevel": false},
+   {"label": "Dev Menu", "stock": "DevMenu", "off": false, "inLevel": true}
+  ]
+ },
  "entries": [
   {
    "stock": "MainMenu",

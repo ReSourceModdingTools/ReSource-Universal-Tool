@@ -1,0 +1,12 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "Titanfall 1 Menus",
+  "about": "The menus of Titanfall 1. It is made from your Titanfall 1.",
+  "category": "titanfall2",
+  "order": 26,
+  "needs": [],
+  "sources": ["tf1"],
+  "mods": ["ResourceTitanfallOneMenus"],
+  "payload": "payload",
+  "recipe": "recipe.py"
+}

@@ -141,7 +141,7 @@ def port_pictures(tools, materials, target, name, work):
     failed = []
 
     def run(rows):
-        return tools.porter(['port', *rows, '--vmt-draw-family', DRAW_FAMILY, '--target-package', target, '--name', name, '--pack', '-o', work])
+        return tools.porter(['port', *rows, '--vmt-draw-family', DRAW_FAMILY, '--target-package', target, '--name', name, '--pack', '--keep-material-names', '-o', work])
 
     def good(rows):
         """The rows that convert."""

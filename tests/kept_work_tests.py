@@ -74,6 +74,12 @@ class Recolors(Folder):
         self.rules['variants']['red']['palette']['trim'] = None
         self.assertEqual(whole, self.make()[0])
 
+    def test_the_name_goes_by_the_inputs_and_not_by_the_code(self):
+        named = self.make()[0][0]['made_from']
+        self.assertEqual(self.make(version='2')[0][0]['made_from'], named)
+        self.write(0x4208)
+        self.assertNotEqual(self.make()[0][0]['made_from'], named)
+
     def test_each_input_counts(self):
         self.make()
         self.write(0x4208)

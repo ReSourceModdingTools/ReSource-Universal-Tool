@@ -944,14 +944,24 @@ class DrivenModels(unittest.TestCase):
             new, used = Path(d, 'mod/paks/Win64/new.rpak'), Path(d, 'installed/used.rpak')
             new.parent.mkdir(parents=True)
             new.touch()
-            wanted = [{'guid': listed.tf2port.name_guid(name)} for name in ('m.rmdl', 'c.rpak')]
+            route = 'material/models/weapons/lstar/lstar_heat_charge_sknp.rpak'
+            final = route.replace('_sknp', '_0123abcd_sknp')
+            guid = listed.tf2port.name_guid
+            wanted = [{'guid': guid('m.rmdl'), 'name': 'm.rmdl', 'type': 'mdl_', 'dependencies': [guid(final)]},
+                      {'guid': guid(final), 'name': final, 'type': 'matl', 'dependencies': []}]
             with mock.patch.object(listed.tf2port, 'Tools'), \
                     mock.patch.object(listed.tf2port, 'listings', lambda _, paks, kept: {pak: wanted if pak == used else [] for pak in paks}), \
-                    mock.patch.object(listed, '_row', lambda *_: (1, 2)):
+                    mock.patch.object(listed, '_row', lambda *_: (1, 2, 1, 3, 4, 5)):
                 with self.assertRaises(ValueError):
-                    listed.write(Path(d, 'mod'), 'm.rmdl', 'c.rpak')
-                listed.write(Path(d, 'mod'), 'm.rmdl', 'c.rpak', [used])
-            self.assertEqual(Path(d, 'mod', listed.NAME).read_text(), '1 2 m.rmdl\n')
+                    listed.write(Path(d, 'mod'), 'm.rmdl', route)
+                listed.write(Path(d, 'mod'), 'm.rmdl', route, [used])
+                listed.write(Path(d, 'mod'), 'm.rmdl', route, [used])
+            self.assertEqual(Path(d, 'mod', listed.NAME).read_text(), '1 2 1 3 4 5 m.rmdl\n')
+            contracts = json.loads(Path(d, 'mod', listed.CONTRACTS).read_text())['contracts']
+            self.assertEqual([(row['route'], int(row['material'], 16), int(row['model'], 16), row['properties']) for row in contracts], [(final, 2, 1, ['opacity'])])
+            texts = {'m/a.gnut': f'x( "{final}" )\ny( "{route}" )', 'm/' + listed.CONTRACTS: json.dumps({'contracts': contracts})}
+            have = lacking.Have([guid(final)])
+            self.assertEqual(lacking.find(texts, have, lambda *_: True)[0], [f'material {route} (m/a.gnut)'])
 
 
 class FontPackage:

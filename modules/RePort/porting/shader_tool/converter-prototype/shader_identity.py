@@ -5,7 +5,6 @@ bytes would be another one on every PC with another version, while the scripts a
 """
 
 from hashlib import sha256
-import re
 
 
 class Program(bytes):
@@ -19,11 +18,17 @@ class Program(bytes):
         return made
 
 
-def defines_that_count(defines, source, code, build):
-    """Those of these #define lines, which the mesh asks for, that change the code of this source. build(defines) compiles it with others."""
+def defines_that_count(defines, source, preprocess):
+    """Those of these #define lines, which the mesh asks for, that change what the compiler reads. preprocess(text) gives a source
+    with its conditions decided, which the language settles and not the version of the compiler."""
     lines = defines.splitlines(keepends=True)
-    return b''.join(line for line in lines if re.search(rb'\b' + re.escape(line.split()[1]) + rb'\b', source)
-                    and build(b''.join(other for other in lines if other is not line)) != code)
+
+    def read(chosen):
+        text = preprocess(b''.join(chosen) + source)
+        return b' '.join(b' '.join(line for line in text.splitlines() if not line.lstrip().startswith(b'#line')).split())
+
+    whole = read(lines) if lines else b''
+    return b''.join(line for line in lines if read([other for other in lines if other is not line]) != whole)
 
 
 def shader_identity(*programs):

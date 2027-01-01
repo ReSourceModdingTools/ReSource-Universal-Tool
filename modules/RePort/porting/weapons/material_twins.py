@@ -11,13 +11,16 @@ from pathlib import Path
 import re
 import shutil
 
+import material_identity
 import port_materials
+import private_names
 import rut_paths
 import universal_tf2port as tf2port
 
 # Of a rope: how its curve is divided, and a hint for the smoothing over time. Neither is part of what the surface draws.
 GEOMETRY = {'$catmullromspline', '$tsaaresponsive'}
 ROUTE = re.compile(r'material/(.+)_([a-z]{4})\.rpak')
+QUOTED = re.compile(r'\$"([^"\n]+)"')  # an asset in a script
 PASSES = re.compile(r'_(?:colpass|shadow|prepass|vsm|tightshadow)$')
 
 
@@ -74,12 +77,23 @@ def look(path):
         return str(path)
 
 
+def own_names(twins):
+    """{name that a script asks for: name of the copy}. It says of which material it is a copy, so mods with another one keep theirs."""
+    return {name: material_identity.own_name(name, private_names.digest(row['name'].replace('\\', '/').casefold())) for name, row in twins.items()}
+
+
+def renamed(text, names):
+    """A script with the names of the copies."""
+    return QUOTED.sub(lambda m: f'$"{names[name]}"' if (name := plain(m[1])) in names else m[0], text)
+
+
 def make(tools, twins, work, name):
-    """A package with a copy of each found material under the name that is asked for, or None. All else it uses stays in the game's own."""
-    work, assets, entries = Path(work), Path(work, 'assets'), []
+    """A package with a copy of each found material under its name of own_names(), or None. All else it uses stays in the game's own."""
+    work, assets, entries, names = Path(work), Path(work, 'assets'), [], own_names(twins)
     for index, (wanted, row) in enumerate(sorted(twins.items())):
         route, taken = Path(row['name'].replace('\\', '/')), work / f'taken{index}'
         tools._json(['export', row['package'], '--guid', row['guid'], '--no-auto-dependencies', '--out', taken])
+        wanted = names[wanted]
         new = Path('material', wanted + route.stem[-len('_rgdu'):])  # the family of its shaders stays the end of its name
         (assets / new).parent.mkdir(parents=True, exist_ok=True)
         body = json.loads((taken / route.with_suffix('.json')).read_text(encoding='utf-8-sig'))
@@ -275,7 +289,7 @@ def convert_source_materials(rows, work, refuse):
                                           source=source, profile=tf2port.load_profile(), game=redeploy.game_root())
             made = {}
             for asset in files.tools.list([pak]):
-                if match := ROUTE.fullmatch(asset['name'].replace('\\', '/').casefold()):
+                if match := ROUTE.fullmatch(material_identity.source_route(asset['name'])):
                     made.setdefault(match[1], {})[match[2]] = asset['guid']
             for row in mine:
                 forms = made[row['_target_name']]  # the family follows from the shader of the source

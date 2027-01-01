@@ -118,11 +118,62 @@ class Generators(unittest.TestCase):
         self.assertEqual(other.keys(), first.keys())
         self.assertEqual([key for key in first if first[key] == other[key]], [])
 
+    def material(self, home, files, options=None, **row):
+        import port_preflight
+        import porting_core
+
+        for name, data in files.items():
+            path = home / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        row = {'id': '1', '_root': str(home), 'path': str(home / 'materials/models/gun.vmt'), 'action': 'Convert material', '_drawn_by_model': True, **row}
+        named = [port_preflight.deduplicate_conversion_rows([row], {'deduplicate': on, **(options or {})})[0][0] for on in (True, False)]
+        found = {porting_core.own_material_name('models/gun', row) for row in named}
+        self.assertEqual(len(found), 1, 'the name depends on a switch of the run')
+        return found.pop()
+
+    def test_materials_of_models_with_other_files_under_one_route(self):
+        files = {'materials/models/gun.vmt': b'"VertexLitGeneric"\n{\n"$basetexture" "models/gun_col"\n}\n', 'materials/models/gun_col.vtf': b'VTF one'}
+        with tempfile.TemporaryDirectory() as home:
+            home = Path(home).resolve()
+            first = self.material(home / 'one', files)
+            self.assertRegex(first, r'^models/gun_[0-9a-f]{8}$')
+            self.assertEqual(self.material(home / 'another user/deep er', dict(reversed(files.items()))), first)
+            others = [self.material(home / 'two', files | {'materials/models/gun_col.vtf': b'VTF two'}),
+                      self.material(home / 'three', {name: data for name, data in files.items() if name.endswith('.vmt')}),
+                      self.material(home / 'four', files | {'materials/models/gun.vmt': files['materials/models/gun.vmt'] + b' '})]
+            self.assertEqual(len({first, *others}), 4)
+            # Also one that no model draws or that a plugin drives. Only a caller that gave it a name of its own keeps that.
+            self.assertEqual(self.material(home / 'five', files, _drawn_by_model=False), first)
+            self.assertEqual(self.material(home / 'six', files, _runtime_proxy_contract='c'), first)
+            self.assertEqual(self.material(home / 'seven', files, {'keep_material_names': True}, _drawn_by_model=False), 'models/gun')
+            self.assertEqual(self.material(home / 'eight', files, {'keep_material_names': True}), first)
+
+    def test_texts_get_the_final_names_of_materials(self):
+        import material_identity
+
+        rows = [{'type': 'matl', 'name': f'material/{name}_sknp.rpak'} for name in ('a/gun_0123abcd', 'a/gun_0123abcd_colpass', 'a/stock', 'a/two_0123abcd', 'a/two_4567abcd')]
+        with tempfile.TemporaryDirectory() as home:
+            script = Path(home, 'a.gnut')
+            script.write_text('"material/a/Gun_sknp.rpak" "material/a/stock_sknp.rpak" "material/a/none_sknp.rpak"')
+            material_identity.name_scripts(home, rows)
+            self.assertEqual(script.read_text(), '"material/a/gun_0123abcd_sknp.rpak" "material/a/stock_sknp.rpak" "material/a/none_sknp.rpak"')
+            script.write_text('"material/a/gun_sknp.rpak"')
+            material_identity.name_scripts(home, rows, [{"type": "matl", "name": "material/a/gun_sknp.rpak"}])
+            self.assertEqual(script.read_text(), '"material/a/gun_0123abcd_sknp.rpak"')  # its own package comes first
+            script.write_text('"material/a/two_sknp.rpak"')
+            with self.assertRaises(ValueError):
+                material_identity.name_scripts(home, rows)
+
     def test_a_shared_folder_name_is_never_a_default(self):
         """A tool that needs an owner for its names asks for it."""
         import private_guid
         import source_customization
+        from weapons import build as weapons
 
+        with unittest.mock.patch('sys.stderr') as said:
+            self.assertRaises(SystemExit, weapons.main, ['mp_weapon_r97', '--game', 'a', '--out', 'b'])
+            self.assertIn('--name', ''.join(str(call) for call in said.method_calls))
         for main, args in ((private_guid.main, [['--input', 'a', '--output', 'b', '--rut-root', 'c']]),
                            (source_customization.main, [])):
             with self.subTest(main.__module__), unittest.mock.patch.object(
@@ -161,9 +212,14 @@ class Textures(unittest.TestCase):
             ('vtf', b'other source'), ('vtf linear', b'source'), ('vtf', b'source', True), ()))]
         self.assertEqual(len({first, *others}), 5)
 
-    def test_an_original_is_named_by_its_own_hash(self):
+    def test_an_original_is_named_by_its_pixels_and_not_by_its_header(self):
         planned = self.planned('one', b'a')
-        self.assertEqual(Path(planned['route']).stem, planned['sha256'])
+        data = (self.home / 'one/work.dds').read_bytes()
+        self.assertEqual(Path(planned['route']).stem, self.cache.original_name(data))
+        spelled = data[:20] + bytes(4) + data[24:32] + b'RUT!' + data[36:]  # no pitch, and a mark of another exporter
+        self.assertEqual(self.cache.original_name(spelled), self.cache.original_name(data))
+        for at in (128, 12, 148):  # format, height, pixels
+            self.assertNotEqual(self.cache.original_name(data[:at] + bytes([data[at] + 1]) + data[at + 1:]), self.cache.original_name(data))
         # A file that took the place of a converted one is not named after that.
         self.planned('two', b'b', 'vtf', b'source')
         self.assertEqual(self.planned('two', b'a')['route'], planned['route'])
@@ -174,6 +230,23 @@ class Textures(unittest.TestCase):
         self.cache.stage_shared_dds(self.planned('two', b'a', 'vtf', b'source'), target)
         with self.assertRaisesRegex(ValueError, '2 different textures'):
             self.cache.stage_shared_dds(self.planned('three', b'b', 'vtf', b'source'), target)
+
+    def test_jobs_that_disagree_about_a_name_are_not_merged(self):
+        import porting_core
+
+        jobs = []
+        for name, data in (('a', b'1'), ('b', b'1'), ('c', b'2')):
+            place = self.home / name / 'assets/texture'
+            place.mkdir(parents=True)
+            (place / 'scanline.dds').write_bytes(data)
+            jobs.append(place.parents[1] / 'build.json')
+            jobs[-1].write_text(json.dumps({'version': 8, 'name': name, 'assetsDir': str(place.parent),
+                                            'files': [{'_type': 'txtr', '_path': 'texture/scanline.rpak'}]}))
+        for name in ('right', 'wrong'):
+            (self.home / name).mkdir()
+        porting_core.merge_projects(jobs[:2], self.home / 'right', 'right')
+        with self.assertRaisesRegex(ValueError, 'Conflicting asset output path'):
+            porting_core.merge_projects([jobs[0], jobs[2]], self.home / 'wrong', 'wrong')
 
     def test_the_maps_of_a_lit_material_are_named_by_their_files(self):
         from port_vmt_surface_model import _made_from

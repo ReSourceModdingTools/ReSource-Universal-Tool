@@ -1,8 +1,9 @@
 {
   "date": "2026-12-06",
   "sourceFiles": {
-    "sources\\engine_capacity\\asset_tracker_plugin.cpp": "2b98a2c3fedd56f594a3cdc1f9813eed02d8d7b818e78ad3bf80ece41052f336",
+    "sources\\engine_capacity\\asset_tracker_plugin.cpp": "d7a02b1e56fedf727cf0884488f5dc6399204d4e00ae2ab6bcc2364a0cdec9de",
     "sources\\engine_capacity\\atlas_metadata.hpp": "40a63a6cb525f92f30358b0eba1dfdc5c98244c5a8823281d74ee6083323a7d5",
+    "sources\\engine_capacity\\bounds_job_hold.hpp": "1299f5a5d69ae78a9b59e96387af447d5294fcf99bc4df6e220aa464e62a69a6",
     "sources\\engine_capacity\\bullet_map_limit.hpp": "bf119f11f6994ff34cc8279c8ea5ecd510cd30857f09bbf100ec4131ca5db10a",
     "sources\\engine_capacity\\dependents_index.hpp": "f529181ea2cdc98bdc4a3ff2267f7ec2ef0b9ca837002b73165bdab8c4f22298",
     "sources\\engine_capacity\\key_callbacks.hpp": "8cef8d6facc3508042d7d1e8729f9905ad5edbb948cd7906852df46dde38977c",

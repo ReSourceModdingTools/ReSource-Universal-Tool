@@ -15,6 +15,7 @@ import time
 
 from . import live_events, live_process
 from .live_log import ANSWERED, FOLDER, GAMES, SCRIPT_ERROR, PluginLog, Reader, count_errors, crash, open_log, wait, want
+import rut_job_log
 
 PROFILE = GAMES['apex']
 TEST = PROFILE['liveTest']
@@ -292,7 +293,8 @@ def _create(game, command, background):
         options['startupinfo'] = subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESHOWWINDOW, wShowWindow=4)  # SW_SHOWNOACTIVATE
     try:
         # Out of the job of the caller, which would end the game together with the terminal.
-        return subprocess.Popen(command, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB, **options)
+        with rut_job_log.another_way():
+            return subprocess.Popen(command, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB, **options)
     except PermissionError:
         return subprocess.Popen(command, creationflags=flags, **options)
 

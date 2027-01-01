@@ -141,6 +141,24 @@ def error(text):
     write('error', text)
 
 
+_answers = set()
+
+
+def answers(*codes):
+    """Exit codes by which this command gives its answer. They end the job as done; every other code but 0 is a failure."""
+    _answers.update(codes)
+
+
+@contextlib.contextmanager
+def another_way():
+    """For a program that is started in another way when it cannot be started like this: no error of the job, only a line that says so."""
+    before, _local.another_way = getattr(_local, 'another_way', False), True
+    try:
+        yield
+    finally:
+        _local.another_way = before
+
+
 def step(name, total=None, done=0):
     """The job begins this part, or is this far in it. total: how many counted items it has."""
     _step.update(name=str(name), total=total, at=done)
@@ -404,7 +422,10 @@ def _hook_programs():
         try:
             _popen['__init__'](self, args, *more, **options)
         except OSError as problem:
-            write('error', f'{problem}: could not start {command}')
+            if getattr(_local, 'another_way', False):
+                write('info', f'{problem}: not started like this, the next way is tried: {command}', visible=False)
+            else:
+                write('error', f'{problem}: could not start {command}')
             raise
         program = args if isinstance(args, (str, bytes)) else os.fspath(args[0])
         self._job_log = [time.perf_counter(), Path(os.fsdecode(program)).name, 'universal_worker.py' in command,
@@ -1166,7 +1187,8 @@ class _Owner:
         self.stop.set()
         if self.thread.is_alive():
             self.thread.join(timeout=10)
-        failed = problem is not None or result not in (None, 0)
+        failed = problem is not None or result not in (None, 0) and result not in _answers
+        _answers.clear()
         if problem is not None and not getattr(problem, '_in_job_log', False):
             write('error', _whole(problem), visible=self.shown)
         now = time.time()

@@ -249,6 +249,7 @@ class Follower:
             self.put(dict(one, heldBack=others), line_text(one) + more)
 
     def end(self, code, why, **more):
+        rut_job_log.answers(CLOSED)  # a game that was closed is no failed job
         self.held_back(True)
         for one in self.repeats.errors.values():
             if one['times'] > 1:

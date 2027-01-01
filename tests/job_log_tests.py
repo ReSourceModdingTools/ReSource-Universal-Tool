@@ -67,6 +67,30 @@ class Jobs(unittest.TestCase):
     def marks(self, rows, mark):
         return [text for _, m, _, text in rows if m == mark]
 
+    def test_program_started_in_another_way(self):
+        code, rows, status, _ = self.run_job('''
+import subprocess
+with log.another_way():
+    try:
+        subprocess.Popen(['no-such-program-here'])
+    except OSError:
+        pass
+log.step('convert', 1)
+''')
+        self.assertEqual((code, status['state'], self.marks(rows, 'error')), (0, 'done', []))
+        self.assertTrue(any('the next way is tried' in text for text in self.marks(rows, 'info')))
+
+    def test_exit_code_that_is_an_answer(self):
+        for answers, state in (('log.answers(4)', 'done'), ('pass', 'failed')):
+            with self.subTest(answers):
+                shutil.rmtree(self.space / 'logs', ignore_errors=True)
+                code, _, status, _ = self.run_job(f'''
+log.step('convert', 1)
+{answers}
+raise SystemExit(4)
+''')
+                self.assertEqual((code, status['state']), (4, state))
+
     def test_progress_across_worker_processes(self):
         code, rows, status, _ = self.run_job('''
 log.step('convert', 3)

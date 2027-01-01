@@ -44,6 +44,7 @@ import universal_redeploy as redeploy  # noqa: E402
 import universal_replug as replug  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
 from universal_cleanup import cache_session  # noqa: E402
+from universal_mod_files import add_start_functions  # noqa: E402
 from universal_transactions import inside, sha256, write_atomic  # noqa: E402
 
 FOLDER = rut_paths.ROOT / 'modules/ReDeploy/bundled'
@@ -82,13 +83,14 @@ class Job:
 
     @contextlib.contextmanager
     def finished(self, mod):
-        """Run a recipe in this block. What it left gets its sounds at the end."""
+        """Run a recipe in this block. What it left gets its sounds and its missing start functions at the end."""
         self.recipe_runs = True
         try:
             yield self
         finally:
             self.recipe_runs = False
         _sounds(mod, self)
+        _start_functions(self)
 
 
 def read_manifest(path):
@@ -332,6 +334,12 @@ def _sounds(mod, job):
         scripts=[*folders, *(p for shape in mod['game_scripts'] for p in sorted((job.game / GAME_SCRIPTS).rglob(shape)) if p.is_file())])
     for _, text in port_sounds.messages(made):
         job.report(text)
+
+
+def _start_functions(job):
+    for folder in sorted(p for p in (job.place / redeploy.MODS_DIR).glob('*') if p.is_dir()):
+        if added := add_start_functions(folder):
+            job.report(f'{folder.name}: {len(added)} empty start functions added: ' + ', '.join(added))
 
 
 def _check_slots(game, output):

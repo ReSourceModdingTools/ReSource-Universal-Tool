@@ -12,7 +12,10 @@
 #include <cstdarg>
 #include <cstdint>
 
+// 1 set per part of a pack, see RUT_PART in plugin_output.hpp.
 namespace plugin
+{
+inline namespace RUT_PART
 {
 struct FactorySystem
 {
@@ -102,4 +105,5 @@ template <class Function> void add_callback(Callback callback, const char* name,
 
 // Keeps the DLL in memory after it unloads, for functions the game holds a pointer to and offers no way to take back.
 void keep_loaded();
+} // namespace RUT_PART
 } // namespace plugin

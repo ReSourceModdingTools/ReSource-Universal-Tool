@@ -8,6 +8,7 @@ plugins rollback --game DIR --transaction ID
 plugins voices   --game DIR NAME.dll [--source DIR]
 plugins build    --game DIR NAME.dll [--sdk-source DIR] [--msvc-root DIR] [--windows-sdk-root DIR]   (compiles only)
 plugins settings --game DIR NAME.dll KEY=NUMBER [KEY=NUMBER ...]
+plugins parts    --game DIR PACK.dll PART=on|off [PART=on|off ...]
 
 Where plugins live, how they are listed and what they must export comes from the game profile
 (foundation/runtime_diagnostics/game-profiles.json). Its components say which plugins go in a subfolder and are loaded
@@ -21,6 +22,11 @@ The plugin loader RUT comes with installs like any plugin. DLLs already in the f
 folder and list in the same change, and a lone one moves back when the loader is removed. A loader from elsewhere stays.
 Changes need the game closed and are journaled (universal_transactions.py). <game>/.resource-universal-plugins holds the
 journals, the record of what RUT installed and the file each plugin replaced, so a plugin can be removed at any time.
+
+A plugin.json with "parts" is a pack: 1 DLL with the plugins it names inside (foundation/plugin_pack.hpp). It brings the
+data files and voices of its parts. Installing it takes out the DLLs its parts are on their own, and those that
+"replaces" names, in the same change: the pack takes the place of the first in the list, and a part that was switched
+off stays off (plugin_parts.txt beside the DLL). What RUT did not put in comes back when the pack is removed.
 
 A plugin.json with "voices" (a voice line rules file of RUT) speaks with lines ported from the user's own Titanfall 2
 (miles_voice_lines.py). They go in after its DLLs and come out with them. Without Titanfall 2 the plugin still installs
@@ -56,6 +62,7 @@ SCHEMA = 'resource-universal-plugins-v1'
 PROFILES = (Path(__file__).resolve().parents[3] / 'foundation/runtime_diagnostics/game-profiles.json')
 BUNDLED = ROOT / 'plugins'
 INFO, INFO_FORMAT = 'plugin.json', 'resource-plugin-info-v1'
+PART_STATES = 'plugin_parts.txt'  # beside the plugins: "on NAME" or "off NAME" for the parts of packs
 
 
 HISTORY = Store(f'{STATE}/history', 'plugins-', 'resource-universal-plugins-transaction-v1')
@@ -100,11 +107,42 @@ class Layout:
         rows = {k: v for k, v in profiles.get('components', {}).items() if isinstance(v, dict) and v.get('installPath')}
         self.components = {_dll_name(row['installPath']): (key, row) for key, row in rows.items()}
         self.component_files = {key: Path(row['installPath']).name for key, row in rows.items()}
+        # {DLL of a pack: its parts}
+        self.packs = {_dll_name(i['files'][0]): i['parts'] for i in bundled_plugins()[0] if i.get('parts')}
+
+    def known(self, name):
+        """What the profiles say about this plugin and, for a pack, about its parts: [(component, row)]."""
+        names = [name, *(part['file'] for part in self.packs.get(name.lower(), []))]
+        return [self.components[n.lower()] for n in names if n.lower() in self.components]
 
     def fits(self, name):
         """A plugin the profiles know goes only in the games that name it; any other one is not RUT's to judge."""
-        known = self.components.get(name.lower())
-        return known is None or known[0] in self.game.get('components', [])
+        return all(key in self.game.get('components', []) for key, _ in self.known(name))
+
+    def part_states(self):
+        """{part without .dll: on} as plugin_parts.txt beside the plugins says."""
+        path, result = self.folder / PART_STATES, {}
+        for line in path.read_text(encoding='utf-8-sig').splitlines() if path.is_file() else []:
+            words = line.split('#')[0].split(None, 1)
+            if len(words) == 2 and words[0] in ('on', 'off'):
+                result[_part_name(words[1])] = words[0] == 'on'
+        return result
+
+    def file(self, name):
+        """The DLL in the game that has this plugin: its own, or the pack it is in."""
+        own = self.target(name)
+        return own if own.is_file() else self.target(self.carrier(name) or name)
+
+    def carrier(self, name):
+        """The pack in the game that has this plugin inside and runs it, or None."""
+        states = None
+        for pack_name, parts in self.packs.items():
+            part = next((p for p in parts if p['file'].lower() == name.lower()), None)
+            if part and self.loads(pack_name):
+                states = self.part_states() if states is None else states
+                if states.get(_part_name(name), part['on']):
+                    return pack_name
+        return None
 
     def is_loader(self, name):
         return self.loader is not None and name.lower() == self.loader.name.lower()
@@ -114,8 +152,7 @@ class Layout:
         return self.listed and not self.is_nested(name) and not self.is_loader(name)
 
     def lists_first(self, name):
-        known = self.components.get(name.lower())
-        return known is not None and bool(known[1].get('listFirst'))
+        return any(row.get('listFirst') for _, row in self.known(name))
 
     def target(self, name):
         if self.is_loader(name):
@@ -132,12 +169,13 @@ class Layout:
         return [self.target(name) for name in self.components if self.is_nested(name) and self.fits(name)]
 
     def needs(self, name):
-        known = self.components.get(name.lower())
-        return [self.component_files[key] for key in known[1].get('needs', [])] if known else []
+        inside = {part['file'].lower() for part in self.packs.get(name.lower(), [])}
+        found = (self.component_files[key] for _, row in self.known(name) for key in row.get('needs', []))
+        return [file for file in dict.fromkeys(found) if file.lower() not in inside]
 
     def loads(self, name):
         if not self.target(name).is_file():
-            return False
+            return self.carrier(name) is not None
         return not self.lists(name) or name.lower() in {line.lower() for line in self.active()}
 
     def rel(self, path):
@@ -178,14 +216,39 @@ def read_info(path):
         isinstance(voices, str) and files and (ROOT / voices).resolve().is_relative_to(ROOT)
     ):
         raise ValueError(f'{path} needs a DLL and a voice rules file that is inside RUT')
+    replaces = value.get('replaces', [])
+    if not isinstance(replaces, list) or not all(isinstance(f, str) and f == PureWindowsPath(f).name for f in replaces):
+        raise ValueError(f'{path} does not list the DLL names it replaces')
+    parts, data = [], _read_data(path, value)
+    for entry in value.get('parts', []):
+        part = read_info(path.parent.parent / entry['plugin'] / path.name)
+        if len(part['files']) != 1 or not files:
+            raise ValueError(f"{path} has the part {entry['plugin']}, and the two are not 1 DLL each")
+        data += [dict(d, part=part['label']) for d in part['data']]
+        row = dict(id=entry['plugin'], label=part['label'], file=part['files'][0], on=entry.get('on', True))
+        parts.append(dict(row, voices=part['voices']))
     return dict(
         label=value['label'],
         about=value['about'],
         files=files,
         binaries=binaries,
         voices=voices,
-        data=_read_data(path, value),
+        data=data,
+        parts=parts,
+        replaces=replaces,
     )
+
+
+def _part_name(name):
+    """A part as plugin_parts.txt names it: its own DLL, with or without the ending."""
+    name = _dll_name(name.strip())
+    return name[:-4] if name.endswith('.dll') else name
+
+
+def _voice_rules(info):
+    """The voice rules of a plugin and its parts."""
+    rows = [info.get('voices'), *(part['voices'] for part in info.get('parts', []))]
+    return list(dict.fromkeys(rules for rules in rows if rules))
 
 
 def _read_data(path, value):
@@ -346,11 +409,16 @@ def _offer(layout, bundled):
 
     for info in bundled:
         sources = []
-        have_data = all(d['source'].is_file() for d in info.pop('data', []))
+        have_data = all(d['source'].is_file() for d in info.pop('data', []) if 'part' not in d)
         whole = have_data and bool(info['files']) and all([collect(f, sources) for f in info['files']])
         info['sources'] = sources if whole else []
         if any(layout.is_loader(f) for f in info['files']) and _foreign_loader(layout):
             info['sources'] = []
+    # A plugin inside a pack that can be installed comes with that pack: who asks for it gets the pack.
+    for info in bundled:
+        held = next((b for b in bundled if info.get('id') in [p['id'] for p in b.get('parts', [])] and b['sources']), None)
+        if held:
+            info.update(pack=held['files'][0], sources=list(held['sources']), not_built=False, can_build=False)
 
 
 def _dll_name(name):
@@ -444,15 +512,25 @@ def _write_receipt(txn, plugins):
     txn.change(f'{STATE}/installed.json', body.encode('utf-8') if plugins else None, edited=True)
 
 
-def _write_listing(layout, txn, add=(), drop=()):
+def _write_listing(layout, txn, add=(), drop=(), swap=None):
     """Add or drop active lines; comments, order and every other line stay as they are. What the profile lists first
-    goes above every other plugin. A list left with nothing in it is deleted."""
+    goes above every other plugin. swap: {old name: names that take its place}. A list left with nothing in it is
+    deleted."""
     text = layout.listing_text()
     mark, body = ('\ufeff', text[1:]) if text.startswith('\ufeff') else ('', text)
     ending = '\r\n' if '\r\n' in text else '\n'
     first = [name for name in add if layout.lists_first(name)]
     gone = {name.lower() for name in (*drop, *first)}
-    lines = [line for line in body.splitlines(keepends=True) if line.strip().lower() not in gone]
+    lines = []
+    came = {line.strip().lower() for line in body.splitlines()} - set(swap or {})
+    for line in body.splitlines(keepends=True):
+        name = line.strip().lower()
+        if name in (swap or {}):
+            new = [n for n in swap[name] if n.lower() not in came | gone]
+            came |= {n.lower() for n in new}
+            lines += [n + ending for n in new]
+        elif name not in gone:
+            lines.append(line)
     if add and lines and not lines[-1].endswith('\n'):
         lines[-1] += ending
     active = (at for at, line in enumerate(lines) if line.strip() and not line.strip().startswith('#'))
@@ -475,6 +553,9 @@ def _files_with(folder, names):
 
 def _moves(layout, names, source, target):
     """{file: its new place} to load these plugins from the other plugin folder."""
+    packed = [name for name in names if name.lower() in layout.packs]
+    inside = [part['file'] for name in packed for part in layout.packs[name.lower()]]
+    names = [*names, *inside, *([PART_STATES] if packed else [])]
     result = {path: target / path.relative_to(source) for path in _files_with(source, names)} if names else {}
     for path, new in result.items():
         if new.is_file() and _sha(new) != _sha(path):
@@ -523,12 +604,11 @@ def _game_closed(game):
 
 def _other_build(layout, name, dll):
     """Why this plugin will stay off in this game: it holds the hash of the files it was made for. None when it runs."""
-    known = layout.components.get(name.lower())
-    files = layout.game.get(f'{known[0]}HashFiles', {}) if known else {}
+    files = [f for key, _ in layout.known(name) for f in layout.game.get(f'{key}HashFiles', {}).values()]
     if not files or not dll.is_file():
         return None
     body = dll.read_bytes()
-    other = [f for f in files.values() if not ((p := layout.root / f).is_file() and _sha(p).encode() in body)]
+    other = [f for f in files if not ((p := layout.root / f).is_file() and _sha(p).encode() in body)]
     if not other:
         return None
     return f"It was made for another build of {' and '.join(other)}. It stays off and the game keeps its own limits."
@@ -553,6 +633,12 @@ def _make_data(name, data, work):
     """Run what makes data files. Without a result the plugin goes in without the file, or keeps the one it has."""
     notes = []
     for entry in data:
+        # The other parts of a pack do not wait for a file of 1 of them.
+        if 'part' in entry and not entry['source'].is_file():
+            missing = entry['source'].relative_to(ROOT).as_posix()
+            notes.append(dict(plugin=entry['part'], detail=f"It was installed without {entry['to']}: RUT does not have {missing}."))
+            entry['source'] = None
+            continue
         if not entry['make']:
             continue
         script, entry['source'] = entry['source'], None
@@ -629,20 +715,23 @@ def _remove_voices(root, rules):
 def refresh_voices(root):
     """Make the voices that are in the game again, for a changed sound project. Who installed the plugin does not matter."""
     root = Path(root)
-    rules = [(i['label'], i['voices']) for i in bundled_plugins()[0] if i['voices'] and _voices_present(root, i['voices'])]
-    return [dict(plugin=label, **_add_voices(root, path)) for label, path in rules]
+    named = {rules: info['label'] for info in bundled_plugins()[0] for rules in _voice_rules(info)}
+    present = [(label, rules) for rules, label in named.items() if _voices_present(root, rules)]
+    return [dict(plugin=label, **_add_voices(root, rules)) for label, rules in present]
 
 
 def _sync_voices(root, before, after):
     """Voices follow their plugin: add them for one that came in, take them out for one that left."""
+    infos = {key: _bundled(key) for key in before | after}
+    had, have = (
+        {rules: infos[key]['label'] for key in keys if infos[key] for rules in _voice_rules(infos[key])}
+        for keys in (before, after)
+    )
     results = []
-    for key in sorted(before ^ after):
-        info = _bundled(key)
-        if not info or not info['voices']:
-            continue
-        done = _add_voices(root, info['voices']) if key in after else _remove_voices(root, info['voices'])
+    for rules in sorted(had.keys() ^ have.keys()):
+        done = _add_voices(root, rules) if rules in have else _remove_voices(root, rules)
         if done:
-            results.append(dict(plugin=info['label'], **done))
+            results.append(dict(plugin=have.get(rules) or had[rules], **done))
     return results
 
 
@@ -653,21 +742,129 @@ def voices(game, names, source=None):
     chosen = []
     for name in names:
         info = _bundled(name)
-        if not info or not info['voices']:
+        if not info or not _voice_rules(info):
             raise ValueError(f'{name} has no voices.')
         if name.lower() not in owned:
             raise ValueError(f'Install {name} first.')
         chosen.append(info)
     _game_closed(layout.root)
-    results = [dict(plugin=i['label'], **_add_voices(layout.root, i['voices'], source)) for i in chosen]
+    results = [
+        dict(plugin=i['label'], **_add_voices(layout.root, rules, source)) for i in chosen for rules in _voice_rules(i)
+    ]
     return dict(ok=True, voices=results, restart_required=True)
 
 
-def _check_data(layout, name, data, owned):
+class _Leaving:
+    """The DLLs that go because a pack with the same plugins inside comes: {lower-case name: its receipt row or None}."""
+
+    def __init__(self, layout, source, owned):
+        info = _bundled(source.name) or {}
+        self.parts = info.get('parts', [])
+        names = [*(part['file'] for part in self.parts), *info.get('replaces', [])]
+        self.listed = {name.lower() for name in layout.active()} if layout.listed else None
+        self.rows, self.paths, self.nested = {}, {}, set()
+        for name in names:
+            key, row = name.lower(), owned.get(name.lower())
+            path = layout.root / row['path'] if row else layout.target(name)
+            if row or path.is_file() or key in (self.listed or ()):
+                self.rows[key], self.paths[key] = row, path
+            if layout.is_nested(name) and all(layout.loads(other) for other in layout.needs(name)):
+                self.nested.add(key)
+            if row and path.is_file() and _sha(path) != row['sha256']:
+                raise Refused(name, KEPT_IN, 'It was changed after RUT installed it; restore that file first.')
+            if row and (problem := _backup_problem(layout, row)):
+                raise Refused(name, KEPT_IN, problem)
+
+    def was_on(self, key):
+        # A nested plugin is not in the list: it was on when the plugins that load it were.
+        return self.paths[key].is_file() and (self.listed is None or key in self.listed or key in self.nested)
+
+    def states(self):
+        """{part: on} for the parts that were there on their own."""
+        return {_part_name(key): self.was_on(key) for part in self.parts if (key := part['file'].lower()) in self.rows}
+
+    def data(self):
+        return [data for row in self.rows.values() if row for data in row['data']]
+
+    def take_out(self, layout, txn):
+        """Delete them. Returns what has to come back when the pack is removed: the files RUT did not put in."""
+        kept = []
+        for key, path in self.paths.items():
+            row, back, on = self.rows[key], None, self.was_on(key)
+            if row:
+                back = row['original']
+            elif path.is_file():
+                back = _keep(layout, txn, path)
+            if path.is_file():
+                txn.change(layout.rel(path), edited=not row)
+            if back:
+                name = row['name'] if row else path.name
+                kept.append(dict(name=name, path=layout.rel(path), original=back, listed=on and key not in self.nested))
+        return kept
+
+
+def _write_states(layout, txn, parts, states):
+    """Write these parts as on or off in plugin_parts.txt; None takes the line out, and every other line stays. A part
+    gets a line only when it is not what its pack does without one."""
+    path = layout.folder / PART_STATES
+    text = path.read_text(encoding='utf-8-sig') if path.is_file() else ''
+    usual = {_part_name(part['file']): (part['on'], _part_stem(part['file'])) for part in parts}
+    lines = []
+    for line in text.splitlines():
+        words = line.split('#')[0].split(None, 1)
+        if len(words) != 2 or _part_name(words[1]) not in states:
+            lines.append(line)
+    lines += [
+        f"{'on' if on else 'off'} {usual[name][1]}" for name, on in states.items() if on is not None and on != usual[name][0]
+    ]
+    body = ''.join(line + '\n' for line in lines)
+    if body != text:
+        txn.change(layout.rel(path), body.encode('utf-8') if body else None, edited=True)
+
+
+def _part_stem(name):
+    return name[:-4] if name.lower().endswith('.dll') else name
+
+
+def set_parts(game, name, assignments):
+    """Switch parts of an installed pack on or off."""
+    layout = Layout(game)
+    parts = layout.packs.get(name.lower())
+    if not parts or not layout.target(name).is_file():
+        raise Refused(name, UNSET, 'It is not a plugin with parts that is in the game.')
+    known, states = {_part_name(part['file']): part for part in parts}, {}
+    for text in assignments:
+        part, _, value = text.partition('=')
+        if _part_name(part) not in known or value.lower() not in ('on', 'off'):
+            raise Refused(name, UNSET, f'{text} is not PART=on or PART=off. Its parts: ' + ', '.join(known) + '.')
+        states[_part_name(part)] = value.lower() == 'on'
+    _game_closed(layout.root)
+    with HISTORY.begin(layout.root, 'parts', f"{name}: {', '.join(assignments)}") as txn:
+        _write_states(layout, txn, parts, states)
+    return dict(ok=True, parts=_parts_of(layout, name), transaction=txn.id, restart_required=True)
+
+
+def _parts_of(layout, name):
+    """The parts of a pack with whether each is on, for the list; None for any other plugin."""
+    parts = layout.packs.get(name.lower())
+    if not parts:
+        return None
+    states = layout.part_states()
+    return [
+        dict(name=part['file'], label=part['label'], on=states.get(_part_name(part['file']), part['on'])) for part in parts
+    ]
+
+
+def _check_data(layout, name, data, owned, leaving):
     """Refuse when a data file is not there to install, or its place holds something RUT may not replace."""
     key = name.lower()
-    others = {row['path'].lower() for other, plugin in owned.items() for row in (plugin, *plugin['data']) if other != key}
-    recorded = {row['path'].lower(): row for row in owned.get(key, {}).get('data', [])}
+    others = {
+        row['path'].lower()
+        for other, plugin in owned.items()
+        for row in (plugin, *plugin['data'])
+        if other != key and other not in leaving.rows
+    }
+    recorded = {row['path'].lower(): row for row in [*leaving.data(), *owned.get(key, {}).get('data', [])]}
     wanted = {entry['to'].lower(): entry for entry in data}
     for path, entry in wanted.items():
         if entry['source'] and not entry['source'].is_file():
@@ -688,15 +885,20 @@ def _check_data(layout, name, data, owned):
             raise Refused(name, KEPT_OUT, problem)
 
 
+def _keep(layout, txn, target):
+    """Keep a compressed copy of a file RUT did not install, for the day the plugin in its place is removed."""
+    digest = _sha(target)
+    with rut_scratch.TemporaryDirectory(prefix='plugins-', dir=rut_paths.WORKSPACE) as work:
+        copy = pack(target, Path(work) / uuid.uuid4().hex, digest, os.cpu_count()).path
+        txn.change(f"{STATE}/original/{copy.name}", source=copy)
+        return dict(sha256=digest, file=copy.name)
+
+
 def _put(layout, txn, target, source, row):
     """Install a file. What it replaces is kept once: when RUT has no record of the file yet."""
     original = row['original'] if row else None
     if not row and target.is_file():
-        digest = _sha(target)
-        with rut_scratch.TemporaryDirectory(prefix='plugins-', dir=rut_paths.WORKSPACE) as work:
-            copy = pack(target, Path(work) / uuid.uuid4().hex, digest, os.cpu_count()).path
-            original = dict(sha256=digest, file=copy.name)
-            txn.change(f"{STATE}/original/{copy.name}", source=copy)
+        original = _keep(layout, txn, target)
     txn.change(layout.rel(target), source=source, edited=not row)
     return original
 
@@ -746,7 +948,7 @@ def _install(before, layout, sources, work):
     owned = _receipt(layout)
     direct = [n for n in layout.direct_plugins() if not layout.is_loader(n)] if layout.listed and not before.listed else []
     moves = _moves(layout, direct, layout.direct, layout.managed)
-    claimed, data = set(), {}  # claimed: what the plugins of this change put in the game
+    claimed, data, leaving = set(), {}, {}  # claimed: what the plugins of this change put in the game
     for source in sources:
         key, target = source.name.lower(), layout.target(source.name)
         for need in layout.needs(source.name):
@@ -758,18 +960,29 @@ def _install(before, layout, sources, work):
             raise Refused(
                 source.name, KEPT_OUT, 'The installed file was changed after RUT installed it; restore that file first.'
             )
+        held = next((n for n in names if key in [p['file'].lower() for p in layout.packs.get(n, [])]), None)
+        if held := held or layout.carrier(source.name):
+            raise Refused(
+                source.name, KEPT_OUT, f'It is inside {held} already. Switch it off there first to use it on its own.'
+            )
+        leaving[key] = _Leaving(before, source, owned)
         data[key] = _data_files(layout, source.name)
         for path in (layout.rel(target), *(entry['to'] for entry in data[key])):
             if path.lower() in claimed:
                 raise Refused(source.name, KEPT_OUT, f'{path} belongs to another plugin.')
             claimed.add(path.lower())
+    going = {path for gone in leaving.values() for path in gone.paths.values()}
+    direct = [name for name in direct if layout.direct / name not in going]
+    moves = {path: new for path, new in moves.items() if path not in going}
     _game_closed(layout.root)
     notes = [dict(plugin=s.name, detail=text) for s in sources if (text := _other_build(layout, s.name, s))]
     notes += [note for source in sources for note in _make_data(source.name, data[source.name.lower()], work)]
     for source in sources:
-        _check_data(layout, source.name, data[source.name.lower()], owned)
+        key = source.name.lower()
+        _check_data(layout, source.name, data[key], owned, leaving[key])
+        claimed |= {layout.rel(path).lower() for path in leaving[key].paths.values()}
     if not layout.listed and layout.loads_one:
-        present = {n.lower() for n in layout.direct_plugins()}
+        present = {n.lower() for n in layout.direct_plugins()} - {n for gone in leaving.values() for n in gone.rows}
         for source in sources:
             if layout.is_nested(source.name):
                 continue
@@ -781,38 +994,52 @@ def _install(before, layout, sources, work):
                     f'The SDK loads only 1 DLL. Install the plugin loader that comes with RUT ({layout.loader.name}) '
                     'first; it loads any number.',
                 )
-    result = []
+    result, left = [], []
     with HISTORY.begin(layout.root, 'install', ', '.join(s.name for s in sources)) as txn:
         moved = _move(layout, txn, moves, owned, listed=True)
         active = {name.lower() for name in layout.active()}
         added = [name for name in direct if layout.lists(name) and name.lower() not in active]
         active |= {name.lower() for name in added}
+        swap = {}
         for source in sources:
             key, target = source.name.lower(), layout.target(source.name)
-            row = owned.get(key)
+            row, gone = owned.get(key), leaving[key]
             if row and row['path'].lower() != layout.rel(target).lower():
                 row = None  # the record is about the other plugin folder
+            states, earlier = gone.states(), gone.data()
+            replaced = [*(row.get('replaced', []) if row else []), *gone.take_out(layout, txn)]
+            left.extend(layout.rel(path) for path in gone.paths.values())
+            for name in gone.rows:
+                owned.pop(name, None)
+                swap[name] = [source.name]
+            if states:
+                _write_states(layout, txn, gone.parts, states)
             original = _put(layout, txn, target, source, row)
             lists = layout.lists(source.name) and key not in active
             if lists or (layout.lists(source.name) and layout.lists_first(source.name)):
                 added.append(source.name)
+                if gone.rows.keys() & active and not layout.lists_first(source.name):
+                    added.remove(source.name)  # it takes the place of the first one that goes
             owned[key] = dict(
                 name=source.name,
                 path=layout.rel(target),
                 sha256=_sha(target),
                 listed=lists or bool(row and row['listed']),
                 original=original,
-                data=_put_data(layout, txn, data[key], row['data'] if row else []),
+                data=_put_data(layout, txn, data[key], [*earlier, *(row['data'] if row else [])]),
             )
+            if replaced:
+                owned[key]['replaced'] = replaced
             result.append(owned[key])
-        if added:
-            _write_listing(layout, txn, add=list(dict.fromkeys(added)))
+        if layout.listed and (added or swap):
+            _write_listing(layout, txn, add=list(dict.fromkeys(added)), swap=swap)
         _update_installer(layout, txn, claimed, moved)
         _write_receipt(txn, owned)
     return dict(
         ok=True,
         voices=_sync_voices(layout.root, set(), set(names)),
         installed=result,
+        replaced=left,
         moved=[dict(before=layout.rel(a), after=layout.rel(b)) for a, b in moves.items()],
         notes=notes,
         listing=str(layout.listing) if layout.listed else None,
@@ -856,7 +1083,10 @@ def _removal_problem(layout, row, owned, leaving=()):
         target = layout.root / data['path']
         if target.is_file() and _sha(target) != data['sha256']:
             return f"{data['path']} was changed after RUT installed it."
-    for entry in (row, *row['data']):
+    for entry in row.get('replaced', []):
+        if (layout.root / entry['path']).is_file():
+            return f"{entry['path']} is what it replaced, and a file of that name is there again."
+    for entry in (row, *row['data'], *row.get('replaced', [])):
         if problem := _backup_problem(layout, entry):
             return problem
     if layout.is_loader(row['name']):
@@ -887,20 +1117,27 @@ def remove(game, names):
         moves = _moves(layout, back, layout.managed, layout.direct)
     _game_closed(layout.root)
     with HISTORY.begin(layout.root, 'remove', ', '.join(r['name'] for r in rows.values())) as txn:
+        swap = {}
         for key, row in rows.items():
-            for entry in (row, *row['data']):
+            for entry in (row, *row['data'], *row.get('replaced', [])):
                 _take_out(layout, txn, entry)
+            if names_back := [r['name'] for r in row.get('replaced', []) if r['listed']]:
+                swap[key] = names_back
+            if key in layout.packs and not row['original']:
+                _write_states(layout, txn, [], dict.fromkeys(_part_name(p['file']) for p in layout.packs[key]))
             del owned[key]
-        dropped = [row['name'] for row in rows.values() if row['listed']]
-        if layout.listed and (dropped or back):
-            _write_listing(layout, txn, drop=[*dropped, *back])
+        dropped = [row['name'] for key, row in rows.items() if row['listed'] and key not in swap]
+        if layout.listed and (dropped or back or swap):
+            _write_listing(layout, txn, drop=[*dropped, *back], swap=swap)
         _update_installer(layout, txn, (), _move(layout, txn, moves, owned, listed=False))
         _write_receipt(txn, owned)
     return dict(
         ok=True,
         voices=_sync_voices(layout.root, set(rows), set()),
         removed=[row['name'] for row in rows.values()],
-        restored=[row['name'] for row in rows.values() if row['original']],
+        restored=[
+            r['name'] for row in rows.values() for r in (row, *row.get('replaced', [])) if r['original']
+        ],
         transaction=txn.id,
         restart_required=True,
     )
@@ -949,7 +1186,8 @@ def listing(game):
                 about=described.get(_dll_name(name), {}).get('about', ''),
                 **about,
                 installed_by_rut=bool(row),
-                replaced_file=bool(row and row['original']),
+                replaced_file=bool(row and (row['original'] or row.get('replaced'))),
+                parts=_parts_of(layout, name),
                 leaves_list=bool(row and row['listed'] and layout.listed),
                 removable=problem is None,
                 remove_problem=problem,
@@ -958,11 +1196,15 @@ def listing(game):
     # Some plugins are loaded by another plugin from a subfolder, so the listing alone does not tell what is there.
     present = {p.name.lower() for folder in {layout.folder, layout.direct} for p in folder.rglob('*.dll')}
     for info in bundled:
-        info['installed'] = bool(info['files']) and all(_dll_name(f) in present for f in info['files'])
-        if rules := info.pop('voices'):
+        info['installed'] = bool(info['files']) and all(
+            _dll_name(f) in present or layout.carrier(_dll_name(f)) for f in info['files']
+        )
+        rules = _voice_rules(info)
+        info.pop('voices', None)
+        if rules:
             try:
                 info['voices'] = dict(
-                    installed=_voices_present(layout.root, rules), source=_voice_source() is not None
+                    installed=all(_voices_present(layout.root, r) for r in rules), source=_voice_source() is not None
                 )
             except Exception as error:  # the list must show without the voice tool
                 warnings.append(f"The voices of {info['label']} could not be checked: {error}")
@@ -1043,6 +1285,7 @@ def parser():
         ('voices', 'Add the voice lines of installed plugins from Titanfall 2', 'Plugin DLL name'),
         ('build', 'Compile plugins that come with RUT as source, without installing them', 'Plugin DLL name'),
         ('settings', 'Change the settings a plugin keeps in the game', 'Plugin DLL name, then key=number'),
+        ('parts', 'Switch parts of an installed pack on or off', 'Plugin DLL name, then part=on or part=off'),
     ):
         action = actions.add_parser(name, help=text)
         action.add_argument('--game', required=True, help='Installed game folder')
@@ -1078,6 +1321,8 @@ def main(args):
                 value = build(opts.game, opts.plugins, vars(opts))
             elif opts.action == 'settings':
                 value = set_settings(opts.game, opts.plugins[0], opts.plugins[1:])
+            elif opts.action == 'parts':
+                value = set_parts(opts.game, opts.plugins[0], opts.plugins[1:])
             elif opts.action == 'rollback':
                 value = rollback(opts.game, opts.transaction)
             elif opts.action == 'restore':

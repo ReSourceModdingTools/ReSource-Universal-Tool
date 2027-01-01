@@ -25,6 +25,12 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char* filename
     return name != "Reject.dll";
 }
 
+// Beta.dll stands for a pack that has Inside.dll in it.
+extern "C" __declspec(dllexport) bool ResourcePackRuns(const wchar_t* file)
+{
+    return name == "Beta.dll" && _wcsicmp(file, L"Inside.dll") == 0;
+}
+
 extern "C" __declspec(dllexport) bool PluginInstance_OnUnload()
 {
     Record("unload");

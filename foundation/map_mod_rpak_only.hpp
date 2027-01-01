@@ -29,6 +29,13 @@ struct PluginState
     bool loads = false;
     std::string problem; // why it does not load
 };
+// The DLLs that come with RUT and have this plugin inside (plugins/<name>/plugin.json with "parts").
+struct PluginPack
+{
+    std::string file;
+    bool on; // the plugin runs in it without a line in plugin_parts.txt
+};
+std::vector<PluginPack> packs_with(std::string_view plugin_file);
 // The game that holds `inside` (the game folder itself or any folder in it) and whether it loads the plugin. Same rules
 // as RePlug (modules/ReDeploy/scripts/universal_replug.py Layout), from the same game profiles.
 PluginState plugin_state(const std::filesystem::path &inside, std::string_view plugin_file);

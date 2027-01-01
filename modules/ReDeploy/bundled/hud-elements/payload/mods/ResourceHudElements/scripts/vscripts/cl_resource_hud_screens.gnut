@@ -35,9 +35,7 @@ global struct ResourceHudInstance
 {
 	ResourceHudScreen& screen
 	entity panelEntity
-	var panel = null
-	float pixelsWide
-	float pixelsTall
+	var panel = null      // the HUD of the screen, which is no element itself: its parts begin at 0, 0 and are in the units of the layout
 	table<string, bool> taken
 	vector originInView
 	vector rightInView
@@ -94,8 +92,7 @@ void function ResourceHud_SetScreenAlpha( string name, float alpha )
 	{
 		if ( instance.screen.name != name )
 			continue
-		local panel = instance.panel
-		panel.SetPanelAlpha( int( alpha * 255.0 ) )
+		instance.panelEntity.SetAlpha( int( alpha * 255.0 ) )
 		instance.change++
 	}
 }
@@ -165,15 +162,9 @@ ResourceHudInstance function ResourceHudScreen_Find( string name, string path, e
 	panelEntity.SetAttachOffsetOrigin( origin )
 	panelEntity.SetAttachOffsetAngles( angles )
 	made.panel = panelEntity.GetPanel()
-	// The layout fills the panel, whose size is that of the layout at the height of the player's picture.
-	made.pixelsWide = float( Hud_GetWidth( made.panel ) )
-	made.pixelsTall = float( Hud_GetHeight( made.panel ) )
 	ApplyWarp( made )
 	if ( name in file.alpha )
-	{
-		local panel = made.panel
-		panel.SetPanelAlpha( int( file.alpha[name] * 255.0 ) )
-	}
+		panelEntity.SetAlpha( int( file.alpha[name] * 255.0 ) )
 	made.taken[path] <- true
 	file.instances.append( made )
 	ResourceHudScreen_Follow( cockpit )

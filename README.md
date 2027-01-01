@@ -18,8 +18,6 @@ uses, and RUT makes the indexes, schemas and caches it needs from your game file
 
 Optional, only for the features listed:
 
-- RePak: RPAK packing from the RePort command line. The bundled RePackage covers
-  packing in the app.
 - Blender: the Blender bridge and transfers. Set its path in the Blender settings.
   The animation add-on is in [blender/](blender/README.md).
 - Ghidra and JDK 21+ with `javac` (found through `JAVA_HOME`): native analysis

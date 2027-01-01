@@ -7,7 +7,7 @@ global function ResourceHudValues_Init
 void function ResourceHudValues_Init()
 {
 	ResourceHud_AddValue( "health", var function( entity player ) { return GetHealthFrac( player ) } )
-	ResourceHud_AddValue( "shield", var function( entity player ) { return GetShieldHealthFrac( player ) } )
+	ResourceHud_AddValue( "shield", var function( entity player ) { return ShieldFrac( player ) } )
 	ResourceHud_AddValue( "doomed", var function( entity player ) { return player.IsTitan() && GetDoomedState( player ) } )
 	ResourceHud_AddValue( "not_doomed", var function( entity player ) { return !player.IsTitan() || !GetDoomedState( player ) } )
 	ResourceHud_AddValue( "suit_power", var function( entity player ) { return player.GetSuitPower() / 100.0 } )
@@ -44,6 +44,16 @@ float function DashCount( entity player )
 	return drain > 0.0 ? floor( 100.0 / drain ) : 1.0
 }
 
+// The shield of a Titan is on his soul.
+float function ShieldFrac( entity player )
+{
+	entity soul = player.IsTitan() ? player.GetTitanSoul() : null
+	if ( !IsValid( soul ) )
+		return GetShieldHealthFrac( player )
+	int most = soul.GetShieldHealthMax()
+	return most > 0 ? float( soul.GetShieldHealth() ) / float( most ) : 0.0
+}
+
 float function SoulFloat( entity player, string name )
 {
 	entity soul = player.GetTitanSoul()
@@ -57,7 +67,7 @@ asset function SettingsIcon( entity player, string key )
 
 string function WeaponName( entity weapon )
 {
-	return IsValid( weapon ) ? expect string( weapon.GetWeaponSettingString( eWeaponVar.printname ) ) : ""
+	return IsValid( weapon ) ? weapon.GetWeaponSettingString( eWeaponVar.printname ) : ""
 }
 
 string function Ammo( entity weapon )

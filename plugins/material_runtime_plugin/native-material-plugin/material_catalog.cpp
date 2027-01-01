@@ -1,5 +1,7 @@
 #include "material_catalog.h"
 
+#include "foundation/plugin_output.hpp"
+
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -55,7 +57,8 @@ std::filesystem::path CatalogPath()
         }
         buffer.resize(buffer.size() * 2);
     }
-    return std::filesystem::path(buffer).replace_extension(L".catalog.json");
+    // Beside the DLL, and named after the one that holds only this plugin.
+    return (std::filesystem::path(buffer).parent_path() / plugin_output::file()).replace_extension(L".catalog.json");
 }
 
 std::string Text(const rapidjson::Value &value)

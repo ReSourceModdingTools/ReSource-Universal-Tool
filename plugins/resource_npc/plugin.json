@@ -1,0 +1,28 @@
+{
+  "format": "resource-plugin-info-v1",
+  "label": "ReSource NPC",
+  "about": "Everything that makes the soldiers of Season 3 think, move and aim: NPC Intellect, free turning, movement checks over the whole way and patrols between linked points. Each part can be switched off on its own.",
+  "packName": "ReSource NPC",
+  "files": [
+    "ResourceNpc.dll"
+  ],
+  "binaries": "plugins/resource_npc",
+  "parts": [
+    {
+      "plugin": "npc_intellect"
+    },
+    {
+      "plugin": "npc_facing"
+    },
+    {
+      "plugin": "npc_nav_ray"
+    },
+    {
+      "plugin": "LinkedPatrolNavigation",
+      "unlessHook": "patrol_ground_dispatch"
+    }
+  ],
+  "replaces": [
+    "LinkedPatrol.dll"
+  ]
+}

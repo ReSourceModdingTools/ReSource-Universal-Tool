@@ -1287,7 +1287,7 @@ def relink_materials(model_file, mapping, *, required_rigid_shader=None):
         original_types = list(before[old_type_at : old_type_at + count])
         _check(all(kind in MATERIAL_TYPES.values() for kind in original_types), "Unknown model material type")
     else:
-        # RePak documents the native fallback for a missing material-type table.
+        # RePackage documents the native fallback for a missing material-type table.
         original_types = [MATERIAL_TYPES["sknc"] if _int(before, 160) > 1 else MATERIAL_TYPES["rgdc"]] * count
     targets, guid_targets, family_targets, current_targets = (
         mapping if isinstance(mapping, MaterialLinks) else material_links(mapping)

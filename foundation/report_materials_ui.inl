@@ -273,7 +273,7 @@ void rml_load_result(ReportMaterialsLane &l)
         J build;
         build.Parse(read(manifest).c_str());
         if (build.HasParseError() || !build.IsObject() || !build.HasMember("files") || !build["files"].IsArray())
-            throw Error("Not a RePak build manifest");
+            throw Error("Not a RePackage build manifest");
         auto assets = path_utf8(str(build, "assetsDir"));
         if (assets.is_relative())
             assets = manifest.parent_path() / assets;

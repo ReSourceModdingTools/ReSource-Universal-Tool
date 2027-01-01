@@ -367,14 +367,12 @@ void mountEnabledMods()
     };
     std::map<std::string, ModRoot> roots;
     std::set<std::string> duplicateIds;
-    for (const auto &entry : fs::directory_iterator(mods))
-        readMod(entry.path(), [&] {
-            if (!entry.is_directory() || isReparsePoint(entry.path()))
-                return;
-            const auto root = entry.path() / "overrides";
+    for (const auto &folder : modfiles::modFolders(mods, [](const std::string &text) { log(text); }))
+        readMod(folder, [&] {
+            const auto root = folder / "overrides";
             if (!fs::is_directory(root))
                 return;
-            const auto metadata = readVdf(entry.path() / "mod.vdf", "mod");
+            const auto metadata = readVdf(folder / "mod.vdf", "mod");
             const auto id = metadata.find("id");
             if (id == metadata.end())
                 return;

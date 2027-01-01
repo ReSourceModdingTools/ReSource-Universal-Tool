@@ -60,6 +60,7 @@
   "notices": [
     { "pattern": "(?:Loading level|Changing multiplayer level to): '([^']+)'", "say": "Level {1} loads" },
     { "pattern": "^signon state: SIGNONSTATE_FULL", "say": "The level can be played" },
-    { "pattern": "^signon state: SIGNONSTATE_NONE", "say": "No level is loaded now" }
+    { "pattern": "^signon state: SIGNONSTATE_NONE", "say": "No level is loaded now" },
+    { "pattern": "Mod '(.+)'\\(\"[^\"]*\"\\) has precompiled scripts, but entry point \"(\\w+)", "say": "Warning: the mod {1} has no start function {2}", "once": true }
   ]
 }

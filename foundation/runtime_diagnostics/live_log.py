@@ -365,7 +365,10 @@ class Reader:
                 self.kinds.append((one['kind'], re.compile(one['pattern'])))
         for one in added.get('notices', ()):
             with self._part('notice', one):
-                self.notices.append((re.compile(one.get('pattern', '')), one.get('kind'), one.get('side'), one.get('say')))
+                pattern, say = re.compile(one.get('pattern', '')), one.get('say')
+                if say:
+                    say.format('', *[''] * pattern.groups)  # a text with a group that the pattern has not is told now
+                self.notices.append((pattern, one.get('kind'), one.get('side'), say, one.get('once', False)))
         self.restarted = False
         # What the game printed before its plugins were loaded is only in the files, which the SDK writes later.
         self.before, self.before_at, self.given, self.twice = None, {}, [], Counter()

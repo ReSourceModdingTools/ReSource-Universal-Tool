@@ -504,6 +504,14 @@ class Watching(Folder):
         self.assertEqual(self.told('--tag', '[HEAT]', begin=more)[0], ['Level mp_x loads', 'The level can be played', '[heat] value=1'])
         self.assertIn('noise', self.told('--all', begin=([message('noise')],))[0])
 
+    def test_a_mod_without_a_start_function_is_told_once(self):
+        row = message(
+            "Mod 'My (new) Mod'(\"My.Mod\") has precompiled scripts, but entry point \"UICodeCallback_My_Mod_ModInit()\" was not found!",
+            'Native(U):', 3,
+        )  # fmt: skip
+        told = self.told(begin=[[row], [row]])[0]
+        self.assertEqual(told, ['Warning: the mod My (new) Mod has no start function UICodeCallback_My_Mod_ModInit'])
+
     def test_marks_change_while_it_runs(self):
         def lines():
             yield [message('[jump] 1')]

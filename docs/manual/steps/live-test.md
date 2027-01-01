@@ -15,7 +15,7 @@ start --follow --map mp_testingsandbox --mod MyMod --tag "[mymod]" 2>&1
 3. **React to the notice.** A script error comes whole, with message, file, line and call stack. Correct the file, then `reload level`, in the same game.
 4. **Close it with `stop`.** The follower ends with the result of the whole run: every different script error, by server, client and UI.
 
-These come by themselves: new script errors, script that does not compile, a side without scripts and when it has them again, a level that loads or can be played, lines with your marks, and the end or crash of the game with its cause. Everything else stays in the log for `read`. `--all` tells every line.
+These come by themselves: new script errors, script that does not compile, a side without scripts and when it has them again, a level that loads or can be played, mods without the start function the game looks for, lines with your marks, and the end or crash of the game with its cause. Everything else stays in the log for `read`. `--all` tells every line.
 
 ## Jobs on this page
 
@@ -212,4 +212,4 @@ Put a file `live-test.json` in the folder of your mod. It works while the mod is
 - **state**: new fields in `players`, `level` and `entities`, or a new group. `side` is server, client or ui. `each` is the list and `as` the name of 1 of its entries in the code; without them the group is 1 set of values. A field that cannot be read is named with the reason, and the others still come.
 - **logs**: more text files that are read together with the log of the game. `time` can be a pattern for the time in each line.
 - **kinds**: a name for lines that fit a pattern, for `read --kind`.
-- **notices**: lines that a follower tells by itself. `say` is the text, with `{1}` for the 1st group of the pattern. `kind` and `side` narrow it.
+- **notices**: lines that a follower tells by itself. `say` is the text, with `{1}` for the 1st group of the pattern. `kind` and `side` narrow it, and `"once": true` tells the same text only 1 time.

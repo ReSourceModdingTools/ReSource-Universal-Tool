@@ -151,7 +151,7 @@ class Follower:
         self.errors, self.every, self.as_json, self.until_error, self.timeout = errors, every, as_json, until_error, timeout
         self.tags, self.marks, self.began, self.repair_time, self.close = list(tags), [], began, repair_time, close
         self.repeats, self.pace, self.sides, self.out = Repeats(), Pace(gather, together), Sides(), []
-        self.step, self.told = None, 0
+        self.step, self.told, self.said = None, 0, set()
 
     # Everything of 1 look goes out together, so it is 1 notice.
     def put(self, value, text):
@@ -163,10 +163,14 @@ class Follower:
             self.out = []
 
     def notice(self, one):
-        """What a notice says about a line, or None when none is for it."""
-        for pattern, kind, side, say in self.reader.notices:
+        """What a notice says about a line, None when none is for it, or '' when it says this once and has."""
+        for pattern, kind, side, say, once in self.reader.notices:
             if kind in (None, one['kind']) and side in (None, one['side']) and (match := pattern.search(one['text'])):
-                return say.format(match[0], *match.groups()) if say else one['text']
+                said = say.format(match[0], *match.groups()) if say else one['text']
+                if once and said in self.said:
+                    return ''
+                self.said.add(said)
+                return said
         return None
 
     def error(self, one):
@@ -199,6 +203,8 @@ class Follower:
             return
         text = one['text']
         said = None if self.job or self.every else self.notice(one)
+        if said == '':
+            return
         if said is not None:
             if self.began and live_game.PLAYABLE.search(text):
                 said += f', {time.monotonic() - self.began:.0f} s after the start'

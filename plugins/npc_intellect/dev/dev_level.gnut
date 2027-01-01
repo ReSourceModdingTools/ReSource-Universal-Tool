@@ -1,0 +1,44 @@
+// Tells dev_menu.gnut what the level has that an NPC test needs: only the server knows it.
+
+global function DevLevel_Init
+#if CLIENT
+global function DevLevel_SendToMenu
+global function ServerCallback_DevLevel_Has
+#endif
+
+#if CLIENT
+struct
+{
+	bool levelHasDoors
+	bool levelHasRacks
+} file
+#endif
+
+// Call it while the level's scripts start, on the server and the client.
+void function DevLevel_Init()
+{
+	ScriptRemote_RegisterClientFunction( "ServerCallback_DevLevel_Has", "bool", "bool" )
+	#if SERVER
+		AddCallback_OnClientConnected( DevLevel_OnClientConnected )
+	#endif
+}
+
+#if CLIENT
+void function ServerCallback_DevLevel_Has( bool doors, bool racks )
+{
+	file.levelHasDoors = doors
+	file.levelHasRacks = racks
+}
+
+void function DevLevel_SendToMenu()
+{
+	RunUIScript( "DevMenu_SetLevel", file.levelHasDoors, file.levelHasRacks )
+}
+#endif
+
+#if SERVER
+void function DevLevel_OnClientConnected( entity player )
+{
+	Remote_CallFunction_NonReplay( player, "ServerCallback_DevLevel_Has", DEV_NpcLevelHasDoors(), DEV_NpcLevelHasRacks() )
+}
+#endif

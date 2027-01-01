@@ -1,0 +1,9 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "Developer Menu",
+  "about": "One developer menu for everything your mods add: NPCs, Titans, weapons, abilities, looks and tests, each in one place. Mods bring their own entries, and what is not installed is not shown. It also gives weapons and infinite ammo with sv_cheats 1.",
+  "category": "general",
+  "order": 14,
+  "mods": ["ResourceDevMenu"],
+  "payload": "payload"
+}

@@ -171,10 +171,11 @@ file per subject, `tests/npc_intellect_<subject>_tests.cpp`. `-Jobs` sets how ma
 
 `dev/npc_squad_test.gnut` holds console commands that try the features in game. It is not installed with the
 plugin: put it in a mod of your own, list it in its `scripts.rson` for the SERVER, and type
-`script DEV_NpcHelp()` in the console. `dev/dev_menu.gnut` (UI) puts it on the developer menu: the page Spawn
-NPC spawns any NPC of the level where you look, NPC Tests has the tests. It reads its lists from the plugin.
-`dev/dev_weapons.gnut` (SERVER and CLIENT) tells the menu which weapons, doors and Spectre racks the level has. Install the
-3 files together.
+`script DEV_NpcHelp()` in the console. `dev/dev_menu.gnut` (UI) puts it on the developer menu: Spawn NPCs spawns any NPC of
+the level where you look, Looks has the skins, Tests has the tests. It reads its lists from the plugin. The bundled
+mod Developer Menu (`modules/ReDeploy/bundled/dev-menu`) shows the entries and gives the weapons.
+`dev/dev_level.gnut` (SERVER and CLIENT) tells the menu whether the level has doors and Spectre racks. Install the 3
+files together, and call `DevLevel_Init()` in the ModInit of the SERVER and CLIENT and `DevMenu_Register()` in that of the UI.
 
 ## Adding a module
 

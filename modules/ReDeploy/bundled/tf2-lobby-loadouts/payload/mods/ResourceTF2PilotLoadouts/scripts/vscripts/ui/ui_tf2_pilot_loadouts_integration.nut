@@ -2,6 +2,7 @@ untyped
 
 global function UICodeCallback_ResourceTitanfallPilotLoadouts_ModInit
 global function TF2PilotLoadouts_Open
+global function TF2PilotLoadouts_DevRows
 
 struct
 {
@@ -12,14 +13,15 @@ struct
 void function UICodeCallback_ResourceTitanfallPilotLoadouts_ModInit()
 {
  AddUICallback_OnInitMenus(TF2PilotLoadouts_RegisterMenu)
- AddUICallback_OnDevMenuLoaded(TF2PilotLoadouts_RegisterDevEntry)
+ if (!("resourceDevMenu" in getroottable()))
+  getroottable().resourceDevMenu <- {}
+ getroottable().resourceDevMenu["ResourceTitanfallPilotLoadouts"] <- "TF2PilotLoadouts_DevRows"
 }
 
-void function TF2PilotLoadouts_RegisterDevEntry()
+array function TF2PilotLoadouts_DevRows()
 {
- // Register an action, not a dev submenu: submenu callbacks are also executed
- // while the native dev menu builds its command aliases.
- SetupDevFunc("Titanfall 2 Pilot Loadouts", TF2PilotLoadouts_OpenFromFooter)
+ // An action, not a page: the game also runs every page while it builds its command aliases.
+ return [ { section = "Abilities and equipment", label = "Titanfall 2 Pilot loadouts", action = "TF2PilotLoadouts_Open", cheats = false } ]
 }
 
 void function TF2PilotLoadouts_RegisterMenu()

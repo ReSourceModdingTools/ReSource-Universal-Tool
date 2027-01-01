@@ -1,56 +1,60 @@
-// The dev menu entries for the Titans of NPCs.
-global function ResourceTF2TitanNpcDev_AddEntry
+// What the developer menu has for the Titans of NPCs. ui_resource_tf2_titan_dev.gnut registers it.
+untyped
+
+global function ResourceTF2TitanNpcDev_Rows
+global function ResourceTF2TitanNpcDev_SwitchSide
+global function ResourceTF2TitanNpcDev_SwitchArrival
+
+const string SECTION = "Spawn NPCs/Titans"
 
 struct
 {
-	string words
+	bool friend
+	bool fromSky
 } file
 
-void function ResourceTF2TitanNpcDev_AddEntry()
+array function ResourceTF2TitanNpcDev_Rows()
 {
-	SetupDevMenu( "NPC Titans", Open )
-}
-
-void function Open( var unused )
-{
-	ChangeToThisMenu( Entries )
-}
-
-void function Entries()
-{
-	SetupDevMenu( "Spawn an enemy", OpenChoice, "enemy" )
-	SetupDevMenu( "Spawn a friend", OpenChoice, "friend" )
-	SetupDevMenu( "Drop an enemy from the sky", OpenChoice, "enemy drop" )
-	SetupDevMenu( "Drop a friend from the sky", OpenChoice, "friend drop" )
-	SetupDevFunc( "Next camo for these Titans", Run, "resource_titan_npc camo next" )
-	SetupDevFunc( "Previous camo for these Titans", Run, "resource_titan_npc camo previous" )
-	SetupDevFunc( "No camo for these Titans", Run, "resource_titan_npc camo off" )
-	SetupDevFunc( "Next paint for these Titans", Run, "resource_titan_npc paint next" )
-	SetupDevFunc( "Previous paint for these Titans", Run, "resource_titan_npc paint previous" )
-	SetupDevFunc( "No paint for these Titans", Run, "resource_titan_npc paint off" )
-	SetupDevFunc( "Next nose art for these Titans", Run, "resource_titan_npc noseart next" )
-	SetupDevFunc( "Previous nose art for these Titans", Run, "resource_titan_npc noseart previous" )
-	SetupDevFunc( "First nose art for these Titans", Run, "resource_titan_npc noseart off" )
-	SetupDevFunc( "Next gun camo for these Titans", Run, "resource_titan_npc guncamo next" )
-	SetupDevFunc( "Previous gun camo for these Titans", Run, "resource_titan_npc guncamo previous" )
-	SetupDevFunc( "No gun camo for these Titans", Run, "resource_titan_npc guncamo off" )
-	SetupDevFunc( "Doom these Titans", Run, "resource_titan_npc doom" )
-	SetupDevFunc( "Kill these Titans", Run, "resource_titan_npc kill" )
-}
-
-void function OpenChoice( var words )
-{
-	file.words = expect string( words )
-	ChangeToThisMenu( Choices )
-}
-
-void function Choices()
-{
+	array rows = []
+	AddAction( rows, file.friend ? "Side: Friendly" : "Side: Enemy", "ResourceTF2TitanNpcDev_SwitchSide" )
+	AddAction( rows, file.fromSky ? "Arrival: from the sky" : "Arrival: on the ground", "ResourceTF2TitanNpcDev_SwitchArrival" )
+	string how = ( file.friend ? " friend" : " enemy" ) + ( file.fromSky ? " drop" : "" )
 	foreach ( ResourceTF2TitanClass row in ResourceTF2TitanList_Classes() )
-		SetupDevFunc( row.name, Run, "resource_titan_npc spawn " + row.name + " " + file.words )
+		AddCommand( rows, SECTION + "/" + ResourceTF2TitanList_Game( row.name ), Words( row.name ), "resource_titan_npc spawn " + row.name + how )
+	AddCommand( rows, SECTION, "Doom all you spawned", "resource_titan_npc doom" )
+	AddCommand( rows, SECTION, "Kill all you spawned", "resource_titan_npc kill" )
+	return rows
 }
 
-void function Run( var command )
+// "titan_atlas_ion_prime": "Atlas Ion Prime". The game stands in the section already.
+string function Words( string name )
 {
-	ClientCommand( expect string( command ) )
+	string text = ""
+	foreach ( string word in split( name, "_" ) )
+	{
+		if ( word == "" || word == "titan" || word == "tf1" || word == "tf2" )
+			continue
+		text += ( text == "" ? "" : " " ) + word.slice( 0, 1 ).toupper() + word.slice( 1 )
+	}
+	return text == "" ? name : text
+}
+
+void function AddCommand( array rows, string section, string label, string command )
+{
+	rows.append( { section = section, label = label, command = command, cheats = false } )
+}
+
+void function AddAction( array rows, string label, string action )
+{
+	rows.append( { section = SECTION, label = label, action = action, cheats = false, refresh = true } )
+}
+
+void function ResourceTF2TitanNpcDev_SwitchSide()
+{
+	file.friend = !file.friend
+}
+
+void function ResourceTF2TitanNpcDev_SwitchArrival()
+{
+	file.fromSky = !file.fromSky
 }

@@ -1,0 +1,8 @@
+"Mod"
+{
+	"id"			"ResourceDevMenu"
+	"name"			"Developer Menu"
+	"author"		"ReSource"
+	"version"		"1.0.0"
+	"description"	"The sections of the developer menu that other mods add their entries to."
+}

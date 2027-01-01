@@ -16,6 +16,7 @@
       "label": "ReSource Core",
       "about": "What the packs of both games share: the scripts of RUT's plugins, the Titan systems with the Titan weapons, HUD parts and fonts. The other packs need only this one.",
       "parts": [
+        {"bundled": "dev-menu"},
         {"bundled": "tf2-fonts"},
         {"bundled": "hud-elements"},
         {"bundled": "tf2-hud-parts"},

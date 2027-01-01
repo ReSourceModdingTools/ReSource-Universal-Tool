@@ -1,9 +1,22 @@
-// Pages of the developer menu: spawning any NPC, the tests of npc_squad_test.gnut, the ported Titanfall 2 weapons and infinite ammo.
+// What the developer menu has for NPCs: spawning any of them, their looks, and the tests of npc_squad_test.gnut.
+// The Developer Menu mod shows the entries; call DevMenu_Register in the UI ModInit of the mod that has this file.
 
-global function DevMenu_AddEntries
-global function DevMenu_ClearWeapons
-global function DevMenu_AddWeapon
+untyped
+
+global function DevMenu_Register
+global function DevMenu_Rows
 global function DevMenu_SetLevel
+global function DevMenu_Spawn
+global function DevMenu_Skins
+global function DevMenu_Npc_Squads
+global function DevMenu_Npc_Guards
+global function DevMenu_Npc_Roles
+global function DevMenu_Npc_Weapons
+global function DevMenu_Npc_Radio
+global function DevMenu_Npc_Reactions
+global function DevMenu_Npc_Movement
+global function DevMenu_Npc_Animations
+global function DevMenu_Npc_Console
 
 struct DevMenuWeapon
 {
@@ -48,12 +61,12 @@ const table<string, string> CLASS_NAMES = {
 	npc_super_spectre = "Reaper",
 	npc_frag_drone = "Tick",
 	npc_dummie = "Legends",
+	npc_titan = "Titans by AI type, no loadout",
 	npc_supressorturret = "Suppressor Turret"
 }
 
 struct
 {
-	array<DevMenuWeapon> weapons // the client knows which are loaded and sends them
 	array<DevMenuType> types // of this level
 	bool levelHasDoors // the server knows it and tells the client
 	bool levelHasRacks
@@ -72,29 +85,48 @@ struct
 	string npcStateName = "Normal"
 } file
 
-void function DevMenu_AddEntries()
+void function DevMenu_Register()
 {
-	RunClientScript( "DevWeapons_SendToMenu" )
-	if ( !GetCheatsState() )
-		return
-	DevMenu_Page( "Spawn NPC", DevMenu_Spawn )
-	DevMenu_Page( "NPC Tests", DevMenu_Npc )
-	DevMenu_Page( "Titanfall 2 Weapons", DevMenu_Weapons )
+	if ( !( "resourceDevMenu" in getroottable() ) )
+		getroottable().resourceDevMenu <- {}
+	getroottable().resourceDevMenu[ "ResourceNpcDev" ] <- "DevMenu_Rows"
 }
 
-void function DevMenu_ClearWeapons()
+array function DevMenu_Rows()
 {
-	file.weapons.clear()
+	RunClientScript( "DevLevel_SendToMenu" )
+	array rows = []
+	DevMenu_AddPage( rows, "Spawn NPCs", "People, robots and creatures", "DevMenu_Spawn" )
+	DevMenu_AddTest( rows, "Spawn NPCs", "Remove the NPC I look at", "NpcRemoveSeen()" )
+	DevMenu_AddTest( rows, "Spawn NPCs", "Remove all but the Titans", "NpcRemoveAll()" )
+	DevMenu_AddTest( rows, "Weapons", "Next weapon", "NextWeapon()" )
+	DevMenu_AddPage( rows, "Looks", "NPCs, all skins side by side", "DevMenu_Skins" )
+	DevMenu_AddTest( rows, "Looks", "NPCs who spawn next wear any skin", "TestSkinMix( true )" )
+	DevMenu_AddTest( rows, "Looks", "NPCs who spawn next wear the original", "TestSkinMix( false )" )
+	DevMenu_AddTest( rows, "Tests/NPCs", "Remove what the tests spawned", "NpcCleanup()" )
+	DevMenu_AddPage( rows, "Tests/NPCs", "Squads and plans", "DevMenu_Npc_Squads" )
+	DevMenu_AddPage( rows, "Tests/NPCs", "Guards and stealth", "DevMenu_Npc_Guards" )
+	DevMenu_AddPage( rows, "Tests/NPCs", "Roles and equipment", "DevMenu_Npc_Roles" )
+	DevMenu_AddPage( rows, "Tests/NPCs", "Weapons and grenades", "DevMenu_Npc_Weapons" )
+	DevMenu_AddPage( rows, "Tests/NPCs", "Radio and backup", "DevMenu_Npc_Radio" )
+	DevMenu_AddPage( rows, "Tests/NPCs", "Wounds and reactions", "DevMenu_Npc_Reactions" )
+	DevMenu_AddPage( rows, "Tests/NPCs", "Movement, rooms and doors", "DevMenu_Npc_Movement" )
+	DevMenu_AddPage( rows, "Tests/NPCs", "Animations", "DevMenu_Npc_Animations" )
+	DevMenu_AddPage( rows, "Tests/NPCs", "Console output", "DevMenu_Npc_Console" )
+	return rows
 }
 
-void function DevMenu_AddWeapon( string weaponClass, string name )
+void function DevMenu_AddPage( array rows, string section, string label, string page )
 {
-	DevMenuWeapon weapon
-	weapon.weaponClass = weaponClass
-	weapon.name = name
-	file.weapons.append( weapon )
+	rows.append( { section = section, label = label, page = page } )
 }
 
+void function DevMenu_AddTest( array rows, string section, string label, string call )
+{
+	rows.append( { section = section, label = label, command = "script DEV_" + call } )
+}
+
+// From the client, see dev_level.gnut.
 void function DevMenu_SetLevel( bool doors, bool racks )
 {
 	file.levelHasDoors = doors
@@ -138,28 +170,47 @@ void function DevMenu_Choices( string label, string test, array<string> choices,
 void function DevMenu_Ids( string label, string test, string settings, string pointer )
 {
 	DevMenu_Page( label, void function() : ( test, settings, pointer ) {
-		foreach ( item in DevMenu_Rows( settings, pointer ) )
-		{
-			table row = expect table( item )
-			string id = string( row.id )
-			DevMenu_Test( DevMenu_Words( id ), test + "( \"" + id + "\" )" )
-		}
+		DevMenu_EachId( test, settings, pointer )
 	} )
+}
+
+void function DevMenu_EachId( string test, string settings, string pointer )
+{
+	foreach ( item in DevMenu_Setting( settings, pointer ) )
+	{
+		table row = expect table( item )
+		string id = string( row.id )
+		DevMenu_Test( DevMenu_Words( id ), test + "( \"" + id + "\" )" )
+	}
+}
+
+void function DevMenu_Skins()
+{
+	DevMenu_EachId( "TestSkins", "outfit.json", "/skins" )
 }
 
 // ---- weapons
 
-void function DevMenu_Weapons()
+// Those that the Developer Menu mod found in the level, none without it.
+array<DevMenuWeapon> function DevMenu_LoadedWeapons()
 {
-	DevMenu_Command( "Infinite Ammo on/off", "dev_infinite_ammo" )
-	DevMenu_Test( "Next Weapon", "NextWeapon()" )
-	foreach ( DevMenuWeapon weapon in file.weapons )
-		DevMenu_Command( weapon.name, "dev_give_weapon " + weapon.weaponClass )
+	array<DevMenuWeapon> weapons
+	if ( !( "resourceDevMenuWeapons" in getroottable() ) )
+		return weapons
+	foreach ( item in expect array( getroottable().resourceDevMenuWeapons ) )
+	{
+		table row = expect table( item )
+		DevMenuWeapon weapon
+		weapon.weaponClass = string( row.weaponClass )
+		weapon.name = string( row.name )
+		weapons.append( weapon )
+	}
+	return weapons
 }
 
 void function DevMenu_NpcWeapon()
 {
-	foreach ( DevMenuWeapon weapon in file.weapons )
+	foreach ( DevMenuWeapon weapon in DevMenu_LoadedWeapons() )
 		DevMenu_Test( weapon.name, "TestWeapon( \"" + weapon.weaponClass + "\" )" )
 }
 
@@ -194,8 +245,6 @@ void function DevMenu_Spawn()
 	DevMenu_Page( "Look: " + ( DevMenu_LookFits() ? file.npcLookName : "Original" ), DevMenu_SpawnLook )
 	DevMenu_Page( "Count: " + file.npcCount, DevMenu_SpawnCount )
 	DevMenu_Page( "State: " + file.npcStateName, DevMenu_SpawnState )
-	DevMenu_Test( "Remove the one I look at", "NpcRemoveSeen()" )
-	DevMenu_Test( "Remove all", "NpcRemoveAll()" )
 }
 
 void function DevMenu_Nothing( var unused )
@@ -230,7 +279,7 @@ void function DevMenu_LoadTypes()
 	}
 }
 
-array function DevMenu_Rows( string settings, string pointer )
+array function DevMenu_Setting( string settings, string pointer )
 {
 	array none = []
 	try
@@ -297,22 +346,35 @@ void function DevMenu_SpawnClass( string base )
 	if ( kinds.len() == 1 )
 		SetupDevFunc( DevMenu_ClassLabel( base ), DevMenu_SpawnType, kinds[0].name )
 	else if ( kinds.len() > 1 )
-		DevMenu_Page( DevMenu_ClassLabel( base ), void function() : ( kinds ) {
-			array<string> used
-			foreach ( DevMenuType kind in kinds )
-			{
-				string label = DevMenu_TypeLabel( kind )
-				if ( used.contains( label ) )
-					label += " (" + kind.name + ")"
-				used.append( label )
-				SetupDevFunc( label, DevMenu_SpawnType, kind.name )
-			}
-		} )
+		DevMenu_TypesPage( DevMenu_ClassLabel( base ), kinds, 0 )
+}
+
+// from: the first kind of this page. The menu of the game leaves out what has no button, so the rest gets another page.
+void function DevMenu_TypesPage( string title, array<DevMenuType> kinds, int from )
+{
+	DevMenu_Page( title, void function() : ( kinds, from ) {
+		int buttons = GetElementsByClassname( GetMenu( "DevMenu" ), "DevButtonClass" ).len()
+		int end = kinds.len()
+		if ( buttons > 1 && end - from > buttons )
+			end = from + buttons - 1
+		array<string> used
+		for ( int i = from; i < end; i++ )
+		{
+			DevMenuType kind = kinds[i]
+			string label = DevMenu_TypeLabel( kind )
+			if ( used.contains( label ) )
+				label += " (" + kind.name + ")"
+			used.append( label )
+			SetupDevFunc( label, DevMenu_SpawnType, kind.name )
+		}
+		if ( end < kinds.len() )
+			DevMenu_TypesPage( "More", kinds, end )
+	} )
 }
 
 void function DevMenu_SpawnRoles()
 {
-	foreach ( item in DevMenu_Rows( "outfit.json", "/roles" ) )
+	foreach ( item in DevMenu_Setting( "outfit.json", "/roles" ) )
 	{
 		table row = expect table( item )
 		string id = string( row.id )
@@ -361,7 +423,7 @@ void function DevMenu_SpawnWeapon()
 {
 	DevMenu_PickWeapon( "His own", "" )
 	array<string> names
-	foreach ( DevMenuWeapon weapon in file.weapons )
+	foreach ( DevMenuWeapon weapon in DevMenu_LoadedWeapons() )
 	{
 		names.append( weapon.name )
 		DevMenu_PickWeapon( weapon.name, weapon.weaponClass )
@@ -380,7 +442,7 @@ void function DevMenu_SpawnWeapon()
 array<string> function DevMenu_OtherWeapons()
 {
 	array<string> found
-	foreach ( item in DevMenu_Rows( "outfit.json", "/roles" ) )
+	foreach ( item in DevMenu_Setting( "outfit.json", "/roles" ) )
 	{
 		table row = expect table( item )
 		if ( !( "weapons" in row ) )
@@ -517,7 +579,7 @@ array<DevMenuLook> function DevMenu_Looks()
 	if ( picked.name == "" )
 		return looks
 
-	foreach ( item in DevMenu_Rows( "outfit.json", "/skins" ) )
+	foreach ( item in DevMenu_Setting( "outfit.json", "/skins" ) )
 	{
 		table row = expect table( item )
 		bool own = DevMenu_RowHas( row, picked.model )
@@ -622,20 +684,6 @@ bool function DevMenu_RowLoaded( table row )
 // ---- NPC tests
 
 // A test is shown only where the level has what it cannot bring itself.
-void function DevMenu_Npc()
-{
-	DevMenu_LoadTypes()
-	DevMenu_Test( "Remove what the tests spawned", "NpcCleanup()" )
-	DevMenu_Page( "Squads and plans", DevMenu_Npc_Squads )
-	DevMenu_Page( "Guards and stealth", DevMenu_Npc_Guards )
-	DevMenu_Page( "Roles and equipment", DevMenu_Npc_Roles )
-	DevMenu_Page( "Weapons and grenades", DevMenu_Npc_Weapons )
-	DevMenu_Page( "Radio and backup", DevMenu_Npc_Radio )
-	DevMenu_Page( "Wounds and reactions", DevMenu_Npc_Reactions )
-	DevMenu_Page( "Movement, rooms and doors", DevMenu_Npc_Movement )
-	DevMenu_Page( "Animations and skins", DevMenu_Npc_Animations )
-	DevMenu_Page( "Console output", DevMenu_Npc_Console )
-}
 
 bool function DevMenu_HasClass( string base )
 {
@@ -696,7 +744,7 @@ void function DevMenu_Npc_Guards()
 void function DevMenu_Idles( string label, string test, string skipped )
 {
 	DevMenu_Page( label, void function() : ( test, skipped ) {
-		foreach ( item in DevMenu_Rows( "idle.json", "/rows" ) )
+		foreach ( item in DevMenu_Setting( "idle.json", "/rows" ) )
 		{
 			table row = expect table( item )
 			if ( "arms" in row && string( row.arms ) == skipped )
@@ -709,6 +757,7 @@ void function DevMenu_Idles( string label, string test, string skipped )
 
 void function DevMenu_Npc_Roles()
 {
+	DevMenu_LoadTypes()
 	bool spectre = DevMenu_HasClass( "npc_spectre" )
 	bool titan = DevMenu_HasClass( "npc_titan" )
 	DevMenu_Test( "1 soldier of each role", "TestRoles()" )
@@ -755,6 +804,7 @@ void function DevMenu_Npc_Weapons()
 
 void function DevMenu_Npc_Radio()
 {
+	DevMenu_LoadTypes()
 	DevMenu_Test( "Radio talk", "TestRadio()" )
 	DevMenu_Test( "Steps and voices by distance", "TestSoldierSounds()" )
 	DevMenu_Test( "Jam the radio", "TestJam()" )
@@ -805,9 +855,6 @@ void function DevMenu_Npc_Animations()
 	DevMenu_Ids( "1 use", "TestClip", "repertoire.json", "/uses" )
 	DevMenu_Test( "Changes of pose", "TestStates()" )
 	DevMenu_Test( "Faces", "TestFaces()" )
-	DevMenu_Ids( "All skins side by side", "TestSkins", "outfit.json", "/skins" )
-	DevMenu_Test( "Who spawns next wears any skin", "TestSkinMix( true )" )
-	DevMenu_Test( "Who spawns next wears the original", "TestSkinMix( false )" )
 }
 
 void function DevMenu_Npc_Console()

@@ -1,0 +1,11 @@
+When: "SERVER || CLIENT"
+Scripts:
+[
+    sh_resource_dev_weapons.gnut
+]
+
+When: "UI"
+Scripts:
+[
+    ui_resource_dev_menu.gnut
+]

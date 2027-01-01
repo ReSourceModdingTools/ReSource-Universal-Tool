@@ -6,6 +6,7 @@
   "order": 95,
   "needs": [
     "asset-limits",
+    "dev-menu",
     "vmt-materials"
   ],
   "sources": [

@@ -44,7 +44,7 @@ import universal_redeploy as redeploy  # noqa: E402
 import universal_replug as replug  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
 from universal_cleanup import cache_session  # noqa: E402
-from universal_transactions import inside, sha256, write_atomic  # noqa: E402
+from universal_transactions import inside, keeping, sha256, write_atomic  # noqa: E402
 
 FOLDER = rut_paths.ROOT / 'modules/ReDeploy/bundled'
 FORMAT = 'resource-bundled-mod-v1'
@@ -453,6 +453,45 @@ def in_place(game, output):
     return folders
 
 
+def _take_back(game, steps):
+    """Undo these changes, the last one first. Gives the causes of those that stay."""
+    left = []
+    for what, module, transaction in reversed(steps):
+        try:
+            module.rollback(game, transaction)
+        except (ValueError, OSError, RuntimeError) as error:
+            left.append(f'{what} could not be put back as it was: {error}')
+    return left
+
+
+def _clashes(game):
+    """{what clashes: row} of the installed mods, each mod by its id, because an update can give its folder another name."""
+    state = redeploy.scan(game)
+    ids = {m['folder']: (m['id'] or m['folder']).casefold() for m in state['mods']}
+    return {(row['kind'], row['key'].casefold(), frozenset(ids.get(name, name.casefold()) for name in row['mods'])): row for row in state['conflicts']}
+
+
+def _left_behind(game, before, done, lost, names):
+    """What the installed mods clash in because the updates of lost, mod ids, failed: a part can move from 1 mod to another, and the
+    checks of each install counted on the updates after it. done: ids of the mods that were installed. names: what was renamed."""
+    lost = {name.casefold() for name in lost}
+    groups = {}
+    for key, row in _clashes(game).items():
+        if key not in before and key[2] & lost:
+            groups.setdefault((row['kind'], row['message'], tuple(row['mods'])), []).append(row['key'])
+    texts = [f"{' and '.join(mods)}: {message}. " + (f'{len(keys)} times, first: ' if len(keys) > 1 else '') + keys[0]
+             for (_, message, mods), keys in groups.items()]
+    fresh = {m['folder']: m['path'] for m in redeploy.scan(game)['mods'] if m['load_state'] == 'enabled' and m['id'].casefold() in done}
+    unread = {}
+    for check in (redeploy.check_images, redeploy.check_effect_names) if fresh else ():
+        try:
+            check(game, fresh, unread=unread)
+        except (ValueError, OSError, RuntimeError) as error:
+            texts.append(str(error))
+    texts += [f'{redeploy._short(Path(path), game)} cannot be read, so it was not compared: {cause}' for path, cause in unread.items()]
+    return texts + replaced_names.lines([row for row in names if row['id'].casefold() in lost])
+
+
 def install(game, wanted, chosen=None, update=False, report=lambda text: None, other_mods=None, addition=None, assets_only=False):
     """Install the wanted mods and what they need, in order. Everything is checked before the first change.
 
@@ -492,11 +531,12 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None, o
     before = sha256(project) if project.is_file() else None
     plan = [measured(mods[i]['folder']).get('seconds') if mods[i]['recipe'] else 0 for i in order]
     lost, failures = {}, []  # {id: why it is not installed}
+    clashes, renamed = _clashes(game) if len(order) > 1 else {}, []
     for at, ident in enumerate(order):
         if ident in lost:
             report(f"{mods[ident]['label']}: not installed, {lost[ident]}")
             continue
-        receipt = _receipt(game)
+        receipt, steps = _receipt(game), []  # steps: what to undo when this mod fails
         try:
             mod, key = mods[ident], addition or ident
             report(f"{mod['label']}")
@@ -514,7 +554,9 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None, o
                 for name in () if places else mod['plugins']:
                     info = _state(game)['plugins'][name]
                     if not info['installed'] or (update and info['sources']):
-                        value = replug.install(game, info['sources'])
+                        with keeping(True):  # until the mod is in
+                            value = replug.install(game, info['sources'])
+                        steps.append((f'The plugin {name}', replug, value['transaction']))
                         row['plugins'].append(value['transaction'])
                         row['notes'] += [f"{note['plugin']}: {note['detail']}" for note in value.get('notes', [])]
                 if output:
@@ -529,6 +571,8 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None, o
                             row['notes'].append(clash['message'])
                     if not value['ok']:
                         raise ValueError('; '.join(e['message'] for e in value['errors']))
+                    steps.append((mod['label'], redeploy, value['transaction']))
+                    renamed += value['replaced_later']
                     made = {m['id'].casefold() for m in value['mods']}
                     if absent := [m for m in mod['mods'] if not places and m.casefold() not in made]:
                         raise ValueError(f"{mod['label']} did not make " + ', '.join(absent))
@@ -538,9 +582,14 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None, o
                     row.update(transaction=value['transaction'], merged=value.get('merged', []))
             _record(game, key, {'files': files, **({'mods': mod['mods'], 'of': ident} if addition else {})}, row['transaction'])
             done.append(row)
-        except replaced_names.Question:
-            raise
-        except (ValueError, OSError, RuntimeError) as error:
+        except BaseException as error:
+            left = _take_back(game, steps)
+            for text in left:
+                report('Warning: ' + text)
+            if isinstance(error, replaced_names.Question) or not isinstance(error, (ValueError, OSError, RuntimeError)):
+                raise
+            if left:
+                error = ValueError('. '.join([str(error), *left]))
             # Each mod is 1 change of its own. Only what needs this one cannot be installed without it, and nothing can while the game runs.
             redeploy._game_closed(game)
             failures.append(error)
@@ -549,18 +598,22 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None, o
                 if need := next((n for n in lost if n in mods[other]['needs'] or mods[n]['required']), None):
                     lost.setdefault(other, f"it needs {mods[need]['label']}")
             report(f"Warning: {mods[ident]['label']} was not installed: {error}")
+        else:
+            for transaction in row['plugins']:
+                try:
+                    replug.HISTORY.release(game, transaction)
+                except (ValueError, OSError) as error:
+                    report(f'Warning: the backup of the plugin change {transaction} stays: {error}')
     if failures and not done and len(failures) == 1:
         raise failures[0]
     for row in redeploy.refresh_voices(game, before):
         report(f"{row['plugin']}: {row['detail']}")
     errors = [{'message': f"{mods[i]['label']} was not installed: {why}"} for i, why in lost.items()]
-    if done and any(_installed(mods[i], state) for i in lost):
-        # An earlier mod may have counted on the update that failed: a part can move from 1 mod to another.
-        try:
-            redeploy.check_images(game, {m['folder']: m['path'] for m in redeploy.scan(game)['mods'] if m['load_state'] == 'enabled'
-                                         and m['id'].casefold() in {x.casefold() for r in done if r['id'] in mods for x in mods[r['id']]['mods']}})
-        except ValueError as error:
-            errors.append({'message': str(error)})
+    if done and (behind := [m for i in lost if _installed(mods[i], state) for m in mods[i]['mods']]):
+        fresh = {m.casefold() for row in done for m in mods.get(row['id'], mods[order[0]])['mods']}
+        for text in _left_behind(game, clashes, fresh, behind, renamed):
+            report('Warning: ' + text)
+            errors.append({'message': text})
     return {'ok': not errors, 'installed': done, 'restart_required': bool(done), **({'errors': errors, 'not_installed': lost} if errors else {})}
 
 

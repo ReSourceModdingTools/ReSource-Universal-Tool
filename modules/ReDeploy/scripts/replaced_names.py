@@ -116,11 +116,11 @@ def _made_by_rut(mod, ids):
     return bool(mod['producers']) or mod['id'].casefold() in ids
 
 
-def find(game, added, without=(), assets_only=False, unread=None):
+def find(game, added, without=(), assets_only=False, unread=None, later=None):
     """Every place in another installed mod that names what this install takes away. Reads only.
 
     added: {folder below mods: path of the new version, or None when it is not made yet}. without: folders of mods that are made again
-    next. assets_only: the paks the new version does not have stay installed. unread: a dict that gets {file: cause} of the installed
+    next; their places go into the list later, when there is one. assets_only: the paks the new version does not have stay installed. unread: a dict that gets {file: cause} of the installed
     files that cannot be read, and the others are searched; a pak of the new version has to be readable. A row has mod, id, enabled, made_by_rut, file, line (None in a package), kind, old, new.
     """
     import package_listings
@@ -184,7 +184,7 @@ def find(game, added, without=(), assets_only=False, unread=None):
     guids = {row['guid']: key for key, row in gone.items()}
     effects = {row['name'] for key, row in gone.items() if key[0] == 'efct'}
     found = []
-    for mod in (mod for mod in others if mod['folder'].casefold() not in leaves):
+    for mod in (mod for mod in others if later is not None or mod['folder'].casefold() not in leaves):
         rows, root = own[mod['folder']], home / mod['folder']
         has = _named(rows)
         about = {'mod': mod['folder'], 'id': mod['id'], 'enabled': mod['load_state'] == 'enabled', 'made_by_rut': _made_by_rut(mod, ids)}
@@ -205,7 +205,9 @@ def find(game, added, without=(), assets_only=False, unread=None):
     if found:  # the game's own paks are many: only now it matters what they have
         stock = _named(listed(redeploy.game_paks(game), unread))
         found = [(key, row) for key, row in found if key not in stock]
-    return [row for _, row in found]
+    if later is not None:
+        later += [row for _, row in found if row['mod'].casefold() in leaves]
+    return [row for _, row in found if row['mod'].casefold() not in leaves]
 
 
 def updated(path, names):

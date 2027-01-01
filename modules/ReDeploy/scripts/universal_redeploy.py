@@ -1712,16 +1712,16 @@ def install(game, source, *, folder=None, replace=False, enable=None, dry_run=Fa
     if not plan['ok']:
         plan['errors'] = [{'message': c['message'] + ': ' + c['path']} for c in plan['collisions'] if c['blocking']]
         return plan
-    unread, drawn = {}, {}  # files the checks went on without; drawn: of which only the images count
+    unread, drawn, later = {}, {}, []  # files the checks went on without; drawn: of which only the images count
     if turned_on:
         added = {mod['folder']: mod['source'] for mod in turned_on}
         check_images(game, added, without, drawn)
         check_effect_names(game, added, without, unread)
     sources = {mod['folder']: mod['source'] for mod in plan['mods']}
-    names = replaced_names.find(game, sources, without, assets_only=assets_only, unread=unread)
+    names = replaced_names.find(game, sources, without, assets_only=assets_only, unread=unread, later=later if without else None)
     plan.setdefault('warnings', []).extend(_unread_texts(game, unread, sources.values()) + _unread_texts(game, {
         pak: cause for pak, cause in drawn.items() if pak not in unread}, ()))
-    plan.update(replaced_names=names, updated_mods=[])
+    plan.update(replaced_names=names, replaced_later=later, updated_mods=[])
     if dry_run:
         plan['collisions'] += [{'kind': 'replaced_name', 'blocking': False, 'path': f'{MODS_DIR}/{row["mod"]}/{row["file"]}', 'message': text}
                                for row in names for text in replaced_names.lines([row])]

@@ -1,11 +1,19 @@
+#if FRAMES_0
+Texture2DArray<float4> artwork : register(t0);
+#else
 Texture2D<float4> artwork : register(t0);
+#endif
 #if SINGLE_PANEL
 cbuffer Panel : register(b0) {
     float3 panelTint : packoffset(c22.y);
     float panelOpacity : packoffset(c9.x);
 };
 #else
+#if FRAMES_1
+Texture2DArray<float4> overlay : register(t1);
+#else
 Texture2D<float4> overlay : register(t1);
+#endif
 #endif
 SamplerState panelSampler : register(s2);
 cbuffer Camera : register(b2) {
@@ -49,7 +57,7 @@ StructuredBuffer<ScriptUVRow> scriptUVRows : register(t127);
 #endif
 #endif
 
-#if VISUAL_NOISE || OPAQUE_PANEL || ALPHA_NOISE_PANEL
+#if PANEL_LAYERS || OPAQUE_PANEL || ALPHA_NOISE_PANEL
 float proxyRandom(float time, uint stream) {
     uint seed = uint(floor(time * 60.0)) + 0x9e3779b9u * (stream + 1u);
     seed ^= seed >> 16;
@@ -58,6 +66,31 @@ float proxyRandom(float time, uint stream) {
     seed *= 0x846ca68bu;
     seed ^= seed >> 16;
     return float(seed & 0x00ffffffu) / 16777216.0;
+}
+#endif
+
+#if PANEL_LAYERS
+#ifndef RESOURCE_PROXY_PROGRAM
+#define RESOURCE_PROXY_PROGRAM
+#endif
+#ifndef FRAME_RATE_0
+#define FRAME_RATE_0 0
+#endif
+#ifndef FRAME_RATE_1
+#define FRAME_RATE_1 0
+#endif
+float proxyGaussian(float time, uint stream, float mean, float halfwidth, float low, float high) {
+    float size = sqrt(max(0, -2 * log(max(1e-6, proxyRandom(time, stream)))));
+    return clamp(mean + halfwidth * size * cos(6.283185307179586 * proxyRandom(time, stream + 1)), low, high);
+}
+float proxyWrap(float value, float low, float high) {
+    return high > low ? value - (high - low) * floor((value - low) / (high - low)) : low;
+}
+float2 layerUV(float2 uv, float2 scale, float turn, float2 center, float2 move) {
+    float sine, cosine;
+    sincos(turn, sine, cosine);
+    uv = (uv - center) * scale;
+    return float2(uv.x * cosine - uv.y * sine, uv.x * sine + uv.y * cosine) + center + move;
 }
 #endif
 
@@ -94,36 +127,19 @@ float4 main(centroid float2 uv : TEXCOORD0, centroid float4 modulation : TEXCOOR
 #endif
 #elif OPAQUE_PANEL || ALPHA_NOISE_PANEL
     float2 overlayUV = uv;
-#elif VISUAL_NOISE
-    RESOURCE_PROXY_PROGRAM
-    float2 center = (uv - 0.5) * float2(LAYER2_SCALE_U, LAYER2_SCALE_V);
-    float sine, cosine;
-    sincos(LAYER2_ROTATION, sine, cosine);
-    float2 overlayUV = float2(center.x * cosine - center.y * sine, center.x * sine + center.y * cosine);
-    overlayUV += 0.5 + float2(LAYER2_TRANSLATE_U, LAYER2_TRANSLATE_V);
-#elif TURNING_PANEL
+#elif PANEL_LAYERS
     RESOURCE_PROXY_PROGRAM
     float2 overlayUV = uv;
-    float2 center = uv - 0.5;
-    float sine, cosine;
-    sincos(LAYER1_ROTATION, sine, cosine);
-    uv = float2(center.x * cosine - center.y * sine, center.x * sine + center.y * cosine) + 0.5;
+#if MOVED_1
+    overlayUV = layerUV(uv, float2(LAYER2_SCALE_U, LAYER2_SCALE_V), LAYER2_ROTATION, float2(LAYER2_CENTER_U, LAYER2_CENTER_V),
+                        float2(LAYER2_TRANSLATE_U, LAYER2_TRANSLATE_V));
+#endif
+#if MOVED_0
+    uv = layerUV(uv, float2(LAYER1_SCALE_U, LAYER1_SCALE_V), LAYER1_ROTATION, float2(LAYER1_CENTER_U, LAYER1_CENTER_V),
+                 float2(LAYER1_TRANSLATE_U, LAYER1_TRANSLATE_V));
+#endif
 #elif SINGLE_PANEL
     float2 overlayUV = uv;
-#elif ADDITIVE_OVERLAY
-    float phase = 6.283185307179586 * time / BASE_ROTATION_PERIOD;
-    float degrees = lerp(BASE_ROTATION_MIN, BASE_ROTATION_MAX, 0.5 + 0.5 * sin(phase));
-    float sine, cosine;
-    sincos(radians(degrees), sine, cosine);
-    float2 overlayUV = uv;
-    float2 center = uv - 0.5;
-    uv = float2(center.x * cosine - center.y * sine, center.x * sine + center.y * cosine) + 0.5;
-#elif ROTATE_LAYER
-    float sine, cosine;
-    sincos(radians(fmod(time * ROTATION_RATE + ROTATION_START, 360)), sine, cosine);
-    float2 centered = uv - 0.5;
-    float2 overlayUV = float2(centered.x * cosine - centered.y * sine,
-                             centered.x * sine + centered.y * cosine) + 0.5;
 #else
     float2 scroll = frac(time * float2(SCROLL_U, SCROLL_V));
 #if SCREEN_SQUARE
@@ -144,12 +160,28 @@ float4 main(centroid float2 uv : TEXCOORD0, centroid float4 modulation : TEXCOOR
 #ifdef CLAMP_1_T
     overlayUV.y = clamp(overlayUV.y, CLAMP_1_T, 1 - CLAMP_1_T);
 #endif
-#if SINGLE_PANEL
-    float4 layers = artwork.Sample(panelSampler,uv) * float4(panelTint,panelOpacity);
+#if FRAMES_0
+#define ARTWORK artwork.Sample(panelSampler, float3(uv, fmod(floor(max(0, time) * FRAME_RATE_0), FRAMES_0)))
 #else
-    float4 layers = overlay.Sample(panelSampler, overlayUV);
+#define ARTWORK artwork.Sample(panelSampler, uv)
+#endif
+#if FRAMES_1
+#define OVERLAY overlay.Sample(panelSampler, float3(overlayUV, fmod(floor(max(0, time) * FRAME_RATE_1), FRAMES_1)))
+#else
+#define OVERLAY overlay.Sample(panelSampler, overlayUV)
+#endif
+#if SINGLE_PANEL
+    float4 layers = ARTWORK * float4(panelTint,panelOpacity);
+#ifdef GLOBAL_ALPHA  // A proxy writes the opacity in place of the material's own.
+    layers.a = ARTWORK.a * saturate(GLOBAL_ALPHA);
+#endif
+#else
+    float4 layers = OVERLAY;
 #if !SCREEN_SQUARE
-    layers *= artwork.Sample(panelSampler, uv);
+    layers *= ARTWORK;
+#endif
+#if PANEL_LAYERS
+    layers *= float4(TINT_R, TINT_G, TINT_B, saturate(GLOBAL_ALPHA));
 #endif
 #endif
 #if NO_VERTEX_COLOR
@@ -166,10 +198,6 @@ float4 main(centroid float2 uv : TEXCOORD0, centroid float4 modulation : TEXCOOR
 #else
     float3 rgb = layers.rgb * modulation.rgb;
 #endif
-#if VISUAL_NOISE
-    rgb *= float3(LAYER1_TINT_R, LAYER1_TINT_G, LAYER1_TINT_B) *
-           float3(LAYER2_TINT_R, LAYER2_TINT_G, LAYER2_TINT_B);
-#endif
     rgb *= exposureLimit / max(0.00001, max(exposureLimit, max(rgb.r, max(rgb.g, rgb.b))));
     float gray = dot(rgb, float3(0.2126, 0.7152, 0.0722));
     rgb = desaturation != 0 ? gray.xxx : rgb;
@@ -183,6 +211,9 @@ float4 main(centroid float2 uv : TEXCOORD0, centroid float4 modulation : TEXCOOR
 #endif
 #ifdef ALPHA_TEST
     clip(alpha - ALPHA_TEST);
+#endif
+#if SOLID
+    alpha = 1;
 #endif
     return float4(rgb * alpha, alpha);
 }

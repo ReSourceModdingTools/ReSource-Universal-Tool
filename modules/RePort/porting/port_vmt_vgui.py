@@ -18,19 +18,27 @@ SCRIPT_UV_COOKIE = 0x31565556  # VUV1
 APPROXIMATION = "Compatible two-layer VGUI modulation with authored transforms and source textures."
 
 
-IMAGE_FLAGS = {"$translucent", "$vertexcolor", "$vertexalpha", "$ignorez"}
-# Settings that change nothing on a panel: it is always drawn at full brightness and never fades with the distance.
-IMAGE_PLAIN = {"$no_fullbright", "$use_in_fillrate_mode", "$shadersrgbread360", "$nofog"}
+# Settings that change nothing on a panel: it is flat, drawn at full brightness over everything, and never fades with the distance.
+PLAIN = {
+    "$ignorez", "$znearer", "$nodecal", "$nocull", "$nofog", "$model", "$no_fullbright", "$allowoverbright", "$use_in_fillrate_mode",
+    "$shadersrgbread360", "$surfaceprop", "$detailscale", "$dofenable", "$angle", "nolod", "nonice",
+    "$vertcoloristint", "$vertcolor_is_tint",  # The color of a panel always multiplies its image.
+}
+DRAWN = {"$translucent", "$additive", "$vertexcolor", "$vertexalpha", "$alphatest", "$alphatestreference", "$alpha", "$color", "$color2"}
+TRANSFORMS = {"$basetexturetransform": 1, "$texture2transform": 2}
 IMAGE_NOTE = "This image is drawn by a panel of the game's menus or HUD (VGUI)."
 
 
 def is_panel_image(parsed):
     """1 image that takes its color and opacity from the panel and is drawn over everything."""
-    return (
-        parsed["shader"] in {"basic", "unlitgeneric"}
-        and "$texture2" not in parsed["values"]
-        and all(parsed["values"].get(flag) == "1" for flag in IMAGE_FLAGS)
-    )
+    return parsed["shader"] in {"basic", "unlitgeneric"} and "$texture2" not in parsed["values"]
+
+
+def is_additive(parsed):
+    """Whether the panel adds its light to what is behind it. The Season 3 material that it is made from follows this."""
+    from port_vmt_visual_math import number
+
+    return number(parsed["values"].get("$additive", "0")) != 0
 
 
 def widget_pixels(pixels, *, additive, premultiplied):
@@ -57,38 +65,113 @@ def widget_pixels(pixels, *, additive, premultiplied):
     return bytes(result)
 
 
-def _inspect_image(parsed):
-    from port_vmt_visual_math import OPERATORS, UV_SINKS, VisualMath, number, references
+def _place(visual, layer, moves):
+    """Give a layer the place that a texture transform sets: scale and turn around the center, then move."""
+    from port_vmt_visual_math import UV_SINKS
 
-    values = parsed["values"]
-    scratch = references(parsed["proxies"])
-    known = IMAGE_FLAGS | IMAGE_PLAIN | scratch | {"$basetexture", "$alpha", "$alphatest", "$alphatestreference", "$additive"}
-    if parsed["other_blocks"] or values.keys() - known:
-        raise ValueError("A panel image has no conversion for: " + ", ".join(sorted({*values.keys() - known, *parsed["other_blocks"]})))
-    if not values.get("$basetexture") or values.get("$additive", "0") != "0":
-        raise ValueError("A panel image needs a texture and must not be additive.")
+    for field, start in (("scale", [1.0]), ("rotation", [0.0]), ("center", [0.5]), ("translate", [0.0])):
+        macros, value = UV_SINKS[layer, field], moves.get(field, start)
+        visual.bind(macros, value * len(macros) if len(value) == 1 else value)
+
+
+def _written_transform(text):
+    """The parts of a transform that the VMT writes out itself: center x y scale x y rotate a translate x y."""
+    from port_vmt_visual_math import number
+
+    words, result = text.strip(' "').casefold().split(), {}
+    while words:
+        name, count = words.pop(0), 0
+        while count < min(2, len(words)) and not words[count].isalpha():
+            count += 1
+        if name not in {"center", "scale", "rotate", "translate"} or not count:
+            raise ValueError(f"Unknown texture transform: {text}")
+        result["rotation" if name == "rotate" else name] = [number(word) for word in words[:count]]
+        del words[:count]
+    return result
+
+
+def _inspect_layers(parsed):
+    """1 image, or 2 that multiply each other, with the settings and proxies that every flat panel can have."""
+    from port_vmt_proxies import _vector
+    from port_vmt_visual_math import OPERATORS, VisualMath, number, references
+
+    values, proxies = parsed["values"], parsed["proxies"]
+    single = "$texture2" not in values
+    if parsed["shader"] not in ({"basic", "unlitgeneric"} if single else {"unlittwotexture"}):
+        raise ValueError(f"A panel has no conversion for the shader {parsed['shader']} with these images.")
+    if not values.get("$basetexture") or not single and not values["$texture2"]:
+        raise ValueError("A panel image needs a texture.")
+    read = {
+        value.casefold().partition("[")[0]
+        for proxy in proxies if proxy["name"] in {"texturetransform", "texturescroll", "animatedtexture"}
+        for value in proxy["values"].values() if value.startswith("$")
+    }
+    scratch = (references(proxies) | read) - DRAWN - set(LAYERS.values()) - TRANSFORMS.keys()
+    unknown = values.keys() - PLAIN - DRAWN - scratch - set(LAYERS.values()) - TRANSFORMS.keys()
+    if left := {*(name for name in unknown if values[name].strip() not in {"0", "0.0"}), *parsed["other_blocks"]}:  # 0 is off.
+        raise ValueError("A panel image has no conversion for: " + ", ".join(sorted(left)))
+
+    def on(name):
+        return number(values.get(name, "0")) != 0
+
     opacity = number(values.get("$alpha", "1"))
     if not 0 <= opacity <= 1:
         raise ValueError("The opacity of a panel image must be from 0 to 1.")
-    result = {"SINGLE_PANEL": 1, "opacity": opacity}
-    if values.get("$alphatest", "0") == "1":
+    result = {"PANEL_LAYERS": 1, "opacity": opacity}
+    if single:
+        result["SINGLE_PANEL"] = 1
+    if on("$alphatest"):
         result["ALPHA_TEST"] = number(values.get("$alphatestreference", "0.5"))
-    if not parsed["proxies"]:
-        return result
-    *steps, transform = parsed["proxies"]
-    fields = {key: value.casefold() for key, value in transform["values"].items()}
-    if (
-        transform["name"] != "texturetransform"
-        or fields.keys() != {"rotatevar", "resultvar"}
-        or fields["resultvar"] != "$basetexturetransform"
-        or any(step["name"] not in OPERATORS for step in steps)
-    ):
-        raise ValueError("A panel image can only turn around its middle.")
-    visual = VisualMath(values, {}, scratch, {})
-    for step in steps:
-        visual.apply(step["name"], step["values"])
-    visual.bind(UV_SINKS[1, "rotation"], visual.read(fields["rotatevar"]))
-    result.update(TURNING_PANEL=1, visual_program=visual.finish())
+    result.update({macro: 1 for macro, name in (("NO_VERTEX_COLOR", "$vertexcolor"), ("NO_VERTEX_ALPHA", "$vertexalpha")) if not on(name)})
+    if not on("$translucent") and not on("$vertexalpha"):
+        result["SOLID"] = 1  # The opacity of the image is only its cutoff.
+    tint = [1.0] * 3
+    for name in ("$color", "$color2"):
+        if name in values:
+            tint = [a * b for a, b in zip(tint, _vector(values[name], name, 3))]
+    if tint != [1.0] * 3:
+        result["tint"] = tint
+    visual = VisualMath(values, {"$alpha": [opacity]}, scratch, {})
+    layers = {TRANSFORMS[name]: _written_transform(values[name]) for name in TRANSFORMS if name in values}
+    for proxy in proxies:
+        name, fields = proxy["name"], proxy["values"]
+        if name in OPERATORS:
+            visual.apply(name, fields)
+        elif name == "texturetransform":
+            layer = TRANSFORMS.get(fields.get("resultvar", "").casefold())
+            parts = {"translatevar": "translate", "scalevar": "scale", "rotatevar": "rotation", "centervar": "center"}
+            if not layer or fields.keys() - parts.keys() - {"resultvar"}:
+                raise ValueError("A texture transform of a panel must move 1 of its images.")
+            layers[layer] = {parts[key]: visual.read(value) for key, value in fields.items() if key in parts}
+        elif name == "texturescroll":
+            layer = TRANSFORMS.get(fields.get("texturescrollvar", "").casefold())
+            rate, angle, scale = (
+                visual.read(fields.get(key, start))
+                for key, start in (("texturescrollrate", 1), ("texturescrollangle", 0), ("texturescale", 1))
+            )
+            if not layer or any(len(part) != 1 or not isinstance(part[0], float) for part in (rate, angle, scale)) or scale[0] <= 0:
+                raise ValueError("Unsupported VGUI scroll parameters.")
+            turn = math.radians(angle[0])
+            moved = []
+            for share in (math.cos(turn), math.sin(turn)):
+                moved.append(len(visual.instructions))
+                visual.instructions.append(("linearramp", [rate[0] * share, 0.0]))
+            layers[layer] = {"translate": moved, "scale": scale, "center": [0.0]}
+        elif name == "animatedtexture":
+            slot = {field: slot for slot, field in LAYERS.items()}.get(fields.get("animatedtexturevar", "").casefold())
+            rate = visual.read(fields.get("animatedtextureframerate", 15))
+            if slot is None or slot == "1" and single or len(rate) != 1 or not isinstance(rate[0], float):
+                raise ValueError("Unsupported frame animation of a panel image.")
+            result[f"FRAME_RATE_{slot}"] = rate[0]
+        else:
+            raise ValueError(f"A panel image has no conversion for the proxy {name}.")
+    for layer, moves in layers.items():
+        result[f"MOVED_{layer - 1}"] = 1
+        _place(visual, layer, moves)
+    if program := visual.finish():
+        result["visual_program"] = program
+    elif visual.sinks:  # A transform that stays as it is.
+        result.update({key: math.radians(value) if key.endswith("_ROTATION") else value for key, value in visual.sinks.items()})
     return result
 
 
@@ -96,94 +179,6 @@ def uses_builtin_white(parsed):
     from vmt_recipe_registry import matches
 
     return matches("vgui-builtin-white", parsed)
-
-
-def _inspect_damage(parsed):
-    values = parsed["values"]
-    required = {"$additive", "$translucent", "$vertexcolor", "$rotatespeed", *LAYERS.values()}
-    optional = {"$surfaceprop", "$dofenable"}
-    if (
-        parsed["shader"] != "unlittwotexture"
-        or parsed["other_blocks"]
-        or not required <= values.keys() <= required | optional
-        or any(values[flag] != "1" for flag in ("$additive", "$translucent", "$vertexcolor"))
-        or values.get("$dofenable", "0") != "0"
-        or values.get("$surfaceprop", "default") != "default"
-        or any(not values[field] for field in LAYERS.values())
-        or len(parsed["proxies"]) != 2
-    ):
-        raise ValueError("Expected an additive VGUI overlay with vertex tint.")
-    sine, transform = parsed["proxies"]
-    if (
-        sine["name"] != "sine"
-        or sine["values"].get("resultvar", "").casefold() != "$rotatespeed"
-        or sine["values"].keys() - {"sinemin", "sinemax", "sineperiod", "resultvar"}
-        or transform["name"] != "texturetransform"
-        or {key: value.casefold() for key, value in transform["values"].items()}
-        != {"rotatevar": "$rotatespeed", "resultvar": "$basetexturetransform"}
-    ):
-        raise ValueError("Expected Sine driving a centered VGUI base texture rotation.")
-    low, high, period = (
-        float(sine["values"].get(field, value))
-        for field, value in (("sinemin", "0"), ("sinemax", "1"), ("sineperiod", "1"))
-    )
-    if period <= 0 or not all(math.isfinite(value) and abs(value) <= 1e6 for value in (low, high, period)):
-        raise ValueError("Unsupported VGUI sine rotation parameters.")
-    return {
-        "BASE_ROTATION_MIN": low,
-        "BASE_ROTATION_MAX": high,
-        "BASE_ROTATION_PERIOD": period,
-        "NO_VERTEX_ALPHA": 1,
-        "ADDITIVE_OVERLAY": 1,
-    }
-
-
-def _inspect_attacker(parsed):
-    from port_vmt_proxies import _vector
-    from port_vmt_visual_math import BASE_SINKS, UV_SINKS, VisualMath, number
-
-    values = parsed["values"]
-    flags = {"$znearer", "$nodecal", "$nofog", "$translucent", "$vertexcolor", "$vertexalpha", "$ignorez"}
-    scratch = {"$scroll", "$t2scale", "$t2rot"}
-    expected = flags | scratch | set(LAYERS.values()) | {"$t2offset", "$color", "$color2"}
-    if (
-        parsed["shader"] != "unlittwotexture"
-        or parsed["other_blocks"]
-        or values.keys() != expected
-        or any(values[k] != "1" for k in flags)
-        or any(not values[field] for field in LAYERS.values())
-        or number(values["$t2offset"]) != 0
-        or len(parsed["proxies"]) != 3
-    ):
-        raise ValueError("Expected a depth-disabled vertex-tinted VGUI noise overlay.")
-    noise_x, noise_y, transform = parsed["proxies"]
-    fields = {
-        "translatevar": "$scroll",
-        "scalevar": "$t2scale",
-        "rotatevar": "$t2rot",
-        "resultvar": "$texture2transform",
-    }
-    if (
-        transform["name"] != "texturetransform"
-        or {key: value.casefold() for key, value in transform["values"].items()} != fields
-    ):
-        raise ValueError("Expected the VGUI noise to drive the second-layer transform.")
-    visual = VisualMath(values, {key: [1.0] * len(macros) for key, macros in BASE_SINKS.items()}, scratch, {})
-    for index, proxy in enumerate((noise_x, noise_y)):
-        if proxy["name"] != "uniformnoise" or proxy["values"].get("resultvar", "").casefold() != f"$scroll[{index}]":
-            raise ValueError("Expected independent UniformNoise inputs for each VGUI UV axis.")
-        visual.apply("uniformnoise", proxy["values"])
-    visual.bind_uv(2, "translate", "$scroll")
-    scale = visual.read("$t2scale")
-    rotation = visual.read("$t2rot")
-    if len(scale) not in {1, 2} or len(rotation) != 1 or any(value <= 0 for value in scale):
-        raise ValueError("Invalid VGUI noise UV scale or rotation.")
-    visual.bind(UV_SINKS[2, "scale"], scale * 2 if len(scale) == 1 else scale)
-    visual.bind(UV_SINKS[2, "rotation"], rotation)
-    result = {"VISUAL_NOISE": 1, "visual_program": visual.finish()}
-    for layer, field in enumerate(("$color", "$color2"), 1):
-        result.update(zip((f"LAYER{layer}_TINT_{channel}" for channel in "RGB"), _vector(values[field], field, 3)))
-    return result
 
 
 def _inspect_panel_noise(parsed):
@@ -262,85 +257,56 @@ def _inspect_script_uv(parsed):
     raise ValueError("Unsupported VGUI script callback, transform, or material state.")
 
 
+def _inspect_white(parsed):
+    """The second image over the whole screen, scrolling. The first is the plain white of the engine."""
+    from port_vmt_visual_math import number
+
+    values, proxies = parsed["values"], parsed["proxies"]
+    if (
+        parsed["shader"] != "unlittwotexture"
+        or parsed["other_blocks"]
+        or values.keys() - (FLAGS | set(LAYERS.values()) | {"$dofenable", "$dofenabled", "$screenspacecoordssquare2"})
+        or values.get("$translucent") != "1"
+        or any(values.get(flag, "0") not in {"0", "1"} for flag in FLAGS)
+        or any(values.get(flag, "0") != "0" for flag in ("$dofenable", "$dofenabled"))
+        or len(proxies) != 1
+        or proxies[0]["name"] != "texturescroll"
+        or proxies[0]["values"].get("texturescrollvar", "").casefold() != "$texture2transform"
+        or proxies[0]["values"].keys() - {"texturescrollvar", "texturescrollrate", "texturescrollangle", "texturescale"}
+    ):
+        raise ValueError("Expected a translucent VGUI panel whose second image scrolls over the screen.")
+    rate, angle, scale = (
+        number(proxies[0]["values"].get(key, start))
+        for key, start in (("texturescrollrate", 1), ("texturescrollangle", 0), ("texturescale", 1))
+    )
+    if scale <= 0:
+        raise ValueError("Unsupported VGUI scroll parameters.")
+    return {"SCROLL_U": rate * math.cos(math.radians(angle)), "SCROLL_V": rate * math.sin(math.radians(angle)), "SCROLL_SCALE": scale}
+
+
 def inspect_vgui(parsed, *, runtime_proxy_contract=None):
-    if is_panel_image(parsed):
-        return _inspect_image(parsed)
     if any(proxy["name"] == "scriptmodify" for proxy in parsed["proxies"]):
         if runtime_proxy_contract != SCRIPT_UV_CONTRACT:
             raise ValueError("A script of the running game moves the texture of this panel (ScriptModify).")
         return _inspect_script_uv(parsed)
-    if parsed["values"].get("$translucent") == "0":
+    if parsed["values"].get("$selfillum") == "1" and parsed["values"].get("$translucent") == "0":
         return _inspect_panel_noise(parsed)
-    if parsed["values"].get("$znearer") == "1":
-        return _inspect_attacker(parsed)
-    if parsed["values"].get("$additive") == "1":
-        return _inspect_damage(parsed)
-    values = parsed["values"]
-    screen_square = uses_builtin_white(parsed)
-    optional = {"$dofenable", "$angle"}
-    if screen_square:
-        optional.update(("$dofenabled", "$screenspacecoordssquare2"))
-    if (
-        parsed["shader"] != "unlittwotexture"
-        or parsed["other_blocks"]
-        or values.keys() - (FLAGS | set(LAYERS.values()) | optional)
-        or (
-            screen_square
-            and (values.get("$translucent") != "1" or any(values.get(flag, "0") not in {"0", "1"} for flag in FLAGS))
-        )
-        or (not screen_square and any(values.get(f) != "1" for f in FLAGS))
-        or any(values.get(flag, "0") != "0" for flag in ("$dofenable", "$dofenabled"))
-        or any(not values.get(layer) for layer in LAYERS.values())
-        or not parsed["proxies"]
-    ):
-        raise ValueError("Expected a translucent, depth-disabled VGUI panel with vertex modulation.")
-    proxies = parsed["proxies"]
-    if not screen_square and len(proxies) == 2 and "$angle" in values:
-        ramp, transform = proxies
-        if (
-            ramp["name"] != "linearramp"
-            or ramp["values"].get("resultvar", "").casefold() != "$angle"
-            or ramp["values"].keys() - {"rate", "initialvalue", "resultvar"}
-            or transform["name"] != "texturetransform"
-            or {key: value.casefold() for key, value in transform["values"].items()}
-            != {"rotatevar": "$angle", "resultvar": "$texture2transform"}
-        ):
-            raise ValueError("Expected a LinearRamp driving one centered VGUI layer rotation.")
-        rate = float(ramp["values"].get("rate", "1"))
-        initial = float(ramp["values"].get("initialvalue", "0"))
-        if not all(math.isfinite(value) and abs(value) <= 1e6 for value in (rate, initial)):
-            raise ValueError("Unsupported VGUI rotation parameters.")
-        return 0.0, 0.0, 1.0, rate, initial
-    if len(proxies) != 1 or "$angle" in values:
-        raise ValueError("Unexpected proxy or variable in scrolling VGUI material.")
-    proxy = proxies[0]
-    fields = proxy["values"]
-    if (
-        proxy["name"] != "texturescroll"
-        or fields.get("texturescrollvar", "").casefold() != "$texture2transform"
-        or fields.keys() - {"texturescrollvar", "texturescrollrate", "texturescrollangle", "texturescale"}
-    ):
-        raise ValueError("Expected one VGUI TextureScroll writing the second layer.")
-    rate = float(fields.get("texturescrollrate", "1"))
-    angle = float(fields.get("texturescrollangle", "0"))
-    scale = float(fields.get("texturescale", "1"))
-    if not all(math.isfinite(v) and abs(v) <= 1e6 for v in (rate, angle, scale)) or scale <= 0:
-        raise ValueError("Unsupported VGUI scroll parameters.")
-    radians = math.radians(angle)
-    return rate * math.cos(radians), rate * math.sin(radians), scale
+    if uses_builtin_white(parsed):
+        return _inspect_white(parsed)
+    return _inspect_layers(parsed)
 
 
 def _wrapper(folder, transform, sampling=()):
     from sknp_instancing import build_stage
     from windows_shader_compiler import compile_hlsl
 
-    names = ("SCROLL_U", "SCROLL_V", "SCROLL_SCALE", "ROTATION_RATE", "ROTATION_START")
-    values = dict(transform) if isinstance(transform, dict) else dict(zip(names, transform))
-    values.update(sampling)
+    values = {**transform, **dict(sampling)}
     program = values.pop("visual_program", None)
-    values.pop("opacity", None)  # A constant of the material.
-    if "ROTATION_RATE" in values:
-        values["ROTATE_LAYER"] = 1
+    opacity = values.pop("opacity", 1)
+    if not values.get("SINGLE_PANEL"):  # A single image has them as constants of the material.
+        values["GLOBAL_ALPHA"] = opacity
+        values.update(zip(("TINT_R", "TINT_G", "TINT_B"), values.get("tint", (1, 1, 1))))
+    values.pop("tint", None)
     preamble = "".join(f"#define {name} ({value:.17g})\n" for name, value in values.items()).encode("ascii")
     if program:
         from port_vmt_visual_math import shader_defines
@@ -400,14 +366,14 @@ def convert_vgui(
     import port_materials as materials
     from import_spline_vmt import vtf_to_dds
     from material_creator import save_project
-    from port_vtf_atlas import inspect_vtf_frames
+    from port_vtf_atlas import build_atlas, inspect_vtf_frames
 
     if policy != "compatible":
         raise ValueError("Strict policy requires original VGUI composite pixel equivalence.")
     parsed = materials.parse_vmt(materials.shown_text(source, source_root))
     transform = inspect_vgui(parsed, runtime_proxy_contract=runtime_proxy_contract)
     state = json.loads(template.read_bytes())
-    additive = parsed["values"].get("$additive") == "1"
+    additive = is_additive(parsed)
     expected_shader = 0xADA3A7FF96EC9700 if additive else 0xF4E091DEB05F05D3
     if (
         int(str(state.get("shaderSet", "0x0")), 0) != expected_shader
@@ -427,10 +393,10 @@ def convert_vgui(
     ):
         raise ValueError(f"The Season 3 material {template.stem} does not have the draw state that a panel needs.")
     constants = template.with_suffix(".uber").read_bytes()
-    image = isinstance(transform, dict) and bool(transform.get("SINGLE_PANEL"))
+    image = bool(transform.get("SINGLE_PANEL"))
     if image:
         constants = bytearray(constants)
-        struct.pack_into("<3f", constants, 356, 1, 1, 1)
+        struct.pack_into("<3f", constants, 356, *transform.get("tint", (1, 1, 1)))
         struct.pack_into("<f", constants, 144, transform["opacity"])
         constants = bytes(constants)
     textures = {}
@@ -448,13 +414,20 @@ def convert_vgui(
                 continue
             found = materials._texture_path(source, parsed["values"][field], source_root)
             info = inspect_vtf_frames(found)
-            if info["frames"] != 1:
-                raise ValueError("VGUI proxy panels require static input texture layers.")
+            frames = info["frames"] if transform.get("PANEL_LAYERS") else 1
+            if frames != info["frames"]:
+                raise ValueError("This kind of panel requires images without frames.")
             for axis, dimension in (("s", "width"), ("t", "height")):
                 if not info[f"wrap_{axis}"]:
                     sampling[f"CLAMP_{slot}_{axis.upper()}"] = 0.5 / info[dimension]
             textures[slot] = folder / f"layer-{slot}.dds"
-            textures[slot].write_bytes(vtf_to_dds(found.read_bytes(), name=found))
+            if frames == 1:
+                textures[slot].write_bytes(vtf_to_dds(found.read_bytes(), name=found))
+            else:
+                atlas = build_atlas(found, textures[slot], cancel=cancel, srgb=True)
+                if not atlas.get("layers"):
+                    raise ValueError(f"{found.name} has more frames than a panel image can hold.")
+                sampling[f"FRAMES_{slot}"] = frames
             if slot == "0":
                 state.update(width=info["width"], height=info["height"])
         roles = {"0": ROLES["0"]} if image else ROLES
@@ -465,8 +438,9 @@ def convert_vgui(
     warnings = [IMAGE_NOTE if image else APPROXIMATION]
     if builtin_white:
         warnings.append("VGUI depth uses the selected S3 UI draw state.")
-    if isinstance(transform, dict) and any(
-        transform.get(key) for key in ("VISUAL_NOISE", "OPAQUE_PANEL", "ALPHA_NOISE_PANEL")
+    program = transform.get("visual_program") or {"instructions": ()}
+    if transform.get("OPAQUE_PANEL") or transform.get("ALPHA_NOISE_PANEL") or any(
+        operation in {"uniformnoise", "gaussiannoise"} for operation, _ in program["instructions"]
     ):
         from port_vmt_proxies import NOISE_WARNING
 
@@ -480,7 +454,7 @@ def convert_vgui(
         "builtin_white": builtin_white,
         "warnings": warnings,
     }
-    if isinstance(transform, dict) and transform.get("SCRIPT_UV"):
+    if transform.get("SCRIPT_UV"):
         warnings.append("A script of the running game sets how this panel is filled. It is drawn only while the game sends those values.")
         receipt["runtime_input_contract"] = {
             "schema": SCRIPT_UV_CONTRACT,

@@ -17,6 +17,7 @@
   "script-material-bridge/material_contract_packets.cpp",
   "native-material-plugin/projected_decal_native.cpp",
   "native-material-plugin/cloak_look.cpp",
+  "native-material-plugin/live_materials.cpp",
   "../../foundation/plugin_output.cpp"
  ],
  "defines": [

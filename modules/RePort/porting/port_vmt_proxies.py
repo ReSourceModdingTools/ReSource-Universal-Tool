@@ -18,6 +18,7 @@ import re
 import struct
 import sys
 
+import port_vmt_live
 from port_vmt_visual_math import OPERATORS, VisualMath, references, shader_defines
 from vmt_recipe_registry import matches as recipe_matches
 
@@ -798,6 +799,7 @@ def write_wrapper(folder, params, atlas_info, *, secondary_atlas=None, secondary
             defines['FRESNEL2'] = int(params['secondary_fresnel'])
         extended = (
             'visual_proxy_program' in params
+            or 'live' in params
             or 'bound_proxy_writes' in params
             or params.get('heatsink_phase_input')
             or params['add_layers']
@@ -919,6 +921,8 @@ def write_wrapper(folder, params, atlas_info, *, secondary_atlas=None, secondary
     )
     if 'visual_proxy_program' in params:
         define_text += shader_defines(params['visual_proxy_program'])
+    if 'live' in params:
+        define_text += port_vmt_live.defines(params['live'])
     preamble = define_text.encode('ascii')
     pixel = compile_hlsl(SHADERS / 'vmt-proxy-hologram-ps.hlsl', 'ps_5_0', preamble=preamble)
     if world:

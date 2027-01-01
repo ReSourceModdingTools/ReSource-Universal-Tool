@@ -412,6 +412,15 @@ SQRESULT ClientScript_ResourceMaterial_SetCloakLook(HSQUIRRELVM vm)
                               SQ_SUCCEEDED(squirrel->StackGetBool(vm, 3, &on)) && callbacks.setCloakLook(handle, on));
 }
 
+SQRESULT ClientScript_ResourceMaterial_EnableLiveMaterials(HSQUIRRELVM vm)
+{
+    SQBool on = false;
+    const bool valid = IsClientVM(vm) && callbacks.enableLiveMaterials && SQ_SUCCEEDED(squirrel->StackGetBool(vm, 2, &on));
+    if (valid)
+        callbacks.enableLiveMaterials(on);
+    return PushResult(vm, valid);
+}
+
 std::size_t registered = 0;
 
 bool Add(CSquirrelVM *vm, ScriptFunctionBinding_t *binding)
@@ -514,6 +523,15 @@ void Register(CSquirrelVM *const vm)
                        "Draws the cloak of an entity with the look that an enabled mod brings, or as the game does.", "bool",
                        "entity target, bool on", false, ClientScript_ResourceMaterial_SetCloakLook);
         if (!Add(vm, &cloakLook))
+            return;
+    }
+    if (callbacks.enableLiveMaterials)
+    {
+        static ScriptFunctionBinding_t liveMaterials;
+        liveMaterials.Init("ResourceMaterial_EnableLiveMaterials", "Client_Script_ResourceMaterial_EnableLiveMaterials",
+                           "Lets ported materials follow the running game, or shows them at rest.", "bool", "bool on", false,
+                           ClientScript_ResourceMaterial_EnableLiveMaterials);
+        if (!Add(vm, &liveMaterials))
             return;
     }
     if (callbacks.projectWorldDecal)

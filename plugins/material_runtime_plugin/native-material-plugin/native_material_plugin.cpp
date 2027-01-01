@@ -15,6 +15,7 @@
 #include "ordinary_native_probe.h"
 #include "projected_decal_native.h"
 #include "cloak_look.h"
+#include "live_materials.h"
 #include "plugin_report.h"
 #include <cstdio>
 #endif
@@ -639,6 +640,7 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
         hostCallbacks.setCloakLook = [](std::uint32_t entityHandle, bool on) {
             return ClientThread() && native::SetCloakLook(entityHandle, on);
         };
+        hostCallbacks.enableLiveMaterials = [](bool on) { native::EnableLiveMaterials(on); };
         hostCallbacks.readDefault = ReadAuthoredDefault;
         hostCallbacks.readEngine = ReadEngineValue;
         hostCallbacks.readCatalogEngine = ReadCatalogEngine;
@@ -664,6 +666,7 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
         if (reinterpret_cast<std::uintptr_t>(entityList) == table + EntityListOffset)
             entityTable.store(table);
         plugins = system;
+        native::StartLiveMaterials(); // before the packages of the mods load; without it the rest still works
         return true;
     }
     catch (...)
@@ -679,6 +682,7 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnUnload()
     sdk::Remove(*plugins);
     ClearSession();
     native::RemoveCloakLook();
+    native::StopLiveMaterials();
     entityTable.store(0);
     plugins = nullptr;
     clientThread = {};

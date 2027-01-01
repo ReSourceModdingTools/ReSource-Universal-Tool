@@ -14,6 +14,15 @@ Texture2D<float4> noiseAtlas : register(t8);
 Texture2D<float4> sceneDepth : register(t73);
 #endif
 SamplerState materialSampler : register(s2);
+#if RESOURCE_LIVE_MATERIAL
+// port_vmt_live.py: 2 rows for each layer transform, color and alpha of each layer, alpha of the material.
+cbuffer LiveMaterial : register(b0) {
+    float4 liveValues[7];
+};
+float2 liveTransform(float2 uv,uint row) {
+    return float2(dot(liveValues[row].xyw,float3(uv,1)),dot(liveValues[row+1].xyw,float3(uv,1)));
+}
+#endif
 cbuffer Camera : register(b2) {
     float gameTime : packoffset(c0.x);
     float2 reciprocalTargetSize : packoffset(c38.z);
@@ -233,10 +242,14 @@ Output main(Input input) {
 #if BOUND_PROXY_WRITES & 2
     baseTranslation=boundProxySample.translation;
 #endif
+#if LIVE_TRANSFORM1
+    uv=liveTransform(uv,0);
+#else
     uv=transformLayer(uv,float2(LAYER1_SCALE_U,LAYER1_SCALE_V),float2(LAYER1_CENTER_U,LAYER1_CENTER_V),
                       LAYER1_ROTATION,baseTranslation+
                       lerp(float2(LAYER1_NOISE_MIN_U,LAYER1_NOISE_MIN_V),float2(LAYER1_NOISE_MAX_U,LAYER1_NOISE_MAX_V),
                            float2(temporalNoise(time,17),temporalNoise(time,31))));
+#endif
 #endif
 #if PROXY_CAMERA_MONITOR
     uint cameraWidth, cameraHeight;
@@ -290,10 +303,14 @@ Output main(Input input) {
 #if SCREEN_SQUARE2
     uv2=input.screen.xy*reciprocalTargetSize.y;
 #endif
+#if LIVE_TRANSFORM2
+    uv2=liveTransform(uv2,2);
+#else
     uv2=transformLayer(uv2,float2(LAYER2_SCALE_U,LAYER2_SCALE_V),float2(LAYER2_CENTER_U,LAYER2_CENTER_V),
                        LAYER2_ROTATION,float2(LAYER2_TRANSLATE_U,LAYER2_TRANSLATE_V)+
                        lerp(float2(LAYER2_NOISE_MIN_U,LAYER2_NOISE_MIN_V),float2(LAYER2_NOISE_MAX_U,LAYER2_NOISE_MAX_V),
                             float2(temporalNoise(time,47),temporalNoise(time,61))));
+#endif
     uv2=uv2*LAYER2_SCROLL_SCALE+frac(time*LAYER2_RATE*float2(cos(LAYER2_ANGLE),sin(LAYER2_ANGLE)));
     float4 art=sampleArtwork(uv2,time);
 #else

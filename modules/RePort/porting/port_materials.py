@@ -215,7 +215,7 @@ def inspect_material(
     context = {'draw_family': draw_family, 'vertex_color_stream': vertex_color_stream}
     result = _inspect_parsed(parsed, policy, runtime_proxy_contract=runtime_proxy_contract, **context)
     if result['supported'] or policy != 'compatible':
-        return result
+        return _follow_game(result, parsed)
     try:
         plain = declared(parsed)
     except (KeyError, ValueError):
@@ -224,9 +224,24 @@ def inspect_material(
         second = _inspect_parsed(plain[0], policy, runtime_proxy_contract=None, **context)
         if second['supported']:
             second['notes'] = [*second['notes'], *plain[1]]
-            return second
+            return _follow_game(second, parsed)
         if second['error'] != result['error']:
             result['error'] += ' As declared: ' + second['error']
+    return result
+
+
+def _follow_game(result, parsed):
+    """Let a material of the two layer shader take the values that its proxies read from the running game."""
+    from port_vmt_declared import UNCONNECTED
+    from port_vmt_live import plan
+
+    parameters = result.get('parameters') or {}
+    # A material with a contract, or 1 that a client script shows, gets its values another way.
+    if result['supported'] and 'layers' in parameters and not (result.get('runtime_proxy_contract') or 'weak_spot' in parameters):
+        if live := plan(parsed):
+            parameters['live'] = live
+            result['notes'] = [*(n for n in result['notes'] if not n.startswith(UNCONNECTED)), 'These values follow the running game through the material plugin: '
+                               + ', '.join(live['sinks']) + ' (' + ', '.join(live['inputs']) + ').']
     return result
 
 
@@ -1246,9 +1261,14 @@ def convert_material(
             '$textureAnimation': '0x0',
         }
     )
-    # All authored inputs are compiled into the proxy shader. No unused
-    # material constants are needed by either generated stage.
-    uber = bytes(16)
+    # The declared values are compiled into the shader. Only what follows the running game is read from the material constants.
+    import material_identity
+    import port_vmt_live
+
+    if material_identity.source_route(f'material/{material_name}_{draw_family}.rpak') in material_identity.driven():
+        inspected['parameters'].pop('live', None)  # the plugin has a row of its own for it
+    live = inspected['parameters'].get('live')
+    uber = port_vmt_live.uber(live, inspected['parameters']) if live else bytes(16)
     if inspected['parameters'].get('depth_edge'):
         native.update(glueFlags='0x10120086', blendStateMask='0x9')
     if opaque:
@@ -1387,7 +1407,8 @@ def convert_material(
         'blend_states': native['blendStates'],
         'rasterizer_flags': native['rasterizerFlags'],
         'unresolved_gameplay_proxies': inspected['parameters'].get('unresolved_gameplay_proxies', []),
-        'gameplay_callbacks_executed': False,
+        'live_values': live and {key: live[key] for key in ('inputs', 'sinks')},
+        'gameplay_callbacks_executed': bool(live),
         'ignore_z': inspected['parameters'].get('ignore_z', False),
         'generated_shader_sha256': _hash(shader),
         'warnings': inspected['parameters']['warnings'],

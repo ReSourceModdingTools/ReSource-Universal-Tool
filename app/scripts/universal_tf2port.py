@@ -1460,6 +1460,18 @@ def stream_beside(pak, ref):
     return next((path for path in places if path.is_file()), None)
 
 
+def live_materials(pak, report):
+    """The materials of a finished package whose values the running game sets. Only a package that is not compressed can say so."""
+    import port_vmt_live
+
+    with pak.open('rb') as stream:
+        flags = stream.read(8)[6:]
+    if any(flags):
+        report(f'{pak.name} is compressed, so it is not known if its materials follow the running game')
+        return []
+    return list(port_vmt_live.packaged(pak))
+
+
 def stage_paks(paks, folder, platform, preload=True, installed=None, *, game=None, report=lambda text: None):
     """Copy paks and their stream files into a mod folder and list them for loading. The list is written for exactly these paks.
 
@@ -1490,6 +1502,12 @@ def stage_paks(paks, folder, platform, preload=True, installed=None, *, game=Non
 
     if any(row.get('guid') and guid_key(row['guid']) == name_guid(port_camos.list_route(p.stem)) for p in paks for row in content[p]):
         require_plugin(folder, port_camos.PLUGIN_FILE)
+    import port_vmt_live
+
+    live = [name for p in paks if any(row['type'] == 'matl' for row in content[p]) for name in live_materials(target / p.name, report)]
+    if live:
+        require_plugin(folder, port_vmt_live.PLUGIN_FILE)
+        report(f'{len(live)} materials follow the running game through {port_vmt_live.PLUGIN_FILE}')
     from weapons import material_models
 
     material_models.write_all(folder, target, paks, content, report)

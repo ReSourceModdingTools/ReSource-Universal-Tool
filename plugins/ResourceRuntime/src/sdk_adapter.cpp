@@ -6,6 +6,7 @@
 #include "replication.h"
 #include "native_channel.h"
 #include "sdk_adapter.h"
+#include "foundation/plugin_output.hpp"
 #include <array>
 #include <atomic>
 #include <memory>
@@ -309,15 +310,18 @@ void Register(CSquirrelVM* vm) {
             binding.Init(n.name, n.name, "ReSource runtime network and event bridge", n.result, n.parameters, false, n.function);
         if (SQ_FAILED(bridge->RegisterFunction(vm, &binding, true))) {
             states[int(vm->GetContext())]->registry.Fail();
-            OutputDebugStringA("ResourceRuntime: native registration failed.\n");
+            plugin_output::line("script_functions", {{"context", context ? "client" : "server"}, {"registered", i}, {"failed_at", n.name}},
+                                "The script function " + std::string(n.name) + " could not be registered");
             return;
         }
     }
     initializedBindings[context] = true;
+    plugin_output::line("script_functions", {{"context", context ? "client" : "server"}, {"registered", std::size(natives)}});
 }
 bool Connected(CServer*, CClient* client, user_creds_s*) {
     if (active && client) {
-        channel::AttachServer(client);
+        const bool attached = channel::AttachServer(client);
+        plugin_output::event("client_connected", {{"attached", attached}});
         unsigned value = pendingConnections.load();
         while (value < 1024 && !pendingConnections.compare_exchange_weak(value, value + 1)) {}
     }
@@ -326,6 +330,8 @@ bool Connected(CServer*, CClient* client, user_creds_s*) {
 void Callback(PluginOperation_s::PluginCommand_e action, PluginOperation_s::PluginCallback_e event,
               const char* name, void* fn) {
     PluginOperation_s op{action, event, name, fn}; plugins->RunOperation(&op);
+    if (action == PluginOperation_s::PluginCommand_e::PLUGIN_INSTALL_CALLBACK) plugin_output::hook_set(name, fn, "callback");
+    else plugin_output::hook_removed(name);
 }
 void Update(PluginOperation_s::PluginCommand_e action) {
     using E = PluginOperation_s::PluginCallback_e;
@@ -335,8 +341,12 @@ void Update(PluginOperation_s::PluginCommand_e action) {
 }
 }
 bool Install(IPluginSystem& p, ISquirrelVMBridge& b) {
-    if (plugins || installedOnce) return false;
+    if (plugins || installedOnce) {
+        plugin_output::warn("The plugin was already started once in this process. Restart the game to start it again");
+        return false;
+    }
     installedOnce = true;
+    plugin_output::value("pending_connections", [] { return std::to_string(pendingConnections.load()); });
     plugins = &p; bridge = &b; active = true;
     Update(PluginOperation_s::PluginCommand_e::PLUGIN_INSTALL_CALLBACK);
     return true;

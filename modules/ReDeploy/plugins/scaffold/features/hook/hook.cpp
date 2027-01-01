@@ -43,7 +43,7 @@ bool hook_load()
     const hook_target::Result target = hook_target::find(kTarget);
     if (!target.address)
     {
-        plugin::warn("Nothing was hooked: %s", target.reason.c_str());
+        plugin::hook_failed("on_call", nullptr, target.reason);
         return false;
     }
     if (!target.warning.empty())
@@ -52,9 +52,10 @@ bool hook_load()
     if (!commit(&DetourAttach))
     {
         g_original = nullptr;
-        plugin::warn("Nothing was hooked: the function could not be changed");
+        plugin::hook_failed("on_call", target.address, "the function could not be changed");
         return false;
     }
+    plugin::hook_set("on_call", target.address);
     return true;
 }
 
@@ -63,7 +64,10 @@ void hook_unload()
     if (!g_original)
         return;
     if (commit(&DetourDetach))
+    {
         g_original = nullptr;
+        plugin::hook_removed("on_call");
+    }
     else
     {
         // The game still jumps into this DLL, so it has to stay.

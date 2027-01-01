@@ -141,15 +141,19 @@ def _rva_to_file(data, sections, rva):
     raise ValueError('The adapter file is damaged.')
 
 
-def _entry(data, sections, directory):
+def _own_exports(data, sections, directory):
+    """Name and address of each export of the prebuilt DLL."""
     at = _rva_to_file(data, sections, directory)
     names, functions, name_table, ordinals = *struct.unpack_from('<I', data, at + 24), *struct.unpack_from('<3I', data, at + 28)
+    found = {}
     for index in range(names):
         name = _rva_to_file(data, sections, struct.unpack_from('<I', data, _rva_to_file(data, sections, name_table) + 4 * index)[0])
-        if data[name : data.index(0, name)] == ENTRY.encode():
-            ordinal = struct.unpack_from('<H', data, _rva_to_file(data, sections, ordinals) + 2 * index)[0]
-            return struct.unpack_from('<I', data, _rva_to_file(data, sections, functions) + 4 * ordinal)[0]
-    raise ValueError(f'{ADAPTER.name} does not match this version of ReInterface.')
+        ordinal = struct.unpack_from('<H', data, _rva_to_file(data, sections, ordinals) + 2 * index)[0]
+        address = struct.unpack_from('<I', data, _rva_to_file(data, sections, functions) + 4 * ordinal)[0]
+        found[data[name : data.index(0, name)].decode('ascii')] = address
+    if ENTRY not in found:
+        raise ValueError(f'{ADAPTER.name} does not match this version of ReInterface.')
+    return found
 
 
 def write_adapter(output, widgets):
@@ -180,12 +184,15 @@ def write_adapter(output, widgets):
             exports[name] = widget, widget['source_name'] + suffix
     if not exports:
         raise ValueError('Name at least 1 widget.')
-    entry = _entry(data, sections, struct.unpack_from('<I', data, header + 112)[0])
+    own = _own_exports(data, sections, struct.unpack_from('<I', data, header + 112)[0])
+    entry = own.pop(ENTRY)
+    if taken := own.keys() & exports.keys():
+        raise ValueError(f'{min(taken)} is a name the adapter needs itself. Rename the widget.')
     # Section 1: 1 pointer per export, filled when it is first called. Section 2: thunks, records, export table.
     cache = align(max(v + max(s, r) for s, v, r, _ in sections), section_alignment)
     cache_size = 8 * len(exports)
     blob = _Blob(align(cache + cache_size, section_alignment))
-    tables, functions = {}, []
+    tables, functions = {}, dict(own)  # the others stay, such as the one that plugin_state asks
     for index, name in enumerate(sorted(exports)):
         record = _record(blob, *exports[name], cache + 8 * index, tables)
         thunk = blob.add(bytes(12), 16)
@@ -193,12 +200,12 @@ def write_adapter(output, widgets):
             '<3si', blob.data, thunk - blob.rva, b'\x4c\x8d\x15', record - thunk - 7
         )  # lea r10, [rip + record]
         struct.pack_into('<Bi', blob.data, thunk - blob.rva + 7, 0xE9, entry - thunk - 12)  # jmp entry
-        functions.append(thunk)
-    names = [blob.share(name.encode() + b'\0') for name in sorted(exports)]
+        functions[name] = thunk
+    names = [blob.share(name.encode() + b'\0') for name in sorted(functions)]
     total = len(functions)
     if total > 65535:
         raise ValueError('An adapter holds at most 65535 exports. Split the widgets over 2 packages.')
-    function_table = blob.add(struct.pack(f'<{total}I', *functions), 4)
+    function_table = blob.add(struct.pack(f'<{total}I', *(functions[name] for name in sorted(functions))), 4)
     name_table = blob.add(struct.pack(f'<{total}I', *names), 4)
     ordinals = blob.add(struct.pack(f'<{total}H', *range(total)), 4)
     module_name = blob.add(output.name.encode() + b'\0')
@@ -219,4 +226,4 @@ def write_adapter(output, widgets):
     struct.pack_into('<2I', data, header + 112, directory, 40)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_bytes(data)
-    return dict(adapter=output.name, widgets=len(widgets), exports=total)
+    return dict(adapter=output.name, widgets=len(widgets), exports=len(exports))

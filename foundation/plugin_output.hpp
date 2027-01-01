@@ -64,6 +64,9 @@ void warn(const char *format, ...);
 void detail(const char *format, ...);
 bool verbose();
 
+// 1 line that always comes: "name fields". With a problem it is a warning.
+void line(const char *name, std::initializer_list<Field> fields, std::string_view problem = {});
+
 // For a plugin that builds its text itself.
 enum class Level
 {
@@ -116,8 +119,8 @@ private:
 };
 
 // The same for an event that is not in a hot path: counts it and prints "name fields count=N" at those moments, or each
-// time while the plugin is verbose. The name is 1 word in lower case with _.
-void event(const char *name, std::initializer_list<Field> fields = {});
+// time while the plugin is verbose. The name is 1 word in lower case with _. With a problem it is a warning.
+void event(const char *name, std::initializer_list<Field> fields = {}, std::string_view problem = {});
 
 // A row of the state. A function is asked each time the state is read, on the game's main thread.
 void value(std::string_view name, std::string text);

@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <algorithm>
 #include <cstdio>
+#include "../../foundation/plugin_output.hpp"
 #include "tracker_storage.hpp"
 #include "tracker_migration.hpp"
 #include "material_allocator.hpp"
@@ -47,6 +48,7 @@ KeyCallbacks keyCallbacks;
 ParticleEffectNames particleEffectNames;
 std::uintptr_t host = 0, sdkHost = 0;
 bool prepared = false;
+std::size_t patchedPlaces = 0;
 std::string status = "Not prepared";
 void require(bool ok, const char *why)
 {
@@ -101,11 +103,11 @@ std::wstring platformFile(HMODULE module, const wchar_t *name)
     full.resize(slash + 1);
     return full + L"platform\\" + name;
 }
-void logStatus(const std::string &value)
+void logStatus(const std::string &value, plugin_output::Level level = plugin_output::Level::log)
 {
     status = value;
     std::string line = "ReSource Asset Tracker: " + status + "\n";
-    OutputDebugStringA(line.c_str());
+    plugin_output::say(level, value);
     std::wstring full = platformFile(GetModuleHandleW(L"r5apex.exe"), L"resource_asset_tracker.log");
     if (full.empty())
         return;
@@ -333,6 +335,15 @@ std::vector<Write> makeReplacement()
     append(sdkHost, kSdkSites);
     return result;
 }
+// The file a module was loaded from must be the one the patches were made for.
+void checkBuild(const std::wstring &path, const char *name, const char *expected)
+{
+    const std::string found = fileHash(path.c_str());
+    if (found != expected)
+        throw std::runtime_error("This plugin was made for another build of " + std::string(name) +
+                                 ". It stays off and the game keeps its own limits. Expected SHA-256 " + expected +
+                                 ", found " + found);
+}
 bool install()
 {
     if (prepared)
@@ -342,39 +353,28 @@ bool install()
     host = reinterpret_cast<std::uintptr_t>(module);
     std::wstring path = modulePath(module);
     require(!path.empty(), "Cannot determine executable path");
-    require(fileHash(path.c_str()) == kHostHash, 
-            "This plugin was made for another build of r5apex.exe. It stays off and the game keeps its own limits");
+    checkBuild(path, "r5apex.exe", kHostHash);
     auto sdkModule = GetModuleHandleA("gamesdk.dll");
     require(sdkModule != nullptr, "Client gamesdk.dll unavailable");
     sdkHost = reinterpret_cast<std::uintptr_t>(sdkModule);
     path = modulePath(sdkModule);
     require(!path.empty(), "Cannot determine current SDK path");
-    require(fileHash(path.c_str()) == kSdkHash,
-            "This plugin was made for another build of gamesdk.dll. It stays off and the game keeps its own limits");
-    for (auto &site : kSites)
-    {
-        auto bytes = unhex(site.before);
-        require(!std::memcmp(reinterpret_cast<void *>(host + site.rva), bytes.data(), bytes.size()),
-                "Native before-byte mismatch; no changes made");
-    }
-    for (auto &site : kMaterialSites)
-    {
-        auto bytes = unhex(site.before);
-        require(!std::memcmp(reinterpret_cast<void *>(host + site.rva), bytes.data(), bytes.size()),
-                "Material registry before-byte mismatch; no changes made");
-    }
-    for (auto &site : kFeedbackSites)
-    {
-        auto bytes = unhex(site.before);
-        require(!std::memcmp(reinterpret_cast<void *>(host + site.rva), bytes.data(), bytes.size()),
-                "Texture feedback before-byte mismatch; no changes made");
-    }
-    for (auto &site : kSdkSites)
-    {
-        auto bytes = unhex(site.before);
-        require(!std::memcmp(reinterpret_cast<void *>(sdkHost + site.rva), bytes.data(), bytes.size()),
-                "SDK before-byte mismatch; no changes made");
-    }
+    checkBuild(path, "gamesdk.dll", kSdkHash);
+    // Every place is compared, so that each one that differs is named.
+    bool known = true;
+    const auto check = [&known](const char *area, std::uintptr_t base, const auto &sites) {
+        for (const auto &site : sites)
+        {
+            char name[64];
+            std::snprintf(name, sizeof(name), "%s_%x", area, site.rva);
+            known = plugin_output::matches(name, reinterpret_cast<const void *>(base + site.rva), unhex(site.before)) && known;
+        }
+    };
+    check("tracker", host, kSites);
+    check("material_registry", host, kMaterialSites);
+    check("texture_feedback", host, kFeedbackSites);
+    check("sdk", sdkHost, kSdkSites);
+    require(known, "The code of the game is not the expected one; no changes made");
     const bool uninitialized = isUninitialized();
     PakGuard lock;
     if (!uninitialized)
@@ -495,6 +495,7 @@ bool install()
     // are drained and the FIFO is held when migrating initialized state.
     for (auto &write : replacement)
         std::memcpy(reinterpret_cast<void *>(write.address), write.after.data(), write.after.size());
+    patchedPlaces = replacement.size();
     if (!uninitialized)
     {
         *reinterpret_cast<NativeFixedArray *>(host + kMetadata) = migration.pool;
@@ -602,6 +603,16 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
 {
     try
     {
+        plugin_output::start("ResourceAssetLimit");
+        plugin_output::value("active", [] { return std::string(active() ? "true" : "false"); });
+        plugin_output::value("patched_places", [] { return std::to_string(patchedPlaces); });
+        plugin_output::value("asset_capacity", [] { return std::to_string(prepared ? expandedCapacity : stockCapacity); });
+        plugin_output::value("assets_used", [] {
+            return prepared ? std::to_string(reinterpret_cast<const NativeFixedArray *>(host + kMetadata)->used)
+                            : std::string("unknown");
+        });
+        plugin_output::value("bounds_jobs_active", [] { return std::string(boundsJobs.Active() ? "true" : "false"); });
+        plugin_output::value("bounds_jobs_helped", [] { return std::to_string(BoundsJobHold::Helped()); });
         require(sdk && _stricmp(sdk, "gamesdk.dll") == 0 && GetModuleHandleA(sdk),
                 "Client gamesdk.dll startup plugin required");
         return install();
@@ -624,7 +635,7 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
             materialMapping.DiscardUnpublished();
             materialAllocator.DiscardUnpublished();
         }
-        logStatus(e.what());
+        logStatus(e.what(), plugin_output::Level::warn);
         return false;
     }
 }

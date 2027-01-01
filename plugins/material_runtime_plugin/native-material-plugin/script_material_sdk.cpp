@@ -14,6 +14,7 @@
 #include "material_catalog.h"
 #include "script_material_sdk.h"
 #include "script_material_values.h"
+#include "foundation/plugin_output.hpp"
 
 namespace resource::materials::sdk
 {
@@ -411,8 +412,24 @@ SQRESULT ClientScript_ResourceMaterial_SetCloakLook(HSQUIRRELVM vm)
                               SQ_SUCCEEDED(squirrel->StackGetBool(vm, 3, &on)) && callbacks.setCloakLook(handle, on));
 }
 
+std::size_t registered = 0;
+
+bool Add(CSquirrelVM *vm, ScriptFunctionBinding_t *binding)
+{
+    if (!SQ_FAILED(squirrel->RegisterFunction(vm, binding, true)))
+    {
+        ++registered;
+        return true;
+    }
+    const char *const name = binding->m_Descriptor.m_ScriptName;
+    plugin_output::line("script_functions", {{"context", "client"}, {"registered", registered}, {"failed_at", name}},
+                        "The script function " + std::string(name) + " could not be registered; the ones after it are missing too");
+    return false;
+}
+
 void Register(CSquirrelVM *const vm)
 {
+    registered = 0;
     if (!squirrel || !vm || vm->GetContext() != SQCONTEXT::CLIENT)
         return;
     // These SDK records follow the stock macros' parsed-type path and remain
@@ -440,7 +457,7 @@ void Register(CSquirrelVM *const vm)
                    "Lists the script properties approved for a material route in the current client session.", "string",
                    "string materialRoute", false, ClientScript_ResourceMaterial_GetSupportedProperties);
     for (auto *binding : {&setFloat, &setVector, &clear, &supported, &setFloatModel, &setSkin})
-        if (SQ_FAILED(squirrel->RegisterFunction(vm, binding, true)))
+        if (!Add(vm, binding))
             return;
     static constexpr char EntityProperty[] = "entity target, string materialRoute, string property";
     static constexpr char MaterialProperty[] = "string materialRoute, string property";
@@ -464,7 +481,7 @@ void Register(CSquirrelVM *const vm)
                       "Reads a supported engine-driven UV or RGB value.", "vector ornull", EntityProperty, false,
                       ReadValue<ReadSource::Engine, true>);
     for (auto *binding : {&getFloat, &getVector, &defaultFloat, &defaultVector, &engineFloat, &engineVector})
-        if (SQ_FAILED(squirrel->RegisterFunction(vm, binding, true)))
+        if (!Add(vm, binding))
             return;
     static ScriptFunctionBinding_t authoredProperties, authoredField;
     authoredProperties.Init("ResourceMaterial_GetAuthoredProperties",
@@ -475,7 +492,7 @@ void Register(CSquirrelVM *const vm)
                        "Reads a source VMT field, preserving its original spelling and units.", "string ornull",
                        MaterialProperty, false, ClientScript_ResourceMaterial_GetAuthoredField);
     for (auto *binding : {&authoredProperties, &authoredField})
-        if (SQ_FAILED(squirrel->RegisterFunction(vm, binding, true)))
+        if (!Add(vm, binding))
             return;
     if (callbacks.startObservation && callbacks.observationStatus)
     {
@@ -486,8 +503,8 @@ void Register(CSquirrelVM *const vm)
         status.Init("ResourceMaterial_TestObservationStatus", "Client_Script_ResourceMaterial_TestObservationStatus",
                     "Returns the local ReSource render observation counts.", "string", "", false,
                     ClientScript_ResourceMaterial_TestObservationStatus);
-        if (SQ_FAILED(squirrel->RegisterFunction(vm, &start, true)) ||
-            SQ_FAILED(squirrel->RegisterFunction(vm, &status, true)))
+        if (!Add(vm, &start) ||
+            !Add(vm, &status))
             return;
     }
     if (callbacks.setCloakLook)
@@ -496,7 +513,7 @@ void Register(CSquirrelVM *const vm)
         cloakLook.Init("ResourceMaterial_SetCloakLook", "Client_Script_ResourceMaterial_SetCloakLook",
                        "Draws the cloak of an entity with the look that an enabled mod brings, or as the game does.", "bool",
                        "entity target, bool on", false, ClientScript_ResourceMaterial_SetCloakLook);
-        if (SQ_FAILED(squirrel->RegisterFunction(vm, &cloakLook, true)))
+        if (!Add(vm, &cloakLook))
             return;
     }
     if (callbacks.projectWorldDecal)
@@ -508,7 +525,7 @@ void Register(CSquirrelVM *const vm)
             "string",
             "string materialRoute, vector position, vector normal, float scale, float fadeDelay, float fadeDuration",
             false, ClientScript_ResourceMaterial_ProjectWorldDecal);
-        if (SQ_FAILED(squirrel->RegisterFunction(vm, &projectDecal, true)))
+        if (!Add(vm, &projectDecal))
             return;
     }
     if (callbacks.enableBinding)
@@ -517,7 +534,7 @@ void Register(CSquirrelVM *const vm)
         enable.Init("ResourceMaterial_TestEnableBinding", "Client_Script_ResourceMaterial_TestEnableBinding",
                     "Enables binding after an exact local ReSource demo draw was observed.", "bool", "", false,
                     ClientScript_ResourceMaterial_TestEnableBinding);
-        if (SQ_FAILED(squirrel->RegisterFunction(vm, &enable, true)))
+        if (!Add(vm, &enable))
             return;
     }
     if (callbacks.enableBindingFor)
@@ -526,9 +543,10 @@ void Register(CSquirrelVM *const vm)
         enableFor.Init("ResourceMaterial_TestEnableBindingFor", "Client_Script_ResourceMaterial_TestEnableBindingFor",
                        "Enables binding for one approved material after observing its matching draw.", "bool",
                        "string materialRoute", false, ClientScript_ResourceMaterial_TestEnableBindingFor);
-        if (SQ_FAILED(squirrel->RegisterFunction(vm, &enableFor, true)))
+        if (!Add(vm, &enableFor))
             return;
     }
+    plugin_output::line("script_functions", {{"context", "client"}, {"registered", registered}});
     if (callbacks.onClientVMReady)
         callbacks.onClientVMReady();
 }
@@ -541,6 +559,10 @@ void UpdateCallback(IPluginSystem &plugins, PluginOperation_s::PluginCommand_e c
     operation.name = Registration;
     operation.function = reinterpret_cast<void *>(&Register);
     plugins.RunOperation(&operation);
+    if (command == PluginOperation_s::PluginCommand_e::PLUGIN_INSTALL_CALLBACK)
+        plugin_output::hook_set(Registration, operation.function, "callback");
+    else
+        plugin_output::hook_removed(Registration);
 }
 } // namespace
 

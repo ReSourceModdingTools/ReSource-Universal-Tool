@@ -5,7 +5,8 @@
  "sources": [
   "src/plugin.cpp",
   "src/sdk_adapter.cpp",
-  "src/native_channel.cpp"
+  "src/native_channel.cpp",
+  "../../foundation/plugin_output.cpp"
  ],
  "defines": [
   "NDEBUG",
@@ -37,7 +38,8 @@
   "src/core/stdafx.h"
  ],
  "includes": [
-  "src"
+  "src",
+  "../.."
  ],
  "sdkLibraries": [
   "lib/tier1/Release/tier1.lib",

@@ -511,6 +511,16 @@ void detail(const char *format, ...)
     va_end(args);
 }
 
+void line(const char *name, std::initializer_list<Field> fields, std::string_view problem)
+{
+    std::string text = name;
+    for (const Field &field : fields)
+        text += " " + field.text_;
+    if (!problem.empty())
+        text += " " + Field("problem", problem).text_;
+    emit(text, std::string(problem));
+}
+
 void warnings_to(void (*reader)(const char *text))
 {
     data().warning_reader = reader;
@@ -596,7 +606,7 @@ bool Counter::hit()
     return worth_a_line(++count_);
 }
 
-void event(const char *name, std::initializer_list<Field> fields)
+void event(const char *name, std::initializer_list<Field> fields, std::string_view problem)
 {
     Data &d = data();
     std::uint64_t count;
@@ -609,7 +619,10 @@ void event(const char *name, std::initializer_list<Field> fields)
     std::string text = name;
     for (const Field &field : fields)
         text += " " + field.text_;
-    emit(text + " " + Field("count", count).text_);
+    text += " " + Field("count", count).text_;
+    if (!problem.empty())
+        text += " " + Field("problem", problem).text_;
+    emit(text, std::string(problem));
 }
 
 void value(std::string_view name, std::function<std::string()> read)

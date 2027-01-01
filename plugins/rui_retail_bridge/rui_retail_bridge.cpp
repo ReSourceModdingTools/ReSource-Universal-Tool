@@ -2,11 +2,18 @@
 // 1 prebuilt DLL for any set of widgets: rui_adapter.py copies it and appends the exports with 1 Record each.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+
+#include "../../foundation/plugin_output.hpp"
+
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <cwchar>
+#include <filesystem>
 #include <immintrin.h>
+#include <mutex>
+#include <string>
+#include <string_view>
 
 namespace
 {
@@ -71,7 +78,8 @@ __m128 measureText(void *instance, unsigned sourceByte)
     for (std::uint32_t i = 0; i < record.jobCount; ++i)
         if (jobs[i].source == sourceByte)
             return invocation->target<__m128 (*)(void *, unsigned)>(record.text)(instance, jobs[i].target);
-    OutputDebugStringA("ReSource retail RUI: invalid text job byte offset\n");
+    plugin_output::event("text_not_measured", {{"widget", record.at<char>(record.name)}, {"offset_bytes", sourceByte}},
+                         "the widget has no text job at this offset");
     return _mm_setzero_ps();
 }
 
@@ -156,6 +164,8 @@ Callback load(const Record &record)
     static SRWLOCK lock = SRWLOCK_INIT;
     AcquireSRWLockExclusive(&lock);
     Callback callback = nullptr;
+    DWORD error = ERROR_BUFFER_OVERFLOW;
+    bool loaded = false;
     const DWORD size = GetModuleFileNameW(ownModule, file, 32768);
     const wchar_t *leaf = record.at<wchar_t>(record.module);
     DWORD folder = size;
@@ -165,9 +175,23 @@ Callback load(const Record &record)
     {
         std::memcpy(file + folder, leaf, (std::wcslen(leaf) + 1) * sizeof(wchar_t));
         if (HMODULE program = LoadLibraryExW(file, nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32))
+        {
+            loaded = true;
             callback = reinterpret_cast<Callback>(GetProcAddress(program, record.at<char>(record.name)));
+        }
+        error = GetLastError();
     }
     ReleaseSRWLockExclusive(&lock);
+    // Once per widget: the caller keeps the result.
+    static std::once_flag started;
+    std::call_once(started, [] { plugin_output::start("ResourceRetailRui"); });
+    const char *widget = record.at<char>(record.name);
+    std::string problem;
+    // A widget without a program for its hidden state is normal; the adapter offers that export for every widget.
+    if (!callback && !(loaded && std::string_view(widget).ends_with("__hidden")))
+        problem = std::string(loaded ? "the program of the widget is not in its DLL" : "the DLL with the program of the widget could not be loaded") +
+                  ", Windows error " + std::to_string(error) + "; the widget stays empty";
+    plugin_output::line("widget", {{"name", widget}, {"has_program", callback != nullptr}, {"dll", std::filesystem::path(leaf).string()}}, problem);
     return callback;
 }
 } // namespace

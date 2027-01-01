@@ -88,7 +88,7 @@ float MarkedFactor(char *renderable)
 
 bool Fail(const char *reason)
 {
-    Say(true, reason);
+    plugin_output::event("cloak_look_failed", {}, reason);
     return false;
 }
 
@@ -164,6 +164,7 @@ bool Install()
                 engineMask = *place;
                 maskPlace = place;
                 Swap(place, ownMask.Get());
+                plugin_output::hook_set("cloak_mask", place, "patch");
             }
             if (callback != &MarkedFactor)
             {
@@ -171,6 +172,7 @@ bool Install()
                     return Fail("The cloak factor callback is not the engine's own\n");
                 engineFactor.store(callback);
                 callback = &MarkedFactor;
+                plugin_output::hook_set("cloak_factor", &callback, "callback");
             }
             return true;
         }();

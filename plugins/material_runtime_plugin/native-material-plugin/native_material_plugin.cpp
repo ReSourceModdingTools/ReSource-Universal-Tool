@@ -68,7 +68,7 @@ struct PublishedOwner
 using Owners = std::map<const void *, PublishedOwner>;
 
 IPluginSystem *plugins{};
-std::atomic<IPluginSystem *> console{};
+std::size_t readyMaterials = 0, allMaterials = 0;
 std::thread::id clientThread{};
 std::uint64_t lastSession{};
 std::uint32_t lastOwnerGeneration{};
@@ -202,26 +202,25 @@ void ObservationStatus(char *output, std::size_t size)
 }
 #endif
 
-bool Reject(const char *message)
+bool Reject(const std::string &message)
 {
     resource::materials::Say(true, message);
     return false;
 }
 
-// Through the SDK, as the other plugins of RUT do.
-void SendToConsole(bool warning, const char *text)
+// The SHA-256 of the running executable, all 0 when it could not be read.
+std::array<unsigned char, 32> foundImage{};
+
+std::string HexOf(const std::array<unsigned char, 32> &bytes)
 {
-    auto *const system = console.load();
-    if (!system)
-        return;
-    const auto send = [&](const char *format, ...) {
-        va_list values;
-        va_start(values, format);
-        system->CoreMsgV(warning ? LogType_t::LOG_WARNING : LogType_t::LOG_INFO, LogLevel_t::LEVEL_NOTIFY, eDLL_T::COMMON,
-                         warning ? "sdk(warning)" : "sdk", format, values, 0, nullptr);
-        va_end(values);
-    };
-    send("[ResourceMaterial] %s\n", text);
+    std::string text;
+    for (const unsigned char byte : bytes)
+    {
+        char pair[3];
+        std::snprintf(pair, sizeof(pair), "%02x", byte);
+        text += pair;
+    }
+    return text;
 }
 
 bool IsAuditedImage()
@@ -247,9 +246,8 @@ bool IsAuditedImage()
             (bytes && !BCRYPT_SUCCESS(BCryptHashData(hash, chunk.data(), bytes, 0))))
             return false;
     } while (bytes);
-    std::array<unsigned char, 32> actual{};
-    return BCRYPT_SUCCESS(BCryptFinishHash(hash, actual.data(), static_cast<ULONG>(actual.size()), 0)) &&
-           actual == AuditedImage;
+    return BCRYPT_SUCCESS(BCryptFinishHash(hash, foundImage.data(), static_cast<ULONG>(foundImage.size()), 0)) &&
+           foundImage == AuditedImage;
 }
 
 bool ClientThread()
@@ -543,6 +541,8 @@ void StartContractSession()
         else
             models::Report(contract.route + " takes no script values: its route, material or properties do not fit");
     }
+    readyMaterials = ready;
+    allMaterials = total;
     Say(ready != total, std::to_string(ready) + " of " + std::to_string(total) + " materials take script values");
 #ifdef RESOURCE_ORDINARY_OBSERVER
     // Install detours at client VM registration, before the first in-game test.
@@ -598,8 +598,16 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
 {
     try
     {
-        if (plugins || !sdkModule || !IsAuditedImage())
-            return Reject("Expected audited Apex Season 3 executable.\n");
+        if (plugins)
+            return Reject("The plugin is already loaded");
+        plugin_output::start("ResourceMaterial");
+        plugin_output::value("materials_ready", [] { return std::to_string(readyMaterials); });
+        plugin_output::value("materials_total", [] { return std::to_string(allMaterials); });
+        plugin_output::value("session", [] { return std::to_string(activeSession.load()); });
+        plugin_output::value("entities_with_values", [] { return std::to_string(owners.size()); });
+        if (!sdkModule || !IsAuditedImage())
+            return Reject("This r5apex.exe is not the build the plugin was made for. Expected SHA-256 " +
+                          HexOf(AuditedImage) + ", found " + HexOf(foundImage));
         const HMODULE module = GetModuleHandleA(sdkModule);
         if (!module)
             return Reject("SDK module is unavailable.\n");
@@ -619,8 +627,6 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
             static_cast<CSquirrelVMBridge *>(factory->GetFactory(SQUIRRELVM_BRIDGE_INTERFACE_VERSION));
         if (!system || !entityList || !squirrel)
             return Reject("Required client factory interface is unavailable.\n");
-        console.store(system);
-        resource::materials::reportSink.store(SendToConsole);
 
         // The SDK can unload a plugin while an existing Squirrel VM still
         // retains its native function addresses. Keep these addresses valid.
@@ -675,9 +681,8 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnUnload()
     native::RemoveCloakLook();
     entityTable.store(0);
     plugins = nullptr;
-    resource::materials::reportSink.store(nullptr);
-    console.store(nullptr);
     clientThread = {};
+    plugin_output::stop();
     return true;
 }
 

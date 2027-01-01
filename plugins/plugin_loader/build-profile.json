@@ -4,7 +4,9 @@
  "standard": "c++20",
  "sources": [
   "PluginLoader.cpp",
-  "PluginLoaderCore.cpp"
+  "PluginLoaderCore.cpp",
+  "../console_filter/sink.cpp",
+  "../../foundation/plugin_output.cpp"
  ],
  "defines": [
   "NDEBUG",
@@ -36,7 +38,8 @@
  ],
  "sdkLibraries": [
   "lib/tier1/Release/tier1.lib",
-  "lib/tier0/Release/tier0.lib"
+  "lib/tier0/Release/tier0.lib",
+  "lib/libdetours/Release/libdetours.lib"
  ],
  "linkOptions": [
   "/LTCG"
@@ -50,6 +53,13 @@
    ],
    "fixture": [
     "tests/TestPlugin.cpp"
+   ]
+  },
+  {
+   "name": "plugin_output_tests",
+   "sources": [
+    "tests/TestOutput.cpp",
+    "../../foundation/plugin_output.cpp"
    ]
   }
  ]

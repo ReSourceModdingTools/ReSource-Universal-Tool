@@ -16,7 +16,8 @@
   "script-material-bridge/script_proxy_packet.cpp",
   "script-material-bridge/material_contract_packets.cpp",
   "native-material-plugin/projected_decal_native.cpp",
-  "native-material-plugin/cloak_look.cpp"
+  "native-material-plugin/cloak_look.cpp",
+  "../../foundation/plugin_output.cpp"
  ],
  "defines": [
   "NDEBUG",
@@ -41,7 +42,8 @@
   "script-material-bridge",
   "runtime-input-proof/ordinary-live-proof",
   "runtime-input-proof/lstar-proof",
-  "native-material-plugin"
+  "native-material-plugin",
+  "../.."
  ],
  "sdkIncludes": [
   "src",

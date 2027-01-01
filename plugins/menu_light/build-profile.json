@@ -40,7 +40,8 @@
     "../../formats/scene_light_check.cpp",
     "../../foundation/mod_packages.cpp",
     "../../foundation/plugin_mods.cpp",
-    "../../formats/guid.cpp"
+    "../../formats/guid.cpp",
+    "../../foundation/plugin_output.cpp"
    ],
    "libraries": [
     "advapi32.lib"
@@ -55,7 +56,8 @@
     "../rpak_only_maps/rpak_only_maps_core.cpp",
     "../../foundation/mod_packages.cpp",
     "../../foundation/plugin_mods.cpp",
-    "../../formats/guid.cpp"
+    "../../formats/guid.cpp",
+    "../../foundation/plugin_output.cpp"
    ],
    "libraries": [
     "advapi32.lib"

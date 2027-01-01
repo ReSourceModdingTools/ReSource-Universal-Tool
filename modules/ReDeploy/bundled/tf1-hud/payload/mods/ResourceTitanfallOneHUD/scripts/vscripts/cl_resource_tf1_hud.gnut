@@ -14,6 +14,7 @@ global function ResourceTF1HUD_Ordnance
 global function ResourceTF1HUD_Special
 global function ResourceTF1HUD_Rodeo
 
+const string CRITICAL_HIT = "ResourceTF1HUD_CriticalHit"
 const float TURN_TIME = 1.0
 const float PULSE_TIME = 0.6
 const float DIM = 0.25             // a hint or bar that cannot be used: 64 of 255
@@ -28,6 +29,8 @@ void function ClientCodeCallback_ResourceTitanfallOneHUD_ModInit()
 	// 0.1 seconds there and 0.1 seconds back, both straight.
 	ResourceHud_AddCurve( "there_and_back", float function( float done ) { return fabs( 1.0 - 2.0 * done ) } )
 	ResourceTitanfallOneHUD_Parts()
+	RegisterSignal( CRITICAL_HIT )
+	AddLocalPlayerTookDamageCallback( TellCriticalHit )
 }
 
 vector function BoostColor()
@@ -107,6 +110,7 @@ void function ResourceTF1HUD_Damage( entity player, entity cockpit )
 	int health = ResourceHud_Part( "HealthBar" )
 	int shield = ResourceHud_Part( "ShieldBar" )
 	array<int> strips = [ ResourceHud_Part( "HazardStripTop" ), ResourceHud_Part( "HazardStripBottom" ) ]
+	thread WatchCriticalHits( player, health )
 	bool boosted = false
 	bool flashing = false
 	float nextPulse = 0.0
@@ -135,6 +139,24 @@ void function ResourceTF1HUD_Damage( entity player, entity cockpit )
 				ResourceHud_Animate( strip, "color", GREY, PULSE_TIME, 0.0, "pulse", <32, 32, 32> )
 		}
 		WaitFrame()
+	}
+}
+
+void function TellCriticalHit( float damage, vector origin, int damageType, int damageSourceId, entity attacker )
+{
+	entity player = GetLocalViewPlayer()
+	if ( ( damageType & DF_CRITICAL ) && IsValid( player ) )
+		player.Signal( CRITICAL_HIT )
+}
+
+void function WatchCriticalHits( entity player, int health )
+{
+	clGlobal.levelEnt.EndSignal( "ResourceHud_SetEnds" )
+	player.EndSignal( "OnDestroy" )
+	while ( true )
+	{
+		player.WaitSignal( CRITICAL_HIT )
+		ResourceHud_Animate( health, "color", WHITE, 0.25, 0.0, "pulse", <255, 128, 128> )
 	}
 }
 
@@ -316,6 +338,7 @@ void function WatchSlot( entity player, int slot, string name, string sound )
 	int bar = ResourceHud_Part( name + "Bar" )
 	int count = ResourceHud_Part( name + "Count" )
 	int alert = ResourceHud_Part( name + "Alert" )
+	array<int> all = [ icon, hint, back, bar, count, alert ]
 	entity last = null
 	int lastMods = -1
 	bool wasReady = true
@@ -325,7 +348,7 @@ void function WatchSlot( entity player, int slot, string name, string sound )
 		entity weapon = player.GetOffhandWeapon( slot )
 		if ( !IsValid( weapon ) )
 		{
-			foreach ( int part in [ icon, hint, back, bar, count, alert ] )
+			foreach ( int part in all )
 				ResourceHud_Hide( part )
 			last = null
 			WaitFrame()

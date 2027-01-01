@@ -1,5 +1,7 @@
 """The converter of VGUI HUDs (modules/ReInterface/vgui). Small fixtures, no game needed."""
 
+import json
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -75,6 +77,28 @@ class Screens(unittest.TestCase):
     def test_the_list_of_the_game_keeps_its_rows(self):
         text = vgui_port.screen_rows('"VGUI_Screens"\n{\n\told\n\t{\n\t\tpixelswide\t1\n\t\tpixelshigh\t2\n\t\tresfile\t"a.res"\n\t}\n}\n', {'new': (3, 4, 'b.res')})
         self.assertEqual(vgui_hud.screens_of(text), {'old': (1, 2, 'a.res'), 'new': (3, 4, 'b.res')})
+
+
+class TitanfallOne(unittest.TestCase):
+    """The data of the mod tf1-hud against its script, and the Titans that use its HUD."""
+
+    MODS = ROOT / 'modules/ReDeploy/bundled'
+    DATA = json.loads((MODS / 'tf1-hud/hud.json').read_text(encoding='utf-8'))
+    SCRIPT = next((MODS / 'tf1-hud/payload').rglob('cl_resource_tf1_hud.gnut')).read_text(encoding='utf-8')
+
+    def test_each_function_of_a_set_is_in_the_script(self):
+        named = [name for row in self.DATA['sets'].values() for name in row['drivers']]
+        found = re.findall(r'(?m)^void function (ResourceTF1HUD_\w+)\( entity player, entity cockpit \)', self.SCRIPT)
+        self.assertEqual(sorted(named), sorted(found))
+
+    def test_each_text_and_number_of_the_script_is_asked_for(self):
+        texts = {t.removeprefix('#TF1_') for t in re.findall(r'"(#TF1_\w+)"', self.SCRIPT)}
+        self.assertEqual(texts, set(self.DATA['script_texts']))
+        self.assertEqual(set(re.findall(r'\bTF1_(\w+)', self.SCRIPT)) - texts, set(self.DATA['constants']))
+
+    def test_the_titans_of_titanfall_1_have_a_hud_that_exists(self):
+        huds = json.loads((self.MODS / 'tf1-titan-gameplay/titans.json').read_text(encoding='utf-8'))['huds']
+        self.assertLessEqual(set(huds.values()), set(self.DATA['sets']))
 
 
 if __name__ == '__main__':

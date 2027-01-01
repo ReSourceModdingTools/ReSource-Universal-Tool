@@ -4,7 +4,7 @@
 	"texts": "resource/r1_{}.txt",
 	"places": {"*": {"wide": 46.0, "center": [22, 0, 0], "warp": [42, 1.22, 30, 0.96, 1.0]}},
 	"pictures": ["HUD/empty", "HUD/rodeo_icon_friendly", "HUD/rodeo_icon_enemy"],
-	"script_texts": ["HUD_TIME_EARNED", "HUD_READY", "HUD_TITAN_CORE_READY", "HUD_TITAN_CORE_CHARGING", "HUD_RODEO_RIDER_FRIENDLY", "HUD_RODEO_RIDER_ENEMY", "HUD_RODEO_RIDER_ENEMY_SPECTRE"],
+	"script_texts": ["HUD_TIME_EARNED", "HUD_READY", "HUD_TITAN_CORE_READY", "HUD_TITAN_CORE_CHARGING", "HUD_RODEO_RIDER_FRIENDLY", "HUD_RODEO_RIDER_ENEMY"],
 	"constants": {
 		"EJECT_FADE_TIME": "scripts/vscripts/_consts.nut",
 		"SHIELD_BOOST_R": "scripts/vscripts/_consts.nut",

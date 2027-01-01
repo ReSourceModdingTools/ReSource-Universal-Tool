@@ -18,8 +18,8 @@ import vgui_port  # noqa: E402
 import weapon_config  # noqa: E402
 from weapons.source_files import SourceFiles  # noqa: E402
 
-FOLDER = 'mods/ResourceTitanfall1HUD'
-PARTS = 'ResourceTitanfall1HUD_Parts'
+FOLDER = 'mods/ResourceTitanfallOneHUD'
+PARTS = 'ResourceTitanfallOneHUD_Parts'
 DATA = json.loads((HERE / 'hud.json').read_text(encoding='utf-8'))
 TITANS = HERE.parent / 'tf1-titan-gameplay/titans.json'  # says which weapon of Titanfall 2 came from which one of Titanfall 1
 WEAPONS = 'scripts/weapons/'

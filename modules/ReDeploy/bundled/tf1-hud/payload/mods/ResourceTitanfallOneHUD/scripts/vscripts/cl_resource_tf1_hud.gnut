@@ -2,7 +2,7 @@
 // the HUD is shown, so one that fails leaves the others alone. Times, colors and ranges are those of the scripts of Titanfall 1.
 untyped
 
-global function ClientCodeCallback_ResourceTitanfall1HUD_ModInit
+global function ClientCodeCallback_ResourceTitanfallOneHUD_ModInit
 
 global function ResourceTF1HUD_Screen
 global function ResourceTF1HUD_Damage
@@ -23,11 +23,11 @@ const vector SHIELD_COLOR = <176, 227, 227>
 const vector CHARGE_COLOR = <255, 120, 120>
 const vector EARNED_COLOR = <173, 226, 255>
 
-void function ClientCodeCallback_ResourceTitanfall1HUD_ModInit()
+void function ClientCodeCallback_ResourceTitanfallOneHUD_ModInit()
 {
 	// 0.1 seconds there and 0.1 seconds back, both straight.
 	ResourceHud_AddCurve( "there_and_back", float function( float done ) { return fabs( 1.0 - 2.0 * done ) } )
-	ResourceTitanfall1HUD_Parts()
+	ResourceTitanfallOneHUD_Parts()
 }
 
 vector function BoostColor()
@@ -363,7 +363,8 @@ void function WatchSlot( entity player, int slot, string name, string sound )
 		bool ready = IsFull( weapon, charges, refills )
 		if ( ready && !wasReady )
 		{
-			EmitSoundOnEntity( player, sound )
+			if ( DoesAliasExist( sound ) )
+				EmitSoundOnEntity( player, sound )
 			ResourceHud_Reset( icon, "color" )
 			if ( loaded )
 				pingStart = Time()

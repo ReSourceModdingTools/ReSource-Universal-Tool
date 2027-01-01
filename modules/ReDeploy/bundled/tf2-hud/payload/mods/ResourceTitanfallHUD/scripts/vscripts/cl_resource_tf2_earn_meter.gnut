@@ -46,7 +46,7 @@ bool function ResourceTF2EarnMeter_HasNetworkVar( string name )
 
 bool function MeterVisible( entity player )
 {
-    if ( !IsValid( player ) || ResourceTitanHUD_IsDemo() || ( player.IsTitan() && !ResourceTitanHUD_IsEnabled() ) )
+    if ( !IsValid( player ) || ResourceTitanHUD_IsDemo() || ( player.IsTitan() && !ResourceTitanHUD_IsShown() ) )
         return false
     return IsAlive( player ) && ShouldDrawHUD( player ) && !IsMenuOpen()
 }

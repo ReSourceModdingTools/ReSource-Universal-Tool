@@ -1,3 +1,9 @@
+When: "CLIENT"
+Scripts:
+[
+    cl_resource_tf1_titan_huds.gnut
+]
+
 When: "SERVER || CLIENT || UI"
 Scripts:
 [

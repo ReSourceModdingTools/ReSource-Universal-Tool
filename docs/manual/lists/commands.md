@@ -156,7 +156,7 @@ Exit codes: 0 success, 2 rejected input/unsupported route/failure. Raw export is
 | Action | What it does | Values |
 |---|---|---|
 | `bundled list` | What can be installed | [`--game`] [`--source`] |
-| `bundled install` | Install mods and what they need | [`--game`] [`--source`] `IDS` [`--other-mods update, keep`] [`--update`] [`--assets-only`] [`--addition`] |
+| `bundled install` | Install mods and what they need | [`--game`] [`--source`] `IDS` [`--other-mods update, keep`] [`--update`] [`--made`] [`--assets-only`] [`--addition`] |
 | `bundled remove` | Remove a mod | [`--game`] `ID` |
 
 ## camos

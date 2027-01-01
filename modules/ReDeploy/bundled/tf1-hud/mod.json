@@ -6,7 +6,7 @@
   "order": 25,
   "needs": ["hud-elements"],
   "sources": ["tf1"],
-  "mods": ["ResourceTitanfall1HUD"],
+  "mods": ["ResourceTitanfallOneHUD"],
   "payload": "payload",
   "recipe": "recipe.py"
 }

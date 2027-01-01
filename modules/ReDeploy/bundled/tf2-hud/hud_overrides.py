@@ -355,9 +355,9 @@ def titan_cockpit(edit):
     edit.replace(
         'hide the second screen', '//RuiSetDrawGroup( file.cockpitAdditionalRui, RUI_DRAW_NONE )', 'RuiSetVisible( file.cockpitAdditionalRui, false )')
     edit.replace(
-        'show the second screen', '//RuiSetDrawGroup( file.cockpitAdditionalRui, RUI_DRAW_COCKPIT )', 'RuiSetVisible( file.cockpitAdditionalRui, true )')
+        'show the second screen', '//RuiSetDrawGroup( file.cockpitAdditionalRui, RUI_DRAW_COCKPIT )', 'RuiSetVisible( file.cockpitAdditionalRui, ResourceTitanHUD_IsShown() )')
     edit.replace(
-        'hide the cockpit', '//RuiSetDrawGroup( tcRUI.rui, isVisible ? tcRUI.drawGroup : RUI_DRAW_NONE )', 'RuiSetVisible( tcRUI.rui, isVisible && ResourceTitanHUD_IsEnabled() )')
+        'hide the cockpit', '//RuiSetDrawGroup( tcRUI.rui, isVisible ? tcRUI.drawGroup : RUI_DRAW_NONE )', 'RuiSetVisible( tcRUI.rui, isVisible && ResourceTitanHUD_IsShown() )')
     edit.sub('name the class of the Titan', r'string titanClass = "[^"\n]*"//titanLoadout\.titanClass', 'string titanClass = ResourceTitanHUD_GetTitanName( GetLocalClientPlayer() )')
     # The list of the Titans says who has a hint for the core.
     edit.sub(

@@ -1769,7 +1769,7 @@ def install_from(game, source, **options):
 
 # ---------------------------------------------------------------- CLI
 
-READ_ONLY = ('scan', 'inspect', 'conflicts', 'history', 'locate', 'images')
+READ_ONLY = ('scan', 'inspect', 'conflicts', 'history', 'locate', 'images', 'map')
 
 
 def add_other_mods(command):
@@ -1801,6 +1801,9 @@ def parser():
     q.add_argument('--verify', action='store_true')
     add('conflicts', 'Only the conflicts between mods')
     add('images', 'Image names that are in more than 1 atlas of the enabled mods and the game: these hang the game when it closes')
+    q = add('map', 'Write a page with every installed mod and plugin: what it does, what it needs and what could go. Changes nothing in the game')
+    q.add_argument('--output', required=True, help='Folder for index.html and installed-map.md')
+    q.add_argument('--notes', help='JSON with your own descriptions of mods and plugins (default: notes.json in the output folder)')
     add('enable', 'Enable a mod in mods/mods.vdf (backed up)', mod=True)
     q = add('disable', 'Disable a mod in mods/mods.vdf (backed up)', mod=True)
     q.add_argument('--force', action='store_true', help='Disable even when conflicts.engine_slot.on_disable is "refuse" and loaded mods read slots only this mod fills')
@@ -1841,6 +1844,10 @@ def run(opts):
         return {'ok': True, 'schema': SCHEMA, 'game': result['game'], 'conflicts': result['conflicts']}
     if opts.action == 'images':
         return {'schema': SCHEMA, **shared_images(game)}
+    if opts.action == 'map':
+        sys.modules.setdefault('universal_redeploy', sys.modules[__name__])  # run as a program: the readers share this profile
+        import installed_map
+        return installed_map.make(game, opts.output, opts.notes)
     if opts.action in ('enable', 'disable'):
         return set_enabled(game, opts.mod, opts.action == 'enable', force=getattr(opts, 'force', False))
     if opts.action == 'remove':

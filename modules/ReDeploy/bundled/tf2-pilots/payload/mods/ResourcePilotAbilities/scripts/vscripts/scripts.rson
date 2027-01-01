@@ -1,3 +1,9 @@
+When: "SERVER || CLIENT || UI"
+Scripts:
+[
+    sh_resource_tf2_boost_data.gnut
+]
+
 When: "SERVER || CLIENT"
 Scripts:
 [

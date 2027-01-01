@@ -32,7 +32,8 @@ import universal_mod_files as mod_files  # noqa: E402
 import universal_mod_merge as texts  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
 from pilot_menu import scene, stock  # noqa: E402
-from pilots import character_models, config_edits, first_person_moves, movement_profile, pilot_classes, script_edits  # noqa: E402
+from pilot_menu.game import Game  # noqa: E402
+from pilots import boosts, character_models, config_edits, first_person_moves, movement_profile, pilot_classes, script_edits  # noqa: E402
 from weapon_config import adapt_s3_trail_mod_settings  # noqa: E402
 from weapons import damage_numbers  # noqa: E402
 from weapons.assets import effect_names  # noqa: E402
@@ -43,6 +44,7 @@ ROSTER, ABILITIES = 'mods/ReSourcePilotRoster', 'mods/ResourcePilotAbilities'
 ROSTER_ID = 'ReSource.TitanfallPilotRoster'
 NAMESPACE = 'resource/tf2/abilities'  # of the converted effects in the texts, until they get their final names
 EFFECT_LIST = 'scripts/vscripts/sh_resource_pilot_ability_effects.gnut'
+BOOSTS = 'scripts/vscripts/sh_resource_tf2_boost_data.gnut'
 CLIENT = 'Win64'
 ENGLISH = 'resource/r1_english.txt'
 EXECUTIONS = 'scripts/vscripts/melee/sh_melee_synced_human.gnut'  # names the props and sounds of the pilots' executions
@@ -137,13 +139,18 @@ def color_files(files, folder, work):
         shutil.copyfile(made['output']['path'], path)
 
 
-def labels(job, files):
-    """'#KEY' -> the text of Titanfall 2, when this Season 3 does not know the key."""
+def translated(job, files):
+    """A function that gives the text of Titanfall 2 for a '#KEY' that this Season 3 does not know."""
     known = set()
     for path in (job.game / 'platform/resource/localization').rglob('*english*.txt'):
         known |= config_edits.translations(path.read_bytes()).keys()
     words = config_edits.translations(files.unpack([ENGLISH])[ENGLISH].read_bytes())
-    return lambda match: config_edits.quote(config_edits.labelled(match[1], known, words))
+    return lambda value: config_edits.labelled(value, known, words)
+
+
+def boost_script(rows, text):
+    weapons = boosts.copies(edits('weapons.json'))
+    return boosts.script(boosts.rewards(rows, edits('boosts.json'), weapons), weapons, text)
 
 
 def cloak_look(job, tools, source, folder):
@@ -227,6 +234,7 @@ def build(job):
     job.report('Reading the abilities of Titanfall 2')
     made = ability_texts(job, files, effect_names(files))
     season3_texts(job, files)
+    boost_rows = Game(tools, source, job.work / 'tables').table(boosts.TABLE)
     ours = [value for words in edits('season3-weapons.json').values() for value in words.values()]
     ours += [value for row in edits('season3-scripts.json').values() for value in row.get('words', {}).values()]
     everything = '\n'.join([*(text for text, _ in made.values()), *(f'"{value}"' for value in ours)])
@@ -260,7 +268,12 @@ def build(job):
     job.report('Bringing the look of the cloak')
     cloak_look(job, tools, source, folder)
 
-    label = labels(job, files)
+    text_of = translated(job, files)
+    (folder / BOOSTS).write_text(boost_script(boost_rows, text_of), encoding='utf-8', newline='\n')
+
+    def label(match):
+        return config_edits.quote(text_of(match[1]))
+
     for path in folder.rglob('*.*nut'):  # our own scripts name texts of Titanfall 2 too
         path.write_bytes(LABEL.sub(label, path.read_bytes().decode('utf-8')).encode('utf-8'))
     for place, (text, encoding) in made.items():

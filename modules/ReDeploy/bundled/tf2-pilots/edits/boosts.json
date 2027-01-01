@@ -1,0 +1,15 @@
+{
+  "burnmeter_maphack": {"use": "ResourceTF2Boost_UseMaphack"},
+  "burnmeter_amped_weapons": {"use": "ResourceTF2Boost_UseAmped"},
+  "burnmeter_amped_weapons_permanent": {"use": "ResourceTF2Boost_UseAmpedForGood"},
+  "burnmeter_ticks": {"gives": 2, "limit": 6},
+  "burnmeter_ap_turret_weapon": {"limit": 3},
+  "burnmeter_at_turret_weapon": {"limit": 3},
+  "burnmeter_holopilot_nova": {"limit": 3},
+  "burnmeter_random_foil": {"random": true},
+  "burnmeter_phase_rewind": {"use": "ResourceTF2Boost_UseRewind", "allowed": "ResourceTF2Boost_CanRewind"},
+  "burnmeter_radar_jammer": {"use": "ResourceTF2Boost_UseRadarJammer"},
+  "burnmeter_smart_pistol": {"use": "ResourceTF2Boost_UseSmartPistol"},
+  "burnmeter_emergency_battery": {"use": "ResourceTF2Boost_UseBattery", "allowed": "ResourceTF2Boost_CanGiveBattery"},
+  "burnmeter_instant_battery": {"use": "ResourceTF2Boost_UseAmpedBattery", "allowed": "ResourceTF2Boost_CanGiveBattery"}
+}

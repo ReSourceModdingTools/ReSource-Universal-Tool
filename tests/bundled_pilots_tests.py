@@ -18,7 +18,7 @@ sys.path[:0] = [str(ROOT / 'modules/RePort/porting'), str(ROOT / 'foundation/scr
 import rut_paths  # noqa: E402
 
 rut_paths.bootstrap()
-from pilots import character_models, config_edits, effects, movement_profile, pilot_classes, player_settings, script_edits  # noqa: E402
+from pilots import boosts, character_models, config_edits, effects, movement_profile, pilot_classes, player_settings, script_edits  # noqa: E402
 from resource_model import concurrency  # noqa: E402
 
 BUNDLED = ROOT / 'modules/ReDeploy/bundled'
@@ -70,6 +70,34 @@ class Movement(unittest.TestCase):
         first, second = (pilot_classes.unique_id('settings/a.rpak', taken) for _ in range(2))
         self.assertNotEqual(first, second)
         self.assertEqual(taken, {first, second})
+
+
+class Boosts(unittest.TestCase):
+    ROW = {'itemRef': 'boost_a', 'selectable': True, 'name': '#A', 'description': 'One\\nTwo', 'image': 'rui/a', 'skinIndex': 3, 'activationCost': 0.5,
+           'rewardAvailableFor': 'PILOT_ONLY', 'weaponName': 'mp_ability_burncardweapon', 'extraWeaponMod': 'boost_a'}
+
+    def test_a_new_boost_is_a_row(self):
+        rows = boosts.rewards([self.ROW, {**self.ROW, 'itemRef': 'boost_b', 'weaponName': 'mp_weapon_b'}],
+                              {'boost_b': {'gives': 2, 'limit': 5}, 'boost_c': {**self.ROW, 'itemRef': 'boost_c', 'use': 'UseC', 'allowed': 'CanC'}}, {'mp_weapon_b': 'mp_weapon_ours'})
+        self.assertEqual([(r['id'], r['ref'], r['works']) for r in rows], [(0, 'boost_a', False), (1, 'boost_b', True), (2, 'boost_c', True)])
+        text = boosts.script(rows, {'mp_weapon_b': 'mp_weapon_ours'}, lambda value: value.replace('#A', 'Name of A'))
+        for line in ('reward.weapon = "mp_weapon_ours"', 'reward.limit = 5', 'reward.label = "Name of A"', 'reward.description = "One\\nTwo"',
+                     '#if SERVER\n        reward.use = UseC\n        reward.allowed = CanC\n#endif', 'weapons.append( "mp_weapon_ours" )'):
+            self.assertIn(line, text)
+
+    def test_a_wrong_row_is_named(self):
+        with self.assertRaisesRegex(ValueError, 'boost_a.*sings'):
+            boosts.rewards([self.ROW], {'boost_a': {'sings': 1}}, {})
+        with self.assertRaisesRegex(ValueError, 'boost_new lacks'):
+            boosts.rewards([self.ROW], {'boost_new': {'use': 'X'}}, {})
+
+    def test_the_scripts_name_no_boost(self):
+        scripts = BUNDLED / 'tf2-pilots/payload/mods/ResourcePilotAbilities/scripts/vscripts'
+        text = (scripts / 'sh_resource_tf2_boosts.gnut').read_text(encoding='utf-8')
+        self.assertEqual(set(re.findall(r'"(burnmeter_\w+)"', text)), {'burnmeter_amped_weapons'})  # the one a player starts with
+        for row in json.loads((BUNDLED / 'tf2-pilots/edits/boosts.json').read_text(encoding='utf-8')).values():
+            for name in {row.get('use'), row.get('allowed')} - {None}:
+                self.assertTrue(any(f'global function {name}\n' in p.read_text(encoding='utf-8') for p in scripts.glob('*.gnut')), name)
 
 
 class Configs(unittest.TestCase):

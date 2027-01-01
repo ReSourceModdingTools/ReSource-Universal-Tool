@@ -7,6 +7,7 @@ Which generator makes which names is data: foundation/profiles/redeploy/name-gen
 """
 
 import argparse
+import functools
 import json
 import re
 import sys
@@ -15,20 +16,24 @@ from pathlib import Path
 
 import rut_paths
 
-for place in ('modules/RePort/porting', 'modules/ReInterface/rui'):
+for place in ('modules/RePort/porting', 'modules/ReInterface/rui', 'modules/ReBuild/ai_authoring'):
     if str(rut_paths.ROOT / place) not in sys.path:
         sys.path.append(str(rut_paths.ROOT / place))
 import effect_identity  # noqa: E402
+import npc_mods  # noqa: E402
 import port_check  # noqa: E402
+import port_native_converter  # noqa: E402
 import replaced_names  # noqa: E402
 import rut_scratch  # noqa: E402
 import rui_universal_port  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
+from port_models import included_routes  # noqa: E402
 from weapons import assets, lacking  # noqa: E402
-from weapons.source_files import SourceFiles  # noqa: E402
+from weapons.source_files import SourceFiles, slashes  # noqa: E402
 
 GENERATORS = rut_paths.ROOT / 'foundation/profiles/redeploy/name-generators.json'
 EQUAL, DIFFERENT, UNDECIDABLE = 'equal', 'different', 'undecidable'
+NAMING = ('.mdl', '.ani', '.phy')  # the files of a model that its name and those of its animations are made from
 
 
 def generators(path=GENERATORS):
@@ -49,24 +54,88 @@ class Game:
     def __init__(self, tools, profile, source_id, root, work):
         self.source = tf2port.Source(tools, profile, source_id, root)
         self.files = SourceFiles(tools, self.source, Path(work) / 'files')
-        self.id, self.label = self.source.id, self.source.data['label']
+        self.source_id, self.id, self.label = source_id, self.source.data.get('id', source_id), self.source.data['label']
+
+
+def _with_includes(files, names):
+    """The paths of these models of a game, unpacked with every animation model they include and the files beside them."""
+    waiting, done, beside = {slashes(n).casefold() for n in names}, set(), defaultdict(list)
+    for route in files.names:
+        beside[route.rpartition('.')[0]].append(route)
+    roots = sorted(waiting)
+    while waiting:
+        paths = files.unpack(sorted({route for name in waiting for route in beside[name.removesuffix('.mdl')] if route.endswith(NAMING)}))
+        done |= waiting
+        included = {slashes(n).casefold() for name in waiting if name in paths for n in included_routes(paths[name].read_bytes())}
+        waiting = {n for n in included if n in files.names} - done
+    return [files.work / name for name in roots if (files.work / name).is_file()]
+
+
+def _port_names(path):
+    """(model route, [library routes], problem) of a port of this model, for both ways in which a port treats collision."""
+    model = port_native_converter._port_name(path, path.read_bytes())[2]
+    try:
+        return model, sorted({route for mode in ('omit', 'preserve') for route in port_native_converter.library_names(path, mode).values()}), None
+    except (ValueError, OSError) as error:
+        return model, [], str(error)
 
 
 class Names:
     """The checks. Each gets {match: asset name} rows of 1 generator and gives {name: (state, right name, cause)}."""
 
-    def __init__(self, games, stock=()):
-        self.games, self.stock, self.problems = games, stock, []
+    def __init__(self, games, work, models=()):
+        """models: the matches of the model names of all mods, because the animation libraries are those of these models."""
+        self.games, self.work, self.models, self.problems = games, Path(work), models, []
 
     def model(self, rows):
-        """The digest is that of the model file of the source game."""
-        wanted, found = {(m['stem'].casefold(), m['digest'].casefold()) for m in rows}, defaultdict(dict)
+        """The digest is that of the model file of the source game, or of what a recipe made it from."""
+        found, made = self._model_files[0], self._made[0]
+        return {m.string: self._digest(m, {d: cause for d, (cause, *_) in found[m['stem'].casefold()].items()} | made.get(m['stem'].casefold(), {}),
+                                       'no source game on this PC has a model file of this name') for m in rows}
+
+    @functools.cached_property
+    def _model_files(self):
+        """({stem: {digest: (what it is, game, its name there)}}, [(game, name) of those that the mods have])"""
+        wanted, found = {(m['stem'].casefold(), m['digest'].casefold()) for m in self.models}, defaultdict(dict)
         for game in self.games:
             listed = game.source.models()
             files = [(stem, *row) for stem in {s for s, _ in wanted} for row in dict.fromkeys(listed.get(stem, ()))]
             for (stem, _, name), (_, digest) in zip(files, game.source.files([row[1:] for row in files])):
-                found[stem][digest[:8]] = f'{game.label}: {name}'
-        return {m.string: self._digest(m, found[m['stem'].casefold()], 'no source game on this PC has a model file of this name') for m in rows}
+                found[stem].setdefault(digest[:8], (f'{game.label}: {name}', game, name))
+        return found, [found[stem][digest][1:] for stem, digest in sorted(wanted) if digest in found[stem]]
+
+    @functools.cached_property
+    def _made(self):
+        """({stem: {digest: what it is}} of the models, {stem: {digest: what it is}} of their animation libraries)
+
+        Both as a port names them: of the models of the mods in their source games, and of the sets that the plans of the included mods
+        make of the models of 1 game and the animations of another."""
+        models, libraries, files = defaultdict(dict), defaultdict(dict), []
+        for game in self.games:
+            names = [name for owner, name in self._model_files[1] if owner is game]
+            files += [(path, game.label, False) for path in _with_includes(game.files, names)]
+        roots = {name: game.source.root for game in self.games for name in (game.source_id, game.id)}
+        for plan_file in sorted((rut_paths.ROOT / 'modules/ReDeploy/bundled').glob('*/edits/models.json')):
+            plan, mod = json.loads(plan_file.read_text(encoding='utf-8')), plan_file.parents[1]
+            if 'counterparts' not in plan and 'game' not in plan:
+                continue
+            label = f'the recipe of {mod.name}'
+            if missing := [name for name in (plan['game'], plan['other']) if name not in roots]:
+                self.problems.append(f'{label}: {", ".join(missing)} is not on this PC')
+                continue
+            try:
+                made = npc_mods.set_with_counterparts(mod, plan_file, roots, self.work / mod.name, names_only=True)[0]
+                files += [(path, label, True) for path in sorted((made / 'models').rglob('*.mdl'))]
+            except (ValueError, OSError, RuntimeError) as error:
+                self.problems.append(f'{label}: {error}')
+        named = re.compile(r'(?:mdl|animrig)/ports/(?P<stem>[^/]+)_(?P<digest>[0-9a-f]+)/')
+        for (path, label, changed), (model, found, problem) in zip(files, tf2port.side_by_side(_port_names, [path for path, *_ in files], 'names')):
+            if problem:
+                self.problems.append(f'{label}, {path.name}: {problem}')
+            for route, kind in [(model, models)] * changed + [(route, libraries) for route in found]:
+                match = named.match(route)
+                kind[match['stem'].casefold()][match['digest']] = f'{label}: {path.name}'
+        return models, libraries
 
     def _digest(self, match, right, lacking_text):
         digest = match['digest'].casefold()
@@ -78,7 +147,8 @@ class Names:
         return DIFFERENT, names[0] if len(names) == 1 else '', 'made from another file than ' + ' or '.join(sorted(right.values()))
 
     def library(self, rows):
-        return {m.string: (UNDECIDABLE, '', 'the name also has the options of the port in it') for m in rows}
+        made = self._made[1]
+        return {m.string: self._digest(m, made.get(m['stem'].casefold(), {}), 'no model of the mods in a source game on this PC includes it') for m in rows}
 
     def effect(self, rows):
         out = {}
@@ -111,8 +181,7 @@ class Names:
                 wanted = {n: name for n, name in wanted.items() if n not in lost}
         else:
             return {}
-        materials, models = assets.effects.needs(document)
-        return {n.rpartition('/')[2]: final for n, final in effect_identity.of_mod(document, game.files, materials, models)[1].items()}
+        return {n.rpartition('/')[2]: final for n, final in effect_identity.of_mod(document, game.files)[1].items()}
 
     def material(self, rows):
         out = {}
@@ -155,13 +224,14 @@ class Names:
         return {m.string: (DIFFERENT, '', 'made by an older RUT, which put the time at which a source package was written into the name. Compile the map again') for m in rows}
 
 
-def audit_names(installed, games, rules):
+def audit_names(installed, games, rules, work):
     """{mod: {generator: {state: count}}}, [what is not equal], [problems]"""
-    names, groups = Names(games), defaultdict(list)
+    groups = defaultdict(list)
     for row in installed.assets:
         rule, match = maker(row, rules)
         if rule:
             groups[rule['id']].append((row, match))
+    names = Names(games, work, list({m.string: m for rule in rules if rule['check'] == 'model' for _, m in groups[rule['id']]}.values()))
     counts, found = defaultdict(lambda: defaultdict(Counter)), []
     for rule in rules:
         rows = groups[rule['id']]
@@ -248,7 +318,7 @@ def audit(game, sources=None, rules=None):
             if root is not None:
                 seen.add(real)
                 games.append(Game(tools, profile, source_id, root, Path(work) / str(number)))
-        counts, found, problems = audit_names(installed, games, rules or generators())
+        counts, found, problems = audit_names(installed, games, rules or generators(), Path(work) / 'sets')
         users(installed, found)
         missing = audit_references(tools, installed, work)
     return {'schema': 'rut-name-audit-v1', 'sources': [g.label for g in games], 'mods': counts, 'names': found, 'missing': missing,

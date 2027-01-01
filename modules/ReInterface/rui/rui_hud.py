@@ -61,31 +61,6 @@ TEXT_FILES = {'.gnut', '.nut', '.txt', '.res', '.menu', '.rson', '.json', '.set'
 HUD_ICON = r'"hud_icon"\s*"([^"\n]+)"'
 
 
-def installed_names(game, widgets):
-    """{widget: more names} other mods of this game already use. Older versions made a name from the Titanfall 2 path.
-
-    widgets: {widget: its name now}. Long names are cut, so 2 widgets can differ in the last 8 digits only.
-    """
-    pattern = re.compile(rf'{NAME}_\w+?_[0-9a-f]{{8}}(?![0-9A-Za-z_])'.encode())
-    stems = {name[:-9]: widget for widget, name in widgets.items()}
-    import universal_mod_packs as packs
-
-    current, own, found = set(widgets.values()), packs.real(game, FOLDER), {}
-    for folder, below, files in (row for root in packs.entries(game / 'mods').values() if root.is_dir() for row in root.walk(on_error=lambda error: None)):
-        below[:] = [name for name in below if folder / name != own]
-        for file in files if folder != own else ():
-            if Path(file).suffix.casefold() not in TEXT_FILES:
-                continue
-            try:
-                names = {name.decode() for name in pattern.findall((folder / file).read_bytes())}
-            except OSError:
-                continue
-            for name in names:
-                if name not in current and name[:-9] in stems:
-                    found.setdefault(stems[name[:-9]], set()).add(name)
-    return {widget: sorted(names) for widget, names in found.items()}
-
-
 def decode(raw):
     return texts.decode(raw)[0].replace('\r\n', '\n')
 
@@ -209,10 +184,9 @@ def convert(job):
     keys, key_atlases, key_routes = key_caps(job.game, images, job.work / 'keys')
     text_names = rui_text_images.installed(job.game)
     own_atlases = own_images(job.game, images, text_names, job.work / 'own')
-    more_names = installed_names(job.game, rui.widget_names(ui, selected, NAME))
     report = rui.convert_universal(
         ui, job.work / 'converted', assets=selected, name=NAME, additional_images=wanted, source_images=images,
-        layout_options=layout_options(LIST['script_arguments']), also_named=more_names, more_widgets=keys, more_atlases=[*key_atlases, *own_atlases],
+        layout_options=layout_options(LIST['script_arguments']), more_widgets=keys, more_atlases=[*key_atlases, *own_atlases],
         faces=face_slots(ui, sorted((job.game / PAKS).glob('ui*.rpak'))), text_names=text_names, on_mesh=on_mesh,
     )
     # An image only a map package has is drawn by that map alone; every other one must be there.
@@ -223,7 +197,7 @@ def convert(job):
     shutil.copytree(job.work / 'converted' / PAKS, out / PAKS)
     for program in (job.work / 'keys' / PAKS).iterdir():
         shutil.copyfile(program, out / PAKS / program.name)
-    widgets = {row['source_name']: [row['name'], *row['other_names']] for row in report['widgets']}
+    widgets = {row['source_name']: [row['name']] for row in report['widgets']}
     arguments, sizes = {}, {}
     for name in widgets:
         projects = job.work / 'converted/projects'

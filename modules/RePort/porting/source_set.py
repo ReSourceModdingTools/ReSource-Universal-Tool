@@ -5,12 +5,12 @@ of its counterpart in another game: then it moves like that one, and of its own 
 A body of another build than the counterpart keeps its own: the game takes the length of every bone from the animation model.
 """
 
-import json
 from pathlib import Path
 import re
 import shutil
 import struct
-import zlib
+
+from private_names import DIGITS, digest
 
 USED_BY_VERTEX = 0x3FC00
 HALF_STEP = 2.0**-10
@@ -127,9 +127,16 @@ class SourceSet:
         for name in names:
             self._material(f'materials/{_plain(name)}.vmt', set())
 
-    def lay_over(self, folder):
-        """Files that replace those of the set, such as the looks texture_recolor made."""
-        shutil.copytree(folder, self.folder, dirs_exist_ok=True)
+    def lay_over(self, folder, models, *made_with):
+        """Files that replace those of the set, such as the looks texture_recolor made with the options made_with. models: those of the
+        set that it changes. folder None: only the names of the changed models are wanted."""
+        from resource_model.source_identity import record, source_identity
+
+        before = {path: source_identity(path) for name in models if (path := (self.folder / 'models' / _plain(name).removeprefix('models/')).with_suffix('.mdl')).is_file()}
+        if folder:
+            shutil.copytree(folder, self.folder, dirs_exist_ok=True)
+        for path, identity in before.items():
+            record(path, 'look', identity, *made_with)
 
     def add_materials(self):
         """The materials of every model of the set, with each file a material names. Returns the names no folder has."""
@@ -166,6 +173,7 @@ class SourceSet:
         """
         from port_models import included_routes
         from resource_model.companions import companion_files
+        from resource_model.source_identity import record, source_identity
         from resource_model.source_sequences import keep_sequences, sequences, set_includes
 
         def read(name):
@@ -176,6 +184,7 @@ class SourceSet:
             return None
         libraries = list(dict.fromkeys(map(_plain, included_routes(like))))
         clips, activities = set(), set()
+        theirs = [[name, source_identity(read(name))] for name in libraries]
         for name in libraries:
             source, target = read(name), self.folder / name
             for clip, activity in sequences(source.read_bytes()):
@@ -194,11 +203,14 @@ class SourceSet:
             target = self.folder / copy
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(keep_sequences(data, own, activities - {''}))
+            record(target, 'clips the counterpart lacks', source_identity(self._game(name)), theirs)
             for extra in companion_files(self._game(name)):
                 shutil.copyfile(extra, target.with_name(extra.name))
             added[copy] = len(own)
         self._alike.setdefault(counterpart, []).append(_plain(body))
+        before = source_identity(path)
         path.write_bytes(set_includes(path.read_bytes(), [*libraries, *added]))
+        record(path, 'animations of the counterpart', before, theirs, [[name, source_identity(self.folder / name)] for name in added])
         return added
 
     def drive_bones(self, driven, other):
@@ -209,6 +221,7 @@ class SourceSet:
         """
         from port_models import included_routes
         from resource_model.driven_bones import DrivenBone, Library, axes_of, drive_bones, turned_clips
+        from resource_model.source_identity import record, source_identity
 
         given = {}
         for counterpart, bodies in self._alike.items():
@@ -224,10 +237,10 @@ class SourceSet:
                 for bone, by in driven.items():
                     if bone.casefold() not in drawn:
                         continue
-                    record = model.data[model.bone(bone) + 4 : model.bone(bone) + 76]
-                    if (bone, record, routes) in seen:
+                    bone_data = model.data[model.bone(bone) + 4 : model.bone(bone) + 76]
+                    if (bone, bone_data, routes) in seen:
                         continue
-                    seen.add((bone, record, routes))
+                    seen.add((bone, bone_data, routes))
                     if bone in bones:
                         raise ValueError(f'{bone} of {body} is another bone than that of a body with the same animations')
                     for name in routes:
@@ -238,6 +251,8 @@ class SourceSet:
                     bones[bone] = DrivenBone(bone, by, model, [own[name] for name in routes], clips)
             for name, library in taken.items():
                 (self.folder / name).write_bytes(drive_bones(library.data, list(bones.values()), axes))
+                record(self.folder / name, 'driven bones', source_identity(_other_file(other, name)), driven,
+                       [[each, source_identity(self._game(each))] for each in sorted({*bodies, *own})])
             given[counterpart] = sorted(bone for bone, row in bones.items() if row.range)
         return given
 
@@ -257,6 +272,7 @@ class SourceSet:
         """
         from port_models import included_routes
         from resource_model.companions import companion_files
+        from resource_model.source_identity import record, source_identity
         from resource_model.source_sequences import conditions, relabel_sequences, sequences, set_includes
 
         path = self.folder / _plain(body)
@@ -267,17 +283,23 @@ class SourceSet:
                 libraries.append(name)
                 waiting += map(_plain, included_routes(self._game(name).read_bytes()))
 
-        def put(name, data, folder):
+        def put(name, data, folder, *made_with):
             target = self.folder / folder / name.removeprefix('models/')
             if not target.is_file():
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(data)
+                if made_with:
+                    record(target, *made_with, source_identity(self._game(name)))
                 for extra in companion_files(self._game(name)):
                     shutil.copyfile(extra, target.with_name(extra.name))
             return target.relative_to(self.folder).as_posix()
 
         files = {name: self._game(name).read_bytes() for name in libraries}
         known = {activity.casefold() for data in [path.read_bytes(), *files.values()] for _, activity in sequences(data)}
+        same_name = [_other_file(other, name) for name in files if other and other.named_model(name)]
+        # Everything that decides which labels count. Bodies with the same animations share the labelled copies.
+        asked = [[[name, source_identity(self._game(name))] for name in files], [source_identity(file) for file in same_name], labels, events,
+                 sorted({activity.casefold() for _, activity in sequences(path.read_bytes()) if activity})]
         labels = {clip.casefold(): rows for clip, rows in (labels or {}).items()}
         playable, uses, counted = {}, {}, {}  # the first clip of a name counts
         for name, data in files.items():
@@ -292,10 +314,10 @@ class SourceSet:
             if not (row := other.named_model(name)):
                 continue
             theirs = Path(other.files([row[:2]])[0][0]).read_bytes()
-            asked, there = conditions(data), conditions(theirs)
+            needs, there = conditions(data), conditions(theirs)
             for clip, activity in sequences(theirs):
                 key = clip.casefold()
-                if activity and activity.casefold() not in known and key in asked and playable[key][0] == name and asked[key] == there[key]:
+                if activity and activity.casefold() not in known and key in needs and playable[key][0] == name and needs[key] == there[key]:
                     count(*playable[key], activity)
         known |= {activity.casefold() for activity in counted}
         for name, clip in playable.values():
@@ -305,10 +327,11 @@ class SourceSet:
                     count(name, clip, activity)
         copies, extra = [], []
         for name, data in files.items():
-            copies.append(put(name, set_includes(data, []) if included_routes(data) else data, f'models/{prefix}/own'))
+            copies.append(put(name, *((set_includes(data, []), f'models/{prefix}/own', 'alone') if included_routes(data) else (data, f'models/{prefix}/own'))))
             wanted = uses.get(name)
             if wanted:
-                mark = zlib.crc32(json.dumps([wanted, events], sort_keys=True).encode('utf-8'))
-                extra.append(put(name, relabel_sequences(data, wanted, events), f'models/{prefix}/own_{mark:08x}'))
+                extra.append(put(name, relabel_sequences(data, wanted, events), f'models/{prefix}/own_{digest(asked)[:DIGITS]}', 'labels', asked))
+        before = source_identity(path)
         path.write_bytes(set_includes(path.read_bytes(), [*copies, *extra]))
+        record(path, 'its own animations', before, prefix, asked)
         return counted

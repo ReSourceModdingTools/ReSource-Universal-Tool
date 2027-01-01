@@ -9,6 +9,7 @@ from rut_scratch import TemporaryDirectory
 import dds_header
 from material_creator import OPAQUE_PASS_FIELDS, save_project
 from shader_contract import material_shader
+from shader_identity import shader_identity
 from windows_shader_compiler import compile_hlsl
 
 SHADERS = Path(__file__).resolve().parents[1] / "conversion-contracts/wld-standalone-review"
@@ -100,7 +101,7 @@ def write_wldu(folder):
         preamble=b"#define RESOURCE_WLD_SUN 1\n#define RESOURCE_WLD_REALTIME 1\n",
     )
     vertex = compile_hlsl(SHADERS / "world-decal-vertex.hlsl", "vs_5_0")
-    fingerprint = sha256(pixel + vertex).hexdigest()
+    fingerprint = shader_identity(pixel, vertex)
     set_guid, ps_guid, vs_guid = (
         int.from_bytes(sha256(f"resource-converter:wldu:{fingerprint}:{stage}".encode()).digest()[:8], "little")
         for stage in ("set", "pixel", "vertex")

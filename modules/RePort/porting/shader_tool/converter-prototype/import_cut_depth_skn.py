@@ -8,6 +8,7 @@ from rut_scratch import TemporaryDirectory
 from import_opaque_fix import EMISSIVE, texture_for_slot
 from material_creator import OPAQUE_PASS_FIELDS, save_project
 from shader_contract import material_shader, analyze, pass_features, contract_digest, shader_contract
+from shader_identity import shader_identity
 from windows_shader_compiler import compile_hlsl
 from sknp_instancing import compile_variant, cut_depth_stages
 
@@ -92,7 +93,7 @@ def write_cut_wrapper(folder, *, masked, vsm, vertex_alpha=False):
     preamble = vsm_flag + mask_flag + b"#define RESOURCE_DEPTH_CUT 1\n"
     vertex = compile_hlsl(vertex_path, "vs_5_0", preamble=preamble)
     instanced_vertex = compile_variant(vertex_path, "vs_5_0", preamble=preamble)
-    identity = sha256(pixel + vertex + instanced_vertex).hexdigest()
+    identity = shader_identity(pixel, vertex, instanced_vertex)
     guid, ps, vs = (
         int.from_bytes(sha256(f"resource:sknp:cut:{identity}:{stage}".encode()).digest()[:8], "little")
         for stage in ("set", "ps", "vs")

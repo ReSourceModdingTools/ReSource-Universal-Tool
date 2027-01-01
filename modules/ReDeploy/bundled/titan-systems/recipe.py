@@ -57,7 +57,7 @@ def converted_effects(job, tools, profile, source, files, names):
     name, work = 'resource_titan_systems', job.work / 'effects'
     document = assets.compiled(files, names, NAMESPACE, {n.casefold() for n in assets.effect_names(files)})
     materials, models = effects.needs(document)
-    document, final = effect_identity.of_mod(document, files, materials, models)
+    document, final = effect_identity.of_mod(document, files)
     effect_identity.rename_folder(job.output / FOLDER, final)
     bound, paks = assets.effect_materials(materials, files, work / 'materials', name=name, tools=tools, source=source, profile=profile, game=job.game)
     routes = tf2port.port_models(sorted(models), work / 'models', name + '_models', game=job.game, source_root=source.paths,

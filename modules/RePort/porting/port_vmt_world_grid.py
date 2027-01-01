@@ -75,13 +75,14 @@ def inspect_world_grid(parsed):
 
 def write_world_wrapper(folder, pixel):
     from sknp_instancing import build_stage
+    from shader_identity import shader_identity
     from windows_shader_compiler import compile_hlsl
 
     # Use the native S3 uninstanced, float-position, COLOR0 WLDU geometry ABI.
     vertex = compile_hlsl(
         SHADERS.parent / 'conversion-contracts/wld-standalone-review/world-decal-vertex.hlsl', 'vs_5_0'
     )
-    identity = sha256(pixel + vertex).hexdigest()
+    identity = shader_identity(pixel, vertex)
     guid, ps, vs = (
         int.from_bytes(sha256(f'resource:wldu:vmt-grid:{identity}:{stage}'.encode()).digest()[:8], 'little')
         for stage in ('set', 'pixel', 'vertex')

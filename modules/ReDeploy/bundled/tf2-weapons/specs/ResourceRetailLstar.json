@@ -256,30 +256,14 @@
  "ui": {
   "name": "resource_retail_lstar_ui",
   "widgets": {
-   "lstar_screens": [
-    "resource_retail_lstar_ui_lstar_screens_346ba0bc"
-   ],
-   "reticle_quads_test": [
-    "resource_retail_lstar_ui_reticle_quads_test_8080b59e"
-   ],
-   "acgs_redline": [
-    "resource_retail_lstar_ui_acgs_redline_69379ccc"
-   ],
-   "cro_threat_front": [
-    "resource_retail_lstar_ui_cro_threat_front_a2b0438b"
-   ],
-   "aog_multi_reticles_lstar": [
-    "resource_retail_lstar_ui_aog_multi_reticles_lstar_c2bfd51c"
-   ],
-   "aog_ammo_counter_lstar": [
-    "resource_retail_lstar_ui_aog_ammo_counter_lstar_7a2f4695"
-   ],
-   "lstar_screens_rcee": [
-    "resource_retail_lstar_ui_lstar_screens_rcee_7ddb5264"
-   ],
-   "pro_screen_panel": [
-    "resource_retail_lstar_ui_pro_screen_panel_60b5fd1a"
-   ]
+   "lstar_screens": [],
+   "reticle_quads_test": [],
+   "acgs_redline": [],
+   "cro_threat_front": [],
+   "aog_multi_reticles_lstar": [],
+   "aog_ammo_counter_lstar": [],
+   "lstar_screens_rcee": [],
+   "pro_screen_panel": []
   }
  },
  "asset_script": {
@@ -290,9 +274,7 @@
   }
  },
  "classes": {
-  "guns": [
-   "mp_weapon_lstar"
-  ],
+  "guns": [],
   "files": [
    "scripts/weapons/{class}.txt",
    "overrides/scripts/weapons/mp_weapon_tf2_{weapon}.txt"

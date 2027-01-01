@@ -158,6 +158,7 @@ def _rigid_wrapper(folder, module, layout, family):
     from porting_core import shader_module
 
     compiler = shader_module('windows_shader_compiler')
+    shader_identity = shader_module('shader_identity').shader_identity
     flags = b'#define RESOURCE_FIX_FLOATPOS 1\n' if family == 'rgdc' else b''
     if b'RESOURCE_UNLIT_EMISSIVE_DISTORT' in layout.flags:
         flags += b'#define RESOURCE_FIX_EDGE 1\n'
@@ -166,7 +167,7 @@ def _rigid_wrapper(folder, module, layout, family):
     instanced = compiler.compile_hlsl(
         module.HERE / 'rigid-unlit-distortion-vs.hlsl', 'vs_5_0', preamble=flags + b'#define RESOURCE_FIX_INSTANCED 1\n'
     )
-    digest = sha256(pixel + vertex + instanced).hexdigest()
+    digest = shader_identity(pixel, vertex, instanced)
     guid, ps, vs = (
         int.from_bytes(sha256(f'resource:{family}:basic:{digest}:{stage}'.encode()).digest()[:8], 'little')
         for stage in ('set', 'ps', 'vs')

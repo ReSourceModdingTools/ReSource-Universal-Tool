@@ -237,6 +237,8 @@ bool store_event_names(Entity &world, const std::set<EventName> &);
 bool store_packed_models(Entity &world, const std::map<std::string, std::string> &);
 // Models the scene scripts of a map create, as compile() writes those scripts.
 std::set<std::string> scene_models(const Document &);
+// The models named by the map's scripts that are no scenes, as written.
+std::set<std::string> plain_script_models(const Document &);
 // Every string a script holds outside its comments.
 std::set<std::string> script_literals(std::string_view script);
 // Start of the client script line that shows this label (world_rui_face_key).

@@ -1291,10 +1291,13 @@ NpcAssetSource npc_asset_source(std::string_view asset_name, std::string_view ma
         std::error_code ec;
         if (fs::equivalent(folder.parent_path().parent_path(), game, ec))
         {
-            // The engine mounts common_early, common and common_<mode> before every level; every other package of the
-            // game belongs to a level or is opened on demand.
-            const auto stem = rsr::lower(rsr::path_text(package.stem()));
-            if (stem == "common" || stem.starts_with("common(") || stem.starts_with("common_"))
+            // The engine opens startup, common_early, ui and effects by these names while it starts (and stops without
+            // them), and common and common_<mode> before every level; every other package of the game belongs to a
+            // level or is opened on demand. "<name>(01)" and so on are patches of a package.
+            auto stem = rsr::lower(rsr::path_text(package.stem()));
+            stem.resize(std::min(stem.size(), stem.find('(')));
+            if (stem == "common" || stem.starts_with("common_") || stem == "startup" || stem == "ui" ||
+                stem == "effects")
                 return {true, true, {}};
             continue;
         }

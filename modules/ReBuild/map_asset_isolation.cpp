@@ -391,16 +391,12 @@ SequenceAllocation sequence_allocation(const Package &p, const Asset &a, const L
     need(name == a.name && name.ends_with(".rseq"), "Sequence source filename ownership mismatch");
     // RePackage coalesces logical allocations into physical pages. The original
     // native sequence walker establishes reachable bytes; a page tail is not an extent.
-    auto decoded = export_sequence(p, a, {});
-    need(decoded.files.size() == 1 && decoded.files[0].path == name,
-         "Sequence native filename/extension profile mismatch");
-    const auto &payload = decoded.files[0].bytes;
-    need(payload.size() >= 208 && payload.size() <= end - studio,
+    // Its extent is not rounded up: the bytes after it belong to the next allocation when a packer left no gap.
+    const auto extent = sequence_studio(p, a);
+    need(extent.offset == studio && extent.size >= 208 && extent.size <= end - studio,
          "Sequence native owned extent exceeds its source page");
-    need(std::equal(payload.begin(), payload.end(), v.slice(studio, payload.size()).bytes.begin()),
-         "Sequence native export changes admitted source bytes");
     SequenceAllocation result;
-    result.studio = {studio, payload.size()};
+    result.studio = extent;
     result.model_count = v.u64(h + 24);
     result.setting_count = v.u64(h + 40);
     need(result.model_count <= metadata.guids.at(a.index).size() &&
@@ -413,7 +409,8 @@ SequenceAllocation sequence_allocation(const Package &p, const Asset &a, const L
         // The typed clone writer gives Studio, filename and reference arrays their
         // own registered pages. Their explicit extents remain independently bounded;
         // no physical page tail or cross-page name distance is used as Studio size.
-        need(studio == begin && result.studio.size == segment.size,
+        need(studio == begin &&
+                 (result.studio.size == segment.size || sequence_file_size(a, result.studio.size) == segment.size),
              "Revision sequence Studio must retain its exact owned native page");
         need(named == name_segment.file_offset && name.size() + 1 == name_segment.size,
              "Revision sequence filename must own its exact registered page");
@@ -934,7 +931,7 @@ struct Builder
         {
             const U row = start + j * 12 + 4, guid = sv.u64(row);
             if (!guid)
-                continue; // collect() reports it
+                continue; // a slot without a material
             const auto target = resolve(n.package, guid);
             const auto &material = packages[target.package].assets[target.asset];
             const auto family = material_family(packages[target.package], material);
@@ -2265,7 +2262,7 @@ struct Builder
                     auto field = start + j * 12;
                     allowed_guids.insert({n.package, blocks[st].source.offset + field + 4});
                     auto g = sv.u64(field + 4);
-                    need(g && private_guid(n.package, g) == g,
+                    need(!g || private_guid(n.package, g) == g,
                          "Revision would alter a retained model material identity");
                 }
             }
@@ -2280,7 +2277,8 @@ struct Builder
                     auto field = start + j * 12;
                     allowed_guids.insert({n.package, blocks[st].source.offset + field + 4});
                     auto g = source_u64(n.package, blocks[st].source.offset + field + 4);
-                    need(g != 0, "Null model material GUID");
+                    if (!g)
+                        continue; // a slot without a material: it stays as the game has it, with its own name
                     auto target = resolve(n.package, g);
                     // The engine looks a model material up by name plus this family, so it is the bound material's.
                     family_types[std::size_t(j)] = static_cast<std::uint8_t>(
@@ -2350,6 +2348,7 @@ struct Builder
             need(registered(n.package, h), "Sequence Studio pointer lacks registration");
             allowed_pointers.insert({n.package, h});
             const auto st = block(n.package, allocation.studio.offset, allocation.studio.size);
+            blocks[st].bytes.resize(std::size_t(sequence_file_size(a, allocation.studio.size)), 0);
             if (const auto r = root_rotations.find({n.package, a.guid}); r != root_rotations.end())
                 blocks[st].bytes =
                     repair_sequence_root(blocks[st].bytes, r->second.bones, r->second.root, r->second.rotation, name);
@@ -3445,7 +3444,8 @@ bool validate_map_asset_isolation(const MapAssetIsolationResult &input, std::str
                 need(types <= studio.size() && count <= studio.size() - types && (!count || types > 0),
                      "Isolated Studio shader-family table is invalid");
                 for (U j = 0; j < count; ++j)
-                    need(ids.contains(sv.u64(start + j * 12 + 4)), "Isolated Studio material escaped private closure");
+                    need(!sv.u64(start + j * 12 + 4) || ids.contains(sv.u64(start + j * 12 + 4)),
+                         "Isolated Studio material escaped private closure");
                 auto phy = sv.u32(476);
                 if (phy)
                     (void)pointer(p, h + 32, phy);

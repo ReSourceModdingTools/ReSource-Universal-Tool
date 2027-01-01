@@ -68,6 +68,9 @@ struct CandidateAssetIsolationOutput
     std::set<ObjectId> keep_static;
     // Input set by the caller: projection boxes by cubemap sample row, written into the packed shaders.
     std::vector<CubemapProjection> cubemap_projections;
+    // Models of the map's scripts that the game alone does not load on this map (script_models_to_carry). Set by the
+    // isolation itself before it asks for kept assets.
+    std::set<std::string> carried_models;
     std::size_t projected_shaders{}; // packed shader programs that follow them
     // Where the time of the stage went, in order; the stage report lists it.
     std::vector<PhaseTiming> phases;
@@ -163,6 +166,7 @@ struct CandidateJobResult
     // Entities compiled under another class than authored (id to compiled class).
     std::map<ObjectId, std::string> reclassed;
     std::set<ObjectId> scripted; // entities no entity file can hold: the map's server script creates them
+    std::vector<OutsideAsset> outside_assets; // what the map names and only other mods, or nothing, can give it
     std::size_t isolated_assets{}, navmesh_hulls{}, navmesh_tiles{}, navmesh_polygons{}, navmesh_islands{};
     bool baked_lighting{};
     bool lighting_reused{}; // BakedLighting took the kept bake of the same inputs instead of baking again

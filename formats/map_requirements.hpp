@@ -7,6 +7,7 @@
 #include <atomic>
 #include <functional>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 namespace rsr::map
@@ -17,6 +18,15 @@ struct UnpackedAsset
     std::string type, name; // type: model or material
     ObjectId first{};
     std::size_t uses{};
+};
+// A name the finished map uses that neither its own packages nor the game by itself deliver on this map.
+struct OutsideAsset
+{
+    std::string type, name;             // type: the asset type of its package, aisettings-like folder name, or sound
+    std::vector<std::string> used_in;   // script files, and entities as class and key
+    std::vector<std::string> mods;      // titles of the enabled mods that deliver it here; empty: none does
+    std::string package;                // without a mod: the installed package that holds it but is not loaded here
+    ObjectId object{};                  // first entity that names it, 0 for a script
 };
 struct MapRequirement
 {
@@ -37,13 +47,26 @@ NpcModelLookup installed_npc_models(const std::atomic_bool *cancel = nullptr, st
 // Where a model named by a script comes from; empty when nothing can be said (no asset index).
 using ModelSourceLookup = std::function<std::optional<NpcAssetSource>(const std::string &model)>;
 ModelSourceLookup installed_model_sources(const std::atomic_bool *cancel = nullptr, std::string map = {});
+// The models of the map's scripts (normalized) that are installed, but that the game alone does not load on this map:
+// they come from a mod or from a package of another level, so the map packs them.
+std::set<std::string> script_models_to_carry(const Document &, const ModelSourceLookup &);
+// Everything the finished map names, in its entities and scripts, and has to get from somewhere else: from a mod, or from
+// a package that this map does not load. packed: source and packed names of the map's own assets. Names that no installed
+// package, text file or sound bank holds are listed only when they say what they are (a model).
+std::vector<OutsideAsset> collect_outside_assets(const Document &, const std::vector<map_scripts::File> &scripts,
+                                                 const std::set<std::string> &packed, std::string_view map,
+                                                 const ModelSourceLookup &, std::vector<std::string> &problems,
+                                                 const std::atomic_bool *cancel = nullptr);
+std::string outside_assets_json(const std::vector<OutsideAsset> &);
 struct MapRequirements
 {
     std::vector<MapRequirement> needs;                       // rule order
     std::vector<std::pair<ObjectId, std::string>> problems; // models that are installed but never loaded here
 };
 MapRequirements collect_map_requirements(const Document &, const std::vector<UnpackedAsset> &unpacked,
-                                         const NpcModelLookup &, const ModelSourceLookup & = {});
+                                         const NpcModelLookup &, const ModelSourceLookup & = {},
+                                         const std::vector<OutsideAsset> &outside = {},
+                                         const std::set<std::string> &packed = {});
 // The text of the in-game label, 1 line. Empty when the map needs nothing beyond the basic rules or its label is off.
 std::string map_requirements_label(const Document &, const MapRequirements &);
 // The label at the player start for the text stored on worldspawn (map_scripts::requirements_key); empty without a text,

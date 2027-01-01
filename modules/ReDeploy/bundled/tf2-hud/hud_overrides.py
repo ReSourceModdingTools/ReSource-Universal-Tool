@@ -360,10 +360,10 @@ def titan_cockpit(edit):
     edit.replace(
         'hide the cockpit', '//RuiSetDrawGroup( tcRUI.rui, isVisible ? tcRUI.drawGroup : RUI_DRAW_NONE )', 'RuiSetVisible( tcRUI.rui, isVisible && ResourceTitanHUD_IsEnabled() )')
     edit.sub('name the class of the Titan', r'string titanClass = "[^"\n]*"//titanLoadout\.titanClass', 'string titanClass = ResourceTitanHUD_GetTitanName( GetLocalClientPlayer() )')
-    # The hint for the core belongs to the Titan of the campaign.
+    # The list of the Titans says who has a hint for the core.
     edit.sub(
         'create the core hint', r'^([^\S\n]*)(file\.coreHintRui = CreateTitanCockpitRui\( [^\n]* \))$',
-        r'\1if ( ResourceTitanHUD_GetTitanName( player ) == "bt" )' '\n' r'\1{' '\n' r'\1\t\2' '\n' r'\1\tif ( IsValid( player.GetTitanSoul() ) )' '\n'
+        r'\1if ( ResourceTitanHUD_HasCoreHint( player ) )' '\n' r'\1{' '\n' r'\1\t\2' '\n' r'\1\tif ( IsValid( player.GetTitanSoul() ) )' '\n'
         r'\1\t\tLinkCoreHint( player.GetTitanSoul() )' '\n' r'\1}',
     )
     edit.sub(

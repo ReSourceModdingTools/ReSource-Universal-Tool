@@ -3,7 +3,6 @@
 import json
 import re
 import shutil
-import struct
 import sys
 from pathlib import Path, PurePosixPath
 
@@ -20,46 +19,42 @@ import universal_mod_merge as texts  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
 from rui_atlas_port import _slice_prefix, build_atlas_recipe  # noqa: E402
 from rui_fonts import face_slots  # noqa: E402
-from rui_pack import recompile_project  # noqa: E402
+from rui_native_layout import ARGUMENT_TYPES  # noqa: E402
+from rui_pack import encode_default, recompile_project  # noqa: E402
 from rui_retail_bridge import adapter_widget, install_program, mesh_widgets  # noqa: E402
 from rui_retail_converter import atlas_catalog, sprite_hash, sprite_source  # noqa: E402
 
-FOLDER = 'mods/ResourceTitanfallHudParts'
+# What is converted from Titanfall 2 is a list of the bundled mod. A new widget, group or key cap is a new row there.
+LIST = json.loads((rut_paths.ROOT / 'modules/ReDeploy/bundled/tf2-hud-parts/parts.json').read_text(encoding='utf-8'))
+FOLDER, NAME = LIST['mod'], LIST['name']
 PARTS = 'hud-parts.json'  # what the scripts of the HUD need to know about the packages beside it
-NAME = 'resource_titanfall_hud'
 PAKS = 'paks/Win64'
+WIDGETS = set(LIST['widgets'])
+WIDGET_GROUPS, IMAGE_GROUPS = tuple(LIST['widget_groups']), tuple(LIST['image_groups'])
 
-WIDGETS = {
-    'ability_hud', 'ability_hud_ammo', 'inventory_hud', 'ready_info', 'ammo_counter', 'ammo_status_hint', 'earn_meter', 'meter_hint',
-    'score_header', 'killdeath_info', 'damage_indicator', 'damage_flyout', 'hit_indicator', 'spectator_hud',
-    'titanfall_timer', 'notification_box', 'battery_hud', 'boost_timed_effect_hud', 'spitfire_crosshair', 'sa3_crosshair',
-    'variable_zoom_crosshair',
-    # in a Titan and for the Titan of the player
-    'core_hint', 'ion_energy_bar', 'ion_energy_bar_fd', 'scorch_hotstreak_bar', 'smart_core', 'tone_tracker_hud', 'lockon_hud',
-    'rodeo_alert', 'rodeo_display', 'super_rodeo_hud', 'battery_flyout', 'battery_overhead_indicator_hud', 'overhead_icon_pet_titan',
-    'titanfall_timer_world', 'disembarking_progress', 'titan_level_up', 'titan_xp_added', 'grenade_threat_indicator', 'death_icons',
-    'new_bt_loadout_flyout', 'dropped_weapon_bt_loadout_flyout', 'buddy_titan_low_power', 'sp_boss_intro', 'wilds_battery_tracker',
-    'fra_battery_icon', 'skyway_cockpit_temperature', 'skyway_injector_screen',
-    # drawn on the weapons themselves
-    'diamond_reticle_rear', 'mk6_ammo_counter', 'pro_screen_panel',
-}
-WIDGET_GROUPS = ('minimap_', 'gamestate_', 'scoreboard_', 'obituary_', 'crosshair_', 'targetinfo_',
-                 'ajax_cockpit_', 'cockpit_', 'helmet_', 'titan_protocol_')
-IMAGE_GROUPS = ('rui/hud/', 'rui/titan_loadout/', 'rui/menu/boosts/', 'rui/pilot_loadout/', 'r2_ui/menus/loadout_icons/')
-# An ability icon of Season 3 is a mask, one of Titanfall 2 has its own colors: the script picks the blend.
-LAYOUT_OPTIONS = {
-    'ability_hud': dict(
-        target_arguments={'hudIconBlend': (5, struct.pack('<f', 1.0))}, target_style_arguments={6: {'blend': 'hudIconBlend'}}
-    )
-}
+
+def layout_options(rows):
+    """{widget: options of the converter} for arguments that scripts get on top of those of the source: {widget: {argument: its type,
+    its value and {style: what it sets there}}}. An ability icon of Season 3 is a mask, one of Titanfall 2 has its own colors."""
+    options = {}
+    for widget, arguments in rows.items():
+        styles = {}
+        for name, row in arguments.items():
+            for style, field in row['styles'].items():
+                styles.setdefault(int(style), {})[field] = name
+        options[widget] = dict(
+            target_arguments={
+                name: (kind := ARGUMENT_TYPES.index(row['type']), encode_default(kind, row['value'])) for name, row in arguments.items()
+            },
+            target_style_arguments=styles,
+        )
+    return options
+
+
 # Key caps keep the geometry of Season 3 and get the border of Titanfall 2: {widget: (border image, new image, width)}.
-KEY_BORDER = 'rui/borders/key_border'
-KEYCAPS = {
-    'key_square_pc': (KEY_BORDER + '_light', KEY_BORDER + '_square', 96),
-    'key_rect_pc': (KEY_BORDER + '_rect_light', KEY_BORDER + '_rect', 144),
-    'key_wide_pc': (KEY_BORDER + '_wide_light', KEY_BORDER + '_wide', 192),
-}
-KEY_HEIGHT, KEY_SLICE = 96, 5 / 14
+KEY_BORDER = LIST['key_caps']['border']
+KEYCAPS = {widget: (row['border'], row['image'], row['width']) for widget, row in LIST['key_caps']['widgets'].items()}
+KEY_HEIGHT, KEY_SLICE = LIST['key_caps']['height'], LIST['key_caps']['slice'][0] / LIST['key_caps']['slice'][1]
 KEY_SCALES = dict.fromkeys(range(64, 88, 4), 1.0)  # the animated scales and opacities of a key cap, at rest
 TEXT_FILES = {'.gnut', '.nut', '.txt', '.res', '.menu', '.rson', '.json', '.set'}
 HUD_ICON = r'"hud_icon"\s*"([^"\n]+)"'
@@ -191,7 +186,7 @@ def convert(job):
     out = job.output / FOLDER
 
     job.report('Reading the HUD of Titanfall 2')
-    ui, *resources = map(source.package, ('ui', 'common', 'common_mp', 'ui_mp'))
+    ui, *resources = map(source.package, LIST['packages'])
     names = [row['name'] for row in rui.list_native_widgets(ui, rui.HOME / 'build/resource_universal.exe')]
     selected = sorted(name for name in names if name in WIDGETS or name.startswith(WIDGET_GROUPS))
     images = atlas_catalog([ui, *resources], job.work / 'images')
@@ -214,7 +209,7 @@ def convert(job):
     more_names = installed_names(job.game, rui.widget_names(ui, selected, NAME))
     report = rui.convert_universal(
         ui, job.work / 'converted', assets=selected, name=NAME, additional_images=wanted, source_images=images,
-        layout_options=LAYOUT_OPTIONS, also_named=more_names, more_widgets=keys, more_atlases=[*key_atlases, *own_atlases],
+        layout_options=layout_options(LIST['script_arguments']), also_named=more_names, more_widgets=keys, more_atlases=[*key_atlases, *own_atlases],
         faces=face_slots(ui, sorted((job.game / PAKS).glob('ui*.rpak'))), text_names=text_names, on_mesh=on_mesh,
     )
     # An image only a map package has is drawn by that map alone; every other one must be there.

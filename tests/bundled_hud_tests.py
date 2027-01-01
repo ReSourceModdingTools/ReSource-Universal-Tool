@@ -481,12 +481,39 @@ class HudTests(unittest.TestCase):
         self.assertIn('"one"', text)
         # The slots of a weapon file come from its base file too, the blocks for one mode do not count.
         self.assertRegex(text, r'LoadWeapon\( "mp_titanweapon_gun", \$"[^"]*rui/hud/gun", eWeaponCooldownType\.ammo, 3, 0\.33\d*, 6 \)')
-        self.assertIn('case 1: return "#GEAR_CORE1"', text)
-        self.assertIn('case 2: return "#GEAR_CORE2"', text)
+        self.assertIn('file.coreDisplays["mp_titancore_siege_mode"] <- "smart_core"', text)
         self.assertNotIn('COREMETER', text)
         self.assertEqual(
             self.recipe.player_settings({p.relative_to(self.folder / 'retail').as_posix(): p for p in (self.folder / 'retail/scripts/players').rglob('*.set')}, 'titan_one.set'),
             {'titancharactername': 'one', 'health': '200', 'healthpersegment': '50', 'dodgepowerdrain': '50', 'hud_follow_icon': 'rui/hud/gun'})
+
+    def test_a_new_titan_mode_or_class_is_a_row(self):
+        said = []
+        titans = {'mine': {'core': 'mp_titancore_mine'}, 'plain': {}}
+        rows = {'mine': {'coreHint': True, 'upgradePassives': 'pas_mine', 'upgrades': [
+            {'step': 1, 'slot': 'OFFHAND_LEFT', 'mods': ['a']}, {'step': 1}, {'step': 2, 'weapon': 'mp_b'}]}, 'absent': {'coreHint': True}}
+        passives = [{'passive': f'pas_mine{i}', 'name': f'#M{i}', 'image': ''} for i in (1, 2)]
+        self.recipe.add_titan_rows(titans, passives, rows, said.append)
+        self.assertEqual(len(said), 2)  # the Titan and the upgrade that are not there are named, the rest stays
+        text = self.recipe.hud_scripts.titan_data(titans, {}, {'mp_titancore_mine': 'my_display'}, {})
+        self.assertEqual(text.count('titan.coreHint = true'), 1)
+        self.assertIn('Upgrade( 1, "#M1", $"", OFFHAND_LEFT, "", ["a"] )', text)
+        self.assertIn('Upgrade( 1, "#M2", $"", -1, "", [] )', text)
+        self.assertIn('file.coreDisplays["mp_titancore_mine"] <- "my_display"', text)
+        titan = dict(itemRef='titan', nameText='', buildingImage='', readyImage='')
+        text = self.recipe.hud_scripts.earn_data([titan], [], {}, {}, None, (1, 1), ['my_mode'], {'npc_mine': [0.5, 0.25]})
+        self.assertIn('file.modes["my_mode"] <- false', text)
+        self.assertIn('file.points["npc_mine"] <- <0.5, 0.25, 0.0>', text)
+
+    def test_the_scripts_name_no_titan_weapon_or_mode(self):
+        scripts = BUNDLED / 'payload/mods/ResourceTitanfallHUD/scripts/vscripts'
+        data = self.recipe.DATA
+        names = {*data['titans'], *data['core_displays'], *data['earn_modes_without_titan'], *data['earn_points']} - {'player', 'npc_titan'}
+        names |= {u['weapon'] for row in data['titans'].values() for u in row.get('upgrades', ()) if 'weapon' in u}
+        for path in scripts.glob('*.gnut'):
+            code = re.sub(r'//.*', '', path.read_text(encoding='utf-8'))
+            code = re.sub(r'ResourceTF2EarnData_GetPoints\( "\w+" \)', '', code)
+            self.assertEqual(names & set(re.findall(r'"(\w+)"', code)), set(), path.name)
 
     def test_titan_scripts(self):
         scripts = self.build() / 'overrides/scripts/vscripts'

@@ -1,0 +1,50 @@
+{
+  "titan_icons": {
+    "coreBuildingIcon": "core_building_icon",
+    "coreReadyIcon": "core_ready_icon",
+    "followIcon": "hud_follow_icon",
+    "guardIcon": "hud_guard_icon"
+  },
+  "titan_defaults": {
+    "inventory": "mp_titanability_smoke"
+  },
+  "titans": {
+    "bt": {
+      "coreHint": true
+    },
+    "vanguard": {
+      "upgradePassives": "pas_vanguard_core",
+      "upgrades": [
+        {"step": 1, "slot": "primary", "mods": ["arc_rounds", "arc_rounds_with_battle_rifle"]},
+        {"step": 1, "slot": "OFFHAND_RIGHT", "mods": ["missile_racks", "upgradeCore_MissileRack_Vanguard"]},
+        {"step": 1, "slot": "OFFHAND_LEFT", "mods": ["energy_transfer", "energy_field_energy_transfer"]},
+        {"step": 2, "slot": "OFFHAND_ANTIRODEO", "mods": ["rapid_rearm"]},
+        {"step": 2, "slot": "OFFHAND_INVENTORY", "mods": ["maelstrom"]},
+        {"step": 2, "slot": "OFFHAND_LEFT", "mods": ["energy_field", "energy_field_energy_transfer"]},
+        {"step": 3, "slot": "OFFHAND_RIGHT", "weapon": "mp_titanweapon_shoulder_rockets"},
+        {"step": 3},
+        {"step": 3, "slot": "primary", "mods": ["battle_rifle", "arc_rounds_with_battle_rifle"]}
+      ]
+    }
+  },
+  "core_displays": {
+    "mp_titancore_siege_mode": "smart_core"
+  },
+  "earn_texts": {
+    "titanReady": "#TITAN_READY",
+    "titanEarned": "#TITAN_EARNED_DELTA_COMPACT",
+    "boostEarned": "#BOOST_EARNED_DELTA_COMPACT"
+  },
+  "earn_modes_without_titan": ["ps", "hunted", "don", "speedball", "coliseum", "lts", "ltsbomb"],
+  "earn_points": {
+    "player": [0.07, 0.15],
+    "player_in_titan": [0.0, 0.15],
+    "headshot": [0.0, 0.02],
+    "first_strike": [0.0, 0.05],
+    "npc_titan": [0.0, 0.15],
+    "npc_super_spectre": [0.0, 0.1],
+    "npc_soldier": [0.02, 0.02],
+    "npc_spectre": [0.02, 0.02],
+    "npc_stalker": [0.02, 0.02]
+  }
+}

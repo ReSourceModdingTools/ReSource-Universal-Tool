@@ -74,18 +74,7 @@ bool function ResourceTF2EarnMeter_IsTitanMode()
 {
     if ( GetCurrentPlaylistVarInt( "riff_titan_availability", eTitanAvailability.Default ) == eTitanAvailability.Never )
         return false
-    switch ( GameRules_GetGameMode() )
-    {
-        case "ps":
-        case "hunted":
-        case "don":
-        case "speedball":
-        case "coliseum":
-        case "lts":
-        case "ltsbomb":
-            return false
-    }
-    return true
+    return ResourceTF2EarnData_HasTitan( GameRules_GetGameMode() )
 }
 
 void function ResourceTF2EarnMeter_RegisterNetworkVars()
@@ -283,41 +272,20 @@ void function Killed( entity victim, entity attacker, var damageInfo )
 {
     if ( !IsValid( attacker ) || !attacker.IsPlayer() || attacker == victim || attacker.GetTeam() == victim.GetTeam() )
         return
-    float earned = 0.0
-    float owned = 0.0
+    vector points = ResourceTF2EarnData_GetPoints( victim.GetClassName() )
     if ( victim.IsPlayer() )
     {
-        earned = 0.07
-        owned = 0.15
         if ( victim.IsTitan() )
-            owned += 0.15
+            points += ResourceTF2EarnData_GetPoints( "player_in_titan" )
         if ( DamageInfo_GetCustomDamageType( damageInfo ) & DF_HEADSHOT )
-            owned += 0.02
+            points += ResourceTF2EarnData_GetPoints( "headshot" )
         if ( !file.firstStrike )
         {
             file.firstStrike = true
-            owned += 0.05
+            points += ResourceTF2EarnData_GetPoints( "first_strike" )
         }
     }
-    else
-    {
-        switch ( victim.GetClassName() )
-        {
-            case "npc_titan":
-                owned = 0.15
-                break
-            case "npc_super_spectre":
-                owned = 0.1
-                break
-            case "npc_soldier":
-            case "npc_spectre":
-            case "npc_stalker":
-                earned = 0.02
-                owned = 0.02
-                break
-        }
-    }
-    Score( attacker, earned, owned )
+    Score( attacker, points.x, points.y )
 }
 
 void function Damaged( entity victim, var damageInfo )

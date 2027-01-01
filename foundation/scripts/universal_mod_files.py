@@ -19,6 +19,8 @@ game/shared/pluginsystem/modsystem.cpp, vscript/vscript.cpp):
 from pathlib import Path
 import re
 
+from script_text import active_text, condition, strip_comments
+
 MOD_ID_CHARS = re.compile(r'[A-Za-z._]+')
 MOD_ID_MIN_LENGTH = 4
 REQUIRED_KEYS = ('author', 'name', 'id', 'description', 'version')
@@ -81,6 +83,45 @@ def scripts_rson(blocks, *, indent='    ', separator=''):
                 raise ValueError('Unsafe script path in scripts.rson: ' + repr(name))
         out.append(f'When: "{when}"\nScripts:\n[\n' + ''.join(f'{indent}{name}\n' for name in scripts) + ']\n')
     return separator.join(out)
+
+
+def listed_scripts(rson, side):
+    """The scripts that a scripts.rson text lists for 1 side (SERVER, CLIENT or UI), in order."""
+    blocks = re.findall(r'When\s*:\s*"([^"]*)"\s*Scripts\s*:\s*\[([^\]]*)\]', strip_comments(rson), re.I)
+    return [name for when, names in blocks if condition(when, {side: True}) for name in names.split()]
+
+
+def add_start_functions(mod_folder):
+    """Give a mod with scripts the start function of every side that has none; returns their names.
+
+    The SDK keeps 1 "has scripts" flag per mod for all 3 sides and looks for the function on each, also on a side for
+    which the mod lists no script. Without it the console gets "has precompiled scripts, but entry point ... was not found".
+    """
+    root = Path(mod_folder) / SCRIPT_ROOT
+    rson = root / 'scripts.rson'
+    if not rson.is_file():
+        return []
+    text = rson.read_text(encoding='utf-8-sig')
+    mod_id = read_mod_id(Path(mod_folder) / 'mod.vdf')
+    missing = {}
+    for side in CALLBACK_PREFIX:
+        name = mod_init_callback(mod_id, side)
+        defined = re.compile(r'\bfunction\s+' + name + r'\s*\(')
+        files = [root / script for script in listed_scripts(text, side)]
+        sources = [f.read_text(encoding='utf-8-sig', errors='replace') for f in files if f.is_file()]
+        # A function behind another #if, such as DEV, counts too: a 2nd one would not compile.
+        if not any(defined.search(active_text(s, {side: True, 'DEV': dev})) for s in sources for dev in (False, True)):
+            missing[side] = name
+    if not missing:
+        return []
+    script = 'resource_start_' + normalized_mod_id(mod_id).casefold() + '.gnut'
+    lines = ['// The game looks for a start function of this mod on every side. These sides have nothing to start.']
+    for side, name in missing.items():
+        lines += [f'#if {side}', f'global function {name}', f'void function {name}()', '{', '}', '#endif']
+    (root / script).write_text('\n'.join(lines) + '\n', encoding='utf-8', newline='\n')
+    rson.write_text(text.replace('\r\n', '\n').rstrip('\n') + '\n' + scripts_rson([(' || '.join(missing), [script])]),
+                    encoding='utf-8', newline='\n')
+    return list(missing.values())
 
 
 def localization_text(tokens, language='english'):

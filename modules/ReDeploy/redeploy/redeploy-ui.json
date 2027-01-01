@@ -485,6 +485,7 @@
     "bundledSourceTip": "This mod is made from your own {source} files. RUT did not find them.",
     "bundledLoading": "Reading the mods that come with RUT",
     "bundledNone": "No mod matches the filter",
+    "bundledPartly": "Installed: {mods}",
     "bundledInstalling": "Installing {mod}",
     "bundledRemoving": "Removing {mod}",
     "bundledPercent": "{n}%",

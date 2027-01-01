@@ -550,7 +550,7 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None, o
                     for old, name in ({} if places else tf2port.order_folders(tf2port.Tools(), game, output)).items():
                         report(f'{old} goes into the folder {name}, so that it loads after the mods it needs')
                 files = _claims(game, key, output, receipt, _installed(mod, state)) if output else {}
-                row = {'id': key, 'plugins': [], 'transaction': None, 'files': files, 'notes': []}
+                row = {'id': key, 'label': addition or mod['label'], 'plugins': [], 'transaction': None, 'files': files, 'notes': []}
                 for name in () if places else mod['plugins']:
                     info = _state(game)['plugins'][name]
                     if not info['installed'] or (update and info['sources']):

@@ -425,7 +425,11 @@ void finish_job(Ui &u, State &s)
     }
     if (!good(j))
     {
-        fail(job.title + " did not work", error);
+        std::string names; // a part that failed stops only what needs it
+        if (const V *rows = member(j, "installed"); rows && rows->IsArray())
+            for (const auto &row : rows->GetArray())
+                names += (names.empty() ? "" : ", ") + text_of(member(row, "package"));
+        fail(job.title + (names.empty() ? " did not work" : " is not complete"), names.empty() ? error : error + "\nInstalled: " + names);
         return;
     }
     if (job.args[1] == "publish")

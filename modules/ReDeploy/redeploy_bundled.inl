@@ -104,6 +104,18 @@ std::string bundled_notes(const J &d)
                 out += (out.empty() ? "" : " ") + notes;
     return out;
 }
+/* What went wrong, then what was installed all the same. */
+std::string bundled_partly(const J &d, const std::string &error)
+{
+    std::string names;
+    if (const V *rows = d.IsObject() ? member(d, "installed") : nullptr; rows && rows->IsArray())
+        for (const auto &row : rows->GetArray())
+            names += (names.empty() ? "" : ", ") + text_of(member(row, "label"));
+    if (names.empty())
+        return error;
+    const auto notes = bundled_notes(d);
+    return error + "\n" + fmt(txt("bundledPartly"), {{"mods", names}}) + (notes.empty() ? "" : "\n" + notes);
+}
 /* The first source game this mod needs and RUT did not find. */
 const V *bundled_source_missing(const V &mod)
 {

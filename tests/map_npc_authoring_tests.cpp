@@ -18,7 +18,7 @@ void npc_need(bool ok, const char *why)
 void spawner_functions_test()
 {
     using Fields = std::vector<std::pair<std::string, std::string>>;
-    const auto script = [](const std::vector<Fields> &entities, bool level_script) {
+    const auto script = [](const std::vector<Fields> &entities, bool level_script, const std::vector<Brush> &brushes = {}) {
         Document doc;
         for (const auto &fields : entities)
         {
@@ -28,6 +28,8 @@ void spawner_functions_test()
                 e.set_property(key, value);
             doc.entities.push_back(e);
         }
+        if (!brushes.empty())
+            doc.entities.front().brushes = brushes;
         if (level_script)
             doc.scripts.push_back(map_scripts::level_template("SERVER"));
         std::string text;
@@ -66,6 +68,13 @@ void spawner_functions_test()
              "The chosen AI settings of a spawner are not the ones made ready");
     npc_need(count(waiting, "a.GetEntIndex()") == 1 && waiting.find("a.GetEntIndex()") < waiting.find("GetEntArrayByClass_Expensive"),
              "Placed points without an entity index are sorted by it");
+    // The spawner at 64 0 0: a floor below it and a pillar beside it say nothing, a pillar around it and a roof do.
+    const auto walled = script({world, spawner("npc_soldier", "")}, false,
+                               {make_box(101, {-512, -512, -16}, {512, 512, 0}), make_box(102, {32, -32, 0}, {96, 32, 384}),
+                                make_box(103, {128, -32, 0}, {192, 32, 384}), make_box(104, {-512, -512, 400}, {512, 512, 416})});
+    npc_need(count(walled, "    ResourceSpawners_AddSolid( <64.000, 0.000, 0.000>, ") == 2 &&
+                 count(walled, "<64.000, 0.000, 0.000>, 0.000, 384.000 )") == 1 && count(walled, "<64.000, 0.000, 0.000>, 400.000, 416.000 )") == 1,
+             "The brushes around a spawner are not told to its script");
     const auto now = script({world, spawner("npc_soldier", "1"), spawner("npc_soldier", "1"), spawner("npc_soldier", "")}, false);
     npc_need(count(now, at_start) == 1, "Spawners set to spawn at map start are not triggered once");
     npc_need(count(script({world}, true), start) == 1, "A map with a server script has no spawner functions");

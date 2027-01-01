@@ -31,6 +31,7 @@ global struct ResourceSpawnRun
 
     // Kept up to date by the run; only read these.
     array<entity> alive
+    array<float> times                                      // when each NPC of this start came
     int spawned
     int failed
     int died
@@ -43,10 +44,19 @@ global struct ResourceSpawnRun
 }
 )SQ";
 constexpr const char *spawner_runtime = R"SQ(
+// A brush above or around a placed spawner, as heights from the spawner.
+struct ResourceSpawnSolid
+{
+    vector origin
+    float low
+    float high
+}
+
 // What can be triggered besides the game's own spawners: class name of a placed point, and the function that spawns from it.
 struct
 {
     table<string, entity functionref( entity )> kinds
+    array<ResourceSpawnSolid> solids
 } resourceSpawners
 
 void function ResourceSpawners_AddKind( string classname, entity functionref( entity ) spawnFunc )
@@ -210,6 +220,7 @@ bool function ResourceSpawners_Start( ResourceSpawnRun run )
     run.running = true
     run.cancelled = false
     run.cleared = false
+    run.times = []
     run.spawned = 0
     run.failed = 0
     run.died = 0
@@ -244,10 +255,12 @@ void function ResourceSpawners_Cancel( ResourceSpawnRun run )
                                             R"SQ(// A changed serial means the run was cancelled, or started again after that, while this waited.
 void function ResourceSpawners_Work( ResourceSpawnRun run, array<entity> order, int serial )
 {
-    foreach ( int index, entity spawner in order )
+    // The delay lies between 2 NPCs, so after a spawner that failed at once the next one has its turn without another.
+    bool waits = false
+    foreach ( entity spawner in order )
     {
         float delay = 0.0
-        if ( index > 0 && run.delayMax > 0.0 )
+        if ( waits && run.delayMax > 0.0 )
         {
             delay = RandomFloatRange( run.delayMin, run.delayMax )
             wait delay
@@ -255,7 +268,9 @@ void function ResourceSpawners_Work( ResourceSpawnRun run, array<entity> order, 
         if ( run.serial != serial )
             return
         // A thread each, so a script error at 1 spawner does not stop the others.
+        int failed = run.failed
         thread ResourceSpawners_Turn( run, spawner, serial, delay )
+        waits = run.failed == failed
     }
 }
 
@@ -394,28 +409,30 @@ bool function ResourceSpawners_IsBlocked( entity npc, entity spawner )
     float lift = min( high.x, ( high.z - low.z ) * 0.5 )
     vector origin = npc.GetOrigin()
     TraceResults hit = TraceHull( origin, origin + <0, 0, 1>, <low.x, low.y, low.z + lift>, high, npc, TRACE_MASK_NPCWORLDSTATIC, TRACE_COLLISION_GROUP_NONE )
-    return hit.startSolid || ResourceSpawners_IsInsideSolid( origin + <0, 0, ( low.z + lift + high.z ) * 0.5> )
+    return hit.startSolid || ResourceSpawners_IsInsideBrush( origin, ( low.z + lift + high.z ) * 0.5 )
 }
 
-// A trace starts solid only in a convex hull. Brushes and most props are triangles, empty inside for the game, and a trace
-// passes a face from behind. So each direction is traced to the first face it enters, and back: a hit on the way back is
-// a face left before any was entered, and then the point is inside. At least half of the directions have to say so,
-// because a single open face, such as a card or the edge of the terrain, looks the same from behind.
-bool function ResourceSpawners_IsInsideSolid( vector point )
+// Inside a brush of the map. A trace cannot tell: the game keeps brushes as surfaces that stop it from both sides, and a
+// body that touches none of them counts as free. So the map compiler says where brushes are above and around each placed
+// spawner. A spawner that a script has moved away has no such data.
+bool function ResourceSpawners_IsInsideBrush( vector origin, float middle )
 {
-    array<vector> ends = [
-        <MAX_WORLD_COORD_BUFFER, point.y, point.z>, <-MAX_WORLD_COORD_BUFFER, point.y, point.z>,
-        <point.x, MAX_WORLD_COORD_BUFFER, point.z>, <point.x, -MAX_WORLD_COORD_BUFFER, point.z>,
-        <point.x, point.y, MAX_WORLD_COORD_BUFFER>, <point.x, point.y, -MAX_WORLD_COORD_BUFFER> ]
-    int inside = 0
-    foreach ( vector end in ends )
+    foreach ( ResourceSpawnSolid solid in resourceSpawners.solids )
     {
-        TraceResults out = TraceLine( point, end, [], TRACE_MASK_NPCWORLDSTATIC, TRACE_COLLISION_GROUP_NONE )
-        TraceResults back = TraceLine( out.endPos, point, [], TRACE_MASK_NPCWORLDSTATIC, TRACE_COLLISION_GROUP_NONE )
-        if ( back.fraction < 1.0 )
-            inside++
+        float height = origin.z + middle - solid.origin.z
+        if ( Distance2D( origin, solid.origin ) < 1.0 && height > solid.low && height < solid.high )
+            return true
     }
-    return inside * 2 >= ends.len()
+    return false
+}
+
+void function ResourceSpawners_AddSolid( vector origin, float low, float high )
+{
+    ResourceSpawnSolid solid
+    solid.origin = origin
+    solid.low = low
+    solid.high = high
+    resourceSpawners.solids.append( solid )
 }
 
 entity function ResourceSpawners_SpawnOne( ResourceSpawnRun run, entity spawner, float delay )
@@ -454,6 +471,7 @@ entity function ResourceSpawners_SpawnOne( ResourceSpawnRun run, entity spawner,
     if ( npc.IsNPC() && ResourceSpawners_GetKey( spawner, "rb_npc_ai_off" ) == "1" )
         ResourceNpc_TurnOff( npc, "" )
     run.spawned++
+    run.times.append( Time() )
     run.alive.append( npc )
     printt( "ReBuild spawners:", run.label, "spawned", run.spawned, who, npc, "at", npc.GetOrigin(), "after", delay, "s, time", Time() )
     thread ResourceSpawners_Watch( run, npc )
@@ -539,6 +557,72 @@ std::set<std::string> spawner_settings(const Document &document)
                 out.insert(settings);
         }
     return out;
+}
+// Where solid brushes lie on the vertical line through each spawner, as heights from its origin. The brushes of the world
+// and of its groups count, as far as they stop NPCs; those below the spawner are left out.
+std::string spawner_solids(const Document &document)
+{
+    struct Plane
+    {
+        Vec3 normal;
+        double distance{};
+    };
+    std::vector<std::vector<Plane>> solids;
+    std::string code;
+    for (const auto &e : document.entities)
+    {
+        if (!map_spawner(e) && !spawner_kind(e))
+            continue;
+        if (solids.empty())
+            for (const auto &world : document.entities)
+                if (const auto cls = world.property("classname"); cls == "worldspawn" || cls == "func_group")
+                    for (const auto &brush : world.brushes)
+                    {
+                        std::vector<FacePolygon> faces;
+                        std::string broken; // the compiler leaves such a brush out and reports it
+                        if (!polygons(brush, faces, broken) || faces.empty())
+                            continue;
+                        // A volume is a clip only when every face names the same one, as the compiler has it.
+                        const auto *tool = tool_contents(brush.faces[faces.front().face_index].material);
+                        if (tool && !(tool->contents & (contents_solid | contents_monster_clip)) &&
+                            std::all_of(faces.begin(), faces.end(), [&](const FacePolygon &face) {
+                                return tool_contents(brush.faces[face.face_index].material) == tool;
+                            }))
+                            continue;
+                        auto &planes = solids.emplace_back();
+                        for (const auto &face : faces)
+                        {
+                            const auto &at = brush.faces[face.face_index].points;
+                            const auto normal = normalized(cross(at[2] - at[0], at[1] - at[0]));
+                            planes.push_back({normal, dot(normal, at[0])});
+                        }
+                    }
+        const auto origin = e.origin();
+        for (const auto &planes : solids)
+        {
+            double low = -std::numeric_limits<double>::infinity(), high = -low;
+            for (const auto &plane : planes)
+            {
+                const double room = plane.distance - dot(plane.normal, origin);
+                if (std::abs(plane.normal.z) < 1e-9)
+                {
+                    if (room <= 0)
+                        high = low;
+                }
+                else if (plane.normal.z > 0)
+                    high = std::min(high, room / plane.normal.z);
+                else
+                    low = std::max(low, room / plane.normal.z);
+            }
+            if (high <= low || high <= 0)
+                continue;
+            char line[256];
+            std::snprintf(line, sizeof(line), "    ResourceSpawners_AddSolid( <%.3f, %.3f, %.3f>, %.3f, %.3f )\n", origin.x, origin.y,
+                          origin.z, low + 0.0, high + 0.0); // + 0.0: never "-0.000"
+            code += line;
+        }
+    }
+    return code;
 }
 // The classes the map's spawners make, so a class without AI settings in this game is found as well.
 std::string spawner_classes(const Document &document)

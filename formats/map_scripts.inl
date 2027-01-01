@@ -14,6 +14,7 @@
 #include "formats/asset_locator.hpp"
 #include "formats/ui_preview.hpp"
 #include "foundation/guid.hpp"
+#include "modules/ReBuild/map_tool_contents.hpp"
 #include "modules/ReBuild/map_zipline.hpp"
 #include "foundation/squirrel_compile.hpp"
 #include "rb_ai_navigation.hpp"
@@ -29,6 +30,7 @@
 #include <chrono>
 #include <functional>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <regex>

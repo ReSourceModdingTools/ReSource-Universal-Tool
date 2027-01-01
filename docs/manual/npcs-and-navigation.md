@@ -149,13 +149,14 @@ A run has these fields:
 
 | Field | Meaning |
 |---|---|
-| `delayMin`, `delayMax` | Seconds between 2 spawners. 0 and 0 is all at once |
+| `delayMin`, `delayMax` | Seconds between 2 spawners. 0 and 0 is all at once. After a spawner that fails, the next one goes at once, so the gap does not grow |
 | `shuffle` | A new random order at each start. Without it the order of the map is used |
 | `keepBlocked` | Keeps an NPC that stands in a wall or a prop |
 | `onSpawned( npc, spawner )`, `onDied( npc )`, `onFailed( spawner, why )` | Your functions, for each NPC. Test the entity of the last 2 with `IsValid` |
 | `onFinished()` | Every spawner had its turn, or the run was cancelled |
 | `onAllDead()` | The run is finished and none of its NPCs lives |
 | `alive`, `spawned`, `failed`, `died`, `running`, `cancelled` | How it stands now. Only read these |
+| `times` | When each NPC of this start came, in game time. Only read it |
 
 - The keys of the spawner for repeats and its own delay (`repeat_count`, `repeat_delay_min`, `repeat_delay_max`, `script_delay`) work here as they do with `trigger_spawn`.
 - **A spawner that cannot spawn stops nothing.** The console names it with the cause, such as unknown AI settings, a place inside a wall or a deleted entity, and the others go on. All lines start with `ReBuild spawners:`.

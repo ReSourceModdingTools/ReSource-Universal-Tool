@@ -10,6 +10,8 @@ _COLOR = ContextVar('resource_owner_vertex_color', default=None)
 # The vertex shaders of the task that lost an input because the mesh has no vertex color stream.
 _WITHOUT_COLOR = ContextVar('resource_shaders_without_color', default=None)
 
+NO_COLOR = b'#define RESOURCE_MESH_NO_COLOR 1\n'
+
 
 @contextmanager
 def frame_profile(profile):
@@ -61,21 +63,14 @@ def vertex_preamble(profile):
     preamble = b'#define RESOURCE_SKIN_FLOAT_FRAME 1\n' if _FRAME.get() == 'float32' else b''
     if _COLOR.get() is False:
         # The mesh cannot supply COLOR0. Use the neutral modulation instead.
-        preamble += b'#define RESOURCE_MESH_NO_COLOR 1\n'
+        preamble += NO_COLOR
     return preamble
 
 
-def note_color_left_out(profile, code, compile_with):
-    """Record a vertex shader that reads the color stream when the mesh has one: compile_with(preamble) builds that one."""
+def note_color_left_out(profile, counting):
+    """Record a vertex shader that reads the color stream when the mesh has one. counting: the owner's defines that its source uses."""
     noted = _WITHOUT_COLOR.get()
-    if noted is None or _COLOR.get() is not False or not profile.startswith('vs_'):
-        return
-    token = _COLOR.set(None)
-    try:
-        full = compile_with(vertex_preamble(profile))
-    finally:
-        _COLOR.reset(token)
-    if full != code:
+    if noted is not None and NO_COLOR in counting:
         noted.append(profile)
 
 

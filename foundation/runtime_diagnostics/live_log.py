@@ -398,7 +398,7 @@ class Reader:
         """A registered part that fails costs only itself."""
         try:
             yield
-        except (KeyError, TypeError, ValueError, OSError, re.error) as error:
+        except (LookupError, TypeError, ValueError, OSError, re.error) as error:
             name = entry.get('name') or entry.get('kind') or entry.get('pattern') if isinstance(entry, dict) else entry
             problem = f'The {what} {name} cannot be read: {error!r}'
             if problem not in self.problems:

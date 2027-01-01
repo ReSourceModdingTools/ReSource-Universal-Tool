@@ -142,7 +142,7 @@ def find(game, added, without=(), assets_only=False, unread=None, later=None):
         return []
 
     def loaded(mod):
-        return redeploy._loaded_paks(home / mod['folder'], mod['paks'])
+        return redeploy._loaded_paks(Path(mod['path']), mod['paks'])
 
     def held(mod):
         return listed(loaded(mod), unread)

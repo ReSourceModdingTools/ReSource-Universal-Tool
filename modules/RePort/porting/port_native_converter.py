@@ -13,6 +13,7 @@ from resource_model.project import _identity as library_identity, plan_project, 
 from resource_model.project_execution import execute_project, writer_fingerprint, library_profile, library_job
 from resource_model.bundle import publish_bundle, asset_path
 from resource_model.rigs import parse_skeleton
+from resource_model.source_identity import source_identity
 from resource_model.source_project import resolve_libraries
 from resource_model.animations import declares_viewmodel
 from resource_model.break_pieces import remap_pieces, source_pieces
@@ -108,7 +109,7 @@ def _library_routes(plan):
         if job['role'] == 'library':
             made = [
                 job['identity'],
-                job['source_sha256'],
+                source_identity(job['source'], job['source_sha256']),
                 sorted((role, file['sha256']) for role, file in job['companions'].items()),
                 [digests[dep['identity']] for dep in job['dependencies']],
                 profile,
@@ -150,9 +151,9 @@ def _converted_before(plan, projects, output_map):
 
 
 def _port_name(source, data):
-    """(stem, folder, model route) of a ported model; the content digest keeps equal names apart."""
+    """(stem, folder, model route) of a ported model; the digest of what it is made from keeps equal names apart."""
     stem = re.sub('[^a-z0-9_]', '_', source.stem.casefold()).strip('_') or 'model'
-    namespace = f'ports/{stem}_{hashlib.sha256(data).hexdigest()[:8]}'
+    namespace = f'ports/{stem}_{source_identity(source, hashlib.sha256(data).hexdigest())[:8]}'
     return stem, namespace, f'mdl/{namespace}/{source.stem}.rmdl'
 
 
@@ -301,6 +302,28 @@ def _adaptation_reports(receipt, outputs):
     return result
 
 
+def _profile(physics_mode, adapt_slide, absent):
+    profile = {
+        'target': 'apex-s3',
+        'writer_schema': 1,
+        'hierarchy_mode': 'valve2013-ramp-sampled',
+        'omit_physics': physics_mode == 'omit',
+        'adapt_slide': adapt_slide,
+        'preserve_compatible_physics': physics_mode == 'preserve',
+    }
+    if absent:
+        profile['absent_libraries'] = sorted({library_identity(name) for name in absent})
+    return profile
+
+
+def library_names(source, physics_mode='omit'):
+    """{animation model: its route} of the animations that a port of this model makes, without a conversion."""
+    source, absent = Path(source).resolve(), []
+    bindings = resolve_libraries(source, absent=absent)
+    plan = plan_project([source], library_sources=bindings, profile=_profile(physics_mode, declares_viewmodel(source.read_bytes()), absent))
+    return _library_routes(plan.require_complete())
+
+
 def convert(
     source,
     destination,
@@ -332,21 +355,11 @@ def convert(
         raise InterruptedError('Cancelled before conversion')
     original = source.read_bytes()
     digest = hashlib.sha256(original).hexdigest()
-    stem, _, route = _port_name(source, original)
+    _, namespace, route = _port_name(source, original)
     absent = []
     bindings = resolve_libraries(source, absent=absent)
     adapt_slide = declares_viewmodel(original)
-    profile = {
-        'target': 'apex-s3',
-        'writer_schema': 1,
-        'hierarchy_mode': 'valve2013-ramp-sampled',
-        'omit_physics': physics_mode == 'omit',
-        'adapt_slide': adapt_slide,
-        'preserve_compatible_physics': physics_mode == 'preserve',
-        'normal_tangent_profile': existing.runtime_skins.frame_profile(source, original),
-    }
-    if absent:
-        profile['absent_libraries'] = sorted({library_identity(name) for name in absent})
+    profile = _profile(physics_mode, adapt_slide, absent) | {'normal_tangent_profile': existing.runtime_skins.frame_profile(source, original)}
     if surface_manifest is not None or surface_cache is not None:
         if collision_mapping is not None:
             raise ValueError('Choose target surface catalog or explicit collision mapping, not both')
@@ -467,7 +480,7 @@ def convert(
     receipt['presentation_policies'] = {'viewmodel_illumination_center': illumination}
     payloads['assets/conversion.json'] = (json.dumps(receipt, indent=2) + '\n').encode()
     entries = receipt['packaging_entries']
-    package = f'ported_{stem}_{digest[:8]}'
+    package = 'ported_' + namespace.rpartition('/')[2]
     build = {
         'name': package,
         'version': 8,

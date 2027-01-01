@@ -7,7 +7,7 @@
   "needs": [
     "tf1-titans",
     "tf2-titan-weapons",
-    "tf2-titan-gameplay"
+    "titan-systems"
   ],
   "sources": [
     "tf1",

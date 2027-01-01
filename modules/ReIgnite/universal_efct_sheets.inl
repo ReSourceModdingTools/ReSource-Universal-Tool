@@ -1059,6 +1059,7 @@ void add_operator_sheet()
         const int into = s.palettePickGroup;
         auto &list = el.groups[std::size_t(into)];
         list.push_back(ee::make_operator(*picked));
+        ee::identify_operator(el, list.back());
         s.sel = {s.paletteDoc, s.paletteElement, into, int(list.size()) - 1, -1};
         commit(s.paletteDoc, "Add " + picked->name);
         s.dock.clear();

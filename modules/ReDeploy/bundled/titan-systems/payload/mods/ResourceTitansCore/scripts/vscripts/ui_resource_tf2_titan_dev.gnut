@@ -1,9 +1,9 @@
 // The dev menu entries for the Titans of players.
-global function UICodeCallback_ResourceTitanGameplay_ModInit
+global function UICodeCallback_ResourceTitanSystems_ModInit
 
 const string EMBARK_VIEW = "resource_titan_embark_third_person"
 
-void function UICodeCallback_ResourceTitanGameplay_ModInit()
+void function UICodeCallback_ResourceTitanSystems_ModInit()
 {
 	AddUICallback_OnDevMenuLoaded( AddEntry )
 }

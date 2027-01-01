@@ -115,13 +115,15 @@ class PluginInfo(unittest.TestCase):
     def test_mods_that_come_with_rut_have_their_plugins(self):
         """No bundled mod names a plugin that is not built or that RUT cannot offer."""
         plugins = {i['id']: i for i in replug.bundled_plugins()[0]}
+
+        def built(info):
+            return bool(info['binaries']) and all((ROOT / info['binaries'] / file).is_file() for file in info['files'])
+
         for path in (ROOT / 'modules/ReDeploy/bundled').glob('*/mod.json'):
             for name in json.loads(path.read_text(encoding='utf-8')).get('plugins', []):
                 with self.subTest(mod=path.parent.name, plugin=name):
-                    info = plugins[name]
-                    self.assertTrue(info['binaries'], 'plugin.json has no "binaries"')
-                    for file in info['files']:
-                        self.assertTrue((ROOT / info['binaries'] / file).is_file(), file + ' is not built')
+                    holders = [i for i in plugins.values() if name in [p['id'] for p in i.get('parts', ())]]
+                    self.assertTrue(any(map(built, [plugins[name], *holders])), 'Neither the plugin nor a pack with it is built')
 
     def check_offer(self, game, loader, label):
         with tempfile.TemporaryDirectory() as work, mock.patch.object(replug, '_running', return_value=False):

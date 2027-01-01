@@ -57,7 +57,7 @@ class Hud(unittest.TestCase):
     def test_a_hud_is_a_row_of_data(self):
         problems = []
         sets = {'third': {'screens': ['any'], 'start': {'Name': {'text': '#READY', 'color': [1, 2, 3]}, 'Bar': {'image': 'HUD/other'}},
-                          'parts': {'Bar': {'bar': ['health', 0, 1, 0.05, 1]}, 'Gone': {}}, 'drivers': ['Move']}}
+                          'parts': {'Bar': {'bar': ['health', 0, 1, 0.05, 1]}, 'Gone': {}}, 'replaces': ['health'], 'drivers': ['Move']}}
         calls = list(vgui_port.set_calls('old', sets, self.result.parts, {'ready': 'OLD_READY'}, self.converter.image, lambda *a: problems.append(a)))
         self.assertEqual(calls, [
             'ResourceHud_AddSet( "third", "old/any", [], "" )',
@@ -65,6 +65,7 @@ class Hud(unittest.TestCase):
             'ResourceHud_SetInput( "third", "Name", "color", <1, 2, 3> )',
             'ResourceHud_SetInput( "third", "Bar", "image", $"vgui/old/hud/other" )',
             'ResourceHud_SetPart( "third", "Bar", "bar", "health", 0.0, 1.0, 0.05, 1.0 )',
+            'ResourceHud_ReplaceGamePart( "third", "health" )',
             'ResourceHud_AddDriver( "third", "Move", Move )'])
         self.assertEqual(problems, [('A HUD names a part that no layout has', 'third: Gone')])
 

@@ -170,6 +170,17 @@ def load_root_profile():
 
 
 @rut_job_log.tracked('effects', name='namespace', note=lambda r, *a, **k: f"{len(r['effects'])} effects")
+def _source_assets(system, by_id):
+    """The materials and models that a particle system and its operators name in the PCF, also those of operators that are not converted."""
+    found, rows = set(), [system, *(by_id[ref['element']] for group in GROUPS for ref in system['attributes'].get(group, {}).get('value', [])
+                                    if isinstance(ref, dict) and ref.get('element') in by_id)]
+    for field in (field for row in rows for field in row['attributes'].items()):
+        name, value = field[0], field[1].get('value')
+        if isinstance(value, str) and (value and name == 'material' or value.casefold().endswith(('.vmt', '.mdl'))):
+            found.add(value.replace('\\', '/').casefold())
+    return sorted(found)
+
+
 def convert(document, *, namespace, systems=None, render_routes=None, material_profiles=None):
     if document.get('schema') != 'resource-pcf-interchange-v1':
         raise ValueError('Expected parsed PCF interchange')
@@ -220,6 +231,7 @@ def convert(document, *, namespace, systems=None, render_routes=None, material_p
                 'material': material,
                 'fallback': '',
                 'children': [],
+                'source': {'file': source['sha256'], 'id': system['id'], 'assets': _source_assets(system, by_id)},
             }
             fallback = system['attributes'].get('fallback replacement definition', {}).get('value', '')
             if isinstance(fallback, str) and fallback:

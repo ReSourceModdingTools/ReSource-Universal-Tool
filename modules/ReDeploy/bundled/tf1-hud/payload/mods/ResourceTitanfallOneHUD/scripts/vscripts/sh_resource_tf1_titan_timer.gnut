@@ -74,7 +74,10 @@ void function Build( entity player )
 		while ( !HasTitan( player ) && Time() < player.GetPlayerNetTime( READY_AT ) )
 			wait CHECK_INTERVAL
 		if ( !HasTitan( player ) )
+		{
 			printt( "[HUD] The Titan of", player, "is ready" )
+			SafeCallFunction( "ResourceTF2TitanCall_SetAvailable", [ "GetEntByIndex( " + player.GetEntIndex() + " )", "true" ] )
+		}
 		while ( !HasTitan( player ) )
 			wait CHECK_INTERVAL
 		player.SetPlayerNetTime( READY_AT, -1.0 )

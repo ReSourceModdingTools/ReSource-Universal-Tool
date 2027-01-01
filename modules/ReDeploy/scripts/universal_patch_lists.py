@@ -16,6 +16,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402
 import rut_scratch  # noqa: E402
+import universal_mod_packs as packs  # noqa: E402
 
 for _folder in ('modules/ReInterface/rui', 'modules/RePackage/packing'):
     if str(rut_paths.ROOT / _folder) not in sys.path:
@@ -91,16 +92,16 @@ def plan(game, mods, rules):
         lists = []
         for mod in mods:
             for name in mod['platforms'].get(platform, ()):
-                path = game / mod['root'] / folder / name
+                path = packs.real(game, mod['root']) / folder / name
                 if path.is_file() and (row := read(path)) and row['guid'] == stock['guid']:
                     lists.append(row)
-        there = {p.name.lower() for place in (game / folder, *(game / mod['root'] / folder for mod in mods)) if place.is_dir()
+        there = {p.name.lower() for place in (game / folder, *(packs.real(game, mod['root']) / folder for mod in mods)) if place.is_dir()
                  for p in place.iterdir()}
         entries = combined(stock['entries'], [row['entries'] for row in lists], there)
         if not lists or used([stock, *lists])['entries'] == entries:
             continue
         merged.update({k: v for k, v in entries.items() if stock['entries'].get(k) != v})
-        own = game / root / folder / rules['package']
+        own = packs.real(game, root) / folder / rules['package']
         old = read(own) if own.is_file() else None
         if not old or old['entries'] != entries or used([old, stock, *lists]) is not old:
             build.append({'route': f"{root}/{folder}/{rules['package']}", 'guid': stock['guid'], 'version': stock['version'],
@@ -111,8 +112,8 @@ def plan(game, mods, rules):
         body = ''.join(f'\t"{key}"\t\t"{value}"\n' for key, value in rules['mod'].items())
         wanted[f"{root}/{rules['settings_file']}"] = f'"Mod"\n{{\n{body}}}\n'.encode()
     building = {row['route'] for row in build}
-    wanted.update({r: None for p in (game / root).rglob('*') if p.is_file() and (r := p.relative_to(game).as_posix()) not in wanted})
-    writes = {r: d for r, d in wanted.items() if r not in building and (d is None or not (game / r).is_file() or (game / r).read_bytes() != d)}
+    wanted.update({r: None for p in packs.real(game, root).rglob('*') if p.is_file() and (r := f'{root}/{p.relative_to(packs.real(game, root)).as_posix()}') not in wanted})
+    writes = {r: d for r, d in wanted.items() if r not in building and (d is None or not packs.real(game, r).is_file() or packs.real(game, r).read_bytes() != d)}
     return {'merged': merged, 'writes': writes, 'build': build}
 
 

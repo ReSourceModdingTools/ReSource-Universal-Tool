@@ -24,15 +24,21 @@ def lines(names, conversations, events):
     return {voice: rows for voice, rows in found.items() if rows}
 
 
-def script(conversations, spoken):
-    """The names of the sounds are written out in full: the sound step brings what a script names and changes a name that is taken."""
+def conversations_script(conversations):
+    """The conversations that a Titan of any game can have with its Pilot."""
     quote = titan_npcs.quote
-    out = [f'global function {PREFIX}Conversations', f'global function {PREFIX}Lines', '',
+    out = [f'global function {PREFIX}Conversations', '',
            'global struct ResourceTF2TitanConversation', '{', '\tstring name', '\tint priority', '\tfloat debounce', '}', '']
-    out += titan_npcs._list('ResourceTF2TitanConversation', PREFIX + 'Conversations',
-                              [[f'name = {quote(row["conversationname"])}', f'priority = {int(row["priority"])}', f'debounce = {float(row["debounce"])}']
-                               for row in conversations])
-    out += [f'table<string, string> function {PREFIX}Lines( string voice )', '{', '\ttable<string, string> lines', '\tswitch ( voice )', '\t{']
+    return '\n'.join(out + titan_npcs._list('ResourceTF2TitanConversation', PREFIX + 'Conversations',
+                                            [[f'name = {quote(row["conversationname"])}', f'priority = {int(row["priority"])}', f'debounce = {float(row["debounce"])}']
+                                             for row in conversations]))
+
+
+def lines_script(prefix, spoken):
+    """The sounds of each voice. The names are written out in full: the sound step brings what a script names and changes a name that is taken."""
+    quote = titan_npcs.quote
+    out = [f'global function {prefix}Voices', f'global function {prefix}Of', '', *titan_npcs._values('string', prefix + 'Voices', [quote(v) for v in spoken])]
+    out += [f'table<string, string> function {prefix}Of( string voice )', '{', '\ttable<string, string> lines', '\tswitch ( voice )', '\t{']
     for voice, rows in spoken.items():
         out += [f'\t\tcase {quote(voice)}:', *(f'\t\t\tlines[ {quote(c.lower())} ] <- {quote(event)}' for c, event in rows.items()), '\t\t\tbreak', '']
     return '\n'.join([*out, '\t}', '', '\treturn lines', '}', ''])

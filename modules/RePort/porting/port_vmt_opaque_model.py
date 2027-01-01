@@ -181,6 +181,7 @@ def _static_opaque_dds(path):
 
 def _color_wrapper(folder, shaders, profile, atlas=None, *, draw_family="rgdp"):
     from sknp_instancing import INSTANCE_BUFFER, color_stages
+    from shader_identity import shader_identity
     from windows_shader_compiler import compile_hlsl
 
     ps = shaders / "rigid-two-layer-opaque-ps.hlsl"
@@ -227,7 +228,7 @@ def _color_wrapper(folder, shaders, profile, atlas=None, *, draw_family="rgdp"):
     batch_preamble = ("#define BATCHED 1\n" + INSTANCE_BUFFER).encode()
     instanced_pixel = compile_hlsl(ps, "ps_5_0", preamble=preamble + batch_preamble)
     instanced_vertex = compile_hlsl(vs, "vs_5_0", preamble=vertex_flags + batch_preamble)
-    digest = sha256(pixel + vertex + instanced_pixel + instanced_vertex).hexdigest()
+    digest = shader_identity(pixel, vertex, instanced_pixel, instanced_vertex)
     guid, pixel_guid, vertex_guid = (
         int.from_bytes(sha256(f"resource:{draw_family}:opaque-vmt:{digest}:{stage}".encode()).digest()[:8], "little")
         for stage in ("set", "ps", "vs")
@@ -247,6 +248,7 @@ def _color_wrapper(folder, shaders, profile, atlas=None, *, draw_family="rgdp"):
 
 def _depth_wrapper(folder, native_shaders, vsm):
     from sknp_instancing import INSTANCE_BUFFER
+    from shader_identity import shader_identity
     from windows_shader_compiler import compile_hlsl
     from write_shaderset import write_shaderset
 
@@ -259,7 +261,7 @@ def _depth_wrapper(folder, native_shaders, vsm):
     pixel = compile_hlsl(native_shaders / "rigid-vsm-ps.hlsl", "ps_5_0") if vsm else None
     return write_shaderset(
         folder,
-        f"rgdp-opaque-vmt:{vsm}:{sha256(vertex + (pixel or b'')).hexdigest()}",
+        f"rgdp-opaque-vmt:{vsm}:{shader_identity(vertex, pixel)}",
         pixel,
         vertex,
         depth_inputs=2,

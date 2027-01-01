@@ -241,7 +241,8 @@ def set_calls(prefix, sets, parts, keys, image, problem):
     """The calls for the HUDs, each a set of parts, with the functions that move them.
 
     sets: {name: {screens: […], role: who can have it when his own HUD is not there, start: {part: {input: value that it starts with}}, parts: {part: {input: value of the game,
-    or [value of the game, from, from, to, to]}}, drivers: [functions]}}. A part that the layouts do not have is named and left out."""
+    or [value of the game, from, from, to, to]}}, replaces: [parts of the HUD of the game that are not shown with it,
+    see game-parts.json of the HUD elements], drivers: [functions]}}. A part that the layouts do not have is named and left out."""
     for name, row in sets.items():
         screens = [f'{prefix}/{screen}' for screen in row['screens']]
         there = {part.path for screen in row['screens'] for part in parts.get(screen, ())}
@@ -258,6 +259,8 @@ def set_calls(prefix, sets, parts, keys, image, problem):
                         continue
                     value, *reach = value if isinstance(value, list) else [value]
                     yield f'ResourceHud_SetPart( {", ".join([*map(quoted, (name, path, kind, value)), *(str(float(v)) for v in reach)])} )'
+        for part in row.get('replaces', ()):
+            yield f'ResourceHud_ReplaceGamePart( {quoted(name)}, {quoted(part)} )'
         for driver in row.get('drivers', ()):
             yield f'ResourceHud_AddDriver( {quoted(name)}, {quoted(driver)}, {driver} )'
 

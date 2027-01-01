@@ -225,10 +225,12 @@ bool function ResourceTF2Titan_PlayerHasFastEmbark( entity player )
 #endif
 }
 
-// The Titan that this player gets with the next call.
+// The Titan that this player gets with the next call, $"" while no mod brings Titans.
 asset function ResourceTF2Titan_Chosen( entity player )
 {
 	array<asset> titans = ResourceTF2Titan_All()
+	if ( titans.len() == 0 )
+		return $""
 	int index = player.GetPlayerNetInt( "resourceTf2ChosenTitan" )
 	return titans[ index < titans.len() ? index : 0 ]
 }

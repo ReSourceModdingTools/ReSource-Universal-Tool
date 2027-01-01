@@ -5,8 +5,9 @@
   "category": "titanfall2",
   "order": 91,
   "needs": [
-    "tf2-human-npcs",
-    "tf2-robot-npcs"
+    "core-script-overrides",
+    "asset-limits",
+    "vmt-materials"
   ],
   "sources": [
     "tf1",
@@ -16,5 +17,9 @@
     "TitanfallOneCharacters"
   ],
   "payload": "payload",
-  "recipe": "recipe.py"
+  "recipe": "recipe.py",
+  "plugins": [
+    "npc_facing",
+    "npc_nav_ray"
+  ]
 }

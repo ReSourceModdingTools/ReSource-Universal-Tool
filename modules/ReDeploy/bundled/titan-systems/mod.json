@@ -1,0 +1,30 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "Titan Systems",
+  "about": "What Titans of any game need to work in Season 3: getting in and out, rodeo and batteries, shields and the doomed state, titanfall and warpfall, and how they fight as NPCs. It has no Titans itself: the mods with the Titans of Titanfall 1 and 2 bring those. Converted from your Titanfall 2. The server and every player need it.",
+  "category": "titanfall2",
+  "order": 94,
+  "needs": [
+    "core-script-overrides",
+    "repaint-companion",
+    "tf2-titan-weapons",
+    "vmt-materials"
+  ],
+  "sources": [
+    "tf2"
+  ],
+  "plugins": [
+    "titan_weapon_use",
+    "npc_facing",
+    "npc_nav_ray"
+  ],
+  "mods": [
+    "ResourceTitanSystems"
+  ],
+  "payload": "payload",
+  "recipe": "recipe.py",
+  "sounds": "resource_tf2_weapons",
+  "game_scripts": [
+    "*titan*"
+  ]
+}

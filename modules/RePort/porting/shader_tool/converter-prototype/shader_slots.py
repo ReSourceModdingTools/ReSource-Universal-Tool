@@ -126,8 +126,10 @@ def swap_pixel_slots(source, folder, a, b):
         if max(a, b) in pixel_textures(source):
             raise ValueError(f'Slot {max(a, b)} of the shader belongs to the game')
         struct.pack_into('<H', out, 21, max(a, b) + 1)
-    out[5:13] = hashlib.sha256(b'resource-slot-swap-ps:' + pixel).digest()[:8]
-    guid = int.from_bytes(hashlib.sha256(b'resource-slot-swap-set:' + out).digest()[:8], 'little')
+    # The names come from those of the source and the slots: the programs of a converted shader are not the same bytes on every PC.
+    slots_named = struct.pack('<II', *sorted(swap))
+    out[5:13] = hashlib.sha256(b'resource-slot-swap-ps:' + raw[5:13] + slots_named).digest()[:8]
+    guid = int.from_bytes(hashlib.sha256(b'resource-slot-swap-set:' + raw[5:29] + slots_named).digest()[:8], 'little')
     route = f'shaderset/0x{guid:016X}.rpak'
     target = Path(folder) / Path(route).with_suffix('.msw')
     target.parent.mkdir(parents=True, exist_ok=True)

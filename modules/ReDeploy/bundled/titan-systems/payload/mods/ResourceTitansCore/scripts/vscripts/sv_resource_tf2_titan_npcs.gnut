@@ -31,9 +31,6 @@ void function ResourceTF2TitanNpcs_Init()
 {
 	ResourceTF2TitanNpcDev_Init()
 
-	foreach ( asset model in ResourceTF2TitanData_Models() )
-		PrecacheModel( model )
-
 	PrecacheModel( ResourceTF2TitanData_Dome() )
 	PrecacheModel( RODEO_BATTERY_MODEL )
 	PrecacheParticleSystem( ResourceTF2TitanData_DomeEffect() )

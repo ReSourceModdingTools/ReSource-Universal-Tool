@@ -20,8 +20,9 @@ KINDS = ('initializers', 'operators', 'renderers', 'emitters', 'forces', 'constr
 MATERIALS = {'materials/particle/spark.vmt': 'a' * 64, 'materials/particle/smoke.vmt': 'b' * 64}
 
 
-def element(name, material='particle/spark.vmt', children=(), fallback='', payload='00', id_='1'):
+def element(name, material='particle/spark.vmt', children=(), fallback='', payload='00', id_='1', pcf='f' * 64, variant=None):
     return {'name': name, 'id': id_, 'material': material, 'fallback': fallback,
+            'source': {'file': pcf, 'id': id_, 'assets': [material], **({'variant': variant} if variant else {})},
             'children': [{'index': i, 'time': 0.0, 'flags': 0} for i in children],
             **{kind: [] for kind in KINDS}, 'operators': [{'name': 'Lifespan', 'payloadHex': payload}]}
 
@@ -37,7 +38,7 @@ def document(namespace, *effects):
 
 
 def name_of(doc, name, materials=MATERIALS):
-    return effect_identity.identified(doc, 'resource/tf2', materials, {})[1][name.casefold()]
+    return effect_identity.identified(doc, 'resource/tf2', materials)[1][name.casefold()]
 
 
 class Names(unittest.TestCase):
@@ -46,32 +47,33 @@ class Names(unittest.TestCase):
     def test_the_same_effect_has_1_name_in_every_mod(self):
         first = name_of(document('mod_a', self.MUZZLE), 'mod_a/P_Muzzle')
         other = document('other/mod', [('P_Trail', {'payload': '02'})], copy.deepcopy(self.MUZZLE))
-        other['effects'][1]['elements'][0]['id'] = '77'
         self.assertEqual(name_of(other, 'other/mod/P_Muzzle'), first)
         self.assertRegex(first, r'^resource/tf2/P_Muzzle_[0-9a-f]{8}$')
 
     def test_a_child_has_the_name_that_it_has_alone(self):
-        doc = effect_identity.identified(document('m', self.MUZZLE), 'resource/tf2', MATERIALS, {})[0]
+        doc = effect_identity.identified(document('m', self.MUZZLE), 'resource/tf2', MATERIALS)[0]
         self.assertEqual(doc['effects'][0]['elements'][1]['name'], name_of(document('n', [('P_Muzzle_child', {'material': 'particle/smoke.vmt'})]), 'n/P_Muzzle_child'))
 
-    def test_any_changed_content_gives_another_name(self):
+    def test_only_what_the_source_and_the_mod_give_changes_a_name(self):
         first = name_of(document('m', self.MUZZLE), 'm/P_Muzzle')
-        operator = document('m', [('P_Muzzle', {'children': [1], 'payload': '01'}), self.MUZZLE[1]])
-        child = document('m', [self.MUZZLE[0], ('P_Muzzle_child', {'material': 'particle/smoke.vmt', 'payload': '01'})])
-        material = document('m', [self.MUZZLE[0], ('P_Muzzle_child', {})])
+        converted = document('m', [('P_Muzzle', {'children': [1], 'payload': '01'}), self.MUZZLE[1]])  # by another version of RUT
+        self.assertEqual(name_of(converted, 'm/P_Muzzle'), first)
+        pcf = document('m', [('P_Muzzle', {'children': [1], 'pcf': 'e' * 64}), self.MUZZLE[1]])
+        same_name = document('m', [('P_Muzzle', {'children': [1], 'id_': '2'}), self.MUZZLE[1]])
+        options = document('m', [('P_Muzzle', {'children': [1], 'variant': ['world', {'scale': 2}]}), self.MUZZLE[1]])
+        child = document('m', [self.MUZZLE[0], ('P_Muzzle_child', {'material': 'particle/smoke.vmt', 'pcf': 'e' * 64})])
         fallback = document('m', [('P_Muzzle', {'children': [1], 'fallback': 'P_Cheap'}), self.MUZZLE[1]], [('P_Cheap', {})])
-        changed = document('m', [('P_Muzzle', {'children': [1], 'fallback': 'P_Cheap'}), self.MUZZLE[1]], [('P_Cheap', {'payload': '05'})])
-        names = [first, *(name_of(d, 'm/P_Muzzle') for d in (operator, child, material, fallback, changed)),
+        names = [first, *(name_of(d, 'm/P_Muzzle') for d in (pcf, same_name, options, child, fallback)),
                  name_of(document('m', self.MUZZLE), 'm/P_Muzzle', {**MATERIALS, 'materials/particle/smoke.vmt': 'c' * 64})]
         self.assertEqual(len(set(names)), len(names))
 
     def test_effects_that_replace_each_other_get_names(self):
         doc = document('m', [('P_A', {'fallback': 'P_B'})], [('P_B', {'fallback': 'P_A', 'payload': '01'})])
-        made, names = effect_identity.identified(doc, 'resource/tf2', MATERIALS, {})
+        made, names = effect_identity.identified(doc, 'resource/tf2', MATERIALS)
         self.assertEqual(made['effects'][0]['elements'][0]['fallback'], names['m/p_b'])
 
     def test_texts_get_the_final_names_also_when_they_have_earlier_ones(self):
-        names = effect_identity.identified(document('m', self.MUZZLE), 'resource/tf2', MATERIALS, {})[1]
+        names = effect_identity.identified(document('m', self.MUZZLE), 'resource/tf2', MATERIALS)[1]
         final = names['m/p_muzzle']
         old = '"m/P_Muzzle" $"resource/tf2/P_Muzzle_00000000" "m/other"'
         self.assertEqual(effect_identity.renamed(old, names), f'"{final}" $"{final}" "m/other"')

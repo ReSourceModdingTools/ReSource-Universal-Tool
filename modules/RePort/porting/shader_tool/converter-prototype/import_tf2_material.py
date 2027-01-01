@@ -11,7 +11,6 @@ from import_impact_wld import ROUTE as IMPACT_WLD_ROUTE, profile as impact_wld_p
 from skinned_frame_policy import owner_frame
 
 from dataclasses import dataclass, replace
-from hashlib import sha256
 import json
 import math
 from pathlib import Path, PurePosixPath
@@ -101,6 +100,7 @@ from shader_contract import (
     verified_shaderset,
     guid_value,
 )
+from shader_identity import shader_identity
 from windows_shader_compiler import compile_hlsl
 from write_shaderset import write_shaderset
 
@@ -240,7 +240,7 @@ def create_particle_material(texture, destination, package_name, material_name, 
     constants = build_ptcu_constants(tint)
     pixel = compile_particle_pixel(fog)
     vertex = compile_particle_vertex(clip)
-    identity = f"authored-ptcu:{fog}:{int(clip)}:{sha256(pixel + vertex).hexdigest()}"
+    identity = f"authored-ptcu:{fog}:{int(clip)}:{shader_identity(pixel, vertex)}"
     with TemporaryDirectory() as temp:
         wrapper = write_shaderset(Path(temp), identity, pixel, vertex)
         return save_project(
@@ -511,7 +511,7 @@ def import_billboard_vmt(source, destination, package_name, material_name, profi
         varyings = 0x0000444472000011
     pixel = compile_hlsl(HERE / "sprite-card-pixel.hlsl", "ps_5_0", preamble=preamble)
     vertex = compile_hlsl(HERE / "sprite-card-vertex.hlsl", "vs_5_0", preamble=preamble)
-    identity = f"particle-vmt-billboard:{sha256(pixel + vertex).hexdigest()}"
+    identity = f"particle-vmt-billboard:{shader_identity(pixel, vertex)}"
     state = target_material({}) | {
         "glueFlags": f"0x{0x8082 | (0 if alpha else 4) | (0x20000 if depth else 0):X}",
         "blendStateMask": "0xB" if depth else "0x7",

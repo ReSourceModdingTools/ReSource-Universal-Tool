@@ -166,6 +166,10 @@
     "journal": "journal.json",
     "before": "before"
   },
+  "packs": {
+    "_doc": "Under the game folder, on the same drive as mods_dir and not inside it: the parts of each pack (bundled/packs.json) as they were installed, and the lists of the packs. What reads mods_dir finds only the finished packs there.",
+    "dir": "platform/RUT-mod-parts"
+  },
   "install": {
     "_doc": "redeploy install: a folder holding settings_file is one mod (copied to <mods_dir>/<folder name>); otherwise the folder is a game overlay (export layout) whose <mods_dir> children are the mods and whose other files keep their game-relative paths. Root producer manifests are reports, not game files.",
     "skip_root_manifests": true,

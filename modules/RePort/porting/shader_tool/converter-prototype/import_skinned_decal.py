@@ -12,6 +12,7 @@ from import_wld_decal import TARGET_BLEND
 from material_creator import OPAQUE_TEXTURE_ROLES, save_project
 from shader_contract import material_shader, analyze, pass_features, contract_digest, shader_contract
 from skn_translucent_shader import compile_translucent_pixel
+from shader_identity import shader_identity
 from windows_shader_compiler import compile_hlsl
 from sknp_instancing import color_stages, compile_variant
 
@@ -61,7 +62,7 @@ def write_skinned_decal(folder, family):
     pixel = compile_translucent_pixel(opacity_map=False, vertex_alpha=True)
     instance_vertex = compile_variant(HERE / "skinned-decal-vs.hlsl", 'vs_5_0', preamble=preamble)
     instance_pixel = compile_translucent_pixel(opacity_map=False, vertex_alpha=True, instanced=True)
-    identity = sha256(pixel + vertex + instance_pixel + instance_vertex).hexdigest()
+    identity = shader_identity(pixel, vertex, instance_pixel, instance_vertex)
     wrapper_id, pixel_id, vertex_id = (
         int.from_bytes(sha256(f"resource-converter:{family}:{identity}:{stage}".encode()).digest()[:8], "little")
         for stage in ("set", "pixel", "vertex")

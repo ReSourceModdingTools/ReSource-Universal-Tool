@@ -31,6 +31,7 @@ EMISSIVE_REPAIR = ROOT / "same-base-flatline/hlsl-roundtrip/emissive-restored"
 sys.path.insert(0, str(EMISSIVE_REPAIR))
 from repair_emissive import repair_lights as repair_emissive_lights
 from convert_reflection import convert, inspect
+from shader_identity import shader_identity
 from windows_shader_compiler import compile_hlsl
 from sknp_instancing import compile_variant
 from write_shaderset import write_shaderset
@@ -127,7 +128,7 @@ def convert_unlit(source, identity, *, output=None):
             folder.mkdir(exist_ok=True)
             (folder / "ported-ps0.dxbc").write_bytes(pixel)
             (folder / "ported-vs0.dxbc").write_bytes(vertex)
-            wrapper = write_shaderset(folder, f"unlit:{name}:{sha256(pixel + vertex).hexdigest()}", pixel, vertex)
+            wrapper = write_shaderset(folder, f"unlit:{name}:{shader_identity(pixel, vertex)}", pixel, vertex)
             variant = {
                 "fog": fog,
                 "clip": clip,
@@ -169,7 +170,7 @@ def convert_depth(source, identity, *, skinned, vsm, output=None):
     # Named by what is written: the source game holds several builds of 1 shader set, and all of them become this one.
     wrapper = write_shaderset(
         output,
-        f"depth:{skinned}:{vsm}:{sha256(vertex + (pixel or b'')).hexdigest()}",
+        f"depth:{skinned}:{vsm}:{shader_identity(vertex, pixel)}",
         pixel,
         vertex,
         depth_inputs=0x5002 if skinned else 2,

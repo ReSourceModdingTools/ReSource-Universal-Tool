@@ -1,0 +1,947 @@
+// The parts of the HUD of Titanfall 1 that a mode has to feed. Each has a function for a script here, and stays hidden until that is called.
+// What was told stays when the cockpit is made again. Times, colors and ranges are those of the scripts of Titanfall 1.
+untyped
+
+global function ResourceTF1HUD_RadarPulse
+global function ResourceTF1HUD_AddPoints
+global function ResourceTF1HUD_SetBurnCard
+global function ResourceTF1HUD_SetSubClass
+global function ResourceTF1HUD_UsePlayerStatus
+global function ResourceTF1HUD_SetFlag
+global function ResourceTF1HUD_SpiderSense
+global function ResourceTF1HUD_EMPFlash
+global function ResourceTF1HUD_SetXP
+global function ResourceTF1HUD_SetEquipment
+global function ResourceTF1HUD_SetActiveCard
+global function ResourceTF1HUD_ShowCard
+global function ResourceTF1HUD_SetKillStreak
+global function ResourceTF1HUD_OpenVDU
+global function ResourceTF1HUD_CloseVDU
+global function ResourceTF1HUD_SetVDUStatic
+global function ResourceTF1HUD_HasPlayerStatus
+
+global function ResourceTF1HUD_Radar
+global function ResourceTF1HUD_Points
+global function ResourceTF1HUD_BurnTitans
+global function ResourceTF1HUD_PlayerStatus
+global function ResourceTF1HUD_TargetMarks
+global function ResourceTF1HUD_Flags
+global function ResourceTF1HUD_DamageOverlay
+global function ResourceTF1HUD_XP
+global function ResourceTF1HUD_Equipment
+global function ResourceTF1HUD_ActiveCards
+global function ResourceTF1HUD_Cards
+global function ResourceTF1HUD_KillStreak
+global function ResourceTF1HUD_VDU
+
+global enum eResourceTF1Flag
+{
+	NONE,
+	HOME,
+	HELD,
+	AWAY
+}
+
+// A burn card. The pictures are those of any mod; ResourceHud_GetPicture( "tf1", "burncards/…" ) gives those of Titanfall 1.
+global struct ResourceTF1Card
+{
+	asset image
+	asset icon
+	asset hudIcon
+	string title
+	string description
+	string flavor
+	string owner
+	int group = 1        // the look of its frame, from 1
+	int number
+	bool rare = false
+	bool upgraded = false
+	bool bonus = false   // has a line over it
+	bool earned = false  // the small card at the other side, without the texts
+	int slot = -1        // of the icon that stays when the card is gone. -1: none
+}
+
+struct FlagState
+{
+	int state = 0
+	entity carrier       // or the flag itself
+	vector home
+}
+
+struct ActiveCard
+{
+	asset icon
+	string title
+	float since
+}
+
+const vector WHITE = <255, 255, 255>
+const vector GREY = <128, 128, 128>
+const vector CARD_COLOR = <246, 134, 40>
+const vector RARE_COLOR = <255, 205, 155>
+const vector SPIDER_COLOR = <246, 134, 40>
+const vector LEVEL_COLOR = <255, 190, 0>
+const float DIM = 0.25
+const float TITAN_PICTURES = 8.0 // in the bar of the Titans
+
+struct
+{
+	int pulses = 0
+	int points = 0
+	float pointsAt = -1000.0
+	int pointsTold = 0
+	array<entity> burning
+	bool burnTold = false
+	table<entity, string> subClasses
+	bool status = false
+	bool countDead = false
+	FlagState[2] flags
+	int spider = 0
+	float flashUntil = 0.0
+	float flashFade = 0.0
+	bool xpTold = false
+	float xpNow
+	float xpBefore
+	bool equipmentTold = false
+	asset equipmentIcon
+	int equipmentCount
+	int equipmentPlaced
+	int equipmentMost
+	float equipmentReady
+	table<int, ActiveCard> cards
+	array<ResourceTF1Card> waiting
+	string streak = ""
+	entity vduCamera
+	bool vduWide = false
+	float vduSince = -1000.0
+	bool vduStatic = false
+	int vduSlot = -1
+	PIPSlotState ornull vduPicture = null
+} file
+
+// ---------------------------------------------------------------- what a script calls
+
+// The sweep of a radar over the map, 5 times.
+void function ResourceTF1HUD_RadarPulse()
+{
+	file.pulses++
+	ResourceHud_Log( 1, "radar pulse " + file.pulses )
+}
+
+// Points that the player just got. Those of 3 seconds are told as 1 number.
+void function ResourceTF1HUD_AddPoints( int points )
+{
+	file.points = Time() - file.pointsAt < 3.0 ? file.points + points : points
+	file.pointsAt = Time()
+	file.pointsTold++
+	ResourceHud_Log( 1, "points: " + points + ", shown as " + file.points )
+}
+
+// A player who uses a burn card now: in the count of the Titans, in the list of the players and beside his health.
+void function ResourceTF1HUD_SetBurnCard( entity player, bool burns )
+{
+	file.burnTold = true
+	for ( int i = file.burning.len() - 1; i >= 0; i-- )
+		if ( !IsValid( file.burning[i] ) || file.burning[i] == player )
+			file.burning.remove( i )
+	if ( burns )
+		file.burning.append( player )
+	ResourceHud_Log( 1, string( player ) + ( burns ? " uses" : " does not use" ) + " a burn card, " + file.burning.len() + " do" )
+}
+
+// The mark of a Titan with a task of its own, beside its health. name: a row of the table "subclass" in hud.json, "" for a plain one, "none" takes it away.
+void function ResourceTF1HUD_SetSubClass( entity titan, string name )
+{
+	if ( name != "none" && !ResourceHud_HasPicture( "tf1_subclass", name ) )
+	{
+		ResourceHud_Log( 0, "there is no picture for the sub class " + name )
+		return
+	}
+	table<entity, string> left
+	foreach ( entity known, string its in file.subClasses )
+		if ( IsValid( known ) && known != titan )
+			left[known] <- its
+	file.subClasses = left
+	if ( name != "none" )
+		file.subClasses[titan] <- name
+	ResourceHud_Log( 1, string( titan ) + " has the sub class " + name )
+}
+
+// A picture for each player in place of the 2 bars with Titans, as in a mode without respawns. countDead: the dead have one too.
+void function ResourceTF1HUD_UsePlayerStatus( bool used, bool countDead = true )
+{
+	file.status = used
+	file.countDead = countDead
+	ResourceHud_Log( 1, "player status " + ( used ? "on" : "off" ) + ", the dead " + ( countDead ? "count" : "do not count" ) )
+}
+
+bool function ResourceTF1HUD_HasPlayerStatus()
+{
+	return file.status
+}
+
+// friendly: whose flag, state: of eResourceTF1Flag, flag: the flag, or who carries it, home: where it belongs.
+void function ResourceTF1HUD_SetFlag( bool friendly, int state, entity flag, vector home )
+{
+	FlagState known = file.flags[ friendly ? 0 : 1 ]
+	known.state = state
+	known.carrier = flag
+	known.home = home
+	ResourceHud_Log( 1, ( friendly ? "friendly" : "enemy" ) + " flag: state " + state + ", " + string( flag ) + ", home " + string( home ) )
+}
+
+// Lines at the edge of the view: something is behind the player.
+void function ResourceTF1HUD_SpiderSense()
+{
+	file.spider++
+	ResourceHud_Log( 1, "spider sense " + file.spider )
+}
+
+// The flash of an arc blast on a Titan.
+void function ResourceTF1HUD_EMPFlash( float duration, float fadeTime )
+{
+	file.flashFade = duration + fadeTime
+	file.flashUntil = Time() + file.flashFade
+	ResourceHud_Log( 1, "arc flash for " + file.flashFade + " s" )
+}
+
+// now, before: 0 to 1 of the level, before is that at the start of the match. levelUp: the level that was just reached, or 0.
+void function ResourceTF1HUD_SetXP( float now, float before, int levelUp = 0 )
+{
+	file.xpTold = true
+	file.xpNow = now
+	file.xpBefore = levelUp > 0 ? 0.0 : before
+	ResourceHud_Log( 1, "experience " + before + " to " + now + ( levelUp > 0 ? ", new level " + levelUp : "" ) )
+	if ( levelUp <= 0 )
+		return
+	AnnouncementData announcement = Announcement_Create( Localize( "#TF1_HUD_LEVEL_N", string( levelUp ) ) )
+	Announcement_SetSubText( announcement, "#TF1_HUD_LEVEL_CONGRATULATIONS" )
+	Announcement_SetTitleColor( announcement, <LEVEL_COLOR.x / 255.0, LEVEL_COLOR.y / 255.0, LEVEL_COLOR.z / 255.0> )
+	Announcement_SetPurge( announcement, true )
+	Announcement_SetPriority( announcement, 100 )
+	AnnouncementFromClass( GetLocalClientPlayer(), announcement )
+}
+
+// A thing that the player carries and places, such as a turret. icon $"": the picture of the layout. count < 0 takes the slot away. ready: 0 to 1.
+void function ResourceTF1HUD_SetEquipment( asset icon, int count, int placed = 0, int most = 0, float ready = 1.0 )
+{
+	file.equipmentTold = count >= 0
+	file.equipmentIcon = icon
+	file.equipmentCount = count
+	file.equipmentPlaced = placed
+	file.equipmentMost = most
+	file.equipmentReady = ready
+	ResourceHud_Log( 1, "equipment: " + count + " left, " + placed + " of " + most + " placed, ready " + ready )
+}
+
+// The icon of a card that is in use. slot: 0 or 1, icon $"": none.
+void function ResourceTF1HUD_SetActiveCard( int slot, asset icon, string title )
+{
+	if ( slot in file.cards )
+		delete file.cards[slot]
+	if ( icon != $"" )
+	{
+		ActiveCard card
+		card.icon = icon
+		card.title = title
+		card.since = Time()
+		file.cards[slot] <- card
+	}
+	ResourceHud_Log( 1, "card slot " + slot + ": " + ( icon == $"" ? "empty" : title ) )
+}
+
+// A card flies in, is there to be read and goes. More than 1 come after each other.
+void function ResourceTF1HUD_ShowCard( ResourceTF1Card card )
+{
+	file.waiting.append( card )
+	ResourceHud_Log( 1, "card " + card.title + ", " + file.waiting.len() + " to show" )
+}
+
+// "": none.
+void function ResourceTF1HUD_SetKillStreak( string text )
+{
+	file.streak = text
+	ResourceHud_Log( 1, "kill streak: " + text )
+}
+
+// What a camera sees, in the HUD. wide: the long frame. The camera stays that of the script, which also destroys it.
+void function ResourceTF1HUD_OpenVDU( entity camera, bool wide = false )
+{
+	ResourceTF1HUD_CloseVDU()
+	if ( !IsValid( camera ) )
+	{
+		ResourceHud_Log( 0, "the VDU got no camera" )
+		return
+	}
+	try
+	{
+		PIPSlotState taken = BeginMovingPIP( camera )
+		file.vduPicture = taken
+		file.vduSlot = PIPSlotState_GetSlotID( taken )
+	}
+	catch ( error )
+	{
+		ResourceHud_Log( 0, "the VDU has no camera picture left: " + string( error ) )
+		return
+	}
+	file.vduCamera = camera
+	file.vduWide = wide
+	file.vduSince = Time()
+	ResourceHud_Log( 1, "the VDU shows " + string( camera ) + " with picture " + file.vduSlot )
+}
+
+void function ResourceTF1HUD_CloseVDU()
+{
+	if ( file.vduPicture == null )
+		return
+	PIPSlotState taken = expect PIPSlotState( file.vduPicture )
+	file.vduPicture = null
+	file.vduSlot = -1
+	try
+	{
+		ReleasePIP( taken )
+	}
+	catch ( error )
+	{
+		ResourceHud_Log( 0, "the picture of the VDU is not given back: " + string( error ) )
+	}
+	ResourceHud_Log( 1, "the VDU is closed" )
+}
+
+void function ResourceTF1HUD_SetVDUStatic( bool shown )
+{
+	file.vduStatic = shown
+	ResourceHud_Log( 1, "VDU static " + ( shown ? "on" : "off" ) )
+}
+
+// ---------------------------------------------------------------- shared
+
+array<int> function PartsOf( array<string> names )
+{
+	array<int> parts
+	foreach ( string name in names )
+		parts.append( ResourceHud_Part( name ) )
+	return parts
+}
+
+void function ShowAll( array<int> parts, bool shown )
+{
+	foreach ( int part in parts )
+		ResourceHud_SetShown( part, shown )
+}
+
+bool function Burns( entity player )
+{
+	return file.burning.contains( player )
+}
+
+float function Smooth( float done )
+{
+	return done * done * ( 3.0 - 2.0 * done )
+}
+
+// ---------------------------------------------------------------- the map
+
+void function ResourceTF1HUD_Radar( entity player, entity cockpit )
+{
+	const float PULSE = 0.55
+	const int TIMES = 5
+	int overlay = ResourceHud_Part( "MinimapOverlay" )
+	ResourceHud_Feed( overlay, "color", <130, 180, 200> )
+	int told = file.pulses
+	float start = -1000.0
+	while ( true )
+	{
+		if ( told != file.pulses )
+		{
+			told = file.pulses
+			start = Time()
+		}
+		float since = Time() - start
+		bool shown = since < PULSE * TIMES && !IsWatchingReplay() && !Fullmap_IsVisible()
+		ResourceHud_SetShown( overlay, shown )
+		if ( shown )
+		{
+			float done = ( since % PULSE ) / PULSE
+			ResourceHud_Feed( overlay, "alpha", 40.0 / 255.0 * ( 1.0 - done * done ) )
+		}
+		WaitFrame()
+	}
+}
+
+// ---------------------------------------------------------------- the score
+
+void function ResourceTF1HUD_Points( entity player, entity cockpit )
+{
+	int label = ResourceHud_Part( "ScorePopupLabel" )
+	int told = file.pointsTold
+	while ( true )
+	{
+		if ( told != file.pointsTold )
+		{
+			told = file.pointsTold
+			ResourceHud_Feed( label, "text", Localize( "#TF1_ATTRITION_POINT_POPUP", string( file.points ) ) )
+		}
+		float since = Time() - file.pointsAt
+		ResourceHud_SetShown( label, since < 1.3 && !IsWatchingReplay() )
+		float done = GraphCapped( since, 1.0, 1.3, 0.0, 1.0 )
+		ResourceHud_Feed( label, "place", <0, -30.0 * done * done, 0> )
+		ResourceHud_Feed( label, "alpha", 1.0 - done )
+		WaitFrame()
+	}
+}
+
+void function ResourceTF1HUD_BurnTitans( entity player, entity cockpit )
+{
+	array<int> bars = PartsOf( [ "FriendlyBurnTitanCount", "EnemyBurnTitanCount" ] )
+	while ( true )
+	{
+		ShowAll( bars, file.burnTold && !file.status && !IsWatchingReplay() )
+		int[2] count
+		foreach ( entity burning in file.burning )
+			if ( IsValid( burning ) && ( burning.IsTitan() || IsAlive( burning.GetPetTitan() ) ) )
+				count[ burning.GetTeam() == player.GetTeam() ? 0 : 1 ]++
+		foreach ( int i, int bar in bars )
+			ResourceHud_Feed( bar, "bar", min( 1.0, count[i] / TITAN_PICTURES ) )
+		wait 0.1
+	}
+}
+
+// 0: a Titan with a burn card, 1: a Titan, 2: a Pilot with a burn card, 3: a Pilot, 4: dead, -1: not in the list. That is their order too.
+int function StatusOf( entity player )
+{
+	bool titan = IsAlive( player ) ? player.IsTitan() || IsAlive( player.GetPetTitan() ) : IsAlive( player.GetPetTitan() )
+	if ( titan )
+		return Burns( player ) ? 0 : 1
+	if ( IsAlive( player ) )
+		return Burns( player ) ? 2 : 3
+	return file.countDead ? 4 : -1
+}
+
+void function ResourceTF1HUD_PlayerStatus( entity player, entity cockpit )
+{
+	array<string> sides = [ "Friendly", "Enemy" ]
+	array< array<int> > icons = [ [], [] ]
+	array< array<int> > backs = [ [], [] ]
+	foreach ( int side, string name in sides )
+	{
+		for ( int i = 0; ResourceHud_HasPart( ResourceHud_GetScreens( ResourceHud_GetSet() )[0] + "/" + name + "_Player_Status_" + i ); i++ )
+		{
+			icons[side].append( ResourceHud_Part( name + "_Player_Status_" + i ) )
+			backs[side].append( ResourceHud_Part( name + "_Player_Status_" + i + "_Burncard_BG" ) )
+		}
+	}
+	while ( true )
+	{
+		if ( IsWatchingReplay() && file.status )
+		{
+			wait 0.1
+			continue
+		}
+		foreach ( int side, string name in sides )
+		{
+			array<int> found
+			if ( file.status )
+			{
+				foreach ( entity other in GetPlayerArray() )
+				{
+					int status = ( other.GetTeam() == player.GetTeam() ) == ( side == 0 ) ? StatusOf( other ) : -1
+					if ( status >= 0 )
+						found.append( status )
+				}
+				found.sort()
+			}
+			string whose = name.tolower()
+			foreach ( int i, int icon in icons[side] )
+			{
+				bool there = i < found.len()
+				ResourceHud_SetShown( icon, there )
+				bool burns = there && ( found[i] == 0 || found[i] == 2 )
+				ResourceHud_SetShown( backs[side][i], burns )
+				if ( burns )
+					ResourceHud_Feed( backs[side][i], "image", ResourceHud_GetPicture( "tf1", "../ui/icon_status_burncard_" + whose ) )
+				if ( there )
+					ResourceHud_Feed( icon, "image", ResourceHud_GetPicture( "tf1", found[i] == 4 ? "../ui/icon_status_dead" : ( found[i] < 2 ? "../ui/icon_status_titan_" : "../ui/icon_status_pilot_" ) + whose ) )
+			}
+		}
+		wait 0.1
+	}
+}
+
+// ---------------------------------------------------------------- the target
+
+void function ResourceTF1HUD_TargetMarks( entity player, entity cockpit )
+{
+	int card = ResourceHud_Part( "TargetHealthBarBurnCardIndicator" )
+	int subClass = ResourceHud_Part( "TargetHealthBarSubClass" )
+	while ( true )
+	{
+		entity target = ResourceTF1HUD_GetTarget()
+		bool titan = IsValid( target ) && target.IsTitan()
+		ResourceHud_SetShown( card, titan && Burns( target ) )
+		bool has = titan && target in file.subClasses
+		ResourceHud_SetShown( subClass, has )
+		if ( has )
+			ResourceHud_Feed( subClass, "image", ResourceHud_GetPicture( "tf1_subclass", file.subClasses[target] ) )
+		WaitFrame()
+	}
+}
+
+// ---------------------------------------------------------------- the flags
+
+const vector VIEW_SIZE = <853, 480, 0> // of the layout that fills the view
+
+// The middle of an icon over a point in the world. One that is not in view stays at the edge, with an arrow to it. across, down: how far the edge is.
+vector function EdgeOf( entity player, int id, vector place, float across, float down )
+{
+	vector middle = VIEW_SIZE * 0.5
+	vector at = ResourceHud_PointAt( id, place )
+	vector away = <at.x, at.y, 0> - middle
+	if ( at.z == 0.0 )
+	{
+		vector toward = place - player.EyePosition()
+		vector angles = player.CameraAngles()
+		away = <DotProduct( toward, AnglesToRight( angles ) ), -DotProduct( toward, AnglesToUp( angles ) ), 0>
+		if ( Length( away ) < 0.01 )
+			away = <0, 1, 0>
+		away = Normalize( away ) * VIEW_SIZE.x * 2.0
+	}
+	float over = max( fabs( away.x ) / ( middle.x * across ), fabs( away.y ) / ( middle.y * down ) )
+	bool outside = over > 1.0
+	if ( outside )
+		away = away * ( 1.0 / over )
+	return <middle.x + away.x, middle.y + away.y, outside ? 1.0 : 0.0>
+}
+
+void function PutMiddle( int id, vector at )
+{
+	var control = ResourceHud_Control( id )
+	if ( control == null )
+		return
+	ResourceHud_Feed( id, "place", <at.x - Hud_GetBaseWidth( control ) / 2.0 - Hud_GetBaseX( control ), at.y - Hud_GetBaseHeight( control ) / 2.0 - Hud_GetBaseY( control ), 0> )
+}
+
+// An icon with its arrow. Its label hangs on it in the layout.
+void function PutMark( entity player, string name, vector place )
+{
+	int icon = ResourceHud_Part( name + "Icon" )
+	int arrow = ResourceHud_Part( name + "Arrow" )
+	PutMiddle( icon, EdgeOf( player, icon, place, TF1_CL_HIGHLIGHT_ICON_X, TF1_CL_HIGHLIGHT_ICON_Y ) )
+	vector at = EdgeOf( player, arrow, place, TF1_CL_HIGHLIGHT_ARROW_X, TF1_CL_HIGHLIGHT_ARROW_Y )
+	ResourceHud_SetShown( arrow, at.z > 0.0 )
+	PutMiddle( arrow, at )
+	ResourceHud_Feed( arrow, "angle", atan2( -( at.y - VIEW_SIZE.y / 2.0 ), at.x - VIEW_SIZE.x / 2.0 ) * 180.0 / PI )
+}
+
+// The label of a base has a place of its own, and is only there when the player looks at it.
+void function PutBase( entity player, string name, vector home, bool shown, bool icon )
+{
+	vector place = home + <0, 0, 64>
+	int label = ResourceHud_Part( name + "Label" )
+	ResourceHud_SetShown( label, shown )
+	ResourceHud_SetShown( ResourceHud_Part( name + "Icon" ), shown && icon )
+	if ( !shown || !icon )
+		ResourceHud_Hide( ResourceHud_Part( name + "Arrow" ) )
+	if ( !shown )
+		return
+	if ( icon )
+		PutMark( player, name, place )
+	float meters = Distance( player.EyePosition(), place ) * 0.0254
+	ResourceHud_Feed( label, "text", Localize( "#TF1_HUD_DISTANCE_METERS", string( int( meters ) ) ) )
+	PutMiddle( label, EdgeOf( player, label, place, TF1_CL_HIGHLIGHT_LABEL_X, TF1_CL_HIGHLIGHT_LABEL_Y ) )
+	float ahead = DotProduct( player.GetViewVector(), Normalize( place - player.EyePosition() ) )
+	ResourceHud_Feed( label, "alpha", GraphCapped( ahead, deg_cos( 15 ), deg_cos( 10 ), 0.0, 1.0 ) )
+}
+
+vector function PlaceOf( FlagState flag )
+{
+	if ( !IsValid( flag.carrier ) )
+		return flag.home + <0, 0, 64>
+	if ( flag.state == eResourceTF1Flag.HELD )
+	{
+		vector middle = flag.carrier.GetWorldSpaceCenter()
+		return <middle.x, middle.y, 2.0 * middle.z - flag.carrier.GetOrigin().z + 16.0>
+	}
+	return flag.carrier.GetOrigin() + <0, 0, 64>
+}
+
+void function TellFlag( string side, int state )
+{
+	int icon = ResourceHud_Part( side + "Flag" )
+	int label = ResourceHud_Part( side + "FlagLabel" )
+	bool shown = state != eResourceTF1Flag.NONE && !IsWatchingReplay()
+	ResourceHud_SetShown( icon, shown )
+	ResourceHud_Feed( icon, "color", side == "Friendly" ? <134, 199, 254> : <241, 169, 126> )
+	ResourceHud_SetShown( label, shown )
+	ResourceHud_Feed( label, "text", state == eResourceTF1Flag.HELD ? "#TF1_GAMEMODE_FLAG_TAKEN" : state == eResourceTF1Flag.AWAY ? "#TF1_GAMEMODE_FLAG_DROPPED" : "#TF1_GAMEMODE_FLAG_HOME" )
+}
+
+void function ResourceTF1HUD_Flags( entity player, entity cockpit )
+{
+	const string VIEW = "tf1/full_view/"
+	array<string> looks = [ "", "notext", "held", "away" ]
+	float takenAt = -1.0
+	// The labels have the same name as those beside the score, so both are named with their screen.
+	int friendlyLabel = ResourceHud_Part( VIEW + "FriendlyFlagLabel" )
+	int enemyLabel = ResourceHud_Part( VIEW + "EnemyFlagLabel" )
+	int friendlyIcon = ResourceHud_Part( "FriendlyFlagIcon" )
+	int enemyIcon = ResourceHud_Part( "EnemyFlagIcon" )
+	while ( true )
+	{
+		FlagState friendly = file.flags[0]
+		FlagState enemy = file.flags[1]
+		TellFlag( "Friendly", friendly.state )
+		TellFlag( "Enemy", enemy.state )
+		bool shown = !IsWatchingReplay() && IsAlive( player )
+		bool carries = enemy.state == eResourceTF1Flag.HELD && enemy.carrier == player
+
+		bool friendlyShown = shown && friendly.state != eResourceTF1Flag.NONE
+		ResourceHud_SetShown( friendlyIcon, friendlyShown )
+		ResourceHud_SetShown( friendlyLabel, friendlyShown )
+		if ( friendlyShown )
+		{
+			ResourceHud_Feed( friendlyIcon, "image", ResourceHud_GetPicture( "tf1", "HUD/ctf_flag_friendly_" + looks[friendly.state] ) )
+			PutMark( player, "FriendlyFlag", PlaceOf( friendly ) )
+			ResourceHud_Feed( friendlyLabel, "text", friendly.state == eResourceTF1Flag.HELD ? "#TF1_GAMEMODE_FLAG_ATTACK" : friendly.state == eResourceTF1Flag.AWAY ? "#TF1_GAMEMODE_FLAG_RETURN" : carries ? "#TF1_GAMEMODE_FLAG_CAPTURE" : "#TF1_GAMEMODE_FLAG_DEFEND" )
+		}
+		else
+		{
+			ResourceHud_Hide( ResourceHud_Part( "FriendlyFlagArrow" ) )
+		}
+		bool isHome = friendly.state == eResourceTF1Flag.HOME
+		PutBase( player, "HomeBase", friendly.home, friendlyShown && ( isHome || carries ), !isHome )
+
+		bool enemyShown = shown && enemy.state != eResourceTF1Flag.NONE
+		ResourceHud_SetShown( enemyIcon, enemyShown )
+		ResourceHud_SetShown( enemyLabel, enemyShown && !carries )
+		if ( enemyShown )
+			ResourceHud_Feed( enemyIcon, "image", ResourceHud_GetPicture( "tf1", "HUD/ctf_flag_enemy_" + looks[enemy.state] ) )
+		if ( !enemyShown || carries )
+			ResourceHud_Hide( ResourceHud_Part( "EnemyFlagArrow" ) )
+		if ( enemyShown && carries )
+		{
+			// The flag that the player has goes to its place at the top of the view.
+			if ( takenAt < 0.0 )
+				takenAt = Time()
+			var anchor = ResourceHud_Control( ResourceHud_Part( "FlagAnchor" ) )
+			if ( anchor != null )
+			{
+				vector top = <Hud_GetAbsX( anchor ), Hud_GetAbsY( anchor ), 0>
+				vector middle = VIEW_SIZE * 0.5
+				PutMiddle( enemyIcon, middle + ( top - middle ) * GraphCapped( Time() - takenAt, 0.0, 0.15, 0.0, 1.0 ) )
+			}
+		}
+		else
+		{
+			takenAt = -1.0
+			if ( enemyShown )
+			{
+				PutMark( player, "EnemyFlag", PlaceOf( enemy ) )
+				ResourceHud_Feed( enemyLabel, "text", enemy.state == eResourceTF1Flag.HELD ? "#TF1_GAMEMODE_FLAG_ESCORT" : "#TF1_GAMEMODE_FLAG_CAPTURE" )
+			}
+		}
+		PutBase( player, "EnemyBase", enemy.home, enemyShown && enemy.state == eResourceTF1Flag.HOME, false )
+		WaitFrame()
+	}
+}
+
+// ---------------------------------------------------------------- over the whole view
+
+// A Pilot who is hurt, the lines of the spider sense, and the flash of an arc blast.
+void function ResourceTF1HUD_DamageOverlay( entity player, entity cockpit )
+{
+	const float FOLLOW = 0.25 // seconds until a change is there
+	int red = ResourceHud_Part( "damageOverlayRedBloom" )
+	int orange = ResourceHud_Part( "damageOverlayOrangeBloom" )
+	int lines = ResourceHud_Part( "damageOverlayLightLines" )
+	int spider = ResourceHud_Part( "damageOverlaySpiderSense" )
+	int flash = ResourceHud_Part( "EMPScreenFlash" )
+	int told = file.spider
+	float spiderAt = -1000.0
+	vector now = <0, 0, 0> // red, green and blue, lines
+	while ( true )
+	{
+		float health = GetHealthFrac( player )
+		bool alive = IsAlive( player )
+		vector wanted = <0, 0, 0>
+		if ( !player.IsTitan() && !IsWatchingReplay() && health < 1.0 )
+		{
+			if ( alive )
+			{
+				float most = GraphCapped( health, 1.0, 0.7, 0.0, 220.0 )
+				wanted = <most, GraphCapped( health, 0.7, 0.0, most, 48.0 ), GraphCapped( health, 0.99, 0.84, 0.0, 255.0 )>
+			}
+			else
+			{
+				float most = GraphCapped( health, 1.0, 0.5, 0.0, 160.0 )
+				wanted = <most, GraphCapped( health, 0.5, 0.0, most, 48.0 ), GraphCapped( health, 0.65, 0.35, 0.0, 255.0 )>
+			}
+			now = now + ( wanted - now ) * min( 1.0, FrameTime() / FOLLOW * 3.0 )
+		}
+		else
+		{
+			now = wanted
+		}
+		bool hurt = now.x > 0.5
+		ResourceHud_SetShown( red, hurt )
+		ResourceHud_SetShown( orange, false )
+		ResourceHud_SetShown( lines, hurt )
+		if ( hurt )
+		{
+			ResourceHud_Feed( red, "color", <now.x, now.y, now.y> )
+			ResourceHud_Feed( lines, "alpha", now.z / 255.0 )
+		}
+
+		if ( told != file.spider )
+		{
+			told = file.spider
+			spiderAt = Time()
+		}
+		float left = GraphCapped( Time() - spiderAt, 0.0, 0.75, 1.0, 0.0 )
+		ResourceHud_SetShown( spider, left > 0.0 )
+		ResourceHud_Feed( spider, "color", SPIDER_COLOR * left )
+
+		float flashes = file.flashUntil - Time()
+		ResourceHud_SetShown( flash, flashes > 0.0 )
+		if ( flashes > 0.0 )
+			ResourceHud_Feed( flash, "alpha", flashes / max( 0.01, file.flashFade ) )
+		WaitFrame()
+	}
+}
+
+// ---------------------------------------------------------------- experience and equipment
+
+void function ResourceTF1HUD_XP( entity player, entity cockpit )
+{
+	int now = ResourceHud_Part( "XPBarFill" )
+	int before = ResourceHud_Part( "XPBarPastFill" )
+	while ( true )
+	{
+		bool shown = file.xpTold && !IsWatchingReplay()
+		ResourceHud_SetShown( now, shown )
+		ResourceHud_SetShown( before, shown && file.xpBefore > 0.0 )
+		ResourceHud_Feed( now, "bar", file.xpNow )
+		ResourceHud_Feed( before, "bar", file.xpBefore )
+		wait 0.1
+	}
+}
+
+void function ResourceTF1HUD_Equipment( entity player, entity cockpit )
+{
+	array<int> all = PartsOf( [ "EquipmentBG", "EquipmentIcon", "EquipmentCount", "EquipmentBar" ] )
+	array<int> dots
+	for ( int i = 0; ResourceHud_HasPart( ResourceHud_GetScreens( ResourceHud_GetSet() )[0] + "/EquipmentDot" + i ); i++ )
+		dots.append( ResourceHud_Part( "EquipmentDot" + i ) )
+	int icon = ResourceHud_Part( "EquipmentIcon" )
+	int hint = ResourceHud_Part( "EquipmentHint" )
+	int bar = ResourceHud_Part( "EquipmentBar" )
+	while ( true )
+	{
+		bool shown = file.equipmentTold && !IsWatchingReplay()
+		bool titan = player.IsTitan()
+		ShowAll( all, shown )
+		ResourceHud_SetShown( hint, shown && !titan )
+		foreach ( int i, int dot in dots )
+			ResourceHud_SetShown( dot, shown && i < file.equipmentPlaced )
+		if ( shown )
+		{
+			bool usable = file.equipmentCount > 0 && !titan && ( file.equipmentMost <= 0 || file.equipmentPlaced < file.equipmentMost )
+			if ( file.equipmentIcon != $"" )
+				ResourceHud_Feed( icon, "image", file.equipmentIcon )
+			ResourceHud_Feed( icon, "color", usable ? WHITE : GREY )
+			ResourceHud_Feed( bar, "alpha", usable ? 1.0 : DIM )
+			ResourceHud_Feed( hint, "alpha", usable ? 1.0 : DIM )
+			ResourceHud_Feed( bar, "bar", file.equipmentReady )
+			ResourceHud_Feed( ResourceHud_Part( "EquipmentCount" ), "text", Localize( "#TF1_HUDAUTOTEXT_ACTIVEWEAPONMAGAZINECOUNT", string( file.equipmentCount ) ) )
+		}
+		wait 0.1
+	}
+}
+
+// ---------------------------------------------------------------- burn cards
+
+// The icons of the cards that are in use.
+void function ResourceTF1HUD_ActiveCards( entity player, entity cockpit )
+{
+	array< array<string> > slots = [ [ "inGameBurnCardIcon", "inGameBurnCardIconShadow", "inGameBurnCard_label" ], [ "inGameBurnCard2Icon", "inGameBurnCardIcon2Shadow", "inGameBurnCard2_label" ] ]
+	while ( true )
+	{
+		foreach ( int slot, array<string> names in slots )
+		{
+			array<int> parts = PartsOf( names )
+			bool shown = slot in file.cards && !IsWatchingReplay()
+			ShowAll( parts, shown )
+			if ( !shown )
+				continue
+			ActiveCard card = file.cards[slot]
+			float since = Time() - card.since
+			float come = GraphCapped( since, 0.0, 0.2, 1.0, 0.0 )
+			come = 1.0 - come * come
+			ResourceHud_Feed( parts[0], "image", card.icon )
+			ResourceHud_Feed( parts[0], "color", CARD_COLOR )
+			ResourceHud_Feed( parts[0], "alpha", come )
+			ResourceHud_Feed( parts[1], "image", card.icon )
+			ResourceHud_Feed( parts[1], "alpha", since < 0.2 ? come : GraphCapped( since, 0.2, 2.2, 1.0, 155.0 / 255.0 ) )
+			ResourceHud_Feed( parts[2], "text", card.title )
+			ResourceHud_Feed( parts[2], "alpha", come )
+		}
+		WaitFrame()
+	}
+}
+
+// The parts of a card on its screen, filled.
+array<int> function FillCard( ResourceTF1Card card, string screen )
+{
+	asset frame = ResourceHud_GetPicture( "tf1", ( card.earned ? "burncards/burncard_mid_type" : "burncards/burncard_large_type" ) + card.group )
+	if ( card.earned )
+	{
+		array<int> small = PartsOf( [ screen + "BurnCardMid_background", screen + "BurnCardMid_SelectImage", screen + "BurnCardMid_title" ] )
+		ResourceHud_Feed( small[0], "image", frame )
+		ResourceHud_Feed( small[1], "image", card.image )
+		ResourceHud_Feed( small[2], "text", card.title )
+		return small
+	}
+	array<string> names = [ "background", "image", "icon1", "icon2", "title", "description", "topbottom_brackets", "number" ]
+	table<string, var> texts = { title = card.title, description = card.description, number = format( "%02d", card.number ) }
+	table<string, var> images = { image = card.image, icon1 = card.icon, icon2 = card.icon, topbottom_brackets = frame }
+	if ( card.upgraded )
+		names.append( "star" )
+	if ( card.flavor != "" )
+	{
+		names.append( "flavorText" )
+		names.append( "flavorText_owner" )
+		texts.flavorText <- card.flavor
+		texts.flavorText_owner <- card.owner
+	}
+	if ( card.bonus )
+		names.append( "header" )
+	array<int> parts
+	foreach ( string name in names )
+	{
+		int part = ResourceHud_Part( screen + "PreviewCard_" + name )
+		parts.append( part )
+		if ( name in texts )
+			ResourceHud_Feed( part, "text", texts[name] )
+		if ( name in images )
+			ResourceHud_Feed( part, "image", images[name] )
+		if ( name == "icon1" || name == "icon2" || name == "title" )
+			ResourceHud_Feed( part, "color", card.rare ? RARE_COLOR : WHITE )
+	}
+	return parts
+}
+
+void function ResourceTF1HUD_Cards( entity player, entity cockpit )
+{
+	while ( true )
+	{
+		if ( file.waiting.len() == 0 || IsWatchingReplay() )
+		{
+			wait 0.1
+			continue
+		}
+		ResourceTF1Card card = file.waiting.remove( 0 )
+		string screen = card.earned ? "tf1/vgui_burn_card_mid" : card.bonus ? "tf1/vgui_burn_card_header" : "tf1/vgui_burn_card"
+		// Forward, left, up.
+		vector start = card.earned ? <0, -5, -3> : <0, -21, -2.7>
+		vector middle = card.earned ? <0, 3, 4> : <0, -13, 1>
+		if ( !card.earned && !player.IsTitan() )
+		{
+			start += <0, -1, 0.5>
+			middle += <-2, 0, 0>
+		}
+		float size = card.earned ? 0.45 : 0.8
+		float stays = card.earned ? 1.0 : 2.0
+		ResourceHud_SetScreenPlace( screen, start, 0.0 )
+		array<int> parts = FillCard( card, screen + "/" )
+		ShowAll( parts, true )
+
+		const float COME = 0.7
+		const float GO = 0.5
+		float begun = Time()
+		while ( Time() - begun < COME + stays + GO )
+		{
+			float since = Time() - begun
+			float come = Smooth( GraphCapped( since, 0.0, COME, 0.0, 1.0 ) )
+			float go = Smooth( GraphCapped( since, COME + stays, COME + stays + GO, 0.0, 1.0 ) )
+			ResourceHud_SetScreenPlace( screen, start + ( middle - start ) * ( come - go ), size * come )
+			foreach ( int part in parts )
+				ResourceHud_Feed( part, "alpha", 1.0 - go )
+			WaitFrame()
+		}
+		ShowAll( parts, false )
+		if ( card.slot >= 0 )
+			ResourceTF1HUD_SetActiveCard( card.slot, card.hudIcon, card.title )
+	}
+}
+
+void function ResourceTF1HUD_KillStreak( entity player, entity cockpit )
+{
+	array<int> parts = PartsOf( [ "killStreak_background", "killStreak_label" ] )
+	while ( true )
+	{
+		ShowAll( parts, file.streak != "" && !IsWatchingReplay() )
+		ResourceHud_Feed( parts[1], "text", file.streak )
+		wait 0.1
+	}
+}
+
+// ---------------------------------------------------------------- the VDU
+
+// The height at a time. steps: <height, start, duration>, each from the height before it.
+float function TallAt( float since, array<vector> steps )
+{
+	float tall = 0.0
+	foreach ( vector step in steps )
+		if ( since > step.y )
+			tall = tall + ( step.x - tall ) * Smooth( min( 1.0, ( since - step.y ) / step.z ) )
+	return tall
+}
+
+// From its middle.
+void function SetTall( int id, float tall )
+{
+	var control = ResourceHud_Control( id )
+	if ( control == null )
+		return
+	float whole = float( Hud_GetBaseHeight( control ) )
+	ResourceHud_Feed( id, "scale", <1, tall / whole, 0> )
+	ResourceHud_Feed( id, "place", <0, ( whole - tall ) / 2.0, 0> )
+}
+
+void function ResourceTF1HUD_VDU( entity player, entity cockpit )
+{
+	array<int> narrow = PartsOf( [ "VDU_CockpitScreen", "VDU_FG" ] )
+	array<int> wide = PartsOf( [ "VDU_CockpitScreen_widescreen", "VDU_FG_widescreen" ] )
+	int back = ResourceHud_Part( "VDU_BG" )
+	int noise = ResourceHud_Part( "VDU_CockpitStatic" )
+	float noisy = 0.0
+	while ( true )
+	{
+		if ( file.vduPicture != null && !IsValid( file.vduCamera ) )
+			ResourceTF1HUD_CloseVDU()
+		bool shown = file.vduPicture != null && !IsWatchingReplay()
+		ShowAll( narrow, shown && !file.vduWide )
+		ShowAll( wide, shown && file.vduWide )
+		ResourceHud_SetShown( back, shown && !file.vduWide )
+		// It comes in 12 frames of 60 and goes in 6, up to half.
+		noisy = file.vduStatic ? min( 0.5, noisy + FrameTime() * 2.5 ) : max( 0.0, noisy - FrameTime() * 5.0 )
+		ResourceHud_SetShown( noise, shown && noisy > 0.0 )
+		if ( shown )
+		{
+			float since = Time() - file.vduSince
+			float alpha = GraphCapped( since, 0.15, 0.45, 0.0, 1.0 )
+			array<int> parts = file.vduWide ? wide : narrow
+			ResourceHud_Feed( parts[0], "image", CastStringToAsset( "vgui/hud/vdu_hud_cam" + file.vduSlot ) )
+			ResourceHud_Feed( parts[0], "alpha", alpha )
+			ResourceHud_Feed( noise, "alpha", noisy )
+			if ( !file.vduWide )
+			{
+				SetTall( parts[0], TallAt( since, [ <20, 0.15, 0.25>, <156, 0.33, 0.3>, <120, 0.6, 0.08> ] ) )
+				SetTall( parts[1], TallAt( since, [ <28, 0.15, 0.25>, <216, 0.33, 0.3>, <166, 0.6, 0.08> ] ) )
+				SetTall( back, TallAt( since, [ <28, 0.15, 0.25>, <195, 0.33, 0.3>, <150, 0.6, 0.08> ] ) )
+				SetTall( noise, TallAt( since, [ <20, 0.15, 0.25>, <122, 0.33, 0.3>, <94, 0.6, 0.08> ] ) )
+			}
+		}
+		WaitFrame()
+	}
+}

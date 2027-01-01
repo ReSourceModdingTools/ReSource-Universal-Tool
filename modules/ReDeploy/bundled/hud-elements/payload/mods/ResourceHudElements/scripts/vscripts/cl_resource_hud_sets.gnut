@@ -260,7 +260,7 @@ array<string> function ResourceHud_GetScreens( string hudSet )
 	return screens
 }
 
-// The element of a part of the active set. It is made when it is first asked for.
+// The element of a part of the active set. It is made when it is first asked for. A part that more than 1 screen has is named with its screen before it.
 int function ResourceHud_Part( string path )
 {
 	if ( path in file.made )
@@ -269,7 +269,7 @@ int function ResourceHud_Part( string path )
 		return 0
 
 	HudSet hudSet = file.sets[file.active]
-	string name = hudSet.screens[0] + "/" + path
+	string name = ResourceHud_HasPart( path ) ? path : hudSet.screens[0] + "/" + path
 	foreach ( string screen in hudSet.screens )
 	{
 		if ( !ResourceHud_HasPart( screen + "/" + path ) )

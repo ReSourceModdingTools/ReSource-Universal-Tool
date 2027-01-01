@@ -9,5 +9,6 @@ Scripts:
 [
     cl_resource_tf1_hud_data.gnut
     cl_resourcetitanfallonehud_parts.gnut
+    cl_resource_tf1_hud_fed.gnut
     cl_resource_tf1_hud.gnut
 ]

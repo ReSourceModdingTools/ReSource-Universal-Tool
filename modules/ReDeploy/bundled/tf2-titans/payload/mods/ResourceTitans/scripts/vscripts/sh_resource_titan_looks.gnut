@@ -1,5 +1,6 @@
-// The page "Titans" of the developer menu: a Titan in all its looks side by side, the original first.
+// For the developer menu, under Looks: a Titan in all its looks side by side, the original first.
 // RUT writes the 2 lists from its recolor rules when it makes this mod.
+untyped
 
 #if SERVER
 global function CodeCallback_ResourceTitans_ModInit
@@ -8,6 +9,7 @@ global function DEV_TitanLooksClear
 #endif
 #if UI
 global function UICodeCallback_ResourceTitans_ModInit
+global function ResourceTitanLooks_DevRows
 #endif
 
 const array<string> TITAN_LOOKS_LABELS = [ @labels@ ]
@@ -84,28 +86,22 @@ void function DEV_TitanLooks( int which )
 #if UI
 void function UICodeCallback_ResourceTitans_ModInit()
 {
-	AddUICallback_OnDevMenuLoaded( TitanLooks_AddEntries )
+	if ( !( "resourceDevMenu" in getroottable() ) )
+		getroottable().resourceDevMenu <- {}
+	getroottable().resourceDevMenu[ "ResourceTitans" ] <- "ResourceTitanLooks_DevRows"
 }
 
-void function TitanLooks_AddEntries()
+array function ResourceTitanLooks_DevRows()
 {
-	if ( !GetCheatsState() )
-		return
-	SetupDevMenu( "Titans", void function( var unused ) {
-		ChangeToThisMenu( TitanLooks_Page )
-	} )
-}
-
-void function TitanLooks_Page()
-{
-	SetupDevFunc( "Remove the Titans", TitanLooks_Run, "script DEV_TitanLooksClear()" )
+	array rows = []
 	foreach ( int i, string label in TITAN_LOOKS_LABELS )
-		SetupDevFunc( label, TitanLooks_Run, "script DEV_TitanLooks( " + i + " )" )
+		TitanLooks_AddRow( rows, label, "script DEV_TitanLooks( " + i + " )" )
+	TitanLooks_AddRow( rows, "Remove these Titans", "script DEV_TitanLooksClear()" )
+	return rows
 }
 
-void function TitanLooks_Run( var command )
+void function TitanLooks_AddRow( array rows, string label, string command )
 {
-	ClientCommand( expect string( command ) )
-	CloseAllMenus()
+	rows.append( { section = "Looks/Titans, all looks side by side", label = label, command = command, close = true } )
 }
 #endif

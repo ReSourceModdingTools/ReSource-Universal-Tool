@@ -37,6 +37,19 @@ struct Profile
     std::uintptr_t keyDispatch = 0, classNameGetter = 0, entityList = 0, entityStride = 0, localPlayerHandle = 0,
                    offhand0Handle = 0, offhand1Handle = 0, thirdWeaponHandle = 0, weaponClassName = 0, weaponClassNameBytes = 0,
                    weaponTypeFlags = 0, grenadeTypeFlag = 0;
+    std::uintptr_t thirdWeaponSlot = 0;
+    std::uintptr_t selectSlot = 0;
+    std::uintptr_t selectBlocked = 0;
+    std::uintptr_t selectMode = 0;
+    std::uintptr_t selectModeBlocked = 0;
+    std::uintptr_t selectLocked = 0;
+    std::uintptr_t selectUnchecked = 0;
+    std::uintptr_t selectState = 0;
+    std::uintptr_t selectStateKept = 0;
+    std::uintptr_t input = 0;
+    std::uintptr_t inputSelectSlot = 0;
+    std::uintptr_t inputSelectDone = 0;
+    std::vector<unsigned char> verifySelectSlot;
     std::vector<unsigned char> verifyKeyDispatch, verifyClassNameGetter;
     std::size_t heldButtonCount = 0;
 } profile;
@@ -101,6 +114,19 @@ bool loadProfile(const std::filesystem::path &path)
         profile.weaponClassNameBytes = number("weapon_class_name_bytes");
         profile.weaponTypeFlags = number("weapon_type_flags");
         profile.grenadeTypeFlag = number("grenade_type_flag");
+        profile.thirdWeaponSlot = number("third_weapon_slot");
+        profile.selectSlot = number("select_slot");
+        profile.selectBlocked = number("select_blocked");
+        profile.selectMode = number("select_mode");
+        profile.selectModeBlocked = number("select_mode_blocked");
+        profile.selectLocked = number("select_locked");
+        profile.selectUnchecked = number("select_unchecked");
+        profile.selectState = number("select_state");
+        profile.selectStateKept = number("select_state_kept");
+        profile.input = number("input");
+        profile.inputSelectSlot = number("input_select_slot");
+        profile.inputSelectDone = number("input_select_done");
+        profile.verifySelectSlot = bytes("verify_select_slot");
         profile.heldButtonCount = number("held_button_count");
         profile.verifyKeyDispatch = bytes("verify_key_dispatch");
         profile.verifyClassNameGetter = bytes("verify_class_name_getter");
@@ -175,7 +201,9 @@ bool isPorted(std::uintptr_t player, std::uintptr_t slot)
     name.back() = '\0';
     return weaponClasses.contains(modfiles::lower(name.c_str()));
 }
-// Titanfall 2 has the anti-Titan weapon on the key after the 2 main weapons. Season 3 only selects that slot with the ordnance key.
+// Titanfall 2 has the anti-Titan weapon on the key after the 2 main weapons. Season 3 has no key that selects
+// this slot: weaponSelectPrimary2 asks for slot 2, and weaponSelectOrdnance only finds weapons whose weaponType is
+// anti_titan, which Titanfall 2's launchers are not.
 // What is in the slot decides, whatever mod it comes from and whatever else the player carries. The grenades that
 // Season 3 keeps in the same slot stay on the ordnance key.
 bool hasThirdWeapon()
@@ -183,6 +211,28 @@ bool hasThirdWeapon()
     const auto weapon = heldWeapon(localPlayer(), profile.thirdWeaponHandle);
     std::uint32_t flags = 0;
     return weapon && read(weapon + profile.weaponTypeFlags, flags) && !(flags & profile.grenadeTypeFlag);
+}
+// The same steps as the game's own weaponSelectPrimary2, with the slot of the third weapon.
+void selectThirdWeapon()
+{
+    const auto player = localPlayer();
+    std::uint8_t locked = 0, checked = 0;
+    std::uint32_t state = 0;
+    if (!player || !read(player + profile.selectLocked, locked) || !read(player + profile.selectUnchecked, checked) ||
+        !read(player + profile.selectState, state))
+        return;
+    const auto asks = [&](std::uintptr_t rva) {
+        return reinterpret_cast<unsigned char (*)(std::uintptr_t)>(image + rva)(player);
+    };
+    if (asks(profile.selectBlocked) || locked == 1 || (!checked && asks(profile.selectMode) == profile.selectModeBlocked))
+        return;
+    const auto input = image + profile.input;
+    const auto table = *reinterpret_cast<std::uintptr_t *>(input);
+    const auto method = [&](std::uintptr_t offset) { return *reinterpret_cast<std::uintptr_t *>(table + offset); };
+    reinterpret_cast<void (*)(std::uintptr_t, int, int)>(method(profile.inputSelectSlot))(
+        input, 0, static_cast<int>(profile.thirdWeaponSlot));
+    if (state != profile.selectStateKept)
+        reinterpret_cast<void (*)(std::uintptr_t)>(method(profile.inputSelectDone))(input);
 }
 bool send(const KeyEvent &event, const char *command)
 {
@@ -200,13 +250,15 @@ bool dispatch(const KeyEvent &event)
         held[event.button] = false;
         return send(event, "+offhand0");
     }
+    if (event.down && thirdHeld[event.button])
+        return true;
     // Key repeat must not press again.
     if (event.down && held[event.button])
         return consumed[event.button];
     if (!event.down && thirdHeld[event.button])
     {
         thirdHeld[event.button] = false;
-        return send(event, "weaponSelectOrdnance");
+        return true;
     }
     if (event.down && event.command)
     {
@@ -226,7 +278,8 @@ bool dispatch(const KeyEvent &event)
             if (drawn.hit())
                 plugin_output::log("The second weapon key draws the third weapon, %llu presses so far",
                                    static_cast<unsigned long long>(drawn.count()));
-            return send(event, "weaponSelectOrdnance");
+            selectThirdWeapon();
+            return true;
         }
     }
     return originalDispatch(event);
@@ -237,9 +290,11 @@ bool supportedImage()
     const auto at = [](std::uintptr_t rva) { return reinterpret_cast<const void *>(image + rva); };
     const bool keys =
         plugin_output::matches("key_dispatch", at(profile.keyDispatch), profile.verifyKeyDispatch, "hook");
+    const bool select =
+        plugin_output::matches("select_slot", at(profile.selectSlot), profile.verifySelectSlot, "address");
     return plugin_output::matches("class_name_getter", at(profile.classNameGetter), profile.verifyClassNameGetter,
                                   "address") &&
-           keys;
+           keys && select;
 }
 }
 

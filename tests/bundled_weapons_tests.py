@@ -1218,6 +1218,11 @@ class StandInTests(unittest.TestCase):
                 if value.startswith('ResourceTF1_'):
                     self.assertIn(value, have, name)
 
+    def test_each_kick_of_the_titan_sniper_has_its_weapon_mod(self):
+        row = self.PLAN['behaviours']['mp_titanweapon_sniper']
+        count = int(row['set']['resource_shot_kicks'])
+        self.assertEqual(sorted(row['own_mods']), [f'resource_kick_{i}' for i in range(1, count + 1)])
+
 
 class FireModeTests(unittest.TestCase):
     def test_an_empty_mode_is_no_mode(self):

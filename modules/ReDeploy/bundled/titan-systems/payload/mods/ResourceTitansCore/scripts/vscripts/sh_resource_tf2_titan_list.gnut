@@ -2,6 +2,7 @@
 global function ResourceTF2TitanList_Classes
 global function ResourceTF2TitanList_Loadouts
 global function ResourceTF2TitanList_Add
+global function ResourceTF2TitanList_Game
 global function ResourceTF2TitanList_Passives
 global function ResourceTF2TitanList_AddPassives
 global function ResourceTF2TitanList_StaggerSources
@@ -16,6 +17,7 @@ struct
 	bool loaded = false
 	array<ResourceTF2TitanClass> classes
 	array<ResourceTF2TitanLoadout> loadouts
+	table<string, string> games // of each class, by its name
 	array<ResourceTF2TitanPassive> passives
 	array<string> staggerSources
 	array<ResourceTF2TitanNoseArts> noseArts
@@ -42,11 +44,18 @@ array<ResourceTF2TitanLoadout> function ResourceTF2TitanList_Loadouts()
 	return file.loadouts
 }
 
-// For the ModInit of another mod, in every script VM where it wants its Titans.
-void function ResourceTF2TitanList_Add( array<ResourceTF2TitanClass> classes, array<ResourceTF2TitanLoadout> loadouts )
+// For the ModInit of another mod, in every script VM where it wants its Titans. game: where menus list them.
+void function ResourceTF2TitanList_Add( array<ResourceTF2TitanClass> classes, array<ResourceTF2TitanLoadout> loadouts, string game = "Other" )
 {
+	foreach ( ResourceTF2TitanClass row in classes )
+		file.games[ row.name ] <- game
 	file.classes.extend( classes )
 	file.loadouts.extend( loadouts )
+}
+
+string function ResourceTF2TitanList_Game( string name )
+{
+	return name in file.games ? file.games[ name ] : "Other"
 }
 
 array<ResourceTF2TitanPassive> function ResourceTF2TitanList_Passives()

@@ -22,6 +22,8 @@ global function ResourceTF1HUD_RodeoRide
 global function ResourceTF1HUD_Traps
 global function ResourceTF1HUD_AntiTitanHint
 
+global function ResourceTF1HUD_GetTarget
+
 const float LOCK_BEGINS = 0.0001   // less is no lock at all
 const string LOCK_WARNING = "lock_warning" // the part of the game's HUD with its own warning
 const float COMPASS_SEEN = 0.225 // of the picture with all directions
@@ -34,6 +36,13 @@ const vector GREY = <128, 128, 128>
 const vector SHIELD_COLOR = <176, 227, 227>
 const vector CHARGE_COLOR = <255, 120, 120>
 const vector EARNED_COLOR = <173, 226, 255>
+
+struct
+{
+	entity target = null // whose health is shown
+	float hintNext = 0.0 // for the level, not for each life
+	int hintUses = 0
+} file
 
 void function ClientCodeCallback_ResourceTitanfallOneHUD_ModInit()
 {
@@ -567,8 +576,9 @@ void function ResourceTF1HUD_Score( entity player, entity cockpit )
 {
 	array<int> all
 	foreach ( string name in [ "GameInfoBG", "GameInfoFG", "ScoresBG", "ScoresFG", "GameModeLabel", "ScoresFriendly", "ScoresEnemy", "ScoresLabelFriendly", "ScoresLabelEnemy",
-		"ScoresTeamLabelFriendly", "ScoresTeamLabelEnemy", "GameInfoLabel", "GameInfoTeamIcon", "Player_Status_BG", "FriendlyTitanCount", "FriendlyTitanReadyCount", "EnemyTitanCount" ] )
+		"ScoresTeamLabelFriendly", "ScoresTeamLabelEnemy", "GameInfoLabel", "GameInfoTeamIcon", "Player_Status_BG" ] )
 		all.append( ResourceHud_Part( name ) )
+	array<int> titanBars = [ ResourceHud_Part( "FriendlyTitanCount" ), ResourceHud_Part( "FriendlyTitanReadyCount" ), ResourceHud_Part( "EnemyTitanCount" ) ]
 	if ( GAMETYPE in GAMETYPE_TEXT )
 		ResourceHud_Feed( ResourceHud_Part( "GameModeLabel" ), "text", Localize( expect string( GAMETYPE_TEXT[GAMETYPE] ) ) )
 	int clock = ResourceHud_Part( "GameInfoLabel" )
@@ -578,6 +588,8 @@ void function ResourceTF1HUD_Score( entity player, entity cockpit )
 		bool shown = !IsWatchingReplay()
 		foreach ( int part in all )
 			ResourceHud_SetShown( part, shown )
+		foreach ( int part in titanBars )
+			ResourceHud_SetShown( part, shown && !ResourceTF1HUD_HasPlayerStatus() )
 		int team = player.GetTeam()
 		int enemies = int( ResourceHud_Number( ResourceHud_GetValue( "enemy_team", player ) ) )
 		float most = ResourceHud_Number( ResourceHud_GetValue( "score_limit", player ) )
@@ -636,6 +648,12 @@ bool function HasTargetBar( entity player, entity target )
 }
 
 // The health of what was last under the crosshair, next to the middle of the view, with a line to it while it can be seen.
+// Whose health is shown now, or null.
+entity function ResourceTF1HUD_GetTarget()
+{
+	return file.target
+}
+
 void function ResourceTF1HUD_Target( entity player, entity cockpit )
 {
 	int health = ResourceHud_Part( "TargetHealthBarSmall" )
@@ -658,6 +676,7 @@ void function ResourceTF1HUD_Target( entity player, entity cockpit )
 		}
 		if ( !IsValid( target ) || !IsAlive( target ) || Time() - seenAt >= TF1_HEALTH_BAR_ENTITY_TIME )
 			target = null
+		file.target = target
 
 		bool there = target != null
 		bool doomed = there && target.IsTitan() && GetDoomedState( target )
@@ -863,12 +882,6 @@ void function ResourceTF1HUD_Traps( entity player, entity cockpit )
 // ---------------------------------------------------------------- the hint for the weapon against Titans
 
 const int HINT_USES = 4 // who took that weapon in hand more often knows it
-
-struct
-{
-	float hintNext = 0.0 // for the level, not for each life
-	int hintUses = 0
-} file
 
 // A Pilot who aims at a Titan with another weapon in hand is told the key.
 void function ResourceTF1HUD_AntiTitanHint( entity player, entity cockpit )

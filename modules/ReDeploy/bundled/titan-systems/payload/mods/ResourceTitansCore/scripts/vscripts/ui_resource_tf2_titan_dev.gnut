@@ -1,60 +1,30 @@
-// The dev menu entries for the Titans of players.
+// What the developer menu has for Titans: those of players here, those of NPCs in ui_resource_tf2_titan_npc_dev.gnut.
+// The Developer Menu mod shows the entries. Without it the same commands work in the console.
+untyped
+
 global function UICodeCallback_ResourceTitanSystems_ModInit
+global function ResourceTF2TitanDev_Rows
+global function ResourceTF2TitanDev_SwitchEmbarkView
+global function ResourceTF2TitanDev_SwitchLooksOwner
 
 const string EMBARK_VIEW = "resource_titan_embark_third_person"
 
+struct
+{
+	bool looksForNpcs // who the entries under Looks change
+} file
+
 void function UICodeCallback_ResourceTitanSystems_ModInit()
 {
-	AddUICallback_OnDevMenuLoaded( AddEntry )
+	if ( !( "resourceDevMenu" in getroottable() ) )
+		getroottable().resourceDevMenu <- {}
+	getroottable().resourceDevMenu[ "ResourceTitanSystems" ] <- "ResourceTF2TitanDev_Rows"
 }
 
-void function AddEntry()
+array function ResourceTF2TitanDev_Rows()
 {
-	SetupDevMenu( "Titans", Open )
-	ResourceTF2TitanNpcDev_AddEntry()
-}
-
-void function Open( var unused )
-{
-	ChangeToThisMenu( Entries )
-}
-
-void function Entries()
-{
-	SetupDevFunc( "Fill the Titan meter", Run, "resource_titan_dev meter" )
-	SetupDevFunc( "Call in a Titan", Run, "resource_titan_dev call" )
-	SetupDevFunc( "Embark", Run, "resource_titan_dev embark" )
-	SetupDevFunc( GetConVarInt( EMBARK_VIEW ) == 1 ? "Embark in first person" : "Embark in third person", SwitchEmbarkView, "" )
-	SetupDevFunc( "Disembark", Run, "resource_titan_dev disembark" )
-	SetupDevFunc( "Fill the core", Run, "resource_titan_dev core" )
-	SetupDevFunc( "Give a battery", Run, "resource_titan_dev battery" )
-	SetupDevFunc( "Doom the Titan", Run, "resource_titan_dev doom" )
-	SetupDevFunc( "Eject", Run, "resource_titan_dev eject" )
-	SetupDevFunc( "Measure the animation for 12 seconds", Run, "resource_titan_dev anim" )
-	SetupDevFunc( "Titanfall with a dome", Run, "resource_titan_titanfall bubbleshield" )
-	SetupDevFunc( "Warpfall", Run, "resource_titan_titanfall warpfall" )
-	SetupDevFunc( "Next camo", Run, "resource_titan_camo next" )
-	SetupDevFunc( "Previous camo", Run, "resource_titan_camo previous" )
-	SetupDevFunc( "No camo", Run, "resource_titan_camo off" )
-	SetupDevFunc( "Next paint", Run, "resource_titan_paint next" )
-	SetupDevFunc( "Previous paint", Run, "resource_titan_paint previous" )
-	SetupDevFunc( "No paint", Run, "resource_titan_paint off" )
-	SetupDevFunc( "Next nose art", Run, "resource_titan_noseart next" )
-	SetupDevFunc( "Previous nose art", Run, "resource_titan_noseart previous" )
-	SetupDevFunc( "First nose art", Run, "resource_titan_noseart off" )
-	SetupDevFunc( "Next gun camo", Run, "resource_titan_guncamo next" )
-	SetupDevFunc( "Previous gun camo", Run, "resource_titan_guncamo previous" )
-	SetupDevFunc( "No gun camo", Run, "resource_titan_guncamo off" )
-	SetupDevMenu( "Choose the Titan", OpenChoice )
-}
-
-void function OpenChoice( var unused )
-{
-	ChangeToThisMenu( Choices )
-}
-
-void function Choices()
-{
+	array rows = []
+	AddCommand( rows, "Titans", "Call in a Titan", "resource_titan_dev call" )
 	foreach ( ResourceTF2TitanLoadout row in ResourceTF2TitanList_Loadouts() )
 	{
 		if ( !row.playable )
@@ -62,17 +32,59 @@ void function Choices()
 
 		string route = string( row.setFile )
 		int start = route.find( "/mp/" ) + 4
-		SetupDevFunc( Localize( row.title ), Run, "resource_titan_choose " + route.slice( start, route.find( ".rpak" ) ) )
+		string name = route.slice( start, route.find( ".rpak" ) )
+		AddCommand( rows, "Titans/Choose your Titan/" + ResourceTF2TitanList_Game( name ), Localize( row.title ), "resource_titan_choose " + name )
+	}
+	AddCommand( rows, "Titans", "Fill the Titan meter", "resource_titan_dev meter" )
+	AddCommand( rows, "Titans", "Embark", "resource_titan_dev embark" )
+	AddCommand( rows, "Titans", "Disembark", "resource_titan_dev disembark" )
+	AddAction( rows, "Titans", GetConVarInt( EMBARK_VIEW ) == 1 ? "Embark view: third person" : "Embark view: first person", "ResourceTF2TitanDev_SwitchEmbarkView" )
+	AddCommand( rows, "Titans", "Fill the core", "resource_titan_dev core" )
+	AddCommand( rows, "Titans", "Give a battery", "resource_titan_dev battery" )
+	AddCommand( rows, "Titans", "Doom your Titan", "resource_titan_dev doom" )
+	AddCommand( rows, "Titans", "Eject", "resource_titan_dev eject" )
+	AddCommand( rows, "Titans", "Arrive by titanfall with a dome", "resource_titan_titanfall bubbleshield" )
+	AddCommand( rows, "Titans", "Arrive by warpfall", "resource_titan_titanfall warpfall" )
+	AddLooks( rows )
+	AddCommand( rows, "Tests/Titans", "Measure the animation for 12 seconds", "resource_titan_dev anim" )
+	rows.extend( ResourceTF2TitanNpcDev_Rows() )
+	return rows
+}
+
+// The same steps for the own Titan and for those the menu spawned: 1 entry chooses whose look they change.
+void function AddLooks( array rows )
+{
+	string section = "Looks/Titan camo, paint and nose art"
+	AddAction( rows, section, file.looksForNpcs ? "Changes: NPC Titans you spawned" : "Changes: your Titan", "ResourceTF2TitanDev_SwitchLooksOwner" )
+	string before = file.looksForNpcs ? "resource_titan_npc " : "resource_titan_"
+	array<string> parts = [ "camo", "paint", "noseart", "guncamo" ]
+	array<string> names = [ "camo", "paint", "nose art", "gun camo" ]
+	foreach ( int i, string part in parts )
+	{
+		AddCommand( rows, section, "Next " + names[i], before + part + " next" )
+		AddCommand( rows, section, "Previous " + names[i], before + part + " previous" )
+		AddCommand( rows, section, ( part == "noseart" ? "First " : "No " ) + names[i], before + part + " off" )
 	}
 }
 
-void function SwitchEmbarkView( var unused )
+// These commands do not ask for sv_cheats, so their entries are there without it too.
+void function AddCommand( array rows, string section, string label, string command )
+{
+	rows.append( { section = section, label = label, command = command, cheats = false } )
+}
+
+void function AddAction( array rows, string section, string label, string action )
+{
+	rows.append( { section = section, label = label, action = action, cheats = false, refresh = true } )
+}
+
+void function ResourceTF2TitanDev_SwitchEmbarkView()
 {
 	SetConVarInt( EMBARK_VIEW, GetConVarInt( EMBARK_VIEW ) == 1 ? 0 : 1 )
 	ClientCommand( "resource_titan_embark_view " + GetConVarInt( EMBARK_VIEW ) )
 }
 
-void function Run( var command )
+void function ResourceTF2TitanDev_SwitchLooksOwner()
 {
-	ClientCommand( expect string( command ) )
+	file.looksForNpcs = !file.looksForNpcs
 }

@@ -14,6 +14,7 @@ plan is data of the mod that asks for it:
   tables             {impact table: the table of the other game that gives the sounds it lacks}, where the name differs
   silent             {name: why nothing stands in for it}
   behaviours         {script of the source game: {"callbacks": {..}, "counterpart": [callbacks], "set": {..}, "mods": {mod: {..}}}}
+                     own_mods: the same as mods, for weapon mods that only the script here uses
   weapons            the same, for 1 weapon; it comes after that of its script
   leave_out          {weapon: why}
 A name that is in neither game and in no row is reported and left empty, never guessed.
@@ -168,6 +169,8 @@ class Weapon:
             for mod, changes in row.get('mods', {}).items():
                 if mod.casefold() in mods:
                     mods[mod.casefold()][1].update(self._set(changes))
+            for mod, changes in row.get('own_mods', {}).items():
+                tree.setdefault('mods', ['Mods', mods])[1][mod.casefold()] = [mod, self._set(changes)]
         return tree
 
     def _set(self, rows):

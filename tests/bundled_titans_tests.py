@@ -427,11 +427,28 @@ class OlderGame(unittest.TestCase):
             '\tswitch ( GetSoulTitanType( soul ) )\n\t{\n\t\tcase "wasp":\n\t\t\tpassive = PAS_WASP\n\t\t\tstartPlayerFunc = Sting\n\t\t\tstartSoulFunc = Fill\n\t\t\tbreak\n\t}\n'
             'function Sting( player )\n{\n\tplayer.SetPowerRegenRateScale( 4.0 )\n}\nfunction Fill( soul )\n{\n\tAddToTitanDamageScaling( soul, 1.25 )\n}\n')
         self.assertEqual(effects, {'wasp': {'passive': 'pas_wasp', 'dashPowerScale': 4.0, 'damageBonus': 0.25}})
-        loadout = recipe.loadout_of(started[0])
-        self.assertEqual((loadout['titanRef'], loadout['primary'], loadout['primaryMods']), ('tf1_wasp', 'mp_titanweapon_sticky_40mm', ['resource_tf1']))
+        started[0].update(ordnance='mp_titanweapon_darts', special='mp_titanability_hum')
+        have, told = {'mp_titanweapon_tf1_40mm', 'mp_titanability_tf1_hum', 'mp_titanability_tf1_smoke'}, []
+        loadout = recipe.loadout_of(started[0], have, told.append)
+        self.assertEqual([loadout[key] for key in ('titanRef', 'primary', 'special', 'antirodeo')],
+                         ['tf1_wasp', 'mp_titanweapon_tf1_40mm', 'mp_titanability_tf1_hum', 'mp_titanability_tf1_smoke'])
+        self.assertEqual([line.split()[0] for line in told], ['mp_titanweapon_darts'])  # named, and the rest goes on
         text = recipe.core_script([{'chassis': 'wasp', 'type': 'npc_titan_tf1_wasp'}], effects)
         for line in ('row.titanClass = "tf1_wasp"', 'row.damageBonus = 0.25', 'row.npcType = "npc_titan_tf1_wasp_dash_core"'):
             self.assertIn(line, text)
+
+    def test_the_titans_of_titanfall_1_need_no_weapons_of_titanfall_2(self):
+        folder = ROOT / 'modules/ReDeploy/bundled/tf1-titan-gameplay'
+        needs = json.loads((folder / 'mod.json').read_text(encoding='utf-8'))['needs']
+        self.assertEqual([n for n in needs if n.startswith('tf2-')], [])
+        recipe = bundled_recipe('tf1-titan-gameplay')
+        for name, ours in recipe.RULES['became'].items():
+            self.assertEqual(ours, recipe.stand_ins.own_name(name, recipe.TAG))
+        known = {'TITAN_CORE_CHARGE_TIME': '1.5', 'TITAN_CORE_ACTIVE_TIME': '9', 'TITAN_CORE_BUILD_TIME': '77'}
+        text = recipe.core(lambda route: 'WeaponData\n{\n\t"fire_mode"\t"offhand_instant"\n\t"core_duration"\t"3"\n\t"OnWeaponPrimaryAttack"\t"Old"\n}\n', known)
+        values = recipe.values_of(text)
+        self.assertEqual([values[k] for k in ('core_duration', 'core_build_time', 'weapon_type_flags', 'OnWeaponPrimaryAttack')],
+                         ['9', '77', 'WPT_ULTIMATE', 'OnAbilityStart_Fusion_Core'])
 
     def test_a_core_that_does_something_unknown_is_named(self):
         with self.assertRaisesRegex(ValueError, 'wasp.*Explode'):

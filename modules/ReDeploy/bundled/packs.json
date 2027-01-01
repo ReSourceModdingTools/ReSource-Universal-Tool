@@ -16,6 +16,7 @@
       "label": "ReSource Core",
       "about": "What the packs of both games share: the scripts of RUT's plugins, the Titan systems with the Titan weapons, HUD parts and fonts. The other packs need only this one.",
       "parts": [
+        {"bundled": "dev-menu"},
         {"bundled": "tf2-fonts"},
         {"bundled": "hud-elements"},
         {"bundled": "tf2-hud-parts"},
@@ -69,6 +70,16 @@
       "parts": [
         {"bundled": "tf1-titans"},
         {"bundled": "tf1-titan-gameplay"}
+      ]
+    },
+    {
+      "id": "ReSource.TitanfallOne.Weapons",
+      "folder": "ReSourcePackTF1Weapons",
+      "game": "tf1",
+      "label": "Titanfall 1 Weapons",
+      "about": "The weapons of Titanfall 1.",
+      "parts": [
+        {"bundled": "tf1-weapons"}
       ]
     },
     {

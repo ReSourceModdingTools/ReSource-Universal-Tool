@@ -4,6 +4,7 @@ element for the mod ResourceHudElements. Nothing in here knows a HUD: which scre
 Each part is done for itself. What can not be made is named with its reason, and the rest is made without it.
 """
 
+import fnmatch
 import json
 import re
 import shutil
@@ -140,15 +141,17 @@ def stage_pictures(images, files):
 
 def stage_sprites(names, prefix, files, name, work):
     """([pak], [(picture, why it is missing)]). Pictures for the RUI system, which draws over the screens: textures below materials/vgui,
-    each as <prefix>/<its name>."""
-    sheets, missing = {}, []
-    for sprite in names:
+    each as <prefix>/<its name>. A row {"picture": name, "tall": share} has only this much of the height, from the top, as "$scale" of a material does."""
+    sheets, missing, seen = {}, [], {}
+    for row in names:
+        sprite, tall = (row['picture'], float(row.get('tall', 1))) if isinstance(row, dict) else (row, 1.0)
+        seen[f'{prefix}/{sprite}'.casefold()] = tall
         route = f'materials/vgui/{sprite}.vtf'.casefold()
         try:
             sheets[f'{prefix}/{sprite}'.casefold()] = vtf_to_dds(files.unpack([route])[route].read_bytes(), name=sprite)
         except (ValueError, OSError, KeyError) as error:
             missing.append((sprite, str(error)))
-    return rui_universal_port.pack_sheets(sheets, work, name) if sheets else [], missing
+    return rui_universal_port.pack_sheets(sheets, work, name, seen) if sheets else [], missing
 
 
 def port_pictures(tools, materials, target, name, work):
@@ -215,7 +218,7 @@ def vector(values):
 
 
 def screen_call(name, kind, size, place):
-    """ResourceHud_AddScreen() of a screen. place: wide, center, angles, warp, attachment and tall, all but the first 2 can be left out."""
+    """ResourceHud_AddScreen() of a screen. place: wide (0 = fills the view), center, angles, warp, attachment and tall, all but the first 2 can be left out."""
     warp = '[ ' + ', '.join(f'{float(v)}' for v in place['warp']) + ' ]' if place.get('warp') else '[]'
     return (f'ResourceHud_AddScreen( {quoted(name)}, {quoted(kind)}, {float(size[0])}, {float(size[1])}, {float(place["wide"])}, {vector(place["center"])}, '
             f'{vector(place.get("angles", (0, 0, 0)))}, {warp}, {quoted(place.get("attachment", "CAMERA_BASE"))}, {float(place.get("tall", 0))} )')
@@ -232,6 +235,15 @@ def part_calls(screen, parts, widgets, keys):
             shown = TEXT_KEY.sub(lambda m: '#' + keys.get(m[1].casefold(), m[1]), text['text'])
             yield (f'ResourceHud_AddText( {quoted(screen)}, {quoted(part.path)}, $"{widget}", {text["height"]}, {float(text["align"])}, '
                    f'{vgui_text.VERTICAL[text["look"]["vertical"]]}, {quoted(shown)}, {str(text["caps"]).lower()}, {str(text["wrap"]).lower()}, {text["inset"]}, {text["order"]} )')
+
+
+PICTURES = 'materials/vgui/'
+
+
+def named_pictures(asked, names):
+    """The pictures of a list whose names can have a * for all that the source game has there. names: of its files."""
+    there = sorted({name[len(PICTURES) : -len('.vmt')] for name in names if name.startswith(PICTURES) and name.endswith('.vmt')})
+    return list(dict.fromkeys(found for name in asked for found in (fnmatch.filter(there, name.casefold()) if '*' in name else [name])))
 
 
 def picture_calls(prefix, own, tables, image):
@@ -306,20 +318,22 @@ def port_hud(tools, files, data, game, work, mod, function, used=(), report=prin
     """Write a whole HUD into the folder of a mod. Gives its Result and what the mod must name: {'texts': […], 'keys': {…}}.
 
     files: SourceFiles of the source game, used: keys of texts that the scripts of the mod show.
-    data: prefix, scheme, texts (see write_texts), screens {name: {layout, size}} beside those in the source's own list, and
+    data: prefix, scheme, texts (see write_texts), screens {name: {layout, size, only: [elements]}} beside those in the source's own list, and
     places {name: where a screen stands, '*' for all others}, pictures [names] tables {name: {name: picture}} that scripts
-    ask for by name, sprites [textures that are drawn over the screens, see stage_sprites], and sets (see set_calls)."""
+    ask for by name (a * in a name takes all that fit), sprites [textures that are drawn over the screens, see stage_sprites], and sets (see set_calls)."""
     started, game, work, mod = time.perf_counter(), Path(game), Path(work), Path(mod)
     prefix, scheme_text = data['prefix'], files.text(data['scheme'])
     layouts = screens_of(files.text(SCREENS)) if SCREENS in files.names else {}
     layouts |= {name: (*row['size'], row['layout']) for name, row in data.get('screens', {}).items()}
 
+    chosen = {name: row.get('only', ()) for name, row in data.get('screens', {}).items()}
+
     report('Converting the layouts')
     converter = Converter(files.text, SourceScheme(scheme_text), known_to(game / 'r5apex.exe'), prefix)
-    made = {name: route for name, (wide, tall, source) in layouts.items() if (route := converter.screen(name, source, (wide, tall)))}
+    made = {name: route for name, (wide, tall, source) in layouts.items() if (route := converter.screen(name, source, (wide, tall), chosen.get(name, ())))}
     result = converter.result
     sets = data.get('sets', {})
-    pictures = list(picture_calls(prefix, data.get('pictures', ()), data.get('tables', {}), converter.image))
+    pictures = list(picture_calls(prefix, named_pictures(data.get('pictures', ()), files.names), data.get('tables', {}), converter.image))
     starts = [inputs for row in sets.values() for inputs in row.get('start', {}).values()]
     for inputs in starts:
         if 'image' in inputs:

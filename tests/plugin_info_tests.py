@@ -392,7 +392,8 @@ class Packs(GameFolder):
 
     def old_listed(self, info):
         names = [part['file'] for part in info['parts']]
-        for name in names:
+        # A plugin that needs another one comes after it.
+        for name in sorted(names, key=lambda name: len(self.layout.needs(name))):
             replug.install(self.root, [self.dll_of(name)])
         return names
 
@@ -403,12 +404,15 @@ class Packs(GameFolder):
         for info in self.each():
             names = [part['file'] for part in info['parts']]
             for name in [*names, *info['replaces']]:
-                self.write(self.layout.managed / name, b'by hand ' + name.encode())
-            self.write(self.layout.listing, ''.join(name + '\r\n' for name in ['Mine.dll', *names, 'Last.dll']).encode())
+                self.write(self.layout.target(name), b'by hand ' + name.encode())
+            listed = [name for name in names if self.layout.lists(name)]
+            self.write(self.layout.listing, ''.join(name + '\r\n' for name in ['Mine.dll', *listed, 'Last.dll']).encode())
             before = self.files()
             with self.made():
                 replug.install(self.root, [self.dll_of(info['files'][0])])
-            self.assertFalse(any((self.layout.managed / name).exists() for name in names))
+            self.assertFalse(any(self.layout.target(name).exists() for name in names))
+            states = replug.Layout(self.root).part_states()
+            self.assertEqual([name for name in names if states.get(replug._part_name(name)) is False], [])
             value = replug.remove(self.root, [info['files'][0]])
             self.assertEqual(set(value['restored']), {*names, *info['replaces']})
             after = self.files()
@@ -430,7 +434,7 @@ class Packs(GameFolder):
         for info in self.each():
             with self.made():
                 name = self.old_listed(info)[0]
-            self.write(self.layout.managed / name, b'changed')
+            self.write(self.layout.target(name), b'changed')
             before = self.files()
             with self.made(), self.assertRaisesRegex(replug.Refused, 'changed after'):
                 replug.install(self.root, [self.dll_of(info['files'][0])])

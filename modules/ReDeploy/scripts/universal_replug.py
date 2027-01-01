@@ -762,19 +762,22 @@ class _Leaving:
         self.parts = info.get('parts', [])
         names = [*(part['file'] for part in self.parts), *info.get('replaces', [])]
         self.listed = {name.lower() for name in layout.active()} if layout.listed else None
-        self.rows, self.paths = {}, {}
+        self.rows, self.paths, self.nested = {}, {}, set()
         for name in names:
             key, row = name.lower(), owned.get(name.lower())
             path = layout.root / row['path'] if row else layout.target(name)
             if row or path.is_file() or key in (self.listed or ()):
                 self.rows[key], self.paths[key] = row, path
+            if layout.is_nested(name) and all(layout.loads(other) for other in layout.needs(name)):
+                self.nested.add(key)
             if row and path.is_file() and _sha(path) != row['sha256']:
                 raise Refused(name, KEPT_IN, 'It was changed after RUT installed it; restore that file first.')
             if row and (problem := _backup_problem(layout, row)):
                 raise Refused(name, KEPT_IN, problem)
 
     def was_on(self, key):
-        return self.paths[key].is_file() and (self.listed is None or key in self.listed)
+        # A nested plugin is not in the list: it was on when the plugins that load it were.
+        return self.paths[key].is_file() and (self.listed is None or key in self.listed or key in self.nested)
 
     def states(self):
         """{part: on} for the parts that were there on their own."""
@@ -796,7 +799,7 @@ class _Leaving:
                 txn.change(layout.rel(path), edited=not row)
             if back:
                 name = row['name'] if row else path.name
-                kept.append(dict(name=name, path=layout.rel(path), original=back, listed=on))
+                kept.append(dict(name=name, path=layout.rel(path), original=back, listed=on and key not in self.nested))
         return kept
 
 

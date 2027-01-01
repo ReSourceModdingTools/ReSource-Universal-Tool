@@ -1,0 +1,21 @@
+{
+ "format": "resource-plugin-build-v1",
+ "name": "RSCPUD",
+ "standard": "c++20",
+ "sources": [
+  "rscpud.cpp",
+  "../../foundation/plugin_output.cpp"
+ ],
+ "sdkIncludes": [
+  "src/thirdparty",
+  "src/thirdparty/imgui",
+  "src/thirdparty/detours/include",
+  "src/thirdparty/rapidjson/include"
+ ],
+ "libraries": [
+  "kernel32.lib",
+  "user32.lib",
+  "psapi.lib",
+  "dbghelp.lib"
+ ]
+}

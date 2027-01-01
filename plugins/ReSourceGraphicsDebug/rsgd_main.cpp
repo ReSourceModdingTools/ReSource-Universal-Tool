@@ -727,11 +727,15 @@ DWORD WINAPI Start(void *)
         QueryPerformanceFrequency(&frequency);
         wchar_t dll[32768]{};
         GetModuleFileNameW(self, dll, 32768);
+        // RSCPUD is a part of the same pack, or a DLL of its own in a folder beside this one.
+        const auto inPack = reinterpret_cast<bool (*)(const wchar_t *)>(GetProcAddress(self, "ResourcePackRuns"));
         auto cpuPath = fs::path(dll).parent_path() / "RSGD/RSCPUD.dll";
-        if (fs::exists(cpuPath))
+        if (inPack && inPack(L"RSCPUD.dll"))
+            cpu = self;
+        else if (fs::exists(cpuPath))
             cpu = LoadLibraryW(cpuPath.c_str());
         if (!cpu)
-            plugin_output::warn("No CPU captures: RSGD/RSCPUD.dll beside this plugin is missing or cannot be loaded");
+            plugin_output::warn("No CPU captures: RSCPUD is switched off, missing or cannot be loaded");
         Log("Waiting for the game D3D11 runtime; software bootstrap only");
         for (unsigned i = 0; i < 1200 && !GetModuleHandleW(L"d3d11.dll"); ++i)
             Sleep(100);

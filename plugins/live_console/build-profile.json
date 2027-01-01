@@ -11,7 +11,8 @@
   "../console_filter/sink.cpp",
   "live_console.cpp",
   "recorder.cpp",
-  "../../foundation/plugin_mods.cpp"
+  "../../foundation/plugin_mods.cpp",
+  "../../foundation/plugin_output.cpp"
  ],
  "includes": [
   "."

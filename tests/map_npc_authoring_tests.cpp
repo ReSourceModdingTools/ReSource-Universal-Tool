@@ -2,6 +2,7 @@
 #include "formats/map_npc_authoring.hpp"
 #include "formats/map_scripts.hpp"
 #include "formats/rb_ai_navigation.hpp"
+#include "foundation/squirrel_compile.hpp"
 #include <limits>
 #include <stdexcept>
 namespace rsr::map
@@ -12,6 +13,55 @@ void npc_need(bool ok, const char *why)
 {
     if (!ok)
         throw std::runtime_error(why);
+}
+// A map with spawners, or with a server script that could place some, gets the functions that trigger them.
+void spawner_functions_test()
+{
+    using Fields = std::vector<std::pair<std::string, std::string>>;
+    const auto script = [](const std::vector<Fields> &entities, bool level_script) {
+        Document doc;
+        for (const auto &fields : entities)
+        {
+            Entity e;
+            e.id = doc.entities.size() + 1;
+            for (const auto &[key, value] : fields)
+                e.set_property(key, value);
+            doc.entities.push_back(e);
+        }
+        if (level_script)
+            doc.scripts.push_back(map_scripts::level_template("SERVER"));
+        std::string text;
+        for (const auto &file : map_scripts::compile(doc, "mp_spawners", nullptr))
+            if (file.path.ends_with("mp_spawners_resource.gnut"))
+                text = file.text;
+        for (const auto &found : rewire::check_structure(text, "mp_spawners_resource.gnut"))
+            throw std::runtime_error("The spawner script is not valid: line " + std::to_string(found.line) + " " + found.message);
+        return text;
+    };
+    const auto count = [](const std::string &text, std::string_view part) {
+        std::size_t n = 0;
+        for (auto at = text.find(part); at != text.npos; at = text.find(part, at + part.size()))
+            ++n;
+        return n;
+    };
+    const Fields world{{"classname", "worldspawn"}};
+    const auto spawner = [](const char *cls, const char *now) {
+        Fields fields{{"classname", "spawner"}, {"spawnclass", cls}, {"script_name", "wave"}, {"origin", "64 0 0"}};
+        if (*now)
+            fields.emplace_back("rb_spawn_now", now);
+        return fields;
+    };
+    constexpr std::string_view start = "void function ResourceSpawners_Work(", at_start = "GetByKey( \"rb_spawn_now\", \"1\" )";
+    const auto waiting = script({world, spawner("npc_soldier", ""), spawner("npc_soldier", ""), spawner("npc_prowler", "")}, false);
+    npc_need(count(waiting, start) == 1, "A map with spawners has no functions to trigger them");
+    npc_need(count(waiting, at_start) == 0, "Spawners that wait are spawned at map start");
+    npc_need(count(waiting, "classes.append( \"npc_soldier\" )") == 1 && count(waiting, "classes.append( \"npc_prowler\" )") == 1,
+             "The classes of the spawners are not listed once each");
+    npc_need(waiting.find("global struct ResourceSpawnRun") < waiting.find(start), "A global declaration comes after a function");
+    const auto now = script({world, spawner("npc_soldier", "1"), spawner("npc_soldier", "1"), spawner("npc_soldier", "")}, false);
+    npc_need(count(now, at_start) == 1, "Spawners set to spawn at map start are not triggered once");
+    npc_need(count(script({world}, true), start) == 1, "A map with a server script has no spawner functions");
+    npc_need(count(script({world}, false), start) == 0, "A map without NPCs or scripts has spawner functions");
 }
 // A squad attacks the named NPC or point's place, else its objective, and is alert before it is sent to cover.
 void squad_orders_test()
@@ -90,6 +140,7 @@ void test_map_npc_authoring()
 {
     std::string error;
     squad_orders_test();
+    spawner_functions_test();
     npc_protection_and_wander_test();
     NpcPointDraft draft;
     std::size_t graph_sources = 0;

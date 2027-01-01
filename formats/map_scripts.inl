@@ -1102,6 +1102,7 @@ std::optional<Extracted> extract_shipped(const Catalog &catalog, const std::stri
 namespace
 {
 #include "foundation/map_scripts_doors.inl"
+#include "foundation/map_scripts_spawners.inl"
 #include "foundation/map_scripts_npc.inl"
 #include "foundation/map_scripts_bins.inl"
 #include "foundation/map_scripts_animated.inl"
@@ -1479,7 +1480,8 @@ std::vector<File> compile(const Document &document, std::string_view map, const 
     volume_script_output(document, shipped_code, shipped_start);
     trigger_script_output(document, shipped_code, shipped_start, map, warnings);
     npc_missing_output(document, shipped_code, shipped_start);
-    npc_script_output(document, shipped_code, shipped_start);
+    std::map<std::string, std::string> shipped_global;
+    npc_script_output(document, shipped_global, shipped_code, shipped_start);
     bin_script_output(document, shipped_code, shipped_start);
     lower_bin_script_output(document, shipped_code, shipped_start);
     animated_script_output(document, shipped_code, shipped_start);
@@ -1491,7 +1493,6 @@ std::vector<File> compile(const Document &document, std::string_view map, const 
     npcnav_script_output(document, shipped_code, shipped_start, deploy);
     npczip_script_output(document, shipped_code, shipped_start, warnings);
     path_script_output(document, shipped_code, shipped_start, warnings);
-    std::map<std::string, std::string> shipped_global;
     camera_script_output(document, shipped_global, shipped_code, shipped_start, warnings);
     for (const auto &[name, code] : screen_overrides(document))
         shipped_start["CLIENT"] += "    {\n        ScreenOverrideInfo info\n" + code +

@@ -124,9 +124,9 @@ class ScriptScaffold(unittest.TestCase):
         self.assertEqual(set(value['changed']), {SCRIPTS + 'scripts.rson', SCRIPTS + 'ui/test_scaffold_ui_init.gnut'})
         listed = self.text(SCRIPTS + 'scripts.rson')
         self.assertLess(listed.index('ui_first.gnut'), listed.index('ui_second.gnut'))
-        # The other script VM gets its own entry point.
+        # The other script VM got its own entry point with the first scaffold, and the call goes there.
         scaffold.new_hud(self.mod, 'Third', asset='ui/widget.rpak')
-        self.assertIn(CLIENT_INIT, self.text(SCRIPTS + 'client/test_scaffold_client_init.gnut'))
+        self.assertRegex(self.text(SCRIPTS + 'resource_start_test_scaffold.gnut'), CLIENT_INIT + r'\(\)\n\{\n\tThird_Init\(\)')
 
     def test_hud(self):
         surfaces = scaffold.scaffolds()['hud']['surfaces']

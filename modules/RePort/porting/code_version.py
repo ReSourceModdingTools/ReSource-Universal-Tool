@@ -16,9 +16,8 @@ import json
 from pathlib import Path
 import re
 import sys
-import tempfile
 
-from rut_scratch import replace
+from rut_scratch import TemporaryDirectory, replace
 
 DEFINITIONS = ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef
 
@@ -187,7 +186,7 @@ def code_version(roots, files, kept=None):
             pass
         version = code_version(roots, files)
         answer.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=answer.parent) as folder:
+        with TemporaryDirectory(dir=answer.parent) as folder:
             made = Path(folder) / answer.name
             made.write_text(version)
             replace(made, answer)

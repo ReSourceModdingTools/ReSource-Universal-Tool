@@ -16,6 +16,10 @@
       "to": "mods/ResourceRuntimeNetwork/scripts/vscripts/scripts.rson"
     },
     {
+      "from": "plugins/ResourceRuntime/scripts/vscripts/resource_start_resourceruntimenetwork.gnut",
+      "to": "mods/ResourceRuntimeNetwork/scripts/vscripts/resource_start_resourceruntimenetwork.gnut"
+    },
+    {
       "from": "plugins/ResourceRuntime/scripts/vscripts/sh_resource_runtime.gnut",
       "to": "mods/ResourceRuntimeNetwork/scripts/vscripts/sh_resource_runtime.gnut"
     },

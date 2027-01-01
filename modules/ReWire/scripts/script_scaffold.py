@@ -389,6 +389,13 @@ def create(kind, mod, name, *, title=None, mod_id=None, author=None, game=None, 
     listing = mod / SCRIPT_LIST
     changes[SCRIPT_LIST] = _append(read_text(listing) if listing.is_file() else '',
                                    mod_files.scripts_rson([(context, listed)])).encode('utf-8')
+
+    def script_text(script):
+        path = f'{mod_files.SCRIPT_ROOT}/{script}'
+        return changes[path].decode('utf-8') if path in changes else read_text(mod / path) if (mod / path).is_file() else None
+
+    for script, text in mod_files.start_functions(mod_id, script_text('scripts.rson'), script_text)[1].items():
+        changes[f'{mod_files.SCRIPT_ROOT}/{script}'] = text.encode('utf-8')
     if bundle:
         paks, order = _bundle_files(bundle)
         for path, source in paks.items():

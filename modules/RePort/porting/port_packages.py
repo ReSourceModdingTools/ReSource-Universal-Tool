@@ -1103,6 +1103,8 @@ SKIN_MOD = 0x2000  # material flag: it stands in for another material on an enti
 
 def skin_mods(path):
     """[(material GUID, GUID of the material it replaces, short hash of the skin mod)] of a pak that is not compressed, else None."""
+    if (size := Path(path).stat().st_size) < rpak_header('size', 8):
+        raise ValueError(f'{Path(path).name} is damaged: it has {size} bytes, less than the header of a pak.')
     with Path(path).open('rb') as source, mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as data:
         version, flags = struct.unpack_from('<HH', data, 4)
         if version != 8 or flags & 0x8300:

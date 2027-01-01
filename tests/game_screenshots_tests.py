@@ -146,7 +146,7 @@ class ContactSheet(unittest.TestCase):
 
     def test_a_damaged_picture_is_told(self):
         (self.folder / 'broken.png').write_bytes(b'not a picture')
-        with self.assertRaisesRegex(RuntimeError, 'could not be made'):
+        with self.assertRaisesRegex(RuntimeError, 'could not be worked on'):
             run('contact-sheet', self.folder)
 
     def test_an_empty_folder_is_told(self):

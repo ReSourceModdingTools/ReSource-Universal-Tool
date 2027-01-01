@@ -1,0 +1,7 @@
+// The game looks for a start function of this mod on every side. The ones it lacked are here.
+#if UI
+global function UICodeCallback_ResourceRuntimeNetwork_ModInit
+void function UICodeCallback_ResourceRuntimeNetwork_ModInit()
+{
+}
+#endif

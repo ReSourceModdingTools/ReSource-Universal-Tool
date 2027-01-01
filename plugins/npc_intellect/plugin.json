@@ -157,6 +157,10 @@
       "to": "mods/ResourceNpcIntellect/scripts/vscripts/scripts.rson"
     },
     {
+      "from": "plugins/npc_intellect/script/scripts/vscripts/resource_start_resourcenpcintellect.gnut",
+      "to": "mods/ResourceNpcIntellect/scripts/vscripts/resource_start_resourcenpcintellect.gnut"
+    },
+    {
       "from": "plugins/npc_intellect/script/scripts/vscripts/sv_npc_intellect.gnut",
       "to": "mods/ResourceNpcIntellect/scripts/vscripts/sv_npc_intellect.gnut"
     },

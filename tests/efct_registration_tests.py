@@ -16,6 +16,7 @@ import efct_pack  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
 
 TEMPLATES = ROOT / 'modules/RePort/porting/efct_templates'
+NO_ASSETS = b'RPak' + (8).to_bytes(2, 'little') + bytes(122)  # a pak header that lists nothing
 
 
 def element(name, *children):
@@ -76,7 +77,7 @@ class Registration(unittest.TestCase):
         def stage(top, *materials):
             rows = [{'type': 'efct'}] + [{'type': 'matl', 'guid': tf2port.name_guid(name)} for name in materials]
             pak = Path(top) / 'x.rpak'
-            pak.write_bytes(b'')
+            pak.write_bytes(NO_ASSETS)
             with unittest.mock.patch.object(tf2port.Tools, 'list', lambda self, paks: rows), unittest.mock.patch.object(
                     efct_pack, 'effects_of', lambda pak: effects):
                 tf2port.stage_paks([pak], Path(top) / 'mod', 'Win64')
@@ -113,7 +114,7 @@ class Registration(unittest.TestCase):
         with tempfile.TemporaryDirectory() as top, unittest.mock.patch.object(tf2port.Tools, 'list', lambda self, paks: [
                 {'type': 'txls', 'guid': tf2port.name_guid('texture_list/camo_skins/x.rpak')}]):
             pak, needs = Path(top) / 'x.rpak', Path(top) / 'mod/resource_requirements.json'
-            pak.write_bytes(b'')
+            pak.write_bytes(NO_ASSETS)
             needs.parent.mkdir()
             needs.write_text('{"format": "resource-mod-requirements-v1", "files": [1]}')
             for platform in ('Win64', 'Win64_server'):

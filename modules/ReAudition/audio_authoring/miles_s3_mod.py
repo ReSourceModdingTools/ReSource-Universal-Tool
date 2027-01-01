@@ -20,6 +20,7 @@ import rut_job_log  # noqa: E402
 
 import audio_profiles
 import rut_scratch
+from universal_mod_files import add_start_functions
 from miles_v40_pack import build_project, checked_name
 
 BINK_PROFILE = (Path(__file__).resolve().parents[3] / 'formats/profiles/formats/bink-audio.json')
@@ -249,6 +250,7 @@ def export_mod(ship, spec, base, out, *, stock_project=None, side_project=False)
             (vscripts / 'scripts.rson').write_text(
                 f'When: "SERVER"\nScripts:\n[\n    {game_script}\n]\n', encoding='ascii'
             )
+            add_start_functions(mod)
             result['gameScript'] = (vscripts / game_script).relative_to(staging).as_posix()
 
         stock = Path(stock_project or ship / 'audio.mprj')

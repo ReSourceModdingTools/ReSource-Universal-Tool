@@ -91,37 +91,49 @@ def listed_scripts(rson, side):
     return [name for when, names in blocks if condition(when, {side: True}) for name in names.split()]
 
 
-def add_start_functions(mod_folder):
-    """Give a mod with scripts the start function of every side that has none; returns their names.
+def start_functions(mod_id, rson, read):
+    """What a mod with this scripts.rson text needs to have the start function of every side.
 
+    read(script) gives the text of a listed script, or None. Returns (names, {path under scripts/vscripts: text}).
     The SDK keeps 1 "has scripts" flag per mod for all 3 sides and looks for the function on each, also on a side for
     which the mod lists no script. Without it the console gets "has precompiled scripts, but entry point ... was not found".
     """
-    root = Path(mod_folder) / SCRIPT_ROOT
-    rson = root / 'scripts.rson'
-    if not rson.is_file():
-        return []
-    text = rson.read_text(encoding='utf-8-sig')
-    mod_id = read_mod_id(Path(mod_folder) / 'mod.vdf')
     missing = {}
     for side in CALLBACK_PREFIX:
         name = mod_init_callback(mod_id, side)
         defined = re.compile(r'\bfunction\s+' + name + r'\s*\(')
-        files = [root / script for script in listed_scripts(text, side)]
-        sources = [f.read_text(encoding='utf-8-sig', errors='replace') for f in files if f.is_file()]
+        sources = [text for text in map(read, listed_scripts(rson, side)) if text is not None]
         # A function behind another #if, such as DEV, counts too: a 2nd one would not compile.
         if not any(defined.search(active_text(s, {side: True, 'DEV': dev})) for s in sources for dev in (False, True)):
             missing[side] = name
     if not missing:
-        return []
-    script = 'resource_start_' + normalized_mod_id(mod_id).casefold() + '.gnut'
-    lines = ['// The game looks for a start function of this mod on every side. These sides have nothing to start.']
+        return [], {}
+    script = f'resource_start_{normalized_mod_id(mod_id).casefold()}.gnut'
+    listed = any(script in listed_scripts(rson, side) for side in CALLBACK_PREFIX)
+    lines = [((read(script) if listed else None) or
+              '// The game looks for a start function of this mod on every side. The ones it lacked are here.').rstrip('\n')]
     for side, name in missing.items():
         lines += [f'#if {side}', f'global function {name}', f'void function {name}()', '{', '}', '#endif']
-    (root / script).write_text('\n'.join(lines) + '\n', encoding='utf-8', newline='\n')
-    rson.write_text(text.replace('\r\n', '\n').rstrip('\n') + '\n' + scripts_rson([(' || '.join(missing), [script])]),
-                    encoding='utf-8', newline='\n')
-    return list(missing.values())
+    sides = [side for side in missing if script not in listed_scripts(rson, side)]
+    rson = rson.replace('\r\n', '\n').rstrip('\n') + '\n' + (scripts_rson([(' || '.join(sides), [script])]) if sides else '')
+    return list(missing.values()), {script: '\n'.join(lines) + '\n', 'scripts.rson': rson}
+
+
+def add_start_functions(mod_folder):
+    """Give a mod with scripts the start function of every side that has none; returns the files written."""
+    root = Path(mod_folder) / SCRIPT_ROOT
+    mod_id = read_mod_id(Path(mod_folder) / 'mod.vdf')
+    if not mod_id or not (root / 'scripts.rson').is_file():
+        return []
+
+    def read(script):
+        path = root / script
+        return path.read_text(encoding='utf-8-sig', errors='replace') if path.is_file() else None
+
+    _, files = start_functions(mod_id, read('scripts.rson'), read)
+    for name, text in files.items():
+        (root / name).write_text(text, encoding='utf-8', newline='\n')
+    return [root / name for name in files]
 
 
 def localization_text(tokens, language='english'):
@@ -149,7 +161,10 @@ def file_bytes(path, text):
 
 
 def write_tree(root, files):
-    """Write {relative path: text} under root, refusing paths that escape it. Returns written paths."""
+    """Write {relative path: text} under root, refusing paths that escape it. Returns written paths.
+
+    A mod whose script list is among them gets the start functions it lacks.
+    """
     root = Path(root).resolve()
     written = []
     for relative, text in files.items():
@@ -159,6 +174,8 @@ def write_tree(root, files):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(file_bytes(relative, text))
         written.append(str(target))
+    if str(root / SCRIPT_ROOT / 'scripts.rson') in written:
+        written += [path for path in map(str, add_start_functions(root)) if path not in written]
     return written
 
 

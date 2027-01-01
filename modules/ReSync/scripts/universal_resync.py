@@ -466,9 +466,18 @@ def generate(definition, output, script_only=False):
     if not script_only:
         files[base + 'scripts.rson'] = modfiles.scripts_rson(listing, separator='\n')
         files['mod.vdf'] = modfiles.mod_vdf(definition['mod'])
-        for name in (base + 'scripts.rson', 'mod.vdf'):
+        accepted = {name: {modfiles.file_bytes(name, files[name])} for name in (base + 'scripts.rson', 'mod.vdf')}
+
+        def script_text(name):
+            path = output / base / name
+            return files[base + name] if base + name in files else path.read_text(encoding='utf-8', errors='replace') if path.is_file() else None
+
+        for name, text in modfiles.start_functions(definition['mod']['id'], script_text('scripts.rson'), script_text)[1].items():
+            files[base + name] = text
+        accepted[base + 'scripts.rson'].add(modfiles.file_bytes(base + 'scripts.rson', files[base + 'scripts.rson']))
+        for name, contents in accepted.items():
             path = output / name
-            if path.exists() and path.read_bytes() != modfiles.file_bytes(name, files[name]):
+            if path.exists() and path.read_bytes() not in contents:
                 raise ValueError(f'{path} exists with other content; generate to a new folder, or use --script-only for an existing mod')
     result = {'written': modfiles.write_tree(output, files), 'kept': kept, 'missing_handlers': lacking}
     if script_only:

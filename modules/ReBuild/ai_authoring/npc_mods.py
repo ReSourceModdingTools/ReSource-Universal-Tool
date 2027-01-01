@@ -417,6 +417,7 @@ def precache_types(game, folder):
     (scripts / name).write_bytes('\n'.join(lines).encode('utf-8'))
     old = index.read_text(encoding='utf-8').rstrip() + '\n' if index.is_file() else ''
     index.write_bytes((old + mod_files.scripts_rson([('SERVER', [name])])).encode('utf-8'))
+    mod_files.add_start_functions(folder)
     return models, weapons
 
 

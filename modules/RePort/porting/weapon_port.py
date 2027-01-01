@@ -14,6 +14,7 @@ TOOL = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'modules/ReInterface/rui'))
 sys.path.insert(0, str(TOOL / 'foundation/scripts'))
 from rut_scratch import make, own
+from universal_mod_files import add_start_functions
 from weapon_config import rewrite_weapon_config, scalar_settings, adapt_s3_weapon_config
 from script_lifetime_shots import patch_mod
 
@@ -276,6 +277,7 @@ def assemble_weapon(request_file, output, *, emit=None, cancel=None):
             if names
         )
         (script_dir / "scripts.rson").write_text(rson, encoding="utf-8")
+        add_start_functions(mod)
         patch_mod(mod)
         paks = mod / "paks/Win64"
         paks.mkdir(parents=True)

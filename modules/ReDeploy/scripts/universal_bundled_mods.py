@@ -339,7 +339,7 @@ def _sounds(mod, job):
 def _start_functions(job):
     for folder in sorted(p for p in (job.place / redeploy.MODS_DIR).glob('*') if p.is_dir()):
         if added := add_start_functions(folder):
-            job.report(f'{folder.name}: {len(added)} empty start functions added: ' + ', '.join(added))
+            job.report(f'{folder.name}: start functions added for the sides without one, in ' + added[0].name)
 
 
 def _check_slots(game, output):

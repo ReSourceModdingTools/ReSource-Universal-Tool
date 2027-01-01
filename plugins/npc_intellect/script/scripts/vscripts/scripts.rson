@@ -29,3 +29,8 @@ Scripts:
     sv_npc_intellect_shield.gnut
     sv_npc_intellect_fairness.gnut
 ]
+When: "UI"
+Scripts:
+[
+    resource_start_resourcenpcintellect.gnut
+]

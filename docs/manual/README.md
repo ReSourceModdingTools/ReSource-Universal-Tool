@@ -43,6 +43,7 @@ Step by step, for each part of RUT:
 | [Script basics](script-basics.md) | How scripts load, wait and work together |
 | [Script functions](script-functions.md) | The functions you need most, with examples |
 | [Launch options, console and mod files](launch-and-console.md) | Testing, and how a mod is laid out |
+| [Names of converted assets](asset-names.md) | Why converted and packed assets have the same name on every PC |
 | [Names the game looks for](hardcoded-names.md) | Names chosen by Respawn, and what happens without them |
 | [Fixed lists](hardcoded-lists.md) | Teams, damage types, slots, names of weapons and Legends |
 | [Limits](limits.md) | How much fits |

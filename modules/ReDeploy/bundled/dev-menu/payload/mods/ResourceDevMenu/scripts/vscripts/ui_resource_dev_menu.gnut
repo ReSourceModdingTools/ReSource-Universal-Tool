@@ -44,7 +44,8 @@ const table<string, string> WEAPON_KINDS = {
 	pilot_special = "Pilot abilities",
 	titan_primary = "Titan weapons",
 	titan_ordnance = "Titan ordnance",
-	titan_special = "Titan abilities"
+	titan_special = "Titan abilities",
+	turret = "Turret weapons"
 }
 
 const string MELEE_KEY = "resource_melee_attack_weapon" // a weapon file that has it is a melee weapon to hold

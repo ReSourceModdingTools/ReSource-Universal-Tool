@@ -1252,6 +1252,14 @@ class StandInTests(unittest.TestCase):
         self.assertEqual(stand_ins.categories({}, files), {})
         self.assertEqual(stand_ins.categories(self.PLAN, types.SimpleNamespace(names=set(), text=None)), {})
 
+    def test_a_weapon_outside_the_list_takes_the_group_of_weapons_like_it(self):
+        def gun(kind, view, flags='WPT_PRIMARY'):
+            return {'weaponclass': ['weaponClass', kind], 'viewmodel': ['viewmodel', view], 'weapon_type_flags': ['f', flags]}
+        trees = {'listed': gun('titan', 'a.mdl'), 'shield': gun('titan', 'b.mdl', 'WPT_TACTICAL'), 'twin': gun('titan', 'B.mdl'),
+                 'same_type': gun('titan', 'c.mdl'), 'turret': gun('other', 'a.mdl'), 'nothing': gun('human', 'a.mdl')}
+        groups = stand_ins.grouped({'listed': 'guns', 'shield': 'specials'}, trees, {'other': 'turrets'})
+        self.assertEqual(groups, {'listed': 'guns', 'shield': 'specials', 'twin': 'specials', 'same_type': 'guns', 'turret': 'turrets'})
+
     def test_every_class_has_a_name_of_its_own(self):
         self.assertEqual(stand_ins.own_name('mp_weapon_car', 'tf1'), 'mp_weapon_tf1_car')
         self.assertEqual(stand_ins.own_name('mp_titanweapon_40mm', 'tf1'), 'mp_titanweapon_tf1_40mm')

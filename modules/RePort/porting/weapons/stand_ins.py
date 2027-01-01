@@ -18,11 +18,13 @@ plan is data of the mod that asks for it:
   weapons            the same, for 1 weapon; it comes after that of its script
   leave_out          {weapon: why}
   categories         where the source game sorts its weapons, when its weapon files do not say it: script, and row, a pattern
-                     with the groups category and weapon. It becomes menu_category.
+                     with the groups category and weapon. It becomes menu_category. A weapon without a row takes the
+                     group of the weapons of its class with the same view model, or else with the same type. of_class names the group
+                     of the classes that the list leaves out.
 A name that is in neither game and in no row is reported and left empty, never guessed.
 """
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 import fnmatch
 from pathlib import Path
@@ -234,6 +236,31 @@ def categories(plan, files):
     return {row['weapon'].casefold(): row['category'].casefold() for row in re.finditer(where['row'], files.text(where['script']), re.M)}
 
 
+ALIKE = (('weaponclass', 'viewmodel'), ('weaponclass', 'weapon_type_flags'))
+
+
+def grouped(groups, trees, of_class=()):
+    """groups for all weapons that have one or are made like weapons that have one. trees: {weapon: its settings}.
+    of_class: {weapon class: the group of its weapons that are still without one}."""
+    def values(name, keys):
+        found = tuple(str(trees[name].get(key, ('', ''))[1]).strip().casefold() for key in keys)
+        return found if all(found) else None
+
+    result = {name: groups[name.casefold()] for name in trees if name.casefold() in groups}
+    for keys in ALIKE:
+        known = defaultdict(Counter)
+        for name in trees:
+            if name.casefold() in groups and (found := values(name, keys)):
+                known[found][groups[name.casefold()]] += 1
+        for name in trees:
+            if name not in result and (same := known.get(values(name, keys))):
+                result[name] = same.most_common(1)[0][0]
+    for name in trees:
+        if name not in result and (found := values(name, ('weaponclass',))) and found[0] in of_class:
+            result[name] = of_class[found[0]]
+    return result
+
+
 def prepare(plan, sources, work, scripts, report=print):
     """(folder, [weapon class], facts). scripts: the folders with the scripts that Season 3 and the mod have."""
     profile, tools, work = tf2port.load_profile(), tf2port.Tools(), Path(work)
@@ -261,9 +288,13 @@ def prepare(plan, sources, work, scripts, report=print):
         report(f'{source.data["label"]} itself does not have the material {material}')
 
     functions, classes = script_functions(scripts), []
-    groups = categories(plan, files)
+    listed = categories(plan, files)
+    groups = grouped(listed, trees, plan.get('categories', {}).get('of_class', {}))
     if plan.get('categories'):
-        report(f'{sum(n.casefold() in groups for n in trees)} of {len(trees)} weapons have a group in {plan["categories"]["script"]}')
+        own = sum(n.casefold() in listed for n in trees)
+        report(f'{own} of {len(trees)} weapons have a group in {plan["categories"]["script"]}, {len(groups) - own} take it from weapons like them')
+        if lacking := [n for n in trees if n not in groups]:
+            report('Without a group: ' + ', '.join(lacking))
     for name, tree in trees.items():
         try:
             tree = Weapon(name, tree, plan, stand_ins, models, functions, report).made()
@@ -271,7 +302,7 @@ def prepare(plan, sources, work, scripts, report=print):
             skipped[name] = str(error)
             report(f'{name} cannot be made: {error}')
             continue
-        if group := groups.get(name.casefold()):
+        if group := groups.get(name):
             tree.setdefault('menu_category', ['menu_category', group])
         classes.append(own_name(name, plan['tag']))
         _write(folder / f'{WEAPONS}{classes[-1]}.txt', config_edits.text(tree))

@@ -5,7 +5,10 @@
  "tag": "tf1",
  "categories": {
   "script": "scripts/vscripts/_items.nut",
-  "row": "^[ \\t]*CreateWeaponData\\([ \\t]*itemType\\.(?P<category>\\w+)[^\"\\n]*\"(?P<weapon>\\w+)\""
+  "row": "^[ \\t]*CreateWeaponData\\([ \\t]*itemType\\.(?P<category>\\w+)[^\"\\n]*\"(?P<weapon>\\w+)\"",
+  "of_class": {
+   "other": "turret"
+  }
  },
  "counterparts": {
   "mp_titanweapon_40mm": "mp_titanweapon_sticky_40mm",

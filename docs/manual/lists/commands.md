@@ -21,6 +21,7 @@ This page is written by `app/tools/manual_lists.py` from the code that reads the
 | [conversion-batch](#conversion-batch) | Bounded conversion batches. | the program |
 | [dialogue](#dialogue) | dialogue tables, conversations and battle chatter triggers. | the program |
 | [jobs](#jobs) | Status of running and recent jobs | the script |
+| [map-soak](#map-soak) | Map Soak Test | the script |
 | [maps](#maps) | Map Pipeline | the program |
 | [material-buffer](#material-buffer) | Uber Buffer Editor | the program |
 | [materials](#materials) | Material conversion | the program |
@@ -192,6 +193,14 @@ Exit codes: 0 success, 2 rejected input/unsupported route/failure. Raw export is
 | Action | What it does | Values |
 |---|---|---|
 | `jobs` | Status of running and recent jobs | [`ID`] [`--last`] [`--log`] [`--json`] |
+
+## map-soak
+
+| Action | What it does | Values |
+|---|---|---|
+| `map-soak plan` | Write the route, items and scripts only | `--mod` [`--map`] [`--game`] [`--out`] [`--profile`] [`--set`] |
+| `map-soak` | Play the plan in the game | `--mod` [`--map`] [`--game`] [`--out`] [`--profile`] [`--set`] [`--executable`] [`--crash-explainer`] |
+| `map-soak cleanup` | Remove what an interrupted run left installed |  |
 
 ## maps
 
@@ -538,22 +547,24 @@ Exit codes: 0 success, 2 rejected input/unsupported route/failure. Raw export is
 | `runtime-diagnostics sdk-accessor` | Inspect or export the authoritative tracker pool SDK source repair; never edits the SDK | `--sdk-source` [`--expected-sha256`] [`--output`] | ReEngineer: Runtime, Export the SDK pak repair |
 | `runtime-diagnostics configure` | Persist local build dependency paths | [`--sdk-source`] [`--msvc-root`] [`--windows-sdk-root`] [`--windows-sdk-version`] | ReDeploy: Plugins, the row and ticket of a plugin |
 | `runtime-diagnostics games` | List the running games with folder, map and state | [`--game-root`] [`--json`] | No |
-| `runtime-diagnostics start` | Start a game on a map and wait until it can be played | [`--game-root`] [`--json`] [`--timeout`] [`--map`] [`--arguments`] [`--follow`] [`--go-on`] [`--repair-time`] [`--all`] [`--expect-error`] [`--tag`] [`--gather`] [`--together`] [`--mod`] [`--without-mod`] [`--holder`] [`--wait-free`] | No |
+| `runtime-diagnostics start` | Start a game on a map and wait until it can be played | [`--game-root`] [`--json`] [`--timeout`] [`--map`] [`--arguments`] [`--only-arguments`] [`--executable`] [`--apart`] [`--background`] [`--follow`] [`--go-on`] [`--no-check`] [`--repair-time`] [`--all`] [`--expect-error`] [`--tag`] [`--gather`] [`--together`] [`--mod`] [`--without-mod`] [`--hang-seconds`] [`--holder`] [`--wait-free`] | No |
+| `runtime-diagnostics check` | Check the scripts of the mods that are on, without a game | [`--game-root`] [`--json`] [`--mod`] [`--without-mod`] [`--all`] [`--compile`] [`--holder`] | No |
 | `runtime-diagnostics hold` | Hold a game folder while you change files in it, or show who holds it | [`--game-root`] [`--json`] [`--holder`] [`--wait-free`] [`--process`] | No |
 | `runtime-diagnostics release` | End your hold of a game folder | [`--game-root`] [`--json`] `--holder` | No |
-| `runtime-diagnostics notices` | Change what a follower of the running game tells besides the errors, or show it | [`--game-root`] [`--json`] [`--timeout`] [`--tag`] [`--without`] [`--clear`] [`--expect-error`] | No |
-| `runtime-diagnostics stop` | Close a game that start has started and put its settings back | [`--game-root`] [`--json`] [`--timeout`] | No |
-| `runtime-diagnostics read` | Read, follow or wait for lines of the running game | [`--game-root`] [`--json`] [`--timeout`] [`--job`] [`--since`] [`--reader`] [`--follow`] [`--until-error`] [`--next-start`] [`--wait`] [`--wait-pattern`] [`--tag`] [`--gather`] [`--together`] [`--all`] [`--contains`] [`--pattern`] [`--without`] [`--kind`] [`--side server, client, ui, engine`] [`--log`] [`--last`] [`--errors`] | No |
-| `runtime-diagnostics send` | Send console commands and get at once what the game printed because of them | [`--game-root`] [`--json`] [`--timeout`] `COMMANDS` [`--expect-error`] [`--tag`] [`--listen`] [`--until`] [`--until-pattern`] [`--expect`] [`--pictures`] [`--before`] [`--delay`] [`--still`] [`--slow`] [`--area`] [`--tile-width`] [`--output`] [`--server-wait`] | No |
-| `runtime-diagnostics reload` | Load script files or weapon files again without a new start of the game | [`--game-root`] [`--json`] [`--timeout`] [`--expect-error`] `WHAT: level, ui, weapons` | No |
+| `runtime-diagnostics notices` | Change what a follower of the running game tells besides the errors, or show it | [`--game-root`] [`--json`] [`--timeout`] [`--tag`] [`--without`] [`--clear`] [`--expect-error`] [`--holder`] [`--anyway`] | No |
+| `runtime-diagnostics stop` | Close a game that start has started and put its settings back | [`--game-root`] [`--json`] [`--timeout`] [`--holder`] [`--anyway`] | No |
+| `runtime-diagnostics read` | Read, follow or wait for lines of the running game | [`--game-root`] [`--json`] [`--timeout`] [`--job`] [`--since`] [`--reader`] [`--follow`] [`--hang-seconds`] [`--until-error`] [`--next-start`] [`--holder`] [`--process`] [`--wait`] [`--wait-pattern`] [`--tag`] [`--gather`] [`--together`] [`--all`] [`--contains`] [`--pattern`] [`--without`] [`--kind`] [`--side server, client, ui, engine`] [`--log`] [`--last`] [`--errors`] | No |
+| `runtime-diagnostics send` | Send console commands and get at once what the game printed because of them | [`--game-root`] [`--json`] [`--timeout`] `COMMANDS` [`--expect-error`] [`--holder`] [`--anyway`] [`--tag`] [`--listen`] [`--until`] [`--until-pattern`] [`--expect`] [`--pictures`] [`--before`] [`--delay`] [`--still`] [`--slow`] [`--area`] [`--tile-width`] [`--output`] [`--server-wait`] | No |
+| `runtime-diagnostics reload` | Load script files or weapon files again without a new start of the game | [`--game-root`] [`--json`] [`--timeout`] [`--expect-error`] [`--holder`] [`--anyway`] `WHAT: level, ui, weapons` | No |
 | `runtime-diagnostics commands` | Search the console commands and variables of the running game | [`--game-root`] [`--json`] [`--timeout`] [`TEXT`] [`--kind command, convar`] [`--flag unregistered, developmentonly, gamedll, clientdll, hidden, protected, sponly, archive, notify, userinfo, printableonly, unlogged, never_as_string, replicated, cheat, ss, demo, dontrecord, ss_added, release, reload_materials, reload_textures, not_connected, material_system_thread, archive_playerprofile, accessible_from_threads, studio_system, server_frame_thread, server_can_execute, server_cannot_query, clientcmd_can_execute, platform_system`] [`--changed`] | No |
-| `runtime-diagnostics convar` | Read, set and restore console variables | [`--game-root`] [`--json`] [`--timeout`] [`NAMES`] [`--set`] [`--restore`] | No |
-| `runtime-diagnostics script` | Run script code in the running game and get its value or error | [`--game-root`] [`--json`] [`--timeout`] [`CODE`] [`--file`] [`--side server, client, ui`] [`--expect-error`] [`--tag`] [`--listen`] [`--until`] [`--until-pattern`] [`--expect`] [`--pictures`] [`--before`] [`--delay`] [`--still`] [`--slow`] [`--area`] [`--tile-width`] [`--output`] [`--mode auto, value, body, plain`] | No |
+| `runtime-diagnostics convar` | Read, set and restore console variables | [`--game-root`] [`--json`] [`--timeout`] [`NAMES`] [`--set`] [`--restore`] [`--holder`] [`--anyway`] | No |
+| `runtime-diagnostics script` | Run script code in the running game and get its value or error | [`--game-root`] [`--json`] [`--timeout`] [`CODE`] [`--file`] [`--side server, client, ui`] [`--expect-error`] [`--holder`] [`--anyway`] [`--tag`] [`--listen`] [`--until`] [`--until-pattern`] [`--expect`] [`--pictures`] [`--before`] [`--delay`] [`--still`] [`--slow`] [`--area`] [`--tile-width`] [`--output`] [`--mode auto, value, body, plain`] | No |
+| `runtime-diagnostics stacks` | Where every thread of the running game is, with the names of the functions: for a game that hangs | [`--game-root`] [`--json`] [`--holder`] [`--anyway`] [`--thread`] [`--frames`] | No |
 | `runtime-diagnostics state` | Map, mode, game state and every player with position, view, health and weapon | [`--game-root`] [`--json`] [`--timeout`] | No |
 | `runtime-diagnostics entities` | List entities of the running level by class, name or distance | [`--game-root`] [`--json`] [`--timeout`] [`--class`] [`--name`] [`--script-name`] [`--index`] [`--near`] [`--radius`] [`--key`] [`--keys`] [`--first`] | No |
-| `runtime-diagnostics` | Run several steps after each other: commands, script, waiting and pictures | [`--game-root`] [`--json`] [`--timeout`] [`--command`] [`--script`] [`--script-client`] [`--script-ui`] [`--set`] [`--restore`] [`--wait`] [`--wait-pattern`] [`--pause`] [`--pictures`] [`--go-on`] [`--expect-error`] [`--save`] [`--output`] | No |
+| `runtime-diagnostics` | Run several steps after each other: commands, script, waiting and pictures | [`--game-root`] [`--json`] [`--timeout`] [`--command`] [`--script`] [`--script-client`] [`--script-ui`] [`--set`] [`--restore`] [`--wait`] [`--wait-pattern`] [`--pause`] [`--pictures`] [`--go-on`] [`--expect-error`] [`--holder`] [`--anyway`] [`--save`] [`--output`] | No |
 | `runtime-diagnostics record` | Show or save what was sent to the running game and what came back | [`--game-root`] [`--json`] [`--last`] [`--save`] | No |
-| `runtime-diagnostics replay` | Play a saved test again and compare what every step gives | [`--game-root`] [`--json`] [`--timeout`] `TEST` [`--exact`] [`--output`] | No |
+| `runtime-diagnostics replay` | Play a saved test again and compare what every step gives | [`--game-root`] [`--json`] [`--timeout`] `TEST` [`--holder`] [`--anyway`] [`--exact`] [`--output`] | No |
 
 ## script-scaffold
 

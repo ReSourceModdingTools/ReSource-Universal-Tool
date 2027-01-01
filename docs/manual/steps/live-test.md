@@ -7,7 +7,7 @@ RUT reads the log of a running Season 3 game as it comes, sends console commands
 **1 command starts the game and follows it until it ends:**
 
 ```text
-start --follow --map mp_testingsandbox --mod MyMod --tag "[mymod]" 2>&1
+start --follow --holder my-name --map mp_testingsandbox --mod MyMod --tag "[mymod]" 2>&1
 ```
 
 1. **Let it run on its own.** An AI agent runs it under its Monitor tool, so each line reaches it as a notice, without a question. A person uses a second window.
@@ -15,7 +15,7 @@ start --follow --map mp_testingsandbox --mod MyMod --tag "[mymod]" 2>&1
 3. **React to the notice.** A script error comes whole, with message, file, line and call stack. Correct the file, then `reload level`, in the same game.
 4. **Close it with `stop`.** The follower ends with the result of the whole run: every different script error, by server, client and UI.
 
-These come by themselves: new script errors, script that does not compile, a side without scripts and when it has them again, a level that loads or can be played, lines with your marks, and the end or crash of the game with its cause. Everything else stays in the log for `read`. `--all` tells every line.
+These come by themselves: new script errors, script that does not compile, a side without scripts and when it has them again, a level that loads or can be played, mods without the start function the game looks for, lines with your marks, and the end or crash of the game with its cause. Everything else stays in the log for `read`. `--all` tells every line.
 
 ## Jobs on this page
 
@@ -35,6 +35,7 @@ These come by themselves: new script errors, script that does not compile, a sid
 - [Look at players and entities](#look-at-players-and-entities)
 - [See what changed in the picture](#see-what-changed-in-the-picture)
 - [When something fails](#when-something-fails)
+- [When the game hangs](#when-the-game-hangs)
 - [Watch a job of RUT](#watch-a-job-of-rut)
 - [Save a session and play it again](#save-a-session-and-play-it-again)
 - [Add your own fields and logs](#add-your-own-fields-and-logs)
@@ -66,6 +67,11 @@ Every command here starts with `resource_universal.exe runtime-diagnostics`. Add
 2. **See what runs.** `games` lists every running game with its map and whether RUT started it.
 3. **Stop.** `stop` closes only a game that `start` has started, and puts back the video settings and the mod list.
 
+"Test in game" in ReBuild, the live game of ReInterface and the unattended map tests start the game in the same way. They tell the same errors, and the settings of the game are put back afterwards too.
+
+- **Other start options.** `--arguments` adds start options to those in the settings. `--only-arguments` uses yours in their place. Every test game also gets the options that let it go on after a script error.
+- **In the background.** `--background` does not bring the window to the front. `--apart` runs the game unseen, with a copy of the settings, beside a game that is already open.
+
 ## Follow a game
 
 `read --follow` follows a game that already runs. Only what comes from then on is told.
@@ -77,6 +83,13 @@ Every command here starts with `resource_universal.exe runtime-diagnostics`. Add
 - **How it ended.** Exit code 0: the time of `--timeout` is over, or a job is done. 3: a new script error with `--until-error`. 4: the game was closed. 5: the game crashed, or a job failed.
 
 Every other command also gives the script errors since the last answer, whether or not somebody follows. They stand under "Not from this command". `run` ends at the first script error that nobody expected; `--go-on` lets it go on.
+
+## Check scripts before the start
+
+`start` first reads the scripts of every mod that is on and lists what the game would refuse, by mod and side: a `global` line after the first function, `#if` without `#endif`, `.s` in a file that is not `untyped`, a member that an enum does not have, and files that `scripts.rson` lists but that are missing. The start goes on either way. `--no-check` leaves it out.
+
+- `check` does the same without a start. Errors that the scripts of the game have without any mod are only counted; `--all` names them.
+- `check --compile FOLDER` compiles 1 mod with the compiler of the game, for every side. The game starts hidden for it and closes by itself.
 
 ## When script does not compile
 
@@ -96,6 +109,10 @@ In a game that was started another way, an error in server or client script ends
 
 `start` holds the folder for the length of the run, with your name from `--holder` and the process of the game. Somebody else gets "held by", or waits with `--wait-free SECONDS`. A hold whose process is gone counts as free. Use `hold` and `release` when you change files in the folder before the start and after the stop.
 
+A game belongs to the one who holds it. `stop`, `send`, `script`, `reload`, `run`, `replay`, changes of settings and new marks need the same `--holder NAME` as the start. Without it they are refused and say who holds the game. `--anyway` uses it all the same. Reading is open to everybody: `games`, `read`, `state`, `entities` and `commands`.
+
+For a game that another program has to start, such as a debugger, use `read --next-start --holder NAME`. It holds the folder and follows the game from its first line.
+
 ## Send a command and read the answer
 
 1. **Send.** Give 1 or several commands, each in quotes.
@@ -113,7 +130,7 @@ In a game that was started another way, an error in server or client script ends
 
 ## Use your own debug prints
 
-Give your mark with `--tag`. RUT waits until a line with it comes, and gives only the lines with it and script errors. In the JSON, `tagged` has the values of each line as numbers, texts and vectors.
+Give your mark with `--tag`. RUT waits until a line with it comes, or listens for the whole time with `--listen`, and gives only the lines with it and script errors. In the JSON, `tagged` has the values of each line as numbers, texts and vectors.
 
 ```text
 script "MyMod_AddHeat( GetPlayerArray()[0], 40 )" --tag "[heat]"
@@ -181,6 +198,14 @@ entities --class "prop_*" --near 1 --radius 500 --keys --first 10
 - **A part of the answer.** A field, log or picture that does not work is named under `notRead` or `pictures.failed` with the reason. The rest of the answer still comes.
 - **The game ends or crashes.** The answer has the last lines, the last errors and the cause of the crash with its call stack. `start` begins a new game right away and first puts back the files the old one changed.
 
+## When the game hangs
+
+1. **The follower tells it by itself.** It says "THE GAME STANDS STILL" when the main thread or the server begins no new frame any more. With it come the last lines of the log, the calls each of these threads is in, and whether they wait or work without an end. Once frames come again, it says "THE GAME GOES ON".
+2. **A slow load is no hang.** The limit is what Windows itself calls not responding, or the longest pause this game already had in the same state, whichever is more. While a level loads, it also has to do nothing at all: no busy thread, nothing read from disk, no new line. Otherwise you get "Still loading". `--hang-seconds` sets a limit of your own.
+3. **See all threads at any time.** `stacks` shows where every thread of the running game is. `--thread` picks single ones, `--frames 8` shows only the innermost 8 calls. The follower writes the same list to `platform/ReSourceLiveConsole/stacks.txt`.
+
+Addresses in the game count as in its program file, from `0x140000000`. Function names come from the tables under `functionTables` in `foundation/runtime_diagnostics/game-profiles.json`, and only where the program really has a function at that address. `stacks` reads only a game that RUT started.
+
 ## Watch a job of RUT
 
 `read --job NAME` reads the live log of a job of RUT, such as a port or a map build, with the same cursors, filters and waiting. The name is a part of what `jobs` lists.
@@ -229,4 +254,4 @@ Put a file `live-test.json` in the folder of your mod. It works while the mod is
 - **state**: new fields in `players`, `level` and `entities`, or a new group. `side` is server, client or ui. `each` is the list and `as` the name of 1 of its entries in the code; without them the group is 1 set of values. A field that cannot be read is named with the reason, and the others still come.
 - **logs**: more text files that are read together with the log of the game. `time` can be a pattern for the time in each line.
 - **kinds**: a name for lines that fit a pattern, for `read --kind`.
-- **notices**: lines that a follower tells by itself. `say` is the text, with `{1}` for the 1st group of the pattern. `kind` and `side` narrow it.
+- **notices**: lines that a follower tells by itself. `say` is the text, with `{1}` for the 1st group of the pattern. `kind` and `side` narrow it, and `"once": true` tells the same text only 1 time.

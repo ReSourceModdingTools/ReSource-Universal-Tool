@@ -777,6 +777,7 @@ int realm_condition(const std::string &expr, const std::string &realm)
         while (p < expr.size() && (std::isalnum((unsigned char)expr[p]) || expr[p] == '_')) ++p;
         const auto name = expr.substr(s, p - s);
         if (name.empty()) return -1;
+        if (name == "true" || name == "false") return name == "true";
         return std::any_of(std::begin(realms), std::end(realms), [&](const char *r) { return name == r; })
                    ? int(name == realm) : -1;
     };
@@ -895,15 +896,48 @@ RealmRows realm_rows(const std::string &text)
     return out;
 }
 
-// Mirrors what the game's compiler refuses
-// before it runs anything, per realm VM: a global declaration after that realm's first function ("Global
-// declarations must be before all other functions") and unbalanced #if/#endif. Realms are the compiler's own
-// preprocessor symbols; a condition naming any other symbol is not decided here and its block is skipped.
-std::vector<Diagnostic> check_structure(const std::string &text, const std::filesystem::path &path)
+// What may stand before a name in a declaration: the words, brackets and spaces of a type.
+static bool type_text(std::string_view text, std::string_view others)
 {
-    const auto split = realm_rows(text);
-    const auto &rows = split.rows;
-    std::vector<std::string> source; // original lines for the report
+    return std::all_of(text.begin(), text.end(), [&](const unsigned char c) {
+        return std::isalnum(c) || std::isspace(c) || c == '_' || others.find(char(c)) != std::string_view::npos;
+    });
+}
+
+// "function name(" with at most a return type before it. Read by hand, because a pattern with 2 open-ended parts
+// next to each other takes too long for std::regex on a long row, which then throws.
+static bool defines_function(const std::string &row)
+{
+    static const std::regex named(R"(^function\s+\w+\s*\()");
+    for (auto at = row.find("function"); at != std::string::npos; at = row.find("function", at + 1))
+        if (at == 0 || std::isspace(static_cast<unsigned char>(row[at - 1])))
+            return type_text(std::string_view(row).substr(0, at), "<>,:[]") &&
+                   std::regex_search(row.begin() + std::ptrdiff_t(at), row.end(), named);
+    return false;
+}
+
+// "type s" or "type s = value": a member or variable that is named s.
+static bool declares_s(const std::string &row)
+{
+    std::string_view text = std::string_view(row).substr(0, row.find('='));
+    const auto trim = [&] {
+        while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back())))
+            text.remove_suffix(1);
+    };
+    trim();
+    if (text.empty() || text.back() != 's')
+        return false;
+    text.remove_suffix(1);
+    const auto before = text.size();
+    trim();
+    return text.size() < before && !text.empty() && text.back() != '<' && text.back() != ',' && text.back() != '[' &&
+           type_text(text, "<>,[]");
+}
+
+// The original lines, for a report.
+static std::vector<std::string> source_rows(const std::string &text)
+{
+    std::vector<std::string> source;
     for (std::size_t at = 0; at <= text.size();)
     {
         auto eol = text.find('\n', at);
@@ -912,15 +946,25 @@ std::vector<Diagnostic> check_structure(const std::string &text, const std::file
         source.push_back(text.substr(at, eol - at - (eol > at && text[eol - 1] == '\r')));
         at = eol + 1;
     }
+    return source;
+}
+
+// Mirrors what the game's compiler refuses
+// before it runs anything, per realm VM: a global declaration after that realm's first function ("Global
+// declarations must be before all other functions") and unbalanced #if/#endif. Realms are the compiler's own
+// preprocessor symbols; a condition naming any other symbol is not decided here and its block is skipped.
+std::vector<Diagnostic> check_structure(const std::string &text, const std::filesystem::path &path)
+{
+    const auto split = realm_rows(text);
+    const auto &rows = split.rows;
+    const auto source = source_rows(text);
     static const std::regex global_decl(R"(^\s*global\s+(\w+))");
-    static const std::regex function_def(R"(^\s*(?:[\w<>,:\s\[\]]+\s+)?function\s+\w+\s*\()");
     // A file without the "untyped" directive is compiled typed: the script slot table of an entity (.s) is a var
     // there, and the compiler refuses to index a var. A file that declares its own member named s is left alone.
     static const std::regex untyped_directive(R"(^\s*untyped\b)");
-    static const std::regex member_s(R"(^\s*[\w<>,\s\[\]]*[\w>\]]\s+s\s*(=.*)?$)");
     static const std::regex slot_index(R"([\w)\]]\s*\.\s*s\s*[.\[])");
     const bool typed = std::none_of(rows.begin(), rows.end(), [&](const std::string &row) {
-        return std::regex_search(row, untyped_directive) || std::regex_search(row, member_s);
+        return std::regex_search(row, untyped_directive) || declares_s(row);
     });
     std::vector<Diagnostic> found;
     for (std::size_t r = 0; r < std::size(realms); ++r)
@@ -951,7 +995,7 @@ std::vector<Diagnostic> check_structure(const std::string &text, const std::file
                                              std::to_string(first_function) + ")",
                                          source[n]});
                 }
-                else if (!first_function && std::regex_search(row, function_def))
+                else if (!first_function && defines_function(row))
                     first_function = int(n + 1);
             }
             if (typed && std::regex_search(row, m, slot_index))
@@ -968,6 +1012,143 @@ std::vector<Diagnostic> check_structure(const std::string &text, const std::file
             for (const auto &issue : split.issues)
                 if (issue.open)
                     found.push_back({"", path, issue.line, 1, issue.message, source[std::size_t(issue.line) - 1]});
+    }
+    return found;
+}
+
+namespace
+{
+struct Word
+{
+    std::string_view text; // a name, or 1 other character
+    std::size_t row = 0, column = 0;
+    bool name = false;
+};
+
+// The names and signs of the lines that are not directives, without comments and string bodies.
+std::vector<Word> words_of(const RealmRows &split)
+{
+    std::vector<Word> out;
+    for (std::size_t n = 0; n < split.rows.size(); ++n)
+    {
+        if (split.directive[n])
+            continue;
+        const std::string_view row = split.rows[n];
+        for (std::size_t at = 0; at < row.size();)
+        {
+            const auto word = [&](std::size_t i) {
+                return i < row.size() && (std::isalnum(static_cast<unsigned char>(row[i])) || row[i] == '_');
+            };
+            auto end = at + 1;
+            if (word(at))
+                while (word(end))
+                    ++end;
+            if (word(at) || !std::isspace(static_cast<unsigned char>(row[at])))
+                out.push_back({row.substr(at, end - at), n, at,
+                               word(at) && !std::isdigit(static_cast<unsigned char>(row[at]))});
+            at = end;
+        }
+    }
+    return out;
+}
+
+struct Enum
+{
+    std::set<std::string, std::less<>> members;
+    std::string place; // where it was first declared
+};
+using Enums = std::map<std::string, Enum, std::less<>>;
+} // namespace
+
+// The game runs a script that reads a member an enum does not have, and the script then fails at that line. What an
+// enum has is taken from all files together, as each side sees them: a global enum holds for every file of the side,
+// any other only for its own file. A member or declaration in an undecided #if counts as there.
+std::vector<Diagnostic> check_enums(const std::vector<ScriptFile> &files)
+{
+    struct Read
+    {
+        RealmRows split;
+        std::vector<Word> words;
+        std::array<Enums, std::size(realms)> own;
+    };
+    std::vector<Read> all(files.size());
+    std::array<Enums, std::size(realms)> shared;
+    const auto on_side = [](const ScriptFile &file, std::size_t r) { return !file.contexts || file.contexts >> r & 1; };
+    for (std::size_t f = 0; f < files.size(); ++f)
+    {
+        auto &one = all[f];
+        one.split = realm_rows(files[f].text);
+        one.words = words_of(one.split);
+        const auto &words = one.words;
+        for (std::size_t i = 0; i + 2 < words.size(); ++i)
+        {
+            if (words[i].text != "enum" || !words[i + 1].name || words[i + 2].text != "{")
+                continue;
+            const bool global = i && words[i - 1].text == "global";
+            const auto &name = words[i + 1];
+            std::array<Enum *, std::size(realms)> into{};
+            for (std::size_t r = 0; r < std::size(realms); ++r)
+                if (on_side(files[f], r) && one.split.state[r][name.row] != 0)
+                {
+                    into[r] = &(global ? shared : one.own)[r][std::string(name.text)];
+                    if (into[r]->place.empty())
+                        into[r]->place = files[f].path.filename().string() + ":" + std::to_string(name.row + 1);
+                }
+            for (i += 3; i < words.size() && words[i].text != "}"; ++i)
+            {
+                const auto &before = words[i - 1];
+                if (words[i].name && (before.text == "{" || before.text == "," || (before.row != words[i].row && before.text != "=")))
+                    for (std::size_t r = 0; r < std::size(realms); ++r)
+                        if (into[r] && one.split.state[r][words[i].row] != 0)
+                            into[r]->members.emplace(words[i].text);
+            }
+        }
+    }
+    std::vector<Diagnostic> found;
+    for (std::size_t f = 0; f < files.size(); ++f)
+    {
+        const auto &one = all[f];
+        const auto &words = one.words;
+        std::vector<std::string> source; // original lines, filled when 1 is needed
+        std::size_t block = 0;           // first row of the outermost block
+        int depth = 0;
+        for (std::size_t i = 0; i < words.size(); ++i)
+        {
+            if (words[i].text == "{" && !depth++)
+                block = words[i].row;
+            else if (words[i].text == "}" && depth)
+                --depth;
+            if (i + 2 >= words.size() || !words[i].name || words[i + 1].text != "." || !words[i + 2].name ||
+                (i && words[i - 1].text == ".") || (i + 3 < words.size() && words[i + 3].text == "("))
+                continue;
+            const auto &name = words[i], &member = words[i + 2];
+            std::string sides, place;
+            for (std::size_t r = 0; r < std::size(realms); ++r)
+            {
+                if (!on_side(files[f], r) || one.split.state[r][name.row] == 0)
+                    continue;
+                const auto own = one.own[r].find(name.text);
+                const auto global = shared[r].find(name.text);
+                const Enum *known = own != one.own[r].end() ? &own->second : global != shared[r].end() ? &global->second : nullptr;
+                if (!known || known->members.contains(member.text))
+                    continue;
+                sides += (sides.empty() ? "" : ", ") + std::string(realms[r]);
+                place = known->place;
+            }
+            if (sides.empty())
+                continue;
+            if (source.empty())
+                source = source_rows(files[f].text);
+            // Code that asks for the member first, "MEMBER" in name, in the same function is fine.
+            const std::regex asks("\"" + std::string(member.text) + "\"\\s+in\\s+" + std::string(name.text) + "\\b");
+            bool asked = false;
+            for (auto n = depth ? block : member.row; n <= member.row && n < source.size() && !asked; ++n)
+                asked = std::regex_search(source[n], asks);
+            if (!asked)
+                found.push_back({sides, files[f].path, int(member.row + 1), int(member.column + 1),
+                                 "The enum " + std::string(name.text) + " (" + place + ") has no " + std::string(member.text),
+                                 member.row < source.size() ? source[member.row] : ""});
+        }
     }
     return found;
 }

@@ -102,8 +102,14 @@ def inspect_surface(parsed):
         raise ValueError('No lit shader has these features: ' + ', '.join(sorted(features)))
     if left := sorted(features - wanted):
         notes.append('No source shader combines all features of this material. Left out: ' + ', '.join(left) + '.')
-    if other := sorted({p['name'] for p in parsed['proxies'] if p['name'].casefold() != ENTITY_PROXY}):
-        notes.append('These material proxies are not run: ' + ', '.join(other) + '.')
+    from port_vmt_live import plan_lit
+
+    shown = {'$color'} | ({'$alpha'} if wanted & {'add', 'blend'} else set()) | ({'$selfillumtint'} if 'emissive' in wanted else set())
+    live, said = plan_lit(parsed, shown if 'scene' not in wanted else set())
+    notes += said
+    if live:
+        notes.append('These values follow the running game through the material plugin: ' + ', '.join(live['sinks'])
+                     + ' (' + ', '.join(live['inputs']) + ').')
     unread = set()
     if values.get('$reflectiontint') and not _flag(values, '$reflectiontintcolor'):
         # Such a map packs masks in its channels. The source game's conversion binds its default maps instead.
@@ -130,6 +136,7 @@ def inspect_surface(parsed):
             if values.get(key) and key not in unread and (role != 'emissive' or 'emissive' in wanted)
         },
         'alpha': bool(wanted & {'add', 'blend', 'cutout'}),
+        'live': live,
         'warnings': notes,
     }
 
@@ -360,6 +367,34 @@ def lift(source, folder, source_root, draw_family):
     return path, profile
 
 
+def _follow_game(destination, material_name, live):
+    """Put the proxies into the constants of the converted material and of its passes that draw color. Returns what has no place."""
+    import material_identity
+    import port_vmt_live
+    from convert_shader import inspect
+    from material_creator import shader_uber_layouts
+
+    notes, assets = [], destination / 'assets'
+    for path in sorted((assets / 'material').rglob('*.json')):
+        route = f'material/{path.relative_to(assets / "material").with_suffix(".rpak").as_posix()}'
+        if material_identity.source_route(route) in material_identity.driven():
+            continue  # the plugin has a row of its own for it
+        material = json.loads(path.read_text(encoding='utf-8'))
+        sets = assets / 'shaderset' / f'{material["shaderSet"]}.msw'
+        if path.stem.startswith(f'{Path(material_name).name}_depth_') or not sets.is_file():
+            continue
+        fields = {}
+        for _, _, used in shader_uber_layouts(sets, inspect(sets)):
+            fields.update(used)
+        placed, lacking = port_vmt_live.place(live, fields)
+        if lacking:
+            notes.append(f'{path.stem}: the shader has no constant for ' + ', '.join(lacking) + '.')
+        if placed:
+            buffer = path.with_suffix('.uber')
+            buffer.write_bytes(port_vmt_live.attach(buffer.read_bytes(), placed))
+    return notes
+
+
 def convert_surface(source, destination, package_name, material_name, source_root, *, draw_family, policy='compatible',
                     normal_tangent_profile='packed'):
     from import_tf2_material import import_material
@@ -373,6 +408,8 @@ def convert_surface(source, destination, package_name, material_name, source_roo
             path, Path(destination), package_name, material_name, policy=policy,
             target='rgdc' if draw_family == 'rgdc' else None, normal_tangent_profile=normal_tangent_profile,
         )
+    if profile['live']:
+        profile['warnings'] += _follow_game(Path(destination), material_name, profile['live'])
     receipt = {'route': PROFILE, 'source': str(source), 'features': profile['features'],
                'shader_set': profile['shaders'], 'draw_family': draw_family, 'warnings': profile['warnings']}
     (Path(destination) / 'material-conversion.json').write_text(json.dumps(receipt, indent=2) + '\n', encoding='utf-8')

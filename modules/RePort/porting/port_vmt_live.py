@@ -37,6 +37,20 @@ SINKS = {
     '$alpha': (96, 'float', ('GLOBAL_ALPHA',)),
 }
 ALIASES = {'$color': '$layercolor1', '$color2': '$layercolor2'}
+# The lit model shader: {variable: (names of the shader constant, kind)}. The offsets are read from the converted shader.
+LIT_SINKS = {
+    '$color': (('tint', 'c_albedoTint'), 'vector'),
+    '$alpha': (('opacity', 'c_opacity'), 'float'),
+    '$selfillumtint': (('emissiveTint', 'c_emissiveTint'), 'vector'),
+}
+# Only numbers that are already there: a chain of these alone has the same result each time.
+ARITHMETIC = {'abs', 'add', 'clamp', 'divide', 'equals', 'frac', 'int', 'multiply', 'subtract', 'dummy', 'empty'}
+# Season 3 registers it, and it writes nothing: the shader multiplies with the color of the entity instead. So its result is what the
+# material declares.
+ENTITY_COLOR = 'entityidlightcolor'
+# CockpitLights has no result key. It needs these variables and writes the first: how much of its own light the cockpit shows.
+COCKPIT_LIGHTS = 'cockpitlights'
+COCKPIT_VALUES = {'$selfillum_scale': '1.000000', **{f'$cockpitlight{n}_screenpos': '[0 0]' for n in range(4)}}
 # The engine has the whole transform, also its scrolling and its noise.
 NEUTRAL = {'$basetexturetransform': {'PROXY_RATE': 0, 'PROXY_ANGLE': 0, 'PROXY_SCALE': 1},
            '$texture2transform': {'LAYER2_RATE': 0, 'LAYER2_ANGLE': 0, 'LAYER2_SCROLL_SCALE': 1},
@@ -58,12 +72,11 @@ def inputs(parsed):
     return sorted({p['name'] for p in parsed['proxies'] if p['name'].casefold() not in COMPUTED}, key=str.casefold)
 
 
-def _text(values, proxies, sinks):
+def _text(values, proxies, kinds):
     """The VMT for the engine. Basic is a shader that every version has; it never draws."""
     used = {name for p in proxies for value in p['values'].values() if (name := _variable(value))}
     shown = {name: values[name] for name in sorted(used) if name in values}
-    for name in sinks:
-        kind = SINKS[ALIASES.get(name, name)][1]
+    for name, kind in kinds.items():
         if kind == 'matrix':
             shown.setdefault(name, IDENTITY)
         elif kind == 'vector':
@@ -86,7 +99,66 @@ def plan(parsed):
         target = ALIASES.get(name, name)
         if target in SINKS and (target == name or target not in values):  # a layer color comes before the plain color
             sinks[name] = list(SINKS[target][:2])
-    return {'inputs': found, 'sinks': sinks, 'text': _text(values, proxies, sinks)} if sinks else None
+    return {'inputs': found, 'sinks': sinks, 'text': _text(values, proxies, {name: kind for name, (_, kind) in sinks.items()})} if sinks else None
+
+
+def plan_lit(parsed, shown):
+    """(plan, notes) of a lit model VMT. shown: the variables that its shader reads. A plan has {variable: [constant names, kind]}.
+
+    The lit shaders are the source game's own and have no code for proxies, so the engine runs all of them, also those with the time.
+    """
+    values, proxies, notes = dict(parsed['values']), [], []
+    for proxy in parsed['proxies']:
+        name = proxy['name'].casefold()
+        if name == ENTITY_COLOR:
+            for target in sorted(_written([proxy])):
+                kept = '$declared_' + target[1:]
+                values[kept] = values.get(target, '[1 1 1]')
+                proxies.append({'name': 'Equals', 'values': {'srcvar1': kept, 'resultvar': target}})
+        elif name in TEXTURE_FRAMES:
+            notes.append(f'The texture frames of {proxy["name"]} are not shown.')
+        else:
+            proxies.append(proxy)
+            if name == COCKPIT_LIGHTS:
+                values.update({key: value for key, value in COCKPIT_VALUES.items() if key not in values})
+                values.setdefault('$selfillumtint', '[1 1 1]')
+                values['$cockpit_light'] = values['$selfillumtint']
+                proxies.append({'name': 'Multiply', 'values': {
+                    'srcvar1': '$selfillumtint', 'srcvar2': '$selfillum_scale', 'resultvar': '$cockpit_light'}})
+    moving = [p for p in proxies if p['name'].casefold() not in ARITHMETIC]
+    if not moving:
+        return None, notes
+    written, sinks = _written(proxies), {}
+    for name in sorted(written & (LIT_SINKS.keys() | {'$cockpit_light'})):
+        target = '$selfillumtint' if name == '$cockpit_light' else name
+        if target in shown and not (name == '$selfillumtint' and '$cockpit_light' in written):
+            names, kind = LIT_SINKS[target]
+            sinks[name] = [list(names), kind]
+    read = {name for p in proxies for key, value in p['values'].items() if not key.startswith('result') and (name := _variable(value))}
+    if unused := sorted(written - sinks.keys() - read):
+        notes.append('The lit shader has no place for these values of the running game: ' + ', '.join(unused) + ' ('
+                     + ', '.join(sorted({p['name'] for p in moving}, key=str.casefold)) + ').')
+    elif not sinks:
+        notes.append('These material proxies are not run: ' + ', '.join(sorted({p['name'] for p in moving}, key=str.casefold)) + '.')
+    if not sinks:
+        return None, notes
+    text = _text(values, proxies, {name: kind for name, (_, kind) in sinks.items()})
+    if COCKPIT_LIGHTS in {p['name'].casefold() for p in proxies}:  # named nowhere in the proxies, and its Init fails without them
+        text = text.replace('"Proxies"', ''.join(f'"{k}" "{values[k]}"\n' for k in COCKPIT_VALUES if f'"{k}"' not in text.split('"Proxies"')[0])
+                            + '"Proxies"', 1)
+    return {'inputs': sorted({p['name'] for p in moving}, key=str.casefold), 'sinks': sinks, 'text': text}, notes
+
+
+def place(live, fields):
+    """(plan with the offsets of this shader, variables that it has no constant for). fields: {constant: (offset, bytes)} of b0."""
+    sinks, lacking = {}, []
+    for name, (names, kind) in live['sinks'].items():
+        found = next((fields[field] for field in names if field in fields), None)
+        if found and found[1] >= (12 if kind == 'vector' else 4):
+            sinks[name] = [found[0], kind]
+        else:
+            lacking.append(name)
+    return ({**live, 'sinks': sinks} if sinks else None), lacking
 
 
 def defines(live):
@@ -114,6 +186,13 @@ def uber(live, parameters):
     first, second = parameters['layers']
     values = struct.pack('<28f', *_rows(first), *_rows(second), *first['tint'], first['alpha'], *second['tint'], second['alpha'],
                          parameters['global_alpha'], 0, 0, 0)
+    return attach(values, live)
+
+
+def attach(values, live):
+    """Put the text for the plugin behind the values of a buffer."""
+    if len(values) % 16:
+        raise ValueError(f'A constant buffer is a multiple of 16 bytes, not {len(values)}.')
     lines = ''.join(f'{name} {offset} {kind}\n' for name, (offset, kind) in live['sinks'].items())
     text = (lines + '\n' + live['text']).encode('latin-1')
     size = len(text)

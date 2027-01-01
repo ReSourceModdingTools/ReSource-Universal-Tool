@@ -1200,9 +1200,9 @@ def listing(game):
     # Some plugins are loaded by another plugin from a subfolder, so the listing alone does not tell what is there.
     present = {p.name.lower() for folder in {layout.folder, layout.direct} for p in folder.rglob('*.dll')}
     for info in bundled:
-        info['installed'] = bool(info['files']) and all(
-            _dll_name(f) in present or layout.carrier(_dll_name(f)) for f in info['files']
-        )
+        inside = {_dll_name(f): layout.carrier(_dll_name(f)) for f in info['files']}
+        info['installed'] = bool(inside) and all(name in present or pack for name, pack in inside.items())
+        info['inside'] = sorted({pack for pack in inside.values() if pack})  # the packs that run it
         rules = _voice_rules(info)
         info.pop('voices', None)
         if rules:

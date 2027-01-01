@@ -573,6 +573,8 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None, o
                     _check_slots(game, output)
                     for old, name in ({} if places else tf2port.order_folders(tf2port.Tools(), game, output)).items():
                         report(f'{old} goes into the folder {name}, so that it loads after the mods it needs')
+                    for bank in mod_banks.fit(game, output, Path(folder) / 'banks'):
+                        report(f'The sounds of {bank} were given a free place in the sound list of the game')
                 files = _claims(game, key, output, receipt, _installed(mod, state)) if output else {}
                 row = {'id': key, 'label': addition or mod['label'], 'plugins': [], 'transaction': None, 'files': files, 'notes': []}
                 put = set()  # plugins that are in
@@ -585,7 +587,10 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None, o
                                     continue
                                 shown = _state(game)['plugins']
                                 info = shown[name]
-                                if not info['installed'] or (update and info['sources']):
+                                # One that runs inside a pack is there already, and only the pack itself can update it.
+                                packs_of = {p.casefold() for p in info.get('inside', ())}
+                                if not info['installed'] or (update and info['sources'] and (
+                                        not packs_of or packs_of & {Path(s).name.casefold() for s in info['sources']})):
                                     with keeping(True):  # until the mod is in
                                         value = replug.install(game, info['sources'])
                                     put |= {name, *(p for p in mod['plugins'] if shown[p]['sources'] == info['sources'])}  # 1 pack brings several

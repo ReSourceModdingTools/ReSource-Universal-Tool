@@ -158,10 +158,11 @@ def shared(found):
     return [(a[2], b[2]) for i, a in enumerate(rows) for b in rows[i + 1 :] if max(a[0], b[0]) < min(a[1], b[1])]
 
 
-def free_start(ship, name, count):
-    """The lowest state number from which count numbers are free next to the other banks of the game."""
+def free_start(ship, name, count, found=None):
+    """The lowest state number from which count numbers are free next to the other banks of the game.
+    found: what ranges() gave for the banks to stay clear of, when they are not all in the folder ship."""
     at = 0
-    for first, end in sorted(r for bank, r in ranges(ship).items() if bank.casefold() != name.casefold()):
+    for first, end in sorted(r for bank, r in (ranges(ship) if found is None else found).items() if bank.casefold() != name.casefold()):
         if first - at >= count:
             break
         at = max(at, end)

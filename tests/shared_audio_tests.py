@@ -1,5 +1,6 @@
 """The shared sound bank of ReDeploy, with small banks made here."""
 from pathlib import Path
+import shutil
 import struct
 import sys
 import tempfile
@@ -262,6 +263,38 @@ class SharedAudio(unittest.TestCase):
         write_bank(self.ship, 'one_bank', 1, 1, {'tone': b'one tone'}, {'shot': [('play', 'tone')]})
         redeploy.set_enabled(self.game, 'Test.Two', False)
         self.assertEqual(self.lists(), {'Two', 'Own', 'ReSourceSharedAudio'})  # Two is off, so its list stays
+
+
+class MadeEarlier(unittest.TestCase):
+    """A finished bank is installed after another bank took the row and the state numbers it was made for."""
+
+    def test_it_gets_a_free_place_and_plays_the_same(self):
+        with tempfile.TemporaryDirectory() as folder:
+            game, *made = (Path(folder, n) for n in ('game', 'first', 'second'))
+            (game / mod_banks.SHIP).mkdir(parents=True)
+            path = game / mod_banks.PROJECT
+            path.write_bytes(project())
+            before = path.read_bytes()
+            for output in made:
+                (output / mod_banks.SHIP).mkdir(parents=True)
+                data, slot, bank_hash = shared_bank.with_row(path, output.name)
+                (output / mod_banks.PROJECT).write_bytes(data)
+                write_bank(output / mod_banks.SHIP, output.name, slot, bank_hash, {'tone': output.name.encode()}, {'shot': [('play', 'tone')]})
+            sound = [x for x in played(shared_bank.Bank(made[1] / mod_banks.SHIP / 'second.mbnk'), 'shot') if isinstance(x, bytes)]
+            moved = []
+            for output in made:
+                moved += mod_banks.fit(game, output, Path(folder, 'work'))
+                self.assertTrue(mod_banks.grows(path, output / mod_banks.PROJECT))
+                shutil.copytree(output, game, dirs_exist_ok=True)
+            self.assertEqual(moved, ['second'])
+            self.assertEqual([name for name, _ in read_project(path)[2]], ['general', 'first', 'second'])
+            self.assertEqual([(game / mod_banks.SHIP / f'{o.name}.mbnk').read_bytes()[0xA0] for o in made], [1, 2])
+            self.assertEqual(bank_states.shared(bank_states.ranges(game / mod_banks.SHIP)), [])
+            self.assertEqual([x for x in played(shared_bank.Bank(game / mod_banks.SHIP / 'second.mbnk'), 'shot') if isinstance(x, bytes)], sound)
+            self.assertEqual(mod_banks.fit(game, made[1], Path(folder, 'work')), [])
+            self.assertFalse((made[1] / mod_banks.PROJECT).exists())  # the game has its row already
+            path.write_bytes(before)  # a game without the rows
+            self.assertEqual(mod_banks.fit(game, made[1], Path(folder, 'work')), ['second'])
 
 
 class EndedTexts(unittest.TestCase):

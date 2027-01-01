@@ -81,10 +81,10 @@ def _digest_rows(bank):
     return {data[names + at : data.index(b'\0', names + at)].decode('ascii'): rest for at, _, _, *rest in rows}
 
 
-def merge(paths, name, slot, bank_hash, languages, out):
+def merge(paths, name, slot, bank_hash, languages, out, found=None):
     """Write the banks at paths, in load order, as the bank `name` of project row `slot` into out. Returns a report.
 
-    languages: those of the project, in its order.
+    languages: those of the project, in its order. found: see bank_states.free_start().
     """
     from miles_s3_mod import write_bank_digest
 
@@ -125,7 +125,7 @@ def merge(paths, name, slot, bank_hash, languages, out):
     for bank in banks:
         state_base[bank.name] = states - bank.first_state
         states += bank.end_state - bank.first_state
-    first_state = free_start(banks[0].path.parent, name, states)
+    first_state = free_start(banks[0].path.parent, name, states, found)
     files = {bank.name: bank.stream.open('rb') for bank in banks}
 
     def expression(bank, ref):

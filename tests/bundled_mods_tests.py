@@ -289,6 +289,14 @@ class Catalog(unittest.TestCase):
         self.assertEqual([call.args[1] for call in put.call_args_list], [['Pack.dll']])
         for info in state['plugins'].values():
             info['installed'] = True
+        for name in ('one', 'two'):  # a part has no update of its own while the pack runs it, the pack has
+            state['plugins'][name]['inside'] = ['pack.dll']
+        for source, calls in (('one.dll', 0), ('Pack.dll', 1)):
+            put.reset_mock()
+            state['plugins']['one']['sources'] = state['plugins']['two']['sources'] = [source]
+            with mock.patch.object(bundled, '_state', lambda game: state), mock.patch.object(replug, 'install', put):
+                bundled.install(self.game, ['packmod'], update=True)
+            self.assertEqual(put.call_count, calls)
         out = mock.Mock()
         with mock.patch.object(replug, 'listing', lambda game: {'plugins': [{'name': 'Pack.dll', 'installed_by_rut': True}]}), \
                 mock.patch.object(replug, 'remove', out), mock.patch.object(bundled, '_state', lambda game: state):

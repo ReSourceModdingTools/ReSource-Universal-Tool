@@ -2,7 +2,8 @@
 
 The game plays a bank only when its sound project (audio/ship/audio.mprj) has a row for it, and the bank holds the
 number of that row. So a bank is made for the project of the user's game: a new bank gets the next row, a bank that is
-made again keeps its row. The changed project only grows; the installer checks that with grows() before it puts it in.
+made again keeps its row. A bank that was made earlier, or for another game folder, gets its place in this game from
+fit() when it is installed. The changed project only grows; the installer checks that with grows() before it puts it in.
 A row stays when its mod is removed, because later banks hold numbers behind it. Without a bank list that names the
 bank, the row does nothing.
 """
@@ -54,6 +55,59 @@ def _with_rows(project, rows, count):
     struct.pack_into('<Q', data, ROWS, rows)
     data[COUNT] = count
     return bytes(data)
+
+
+def _settings(project):
+    """The header of a project without its size and its bank rows: what a bank with effects of its own changes."""
+    data = bytearray(Path(project).read_bytes()[:HEADER])
+    struct.pack_into('<I', data, BODY, 0)
+    struct.pack_into('<Q', data, ROWS, 0)
+    data[COUNT] = 0
+    return bytes(data)
+
+
+def fit(game, output, work):
+    """Give the finished banks in output their place in this game: the row in its sound project and state numbers no other
+    bank has. Other banks can have come in since they were made. Returns the names of the banks that were moved.
+
+    A bank whose project has settings of its own stays as it is, and so does one for another version of the sound project."""
+    from bank_states import is_authored, ranges, shared
+    from shared_bank import merge, with_row
+
+    game, output, work = Path(game), Path(output), Path(work)
+    installed, made, ship = game / PROJECT, output / PROJECT, output / SHIP
+    banks = [p for p in sorted(ship.glob('*.mbnk')) if installed.is_file() and is_authored(p, installed)]
+    if not banks:
+        return []
+    at = installed
+    if made.is_file():
+        if grows(installed, made):
+            at = made
+        elif _settings(installed) != _settings(made):
+            return []
+    work.mkdir(parents=True, exist_ok=True)
+    project, moved = work / 'audio.mprj', []
+    data = at.read_bytes()
+    there = ranges(game / SHIP)
+    for bank in banks:
+        project.write_bytes(data)
+        data, slot, bank_hash = with_row(project, bank.stem)
+        head = bank.read_bytes()[:0xA1]
+        new = {path.stem.casefold() for path in banks}
+        found = {**{name: r for name, r in there.items() if name.casefold() not in new}, **ranges(ship)}
+        clash = any(bank.stem in pair for pair in shared(found))
+        if (head[0xA0], struct.unpack_from('<I', head, 0x14)[0]) == (slot, bank_hash) and not clash:
+            continue
+        project.write_bytes(data)
+        merge([bank], bank.stem, slot, bank_hash, read_project(project)[1], work / 'moved', found)
+        for path in (work / 'moved').iterdir():
+            shutil.move(path, ship / path.name)
+        moved.append(bank.stem)
+    if data != installed.read_bytes():
+        made.write_bytes(data)
+    else:
+        made.unlink(missing_ok=True)
+    return moved
 
 
 def stock_banks(game):

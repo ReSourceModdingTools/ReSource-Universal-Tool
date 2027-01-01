@@ -115,4 +115,6 @@ struct Pattern
 };
 std::size_t readRows(const std::vector<fs::path> &mods, std::string_view plugin, unsigned contract, const char *key,
                      const Log &log, const std::function<void(const Row &)> &use);
+// The texts of the list `key` in the requirements of every mod folder in `mods`, in small letters.
+std::set<std::string> readWords(const std::vector<fs::path> &mods, const char *key, const Log &log);
 }

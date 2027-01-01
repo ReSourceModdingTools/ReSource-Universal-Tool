@@ -24,7 +24,7 @@ int wmain(int argc, wchar_t** argv)
         Check(fs::create_directory(suite), "Expected a fresh test directory");
         const auto trace = suite / "trace.txt";
         Check(SetEnvironmentVariableW(L"RESOURCE_PLUGIN_LOADER_TEST_LOG", trace.c_str()) != 0, "Cannot set test log");
-        for (const auto* name : {L"Alpha.dll", L"Beta.dll", L"Reject.dll", L"Skip.dll"})
+        for (const auto* name : {L"Alpha.dll", L"Beta.dll", L"Reject.dll", L"Skip.dll", L"Inside.dll"})
             fs::copy_file(argv[1], suite / name);
         std::ofstream(suite / "Broken.dll") << "Invalid DLL data";
         PluginLoader empty;
@@ -33,7 +33,7 @@ int wmain(int argc, wchar_t** argv)
         Check(empty.Unload(), "Empty unload");
 
         std::ofstream(suite / "plugins.txt", std::ios::binary)
-            << "\xef\xbb\xbf# Selected plugins\r\n  Beta.dll \r\nReject.dll\nALPHA.DLL\n"
+            << "\xef\xbb\xbf# Selected plugins\r\n  Beta.dll \r\nReject.dll\nALPHA.DLL\nInside.dll\n"
             << "beta.dll\n# Skip.dll\nBroken.dll\nAbsent.dll\n../Skip.dll\n";
         PluginLoader loader;
         loader.Load(suite, "test-sdk.dll");
@@ -49,6 +49,7 @@ int wmain(int argc, wchar_t** argv)
         Check(status(L"Beta.dll") == Status::Loaded && status(L"Alpha.dll") == Status::Loaded, "Two enabled plugins");
         Check(status(L"Reject.dll") == Status::Rejected && status(L"Skip.dll") == Status::Disabled, "Rejected and disabled");
         Check(status(L"Broken.dll") == Status::LoadFailed && status(L"Absent.dll") == Status::Missing, "Broken and missing");
+        Check(status(L"Inside.dll") == Status::InPack, "A plugin that a loaded pack has inside is not loaded again");
         Check(loader.Warnings().size() == 2, "Duplicate and directory escape ignored");
         Check(loader.Unload(), "Reverse unload");
         std::ifstream recorded(trace);

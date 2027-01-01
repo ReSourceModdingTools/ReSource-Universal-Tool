@@ -133,6 +133,16 @@ void PluginLoader::Load(const fs::path& directory, const char* sdkModule)
             match->error = ERROR_ALREADY_EXISTS;
             continue;
         }
+        // A pack (foundation/plugin_pack.hpp) is asked whether it has this plugin inside.
+        if (std::any_of(loadOrder.begin(), loadOrder.end(), [&](std::size_t index)
+            {
+                const auto runs = Export<bool (*)(const wchar_t*)>(detected[index].module, "ResourcePackRuns");
+                return runs && runs(match->filename.c_str());
+            }))
+        {
+            match->status = Status::InPack;
+            continue;
+        }
         const auto fullPath = directory / match->filename;
         const DWORD errorMode = GetThreadErrorMode();
         const BOOL changedMode = SetThreadErrorMode(errorMode | SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX, nullptr);

@@ -278,6 +278,27 @@ class Catalog(unittest.TestCase):
                 self.assertEqual(plugin.read_bytes(), b'new')
                 self.assertEqual(history.can_undo(self.game, value['installed'][0]['plugins'][0]), keep)
 
+    def test_a_plugin_pack_goes_in_once_and_stays_while_another_mod_uses_a_part(self):
+        row = lambda ident, **more: {'id': ident, 'label': ident, 'files': [ident + '.dll'], 'installed': False, 'sources': ['Pack.dll'], **more}
+        state = {'mods': {'othermod'}, 'plugins': {'one': row('one'), 'two': row('two'), 'pack': row('pack', parts=[{'id': 'one'}, {'id': 'two'}])}}
+        self.add('PackMod', plugins=['one', 'two'])
+        self.add('OtherMod', plugins=['two'])
+        put = mock.Mock(return_value={'transaction': None})
+        with mock.patch.object(bundled, '_state', lambda game: state), mock.patch.object(replug, 'install', put):
+            bundled.install(self.game, ['packmod'], update=True)
+        self.assertEqual([call.args[1] for call in put.call_args_list], [['Pack.dll']])
+        for info in state['plugins'].values():
+            info['installed'] = True
+        out = mock.Mock()
+        with mock.patch.object(replug, 'listing', lambda game: {'plugins': [{'name': 'Pack.dll', 'installed_by_rut': True}]}), \
+                mock.patch.object(replug, 'remove', out), mock.patch.object(bundled, '_state', lambda game: state):
+            for used in (True, False):
+                if not used:
+                    state['mods'].clear()
+                    bundled.install(self.game, ['packmod'])
+                self.assertEqual(bundled.remove(self.game, 'packmod')['plugins'], [] if used else ['Pack.dll'])
+        out.assert_called_once()
+
     def test_mods_are_made_while_the_game_runs_and_wait_for_its_end(self):
         from universal_map_delivery_run import GameRunning
 

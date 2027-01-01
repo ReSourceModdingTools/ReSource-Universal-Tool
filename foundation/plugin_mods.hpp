@@ -54,6 +54,9 @@ struct Root
 // The enabled mods in the SDK's order, then the folders `extra` names, relative to the game.
 std::vector<Root> findRoots(const fs::path &game, const std::vector<std::string> &extra, const Log &log);
 void scan(Root &root, const Log &log);
+// The folders with a mod.vdf, on or off, at any depth. A folder inside a mod is no mod of its own, so that a copy kept
+// there does not count as a second one. Links are not followed.
+std::vector<fs::path> modFolders(const fs::path &mods, const Log &log);
 
 // Instructions of the game, looked up in its file: detours of the SDK have already changed the start of some
 // functions in memory. -1 is any byte.

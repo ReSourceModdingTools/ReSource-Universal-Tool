@@ -198,6 +198,9 @@ class Map:
                 or self.data['plugin_default_group' if info else 'unknown_group'],
                 bytes=path.stat().st_size, sound_bytes=0, banks=[], go=said.get('go'), bundled=None, said=said, id=info.get('id', ''), path=str(path), listed=True,
                 changed=bool(row and row['state'] == 'changed'), mates=layout.needs(path.name)), path.name)
+        for item in [i for i in self.items if i['kind'] == 'plugin']:  # what needs a plugin inside a pack needs the pack
+            for part in infos.get(item['name'].casefold(), {}).get('parts', ()):
+                self.by.setdefault(part['file'].casefold(), item)
 
     # ---- what needs what
 

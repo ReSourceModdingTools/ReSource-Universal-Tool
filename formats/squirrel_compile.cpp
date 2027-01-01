@@ -22,6 +22,7 @@
 // session log folder the SDK opened is removed. Only the processes started here are stopped, by handle.
 #include "foundation/squirrel_compile.hpp"
 #include "foundation/job_log.hpp"
+#include "foundation/map_mod_rpak_only.hpp"
 #include "foundation/runtime_settings.hpp"
 #include <windows.h>
 #include <winioctl.h>
@@ -189,6 +190,10 @@ std::optional<Layout> layout(const fs::path &game, std::string &failure)
             l.listing = l.pluginDir / fromText(listing);
         }
     }
+    // A prerequisite can be a part of a larger plugin.
+    for (const auto &name : std::set<std::string>(l.prerequisites))
+        for (const auto &pack : rsr::map::packs_with(name))
+            l.prerequisites.insert(lower(pack.file));
     if (l.client.empty())
     {
         failure = "No game profile with a plugin listing matches " + text(game);

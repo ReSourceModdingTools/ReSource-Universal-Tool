@@ -228,6 +228,13 @@ def _state(game):
     }
 
 
+def _plugin_files(state, name):
+    """The DLLs that bring a plugin, in lower case: its own, and the pack it is a part of."""
+    info = state['plugins'].get(name, {'files': []})
+    packs_of = [i for i in state['plugins'].values() if name in [p['id'] for p in i.get('parts', ())]]
+    return [f.replace('\\', '/').rsplit('/', 1)[-1].lower() for i in (info, *packs_of) for f in i['files']]
+
+
 def _missing(mod, state):
     """What RUT itself lacks to install this mod."""
     out = []
@@ -573,11 +580,12 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None, o
                             for name in () if places else mod['plugins']:
                                 if name in put:
                                     continue
-                                info = _state(game)['plugins'][name]
+                                shown = _state(game)['plugins']
+                                info = shown[name]
                                 if not info['installed'] or (update and info['sources']):
                                     with keeping(True):  # until the mod is in
                                         value = replug.install(game, info['sources'])
-                                    put.add(name)
+                                    put |= {name, *(p for p in mod['plugins'] if shown[p]['sources'] == info['sources'])}  # 1 pack brings several
                                     steps.append((f'The plugin {name}', replug, value['transaction']))
                                     row['plugins'].append(value['transaction'])
                                     row['notes'] += [f"{note['plugin']}: {note['detail']}" for note in value.get('notes', [])]
@@ -665,10 +673,9 @@ def remove(game, ident):
         raise ValueError(f"{mod['label']} is needed by " + ', '.join(users))
     files = [r for r, digest in receipt[ident]['files'].items() if (game / r).is_file() and sha256(game / r) == digest]
     value = redeploy.uninstall(game, mod['mods'], files) if mod['mods'] else {'transaction': None}
-    used = {p for m in others for p in m['plugins']}
-    names = [f for p in mod['plugins'] if p not in used for f in state['plugins'][p]['files']]
-    owned = {p['name'].lower() for p in replug.listing(game)['plugins'] if p['installed_by_rut']}
-    names = [n for n in names if n.lower() in owned]
+    owned = {p['name'].lower(): p['name'] for p in replug.listing(game)['plugins'] if p['installed_by_rut']}
+    used = {f for m in others for p in m['plugins'] for f in _plugin_files(state, p)}
+    names = [owned[f] for f in dict.fromkeys(f for p in mod['plugins'] for f in _plugin_files(state, p)) if f in owned and f not in used]
     if names:
         replug.remove(game, names)
     _record(game, ident, None, value['transaction'])

@@ -164,6 +164,13 @@ static void test_plugin_state(const Path &root)
     need(!loads(), "A plugin that is turned off counts as loaded");
     text(managed / "plugins.txt", std::string("Other.dll\r\n") + RpakOnlyMapsPlugin::file + "\r\n");
     need(loads(), "A listed plugin does not count as loaded");
+    std::filesystem::remove(managed / RpakOnlyMapsPlugin::file);
+    need(!loads(), "A listed plugin without its DLL counts as loaded");
+    text(managed / "ResourceEngine.dll", "x");
+    text(managed / "plugins.txt", "ResourceEngine.dll\n");
+    need(loads(), "A plugin inside a loaded pack does not count as loaded");
+    text(managed / "plugin_parts.txt", "off ResourceRpakOnlyMaps\n");
+    need(!loads(), "A part that is switched off counts as loaded");
 }
 void test_map_mod_package()
 {

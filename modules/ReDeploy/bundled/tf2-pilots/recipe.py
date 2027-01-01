@@ -288,6 +288,7 @@ def build(job):
     write_effect_list(folder, started.final.values())
     npc_mods.add_types(job.game, folder)
     damage_numbers.add(job.game, folder)
+    tf2port.name_weapons(folder, 'ordnanceWeapons')
 
     shared = job.output / ROSTER
     build_roster(job, shared, platforms, port)

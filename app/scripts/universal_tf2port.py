@@ -1376,6 +1376,18 @@ def require_plugin(folder, file, contract=1):
         path.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8', newline='\n')
 
 
+def name_weapons(folder, key):
+    """List every weapon a mod brings under this key of its requirements, where a plugin reads which weapons it handles.
+    The list moves with the files, so it also counts when the mod is a part of a pack."""
+    names = sorted(p.stem.casefold() for p in (Path(folder) / 'scripts/weapons').glob('*.txt'))
+    if not names:
+        return
+    path = Path(folder) / 'resource_requirements.json'
+    data = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {'format': 'resource-mod-requirements-v1'}
+    data[key] = sorted({*data.get(key, ()), *names})
+    path.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8', newline='\n')
+
+
 def bind_streams(pak, target, directory, streams):
     """Write a copy of a pak that opens these stream files in this directory of the game.
 

@@ -1,0 +1,30 @@
+{
+ "format": "resource-plugin-build-v1",
+ "name": "resource_s3_asset_limit",
+ "standard": "c++20",
+ "sources": [
+  "asset_tracker_plugin.cpp",
+  "../../foundation/plugin_output.cpp"
+ ],
+ "includes": [
+  "../.."
+ ],
+ "compileOptions": [
+  "/guard:cf"
+ ],
+ "linkOptions": [
+  "/DYNAMICBASE",
+  "/NXCOMPAT",
+  "/GUARD:CF"
+ ],
+ "libraries": [
+  "kernel32.lib",
+  "user32.lib",
+  "psapi.lib",
+  "bcrypt.lib",
+  "advapi32.lib"
+ ],
+ "sdkLibraries": [
+  "lib/libdetours/Release/libdetours.lib"
+ ]
+}

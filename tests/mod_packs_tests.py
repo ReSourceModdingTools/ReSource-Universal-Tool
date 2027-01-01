@@ -224,6 +224,15 @@ class Games(unittest.TestCase):
                     if need in of and self.game[of[need]] and self.game[of[need]] != self.game[of[part]]]
         self.assertEqual(crossing, [])
 
+    def test_a_plugin_that_names_mods_names_their_packs_too(self):
+        of = {member['id'].casefold(): pack['id'].casefold() for pack in self.packs for member in pack['members'].values()}
+        for path in (ROOT / 'plugins').glob('*/*.profile'):
+            for line in path.read_text(encoding='utf-8').splitlines():
+                key, _, value = line.partition('=')
+                if key.endswith('_mods'):
+                    names = value.casefold().split()
+                    self.assertEqual({of[n] for n in names if n in of} - set(names), set(), f'{path.name}: {key}')
+
     def test_the_files_that_are_kept_use_none_of_the_other_game(self):
         groups = {pack['id']: [mod for part in pack['parts'] if 'bundled' in part
                                for mod in sorted((self.bundled / part['bundled'] / 'payload/mods').glob('*'))] for pack in self.packs}

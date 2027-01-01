@@ -267,11 +267,11 @@ Details, files, checks and problems of a mod.
 
 The mods that come with RUT as a few large ones. The game sees 1 mod for each pack. In ReDeploy every part keeps its own switch.
 
-1. **See what would happen.** Close the game and run `universal_worker.py redeploy pack --game <game folder> --dry-run`. It writes nothing. It lists the packs with their parts, and names each mod that cannot go in with the reason.
-2. **Make the packs.** Run the same command without `--dry-run`. What was on stays on and what was off stays off. Packs take no extra space, because they use the files of their parts. `--pack ReSource.Titans` makes only that pack.
-3. **Plugins first.** Some plugins read the mods by themselves. When one of them is too old for packs, nothing is changed and ReDeploy names it. Update it and run the command again.
+1. **The packs.** ReSource Core holds what both games share. Titanfall 2 has Titans, Pilots, NPCs, Weapons, and HUD and Menus. Titanfall 1 has Titans, NPCs, Models, and HUD and Menus. Each pack needs only ReSource Core, so the packs of 1 game work without those of the other.
+2. **See what would happen.** Close the game and run `universal_worker.py redeploy pack --game <game folder> --dry-run`. It writes nothing. It lists the packs with their parts, and names each mod that cannot go in with the reason.
+3. **Make the packs.** Run the same command without `--dry-run`. What was on stays on and what was off stays off. Packs take no extra space, because they use the files of their parts. The parts move to `platform/RUT-mod-parts`. `--pack ReSource.TitanfallTwo.Titans` makes only that pack.
 4. **Switch a part.** Click the switch of the part in ReDeploy, as with every mod. The pack is made again without it, and nothing has to be converted again. Pack in the details names the pack of a mod, and the search finds it too.
-5. **Switch a whole pack.** Run `universal_worker.py redeploy disable --game <game folder> --mod ReSource.Titans`. `enable` brings back the parts that were on before.
+5. **Switch a whole pack.** Run `universal_worker.py redeploy disable --game <game folder> --mod ReSource.TitanfallTwo.Titans`. `enable` brings back the parts that were on before.
 6. **Separate mods again.** Run `universal_worker.py redeploy unpack --game <game folder>`, or roll back the change in History.
 7. **Your own mods.** They are never put in a pack. The packs and their parts are listed in `modules/ReDeploy/bundled/packs.json`. A new pack or part is a new entry there.
 

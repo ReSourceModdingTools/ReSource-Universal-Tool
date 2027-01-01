@@ -5,4 +5,13 @@
 	"author" "ReSource"
 	"version" "1.0.0"
 	"description" "The menus of Titanfall 1."
+	"ConVars"
+	{
+		"tf1_menus"
+		{
+			"flags"		"ARCHIVE|RELEASE"
+			"helpText"	"Menus of Titanfall 1 in place of Season 3's: all, or names of MainMenu LobbyMenu InGameMenu with a space between them. Empty: Season 3's menus. Can be changed while the game runs."
+			"Values" { "default" "" }
+		}
+	}
 }

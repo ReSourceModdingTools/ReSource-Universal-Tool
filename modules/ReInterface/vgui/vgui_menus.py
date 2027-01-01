@@ -12,9 +12,10 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import vgui_script_port
 from vgui_port import (
     CALLS, PAKS, TEXT_KEY, Converter, Face, SourceScheme, font_files, font_packages, known_to, on_this_pc, port_pictures,
-    quoted, rui_fonts, rut_job_log, stage_pictures, tf2port, vgui_fonts, write_texts,
+    quoted, config_edits, rui_fonts, rut_job_log, stage_pictures, tf2port, vgui_fonts, write_texts,
 )
 from pilot_menu.kv import Entry, parse, render
 from vgui_hud import TARGET, Part, read_layout
@@ -419,90 +420,6 @@ def inventory(menus, converter, names):
 # ---------------------------------------------------------------- the list for scripts
 
 
-def footers(menu, left_out=()):
-    """[(input, gamepad label, pc label, function)] of a menu: what the source lists for gamepad and for mouse, put together by function."""
-    pads = [(label, function) for kind, label, function in menu.footer if kind == 'gamepad' and label not in left_out]
-    other, out = [(label, function) for kind, label, function in menu.footer if kind == 'pc'], {}
-    for label, function in pads:
-        found = re.match(r'#([ABXY])_BUTTON_(\w+)', label)
-        if not found or found[1].casefold() in out:
-            continue
-        back = found[1] == 'B' and not function
-        for text, does in other:
-            if (function and does == function) or (back and does in MENUS['back_functions']) or text == '#' + found[2]:
-                out[found[1].casefold()] = label, text, 'back' if back else does
-                break
-        else:
-            out[found[1].casefold()] = label, '', 'back' if back else function
-    return [(key, *row) for key, row in out.items()]
-
-
-def menu_calls(converter, menus, data):
-    """The calls that tell ResourceMenus (see the script of the mod) each menu and its buttons. data: bound {function of the source: function of
-    the mod that does the same here}, titles {menu: title}, nothing_behind {menu: why it has no data in this game}, left_out [footer labels].
-    A button whose function is not in bound has nothing behind it in this game, and is shown as locked. So is every button without a function."""
-    text, bound, empty = converter.text, data.get('bound', {}), data.get('nothing_behind', {})
-
-    def goal_of(kind, goal, function):
-        if function in bound:
-            return 'call', bound[function]
-        if kind == 'open' and goal not in converter.made:
-            return 'none', f'The menu {goal} is not there'
-        if kind == 'open' and goal in empty:
-            return 'view', goal  # it can be looked at when the player wants that
-        return ('none', goal) if kind == 'call' else (kind, goal)
-
-    for name, target in converter.made.items():
-        menu = menus[name]
-        yield f'ResourceMenus_AddMenu( {quoted(name)}, $"{target}", {quoted(data.get("titles", {}).get(name, name))} )'
-        if name in empty:
-            yield f'ResourceMenus_AddReason( {quoted(name)}, {quoted(empty[name])} )'
-        listed, used = {row[0] for row in menu.rows}, set()
-        for by, button, *does in menu.actions:
-            used.add((by, button.casefold()))
-            if by == 'class' and button in listed:
-                continue
-            yield f'ResourceMenus_AddAction( {", ".join(map(quoted, (name, by, button, *goal_of(*does))))} )'
-        for shown, label, *does in menu.rows:
-            yield f'ResourceMenus_AddRow( {", ".join(map(quoted, (name, shown, text(label), *goal_of(*does))))} )'
-        shown = {name.casefold() for name in data.get('filled_by_script', ())}
-        for path, button, classes, own in converter.buttons[name]:
-            keys = {('name', button.casefold()), *(('class', c.casefold()) for c in classes)}
-            if not own and not keys & used and not {k for _, k in keys} & shown:
-                yield f'ResourceMenus_AddAction( {", ".join(map(quoted, (name, "path", path, "none", "no script of the source gives it a function")))} )'
-        for key, pad, pc, function in footers(menu, data.get('left_out', ())):
-            does = function if function in ('', 'back') else bound.get(function)
-            if does is None or (not does and key != 'a'):
-                converter.result.problem('An entry at the bottom of a menu has nothing behind it and is left out', f'{name}: {pad}')
-                continue
-            yield f'ResourceMenus_AddFooter( {", ".join(map(quoted, (name, key, text(pad), text(pc), does)))} )'
-
-
-def item_pictures(text, call):
-    """{name of an item: its picture} from the calls with which the scripts of the source make their items."""
-    out = {}
-    for found in re.finditer(rf'(?m)\b{call}\(([^\n]*)\)', bare_code(text)):
-        words = re.findall(r'"([^"]*)"', found[1])
-        names = [w for w in words if re.fullmatch(r'\w+', w) and not w.startswith('ch_')]
-        pictures = [w for w in words if '/' in w]
-        if names and pictures:
-            out[names[0]] = pictures[0]
-    return out
-
-
-def menu_script(calls, function):
-    calls = list(calls)
-    groups = [calls[at : at + CALLS] for at in range(0, len(calls), CALLS)]
-    lines = ['// Made by RUT from the menus of the source game: every menu, its buttons and what they do.', f'global function {function}', '']
-    lines += [f'void function {function}()', '{', *(f'\tGroup{i}()' for i in range(len(groups))), '}', '']
-    for i, group in enumerate(groups):
-        lines += [f'void function Group{i}()', '{', *('\t' + call for call in group), '}', '']
-    return '\n'.join(lines)
-
-
-# ---------------------------------------------------------------- all of it
-
-
 def own_fonts(tools, converter, files, scheme_text, game, mod, work):
     """[pak] with the typefaces of the menus under their own names. Free places only: a typeface of the game or of another mod is not
     used, since a mod can be taken away."""
@@ -529,12 +446,18 @@ def own_fonts(tools, converter, files, scheme_text, game, mod, work):
     return ([vgui_fonts.build_fonts(rows, game / PAKS / 'ui.rpak', work, f'{mod.casefold()}_fonts')] if rows else []), other
 
 
-def port_menus(tools, files, data, game, work, mod, function, report=print):
+def all_keys(files, pattern):
+    """Every text key of the source game."""
+    before, after = pattern.casefold().split('{}')
+    return {key for route in files.names if route.startswith(before) and route.endswith(after)
+            for key in config_edits.translations(files.unpack([route])[route].read_bytes())}  # fmt: skip
+
+
+def port_menus(tools, files, data, game, work, mod, report=print):
     """Write all menus of a source game into the folder of a mod. Gives the converter, the inventory and what mod.vdf must name.
 
-    data: prefix, scheme, texts (see write_texts), height, scripts [starts of routes], bound (see menu_calls), titles {menu: title},
-    script_texts [keys that the scripts of the mod show], pictures {name: picture that the scripts of the mod show},
-    script_names {name: text key that the scripts of the mod show when they meet that name}."""
+    data: prefix, scheme, texts (see write_texts), height, scripts [starts of routes], and what vgui_script_port.port_scripts() takes.
+    A part that fails is a problem in the report; the other menus and the rest go on."""
     started, game, work, mod = time.perf_counter(), Path(game), Path(work), Path(mod)
     scheme_text = files.text(data['scheme'])
     scripts = sorted(n for n in files.names if n.endswith(('.nut', '.gnut')) and n.startswith(tuple(data['scripts'])))
@@ -547,13 +470,11 @@ def port_menus(tools, files, data, game, work, mod, function, report=print):
     for name, menu in menus.items():
         converter.menu(name, menu.route)
         rut_job_log.step(f'{name}: {len(result.parts.get(name, ()))} parts')
-    calls = list(menu_calls(converter, menus, data))
-    for name, picture in sorted(data.get('pictures', {}).items()):
-        calls.append(f'ResourceMenus_AddPicture( {quoted(name)}, $"{converter.image(picture)}" )')
-    for name, key in sorted(data.get('script_names', {}).items()):
-        calls.append(f'ResourceMenus_AddText( {quoted(name)}, {quoted(converter.text(key))} )')
-    for key in data.get('script_texts', ()):
-        converter.text('#' + key)
+    scripts = None
+    try:
+        scripts = vgui_script_port.port_scripts(files, data, converter, menus, mod, report)
+    except (ValueError, OSError, KeyError, StopIteration) as error:
+        result.problem(f'The scripts could not be translated: {error!r}. The mod has the layouts only', data['scripts_first'])
 
     fonts, other = [], {}
     try:
@@ -578,14 +499,12 @@ def port_menus(tools, files, data, game, work, mod, function, report=print):
     if paks := [*([pak] if pak else []), *fonts]:
         tf2port.stage_paks(paks, mod, 'Win64')
 
-    lines, keys = write_texts(files, data['texts'], converter.texts, data['prefix'], mod, mod.name.casefold())
+    written_texts = all_keys(files, data['texts']) | set(converter.texts)  # the scripts put many keys together while they run
+    lines, keys = write_texts(files, data['texts'], written_texts, data['prefix'], mod, mod.name.casefold())
     for key in sorted(converter.texts - set(keys)):
         result.problem('The source game has no text for this key', key)
-    path = mod / 'scripts/vscripts/ui' / f'{function.casefold()}.nut'
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(menu_script(calls, function), encoding='utf-8', newline='\n')
     listed = inventory(menus, converter, files.names)
     for what, where in sorted(result.problems.items()):
         report(f'{what}: {len(where)} ({", ".join(where[:3])}{", …" if len(where) > 3 else ""})')
     rut_job_log.step(f'{len(converter.made)} of {len(menus)} menus, {len(result.layouts)} layouts, {len(materials) - len(failed)} pictures in {time.perf_counter() - started:.1f} s')
-    return converter, listed, lines
+    return converter, {'menus': listed, 'scripts': scripts, 'problems': result.problems}, lines

@@ -1,3 +1,9 @@
+When: "SERVER || CLIENT"
+Scripts:
+[
+    sh_resource_tf1_titan_timer.gnut
+]
+
 When: "CLIENT"
 Scripts:
 [

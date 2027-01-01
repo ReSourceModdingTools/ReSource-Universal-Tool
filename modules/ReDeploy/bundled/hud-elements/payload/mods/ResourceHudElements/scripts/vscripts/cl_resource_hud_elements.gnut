@@ -19,6 +19,7 @@ global function ResourceHud_AddCurve
 global function ResourceHud_HasPart
 global function ResourceHud_GetParts
 global function ResourceHud_PrintParts
+global function ResourceHud_PrintState
 
 global function ResourceHud_Create
 global function ResourceHud_Destroy
@@ -114,6 +115,7 @@ struct Element
 	var surface = null
 	vector placedAt = <-1, -1, 0>
 	vector sized = <0, 0, 0>
+	vector position = <0, 0, 0>
 	int change = -1
 	string drawn
 }
@@ -146,8 +148,7 @@ void function ResourceHudElements_Init()
 	ResourceHud_AddInput( "place", void function( var control, var value )
 	{
 		vector moved = expect vector( value )
-		float unit = Unit()
-		Hud_SetPos( control, int( Hud_GetBaseX( control ) + moved.x * unit ), int( Hud_GetBaseY( control ) + moved.y * unit ) )
+		Hud_SetPos( control, int( Hud_GetBaseX( control ) + moved.x ), int( Hud_GetBaseY( control ) + moved.y ) )
 	} )
 	ResourceHud_AddInput( "scale", void function( var control, var value )
 	{
@@ -162,7 +163,7 @@ void function ResourceHudElements_Init()
 	{
 		vector pieces = expect vector( value )
 		int count = AtLeastOne( int( pieces.x ) )
-		int gap = count > 1 ? AtLeastOne( int( pieces.y * Unit() + 0.5 ) ) : 0
+		int gap = count > 1 ? AtLeastOne( int( pieces.y + 0.5 ) ) : 0
 		Hud_SetBarSegmentInfo( control, gap, AtLeastOne( ( Hud_GetWidth( control ) - ( count - 1 ) * gap ) / count ) )
 	} )
 	// [PROGRESS_SOURCE_..., entity, from, from, to, to]: the engine moves the bar itself, such as with the cooldown of a weapon.
@@ -188,11 +189,6 @@ void function ResourceHudElements_Init()
 int function AtLeastOne( int count )
 {
 	return count > 1 ? count : 1
-}
-
-float function Unit()
-{
-	return float( GetScreenSize().height ) / 1080.0
 }
 
 // Values come from scripts and from rows, as whole numbers too.
@@ -337,6 +333,25 @@ void function ResourceHud_PrintParts( string filter = "" )
 		printt( "input", name )
 	foreach ( string name, ResourceHudValue func in file.values )
 		printt( "value", name )
+}
+
+// Every element that is there: what shows it, its place in the units of its layout and what its inputs were told.
+void function ResourceHud_PrintState( string filter = "" )
+{
+	foreach ( int id, Element element in file.elements )
+	{
+		if ( filter != "" && element.part.name.tolower().find( filter.tolower() ) == -1 )
+			continue
+		string line = "#" + id + " " + element.part.name + ( element.broken ? " broken" : element.shown ? " shown" : " hidden" )
+		line += element.rui != null ? ", drawn by RUI" : element.control != null && Hud_IsVisible( element.control ) ? ", drawn by its layout" : ", not drawn"
+		if ( element.control != null )
+			line += format( ", at %d %d, %d by %d, alpha %d", Hud_GetAbsX( element.control ), Hud_GetAbsY( element.control ), Hud_GetWidth( element.control ), Hud_GetHeight( element.control ), Hud_GetAlpha( element.control ) )
+		if ( element.part.isText )
+			line += ", text \"" + element.drawn + "\""
+		foreach ( string input, var value in element.values )
+			line += ", " + input + " " + string( value )
+		printt( "[HUD] state", line )
+	}
 }
 
 // ---------------------------------------------------------------- elements
@@ -689,8 +704,14 @@ void function ResourceHudElements_Update( entity player )
 			foreach ( Binding binding in element.bindings )
 				Read( element, binding, player )
 			Animate( element )
-			if ( element.instance != null && DrawsRui( element ) )
-				Draw( element )
+			if ( element.instance != null )
+			{
+				bool drawsRui = DrawsRui( element )
+				if ( drawsRui || !element.shown )
+					FollowSibling( element )
+				if ( drawsRui )
+					Draw( element )
+			}
 		}
 		catch ( error )
 		{
@@ -774,6 +795,20 @@ void function Read( Element element, Binding binding, entity player )
 		ResourceHud_Feed( element.id, binding.input, value )
 }
 
+// The game works out where a control is, next to the one that it is pinned to, when it draws it or when its position changes. It draws
+// neither this one nor a hidden one, which others can be pinned to, so the position changes here and back. One that moves by itself needs no help.
+void function FollowSibling( Element element )
+{
+	var control = element.control
+	vector position = <Hud_GetX( control ), Hud_GetY( control ), 0>
+	if ( position == element.position )
+	{
+		Hud_SetY( control, int( position.y ) + 1 )
+		Hud_SetY( control, int( position.y ) )
+	}
+	element.position = position
+}
+
 void function Draw( Element element )
 {
 	var control = element.control
@@ -785,11 +820,10 @@ void function Draw( Element element )
 
 	ResourceHudPart part = element.part
 	ResourceHudInstance instance = expect ResourceHudInstance( element.instance )
-	float pixel = instance.screen.wide / instance.pixelsWide
-	float x = ( Hud_GetAbsX( control ) - Hud_GetAbsX( instance.panel ) ) * pixel
-	float y = ( Hud_GetAbsY( control ) - Hud_GetAbsY( instance.panel ) ) * pixel
-	float wide = Hud_GetWidth( control ) * pixel
-	float tall = Hud_GetHeight( control ) * pixel
+	float x = float( Hud_GetAbsX( control ) )
+	float y = float( Hud_GetAbsY( control ) )
+	float wide = float( Hud_GetWidth( control ) )
+	float tall = float( Hud_GetHeight( control ) )
 
 	bool isNew = element.rui == null
 	bool moved = isNew || element.change != instance.change || element.placedAt != <x, y, 0> || element.sized != <wide, tall, 0>

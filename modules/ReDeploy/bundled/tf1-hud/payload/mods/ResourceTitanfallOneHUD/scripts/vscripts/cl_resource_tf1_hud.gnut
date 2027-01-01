@@ -30,6 +30,7 @@ void function ClientCodeCallback_ResourceTitanfallOneHUD_ModInit()
 	// 0.1 seconds there and 0.1 seconds back, both straight.
 	ResourceHud_AddCurve( "there_and_back", float function( float done ) { return fabs( 1.0 - 2.0 * done ) } )
 	ResourceTitanfallOneHUD_Parts()
+	ResourceTF1Timer_Init()
 	RegisterSignal( CRITICAL_HIT )
 	AddLocalPlayerTookDamageCallback( TellCriticalHit )
 }
@@ -123,7 +124,7 @@ void function ResourceTF1HUD_Damage( entity player, entity cockpit )
 			ResourceHud_Animate( shield, "color", boost ? BoostColor() : SHIELD_COLOR, 0.5, 0.0, "deaccel" )
 		boosted = boost
 
-		bool down = GetShieldHealthFrac( player ) <= 0.0
+		bool down = expect float( ResourceHud_GetValue( "shield", player ) ) <= 0.0
 		if ( down != flashing )
 		{
 			foreach ( int strip in strips )
@@ -279,21 +280,18 @@ void function ResourceTF1HUD_Earned( entity player, entity cockpit )
 	}
 }
 
-// The Titan of a Pilot, until it is called. Which mod counts for it is open: it gives the value "titan_meter".
+// The Titan of a Pilot, until it is called. A mod that decides when it is there gives the value "titan_meter". Without one it is the build time of Titanfall 1.
 void function ResourceTF1HUD_TitanMeter( entity player, entity cockpit )
 {
-	if ( !ResourceHud_HasValue( "titan_meter" ) )
-	{
-		printt( "[HUD] No mod has a Titan meter, so the Pilot HUD of Titanfall 1 is without one" )
-		return
-	}
+	bool others = ResourceHud_HasValue( "titan_meter" )
+	ResourceHud_Log( 1, "the Titan meter is " + ( others ? "that of another mod" : "the build time of Titanfall 1" ) )
 	int bar = ResourceHud_Part( "TitanBar" )
 	int label = ResourceHud_Part( "TitanBarLabel" )
 	int earned = ResourceHud_Part( "TitanBarEarnedLabel" )
 	bool wasReady = true
 	while ( true )
 	{
-		float done = ResourceHud_Number( ResourceHud_GetValue( "titan_meter", player ) )
+		float done = others ? ResourceHud_Number( ResourceHud_GetValue( "titan_meter", player ) ) : ResourceTF1Timer_GetFrac( player )
 		bool shown = !IsAlive( player.GetPetTitan() )
 		bool ready = done >= 1.0
 		ResourceHud_SetShown( bar, shown )

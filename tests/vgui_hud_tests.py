@@ -39,6 +39,10 @@ class Hud(unittest.TestCase):
         self.assertEqual(self.result.images, {'vgui/old/hud/bar': 'vgui/hud/bar'})
         self.assertEqual(parts['Name'].text['color'], [0, 0, 255, 255])
 
+    def test_places_count_from_the_middle_and_the_edge_of_the_own_panel(self):
+        self.assertEqual([vgui_hud.Converter.place(v, 852) for v in ('c-64', 'c', 'r10', '5', '-3')], ['362', '426', '842', '5', '-3'])
+        self.assertEqual(vgui_hud.Converter.place('c-64', None), 'c-64')
+
     def test_what_fails_is_named_and_left_out(self):
         problems = ' '.join(f'{what} {where}' for what, where in self.result.problems.items())
         self.assertIn('NoSuchFont', problems)
@@ -56,7 +60,7 @@ class Hud(unittest.TestCase):
                           'parts': {'Bar': {'bar': ['health', 0, 1, 0.05, 1]}, 'Gone': {}}, 'drivers': ['Move']}}
         calls = list(vgui_port.set_calls('old', sets, self.result.parts, {'ready': 'OLD_READY'}, self.converter.image, lambda *a: problems.append(a)))
         self.assertEqual(calls, [
-            'ResourceHud_AddSet( "third", "old/any", [] )',
+            'ResourceHud_AddSet( "third", "old/any", [], "" )',
             'ResourceHud_SetInput( "third", "Name", "text", "#OLD_READY" )',
             'ResourceHud_SetInput( "third", "Name", "color", <1, 2, 3> )',
             'ResourceHud_SetInput( "third", "Bar", "image", $"vgui/old/hud/other" )',

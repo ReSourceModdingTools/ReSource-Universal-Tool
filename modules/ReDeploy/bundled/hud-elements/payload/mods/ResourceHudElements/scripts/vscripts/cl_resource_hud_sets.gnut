@@ -31,6 +31,7 @@ struct Role
 	string name
 	ResourceHudIsRole isRole
 	ResourceHudUser user
+	bool gameHasHud    // without any mod there is one
 }
 
 struct Row
@@ -48,6 +49,7 @@ struct Row
 struct HudSet
 {
 	string name
+	string role               // any player of this role can have it when his own HUD is not there
 	array<string> screens     // where its parts are looked up
 	array<Row> rows
 	array<string> driverNames
@@ -73,6 +75,7 @@ struct
 
 	entity cockpit
 	string player
+	string told                   // the player whose missing HUD was reported
 	string active = ""
 	bool failed = false
 	table<string, int> made       // part of the active set: its element
@@ -84,7 +87,7 @@ void function ClientCodeCallback_ResourceHudElements_ModInit()
 	RegisterSignal( "ResourceHud_SetEnds" )
 	ResourceHudElements_Init()
 	ResourceHudValues_Init()
-	ResourceHud_AddRole( "pilot", bool function( entity player ) { return true }, string function( entity player ) { return string( player.GetPlayerSettings() ) } )
+	ResourceHud_AddRole( "pilot", bool function( entity player ) { return true }, string function( entity player ) { return string( player.GetPlayerSettings() ) }, true )
 	ResourceHud_AddRole( "titan", bool function( entity player ) { return player.IsTitan() }, string function( entity player )
 	{
 		return GetGlobalSettingsString( player.GetPlayerSettings(), "titanCharacterName" )
@@ -93,20 +96,23 @@ void function ClientCodeCallback_ResourceHudElements_ModInit()
 }
 
 // A kind of player with HUDs of its own. The last role that fits counts. user( player ) gives what his row in ResourceHud_SetUser is called.
-void function ResourceHud_AddRole( string name, ResourceHudIsRole isRole, ResourceHudUser user )
+// gameHasHud: the game has a HUD for him without any mod.
+void function ResourceHud_AddRole( string name, ResourceHudIsRole isRole, ResourceHudUser user, bool gameHasHud = false )
 {
 	Role role
 	role.name = name
 	role.isRole = isRole
 	role.user = user
+	role.gameHasHud = gameHasHud
 	file.roles.append( role )
 }
 
-// screens: where the parts of the set are, the first one counts first.
-void function ResourceHud_AddSet( string name, string screen, array<string> more = [] )
+// screens: where the parts of the set are, the first one counts first. role: who can have it when his own HUD is not there, "" for nobody.
+void function ResourceHud_AddSet( string name, string screen, array<string> more = [], string role = "" )
 {
 	HudSet hudSet
 	hudSet.name = name
+	hudSet.role = role
 	hudSet.screens = [ screen ]
 	hudSet.screens.extend( more )
 	file.sets[name] <- hudSet
@@ -239,8 +245,9 @@ int function RoleOf( entity player )
 	return 0
 }
 
-// The set that this player's row, his role or a script names. One that does not work is passed over.
-string function SetOf( string who, Role role )
+// The set that this player's row, his role or a script names. One that is not there or does not work is passed over, and another HUD of
+// his role takes its place. report: say so.
+string function SetOf( string who, Role role, bool report )
 {
 	array<string> names
 	if ( role.name in file.forced )
@@ -250,12 +257,47 @@ string function SetOf( string who, Role role )
 		if ( user in file.users )
 			names.append( file.users[user] )
 	}
+	array<string> missing
 	foreach ( string name in names )
 	{
-		if ( name != "" && Works( name ) )
-			return name
+		if ( name == "" )
+			continue
+		if ( !Works( name ) )
+		{
+			missing.append( name )
+			continue
+		}
+		if ( report && missing.len() > 0 )
+			TellMissing( who, role, missing, name )
+		return name
 	}
-	return ""
+	string instead = ""
+	bool served = role.gameHasHud
+	foreach ( OtherSet other in file.others )
+	{
+		if ( other.role != role.name )
+			continue
+		served = true
+		instead = other.name
+	}
+	if ( !served )
+	{
+		foreach ( string name, HudSet hudSet in file.sets )
+		{
+			if ( hudSet.role == role.name && !hudSet.broken && ( instead == "" || name < instead ) )
+				instead = name
+		}
+	}
+	if ( report && ( missing.len() > 0 || !served ) )
+		TellMissing( who, role, missing, instead )
+	return served ? "" : instead
+}
+
+void function TellMissing( string who, Role role, array<string> missing, string instead )
+{
+	string line = "[HUD] " + role.name + " " + who + ": "
+	line += missing.len() > 0 ? "the HUD " + missing[0] + " is not there or does not work" : "no HUD is made for it"
+	printt( line + ( instead != "" ? ", it has " + instead + " instead" : role.gameHasHud ? ", it has that of the game instead" : ", and no other one is there" ) )
 }
 
 bool function Works( string name )
@@ -288,7 +330,7 @@ void function Watch()
 		{
 			role = file.roles[RoleOf( player )]
 			user = role.user( player )
-			wanted = SetOf( user, role )
+			wanted = SetOf( user, role, false )
 			file.failed = false
 		}
 		catch ( error )
@@ -306,6 +348,9 @@ void function Watch()
 		string who = role.name + " " + user + " " + player.GetEntIndex()
 		if ( file.first || who != file.player || wanted != file.active )
 		{
+			if ( who != file.told )
+				SetOf( user, role, true )
+			file.told = who
 			End()
 			Begin( wanted, role, who, player, cockpit )
 		}

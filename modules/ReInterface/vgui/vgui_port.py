@@ -240,13 +240,13 @@ def constant(value, kind, keys, image):
 def set_calls(prefix, sets, parts, keys, image, problem):
     """The calls for the HUDs, each a set of parts, with the functions that move them.
 
-    sets: {name: {screens: […], start: {part: {input: value that it starts with}}, parts: {part: {input: value of the game,
+    sets: {name: {screens: […], role: who can have it when his own HUD is not there, start: {part: {input: value that it starts with}}, parts: {part: {input: value of the game,
     or [value of the game, from, from, to, to]}}, drivers: [functions]}}. A part that the layouts do not have is named and left out."""
     for name, row in sets.items():
         screens = [f'{prefix}/{screen}' for screen in row['screens']]
         there = {part.path for screen in row['screens'] for part in parts.get(screen, ())}
         more = f'[ {", ".join(map(quoted, screens[1:]))} ]' if screens[1:] else '[]'
-        yield f'ResourceHud_AddSet( {quoted(name)}, {quoted(screens[0])}, {more} )'
+        yield f'ResourceHud_AddSet( {quoted(name)}, {quoted(screens[0])}, {more}, {quoted(row.get("role", ""))} )'
         for block in ('start', 'parts'):
             for path, inputs in row.get(block, {}).items():
                 if path not in there:
@@ -298,7 +298,7 @@ def port_hud(tools, files, data, game, work, mod, function, used=(), report=prin
 
     report('Converting the layouts')
     converter = Converter(files.text, SourceScheme(scheme_text), known_to(game / 'r5apex.exe'), prefix)
-    made = {name: route for name, (_, _, source) in layouts.items() if (route := converter.screen(name, source))}
+    made = {name: route for name, (wide, tall, source) in layouts.items() if (route := converter.screen(name, source, (wide, tall)))}
     result = converter.result
     sets = data.get('sets', {})
     pictures = list(picture_calls(prefix, data.get('pictures', ()), data.get('tables', {}), converter.image))

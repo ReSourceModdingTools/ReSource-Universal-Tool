@@ -169,7 +169,17 @@ class Converter:
         corners = TARGET['corners']
         return int(value) if value.isdigit() else corners.index(value.upper())
 
-    def element(self, node, route, above):
+    @staticmethod
+    def place(value, size):
+        """A place counted from the middle (c) or the far edge (r) of a panel as one from its start. The engine takes the size of the
+        whole screen for both, and a panel of a script is laid out in units of its own."""
+        found = re.fullmatch(r'([cr])([+-]?\d+(?:\.\d+)?)?', value.strip(), re.I)
+        if not found or size is None:
+            return value
+        offset = float(found[2] or 0)
+        return f'{int(size / 2 + offset if found[1] in "cC" else size - offset)}'
+
+    def element(self, node, route, above, size=(None, None)):
         path = '/'.join((*above, node.key))
         where = f'{route}: {path}'
         control = node.get('ControlName')
@@ -199,7 +209,10 @@ class Converter:
             elif key in TARGET['color_keys']:
                 value = ' '.join(map(str, self.color(value)))
             elif key in TARGET['layout_keys']:
-                value = self.layout(value.replace('\\', '/'), (*above, node.key), part)
+                inner = [float(v) if re.fullmatch(r'\d+(\.\d+)?', v or '') else None for v in (node.get('wide'), node.get('tall'))]
+                value = self.layout(value.replace('\\', '/'), (*above, node.key), part, inner)
+            elif key in ('xpos', 'ypos'):
+                value = self.place(value, size[key == 'ypos'])
             elif key in ('font', 'labeltext', 'visible', 'controlname'):
                 continue
             out.children.append(Entry(child.key, value))
@@ -210,8 +223,8 @@ class Converter:
         self.found.append(part)
         return out
 
-    def layout(self, route, above=(), parent=None):
-        """Convert 1 layout and those in its panels. Gives the route of the new file."""
+    def layout(self, route, above=(), parent=None, size=(None, None)):
+        """Convert 1 layout and those in its panels. size: of the panel it is in. Gives the route of the new file."""
         if route.casefold() in self.open:
             raise ValueError(f'{route} is inside itself')
         self.open.append(route.casefold())
@@ -225,7 +238,7 @@ class Converter:
                 continue
             before = len(self.found)
             try:
-                made = self.element(node, route, above)
+                made = self.element(node, route, above, size)
             except (KeyError, ValueError, IndexError, FileNotFoundError) as error:
                 del self.found[before:]
                 self.open = self.open[:depth]
@@ -237,11 +250,11 @@ class Converter:
         self.open.pop()
         return name
 
-    def screen(self, name, route):
-        """Convert the layout of 1 screen. A failure is reported and leaves the other screens as they are."""
+    def screen(self, name, route, size=(None, None)):
+        """Convert the layout of 1 screen. size: its width and height in the units of the layout. A failure is reported and leaves the other screens as they are."""
         self.found, self.open = [], []
         try:
-            made = self.layout(route)
+            made = self.layout(route, size=size)
         except (KeyError, ValueError, IndexError, FileNotFoundError) as error:
             self.result.problem(f'A screen could not be read: {error}', f'{name} ({route})')
             return None

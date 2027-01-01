@@ -220,6 +220,8 @@ Save 1 picture or a quick series from the game, to look at something that moves 
 4. **Find the pictures.** They are PNG files in a new folder in `platform\ReSourceGraphicsDebug` in the folder of the game. `--output` chooses another folder, which has to be new or empty. `screenshots.json` in it lists the pictures.
 5. **If nothing comes.** The game has to run with the plugin loaded. RUT gives up after 20 seconds without a new picture, and `--timeout` changes that.
 
+To see what a command changes in the picture, see [test in a running game](live-test.md#see-what-changed-in-the-picture).
+
 ## Put pictures on a contact sheet
 
 A contact sheet shows all pictures of a folder on 1 page, in the order of their names, with the name on each.

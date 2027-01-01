@@ -1,4 +1,4 @@
-// ResourceConsoleFilter: loading and unloading. The features are listed in the table below; each has its own file.
+// Loading and unloading of a plugin with the features of features.hpp; each has its own file.
 #include "plugin.hpp"
 
 #include <cstdio>
@@ -6,26 +6,15 @@
 #include <string>
 #include <vector>
 
-bool sdk_load();
-void sdk_unload();
-bool filter_load();
-void filter_unload();
+// Names the plugin and lists its features. Another plugin that uses this file names its own list.
+#ifndef PLUGIN_FEATURES
+#define PLUGIN_FEATURES "features.hpp"
+#endif
+#include PLUGIN_FEATURES
+
 namespace
 {
-constexpr char kName[] = "ResourceConsoleFilter";
-
-struct Feature
-{
-    const char* name;
-    bool (*load)();
-    void (*unload)();
-};
-
-// Loaded in this order and unloaded in reverse. A feature whose load returns false stops the whole plugin.
-constexpr Feature kFeatures[] = {
-    {"sdk", &sdk_load, &sdk_unload},
-    {"filter", &filter_load, &filter_unload},
-};
+using plugin::Feature;
 
 plugin::Host g_host;
 bool g_active = false;

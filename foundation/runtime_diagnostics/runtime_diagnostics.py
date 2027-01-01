@@ -5,9 +5,10 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'foundation/scripts'))
+sys.path[:0] = [str(Path(__file__).resolve().parents[2] / 'foundation/scripts'), str(Path(__file__).resolve().parents[2])]
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 import rut_scratch  # noqa: E402
+from foundation.runtime_diagnostics import live_cli, live_look  # noqa: E402
 
 import argparse
 import ctypes
@@ -372,7 +373,7 @@ def read_finished(path):
         return None
 
 
-def screenshot(args):
+def take_pictures(args):
     """Ask the running game for 1 picture or a series, and wait until they are saved."""
     root, plugins = game_layout(args.game, args.game_root)
     if not installed_path(plugins, 'graphics').is_file():
@@ -419,13 +420,40 @@ def screenshot(args):
     done = json.loads(text)
     if done['error']:
         raise RuntimeError(f"The pictures could not be saved: {done['error']}")
-    return emit(
-        dict(
-            folder=str(out),
-            pictures=[dict(s, file=str(out / s['file'])) for s in done['shots']],
-            contactSheet=str(out / done['sheet']) if done['sheet'] else None,
-        )
+    return dict(
+        folder=str(out),
+        pictures=[dict(s, file=str(out / s['file'])) for s in done['shots']],
+        contactSheet=str(out / done['sheet']) if done['sheet'] else None,
     )
+
+
+def screenshot(args):
+    return emit(take_pictures(args))
+
+
+def live_pictures(game, order):
+    """Pictures of the running Season 3 game with the defaults of the screenshot command."""
+    args = build_parser().parse_args(['screenshot', '--game', 'apex', '--game-root', str(game)])
+    vars(args).update(order)
+    return take_pictures(args)
+
+
+def picture_call(name, *values, build_dir=None):
+    """Call a picture function of the graphics plugin without a game: texts first, then numbers."""
+    source = Path(build_dir).resolve() if build_dir else ROOT / 'build'
+    call = getattr(ctypes.CDLL(str(required_path(source / COMPONENTS['graphics'][2], 'graphics plugin'))), name)
+    call.argtypes = [ctypes.c_wchar_p if isinstance(v, str) else ctypes.c_int for v in values] + [ctypes.c_char_p, ctypes.c_uint]
+    call.restype = ctypes.c_bool
+    error = ctypes.create_string_buffer(1024)
+    if not call(*values, error, len(error)):
+        raise RuntimeError(f"The pictures could not be worked on: {error.value.decode('utf-8', 'replace')}")
+
+
+def compare_pictures(before, after, folder, area=None, tile_width=480):
+    """What changed between pictures from before and after something, measured against the ones from before."""
+    names = ['\n'.join(map(str, files)) for files in (before, after)]
+    picture_call('RSGD_Compare', *names, str(folder), *(area or (0, 0, 0, 0)), tile_width)
+    return live_look.read(folder)
 
 
 def number_order(name):
@@ -442,15 +470,9 @@ def contact_sheet(args):
     files.sort(key=lambda path: number_order(path.name))
     if not files:
         raise ValueError(f'There are no pictures in {folder}')
-    source = Path(args.build_dir).resolve() if args.build_dir else ROOT / 'build'
-    call = ctypes.CDLL(str(required_path(source / COMPONENTS['graphics'][2], 'graphics plugin'))).RSGD_ContactSheet
-    call.argtypes = [ctypes.c_wchar_p] * 3 + [ctypes.c_uint] * 2 + [ctypes.c_char_p, ctypes.c_uint]
-    call.restype = ctypes.c_bool
-    error = ctypes.create_string_buffer(1024)
     out.parent.mkdir(parents=True, exist_ok=True)
     names, labels = '\n'.join(map(str, files)), '\n'.join(p.stem for p in files)
-    if not call(names, labels, str(out), args.columns, args.tile_width, error, len(error)):
-        raise RuntimeError(f"The contact sheet could not be made: {error.value.decode('utf-8', 'replace')}")
+    picture_call('RSGD_ContactSheet', names, labels, str(out), args.columns, args.tile_width, build_dir=args.build_dir)
     return emit(dict(contactSheet=str(out), pictures=len(files)))
 
 
@@ -597,6 +619,13 @@ def at_least(low):
     return number
 
 
+def more_than_zero(text):
+    value = float(text)
+    if not value > 0:
+        raise argparse.ArgumentTypeError('must be more than 0')
+    return value
+
+
 def build_parser():
     p = argparse.ArgumentParser(description=__doc__)
     commands = p.add_subparsers(dest='action', required=True)
@@ -663,6 +692,7 @@ def build_parser():
 
     keys = ('sdk_source', 'msvc_root', 'windows_sdk_root', 'windows_sdk_version')
     c.set_defaults(handler=lambda a: emit(configure({key: getattr(a, key) for key in keys})))
+    live_cli.add_commands(commands, more_than_zero, at_least, live_pictures, compare_pictures)
     return p
 
 
@@ -672,6 +702,8 @@ def main(argv=None):
     try:
         args.handler(args)
         return 0
+    except live_cli.NotDone as e:
+        return e.code
     except (ValueError, OSError, RuntimeError, subprocess.CalledProcessError) as e:
         print(f'Runtime diagnostics: {e}', file=sys.stderr)
         return 1

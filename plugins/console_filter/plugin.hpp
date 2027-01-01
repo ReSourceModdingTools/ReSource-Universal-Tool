@@ -52,6 +52,13 @@ struct PluginSystem
                           const unsigned int exit_code, const char* uptime) = 0;
 };
 
+struct Feature
+{
+    const char* name;
+    bool (*load)();
+    void (*unload)();
+};
+
 struct Host
 {
     HMODULE self = nullptr;

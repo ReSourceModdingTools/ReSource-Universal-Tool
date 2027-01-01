@@ -25,6 +25,7 @@ import universal_mod_rpak_only as rpak_only  # noqa: E402
 import universal_redeploy as redeploy  # noqa: E402
 from universal_transactions import keeping  # noqa: E402
 
+from foundation.runtime_diagnostics.live_log import GAMES  # noqa: E402
 from . import soak_game, soak_map, soak_report, soak_script  # noqa: E402
 
 PROFILE = Path(__file__).resolve().parent / 'soak_profile.json'
@@ -372,7 +373,9 @@ def _play(opts, profile, game, root, installed, data, items, plan, mod_files, ou
     executable = game / (opts.executable or redeploy.game_profile()['executable'])
     if not executable.is_file():
         raise ValueError('Game executable not found: ' + str(executable))
-    command = soak_game.command_line(executable, plan['map'], settings, profile['launch']['extra_options'])
+    # A test game goes on after a script error, so 1 run finds all of them.
+    extra = [*profile['launch']['extra_options'], GAMES['apex']['liveTest']['arguments']]
+    command = soak_game.command_line(executable, plan['map'], settings, extra)
     state, skipped = {'game': str(game), 'installs': []}, []
     _narrate(f'{plan["map"]}: {brief["stops"]} stops, {brief["items"]} items, about {brief["estimated_seconds"]} s in the level')
     try:

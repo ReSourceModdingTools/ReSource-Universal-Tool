@@ -4,7 +4,9 @@
  "standard": "c++20",
  "sources": [
   "resource_tf2_ordnance_input.cpp",
+  "../../foundation/mod_packages.cpp",
   "../../foundation/plugin_mods.cpp",
+  "../../formats/guid.cpp",
   "../../foundation/plugin_output.cpp"
  ],
  "defines": [

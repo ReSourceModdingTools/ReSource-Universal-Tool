@@ -256,6 +256,58 @@ std::optional<Opened> PakOnDisk::open(std::uint64_t guid) const
     return Opened{pak, pak->data() + found->second.first, found->second.second};
 }
 
+namespace
+{
+rapidjson::Document requirements(const fs::path &path)
+{
+    std::ifstream in(path, std::ios::binary);
+    std::stringstream text;
+    text << in.rdbuf();
+    const auto value = text.str();
+    rapidjson::Document json;
+    json.Parse(value.data(), value.size());
+    if (json.HasParseError() || !json.IsObject())
+        throw std::runtime_error(json.HasParseError() ? rapidjson::GetParseError_En(json.GetParseError())
+                                                      : "it is not an object");
+    const auto format = json.FindMember("format");
+    if (format == json.MemberEnd() || !format->value.IsString() ||
+        std::string_view(format->value.GetString()) != requirementsFormat)
+        throw std::runtime_error(std::string("its format is not ") + requirementsFormat);
+    return json;
+}
+}
+
+std::set<std::string> readWords(const std::vector<fs::path> &mods, const char *key, const Log &log)
+{
+    std::set<std::string> out;
+    for (const auto &mod : mods)
+    {
+        const auto path = mod / requirementsFile;
+        std::error_code error;
+        if (!fs::is_regular_file(path, error))
+            continue;
+        try
+        {
+            const auto json = requirements(path);
+            const auto words = json.FindMember(key);
+            if (words == json.MemberEnd())
+                continue;
+            if (!words->value.IsArray())
+                throw std::runtime_error(std::string("\"") + key + "\" is not a list");
+            for (const auto &word : words->value.GetArray())
+                if (word.IsString())
+                    out.insert(modfiles::lower(word.GetString()));
+                else
+                    log("FAIL " + modfiles::text(path) + " has something else than a text in \"" + key + "\"");
+        }
+        catch (const std::exception &problem)
+        {
+            log("FAIL " + modfiles::text(path) + ": " + problem.what());
+        }
+    }
+    return out;
+}
+
 std::size_t readRows(const std::vector<fs::path> &mods, std::string_view plugin, unsigned contract, const char *key,
                      const Log &log, const std::function<void(const Row &)> &use)
 {
@@ -268,19 +320,7 @@ std::size_t readRows(const std::vector<fs::path> &mods, std::string_view plugin,
             continue;
         try
         {
-            std::ifstream in(path, std::ios::binary);
-            std::stringstream text;
-            text << in.rdbuf();
-            const auto value = text.str();
-            rapidjson::Document json;
-            json.Parse(value.data(), value.size());
-            if (json.HasParseError() || !json.IsObject())
-                throw std::runtime_error(json.HasParseError() ? rapidjson::GetParseError_En(json.GetParseError())
-                                                              : "it is not an object");
-            const auto format = json.FindMember("format");
-            if (format == json.MemberEnd() || !format->value.IsString() ||
-                std::string_view(format->value.GetString()) != requirementsFormat)
-                throw std::runtime_error(std::string("its format is not ") + requirementsFormat);
+            const auto json = requirements(path);
             ++out;
             if (const auto plugins = json.FindMember("plugins"); plugins != json.MemberEnd() && plugins->value.IsArray())
                 for (const auto &row : plugins->value.GetArray())

@@ -1,5 +1,6 @@
 # What the ordnance input plugin needs to know. Lines are key=value.
-# The ids of the mods whose ordnance and abilities it handles.
+# A mod names the weapons it handles in resource_requirements.json, in the list "ordnanceWeapons".
+# These are the ids of mods from before that list: of those it handles every weapon. It can be left out.
 weapon_mods=ResourceTitanfallOrdnance ResourceTitanfallPilotLoadouts ResourcePilotAbilities
 # Offsets in r5apex.exe of Season 3. The verify bytes are compared before anything is changed.
 key_dispatch=0x242570

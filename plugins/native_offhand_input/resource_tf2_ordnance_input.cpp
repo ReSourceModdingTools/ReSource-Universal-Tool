@@ -1,5 +1,6 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
+#include "foundation/mod_packages.hpp"
 #include "foundation/plugin_mods.hpp"
 #include "foundation/plugin_output.hpp"
 #include <windows.h>
@@ -84,8 +85,7 @@ bool loadProfile(const std::filesystem::path &path)
                 result.push_back(static_cast<unsigned char>(std::stoul(token, nullptr, 16)));
             return result;
         };
-        profileProblem = "no value for weapon_mods";
-        std::istringstream mods(values.at("weapon_mods"));
+        std::istringstream mods(values["weapon_mods"]);
         for (std::string id; mods >> id;)
             profile.weaponMods.insert(modfiles::lower(id));
         profile.keyDispatch = number("key_dispatch");
@@ -107,7 +107,7 @@ bool loadProfile(const std::filesystem::path &path)
         return false;
     }
     profileProblem = "a list is empty or a size is 0";
-    return !profile.weaponMods.empty() && !profile.verifyKeyDispatch.empty() && !profile.verifyClassNameGetter.empty() &&
+    return !profile.verifyKeyDispatch.empty() && !profile.verifyClassNameGetter.empty() &&
            profile.weaponClassNameBytes > 1 && profile.heldButtonCount > 0 && profile.entityStride > 0;
 }
 
@@ -256,7 +256,14 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
     }
     if (!loadProfile(gameRoot / "platform" / std::filesystem::path(plugin_output::file()).replace_extension(L".profile")))
         return fail("Missing or invalid native input profile; no hook installed: " + profileProblem);
-    for (const auto &mod : modfiles::findRoots(gameRoot, {}, [](const std::string &text) { line(text); }))
+    const auto say = [](const std::string &text) { line(text); };
+    const auto mods = modfiles::findRoots(gameRoot, {}, say);
+    std::vector<std::filesystem::path> folders;
+    for (const auto &mod : mods)
+        folders.push_back(mod.path);
+    weaponClasses = mod_packages::readWords(folders, "ordnanceWeapons", say);
+    plugin_output::value("weapon_classes_named_by_mods", std::to_string(weaponClasses.size()));
+    for (const auto &mod : mods)
     {
         if (!mod.mod || !profile.weaponMods.contains(modfiles::lower(mod.id)))
             continue;
@@ -269,7 +276,7 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
     plugin_output::value("weapon_classes", std::to_string(weaponClasses.size()));
     if (weaponClasses.empty())
     {
-        line("No enabled mod of the profile has weapon configs; no hook installed");
+        line("No enabled mod has ordnance for it; no hook installed");
         return true;
     }
     held.assign(profile.heldButtonCount, false);

@@ -59,6 +59,8 @@ thread void function() : ( names, modes, charges, clips, damages, views, worlds,
 		entity weapon
 		if ( offhand )
 		{
+			if ( IsValid( player.GetOffhandWeapon( OFFHAND_LEFT ) ) )
+				player.TakeOffhandWeapon( OFFHAND_LEFT )
 			player.GiveOffhandWeapon( name, OFFHAND_LEFT, [] )
 			weapon = player.GetOffhandWeapon( OFFHAND_LEFT )
 		}
@@ -80,6 +82,7 @@ thread void function() : ( names, modes, charges, clips, damages, views, worlds,
 			wrong += " damage=" + weapon.GetWeaponSettingInt( eWeaponVar.damage_near_value ) + "/" + damages[index]
 		int clip = weapon.GetWeaponPrimaryClipCount()
 		float given = Time()
+		bool cloaked = player.IsCloaked( true )
 		string fired = ""
 		string view = ""
 		while ( fired == "" && IsValid( weapon ) && Time() - given < 3.5 + charges[index] )
@@ -93,6 +96,8 @@ thread void function() : ( names, modes, charges, clips, damages, views, worlds,
 				fired = "bullet"
 			else if ( weapon.GetWeaponChargeFraction() > 0.0 && offhand )
 				fired = "charge"
+			else if ( !cloaked && player.IsCloaked( true ) )
+				fired = "cloak"
 			else
 			{
 				foreach ( entity shot in GetProjectileArrayEx( "any", TEAM_ANY, TEAM_ANY, player.GetOrigin(), 20000 ) )
@@ -112,7 +117,7 @@ thread void function() : ( names, modes, charges, clips, damages, views, worlds,
 		else
 		{
 			string world = string( weapon.GetModelName() ).tolower()
-			if ( worlds[index] != "" && world.find( worlds[index] ) < 0 )
+			if ( worlds[index] != "" && world.find( worlds[index] ) < 0 && world.find( views[index] ) < 0 ) // the gun in the hand names its view model
 				wrong += " world=" + world
 			foreach ( string one in split( mods[index], " " ) )
 				weapon.SetMods( [ one ] )
@@ -192,7 +197,7 @@ def main():
             file.write_text(code, 'utf-8', newline='\n')
             command = [sys.executable, str(a.rut / 'app/scripts/universal_worker.py'), 'runtime-diagnostics', 'script', '--game-root', str(a.game), '--side', side,
                        '--file', str(file), '--mode', 'plain', '--holder', a.holder]
-            if until: command += ['--tag', '[tf1w]', '--until', until, '--listen', str(seconds)]
+            if until: command += ['--until', until, '--listen', str(seconds)]
             began = time.time()
             subprocess.run(command)
             print(f'{side} part {number + 1} of {len(parts)}: {time.time() - began:.1f} s', flush=True)

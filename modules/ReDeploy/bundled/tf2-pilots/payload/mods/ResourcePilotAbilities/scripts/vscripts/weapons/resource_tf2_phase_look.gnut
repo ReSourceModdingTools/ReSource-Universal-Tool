@@ -61,7 +61,10 @@ bool function ResourceTF2Phase_IsMarked( entity player )
     if ( IsValid( file.marked ) && file.marked == player )
         return true
 #endif
-    return player.IsPlayer() && player.GetPlayerNetBool( "resourceTf2Phase" )
+    if ( !player.IsPlayer() )
+        return false
+    // Season 3 has no Titans: the phase of a Titan is always one of Titanfall, whichever script began it.
+    return player.IsTitan() || player.GetPlayerNetBool( "resourceTf2Phase" )
 }
 
 #if CLIENT
@@ -87,6 +90,7 @@ PhaseColors function ResourceTF2Phase_LoadColors( string path )
     PhaseColors colors
     colors.strong = ColorCorrection_Register( path )
     colors.last = ColorCorrection_Register( path )
+    printt( "[Phase colors]", path, "has the layers", colors.strong, "and", colors.last, colors.strong < 0 || colors.last < 0 ? "so it can not be shown" : "" )
     return colors
 }
 

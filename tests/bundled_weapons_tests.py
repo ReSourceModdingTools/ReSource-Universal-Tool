@@ -481,7 +481,7 @@ class PilotGuns(unittest.TestCase):
                                  ['mp_weapon_pistol', 'mp_weapon_smart'])
                 said = []
                 games.report = said.append
-                stop = types.SimpleNamespace(kind='pilot', guns={'mp_weapon_rifle': ''}, name_effects=unittest.mock.Mock(side_effect=InterruptedError), make=lambda job: None)
+                stop = types.SimpleNamespace(kind='pilot', folder=Path('f'), guns={'mp_weapon_rifle': ''}, name_effects=unittest.mock.Mock(side_effect=InterruptedError), make=lambda job: None)
                 with self.assertRaises(InterruptedError):
                     build.make_all(games, [stop], Path(folder), 'x')
         self.assertIn('2 of 3 pilot weapons of Source are not in this job: mp_weapon_pistol, mp_weapon_smart', said[0])
@@ -719,6 +719,16 @@ class Classes(unittest.TestCase):
         rest = build.Mod(games, {'name': 'n', 'namespace': 'n', 'classes': {}}, 'f', taken={'b'})
         own = build.Mod(games, {'name': 'm', 'namespace': 'm', 'classes': {'guns': ['b']}}, 'f', taken={'b'})
         self.assertEqual((rest.guns, own.guns), ({'a': 'x_a'}, {'b': 'x_b'}))
+        with self.assertRaisesRegex(ValueError, 'is empty'):
+            build.Mod(games, {'name': 'm', 'namespace': 'm', 'classes': {'guns': []}}, 'f')
+        with self.assertRaisesRegex(ValueError, 'same gun: b '):
+            build.make_all(None, [own, own], None, '')
+
+    def test_no_recipe_has_an_empty_list_of_guns(self):
+        for path in BUNDLED.glob('*/specs/*.json'):
+            classes = json.loads(path.read_text(encoding='utf-8')).get('classes', {})
+            self.assertTrue(classes.get('guns', True), path)
+        self.assertEqual(self.rules('ResourceRetailLstar')['guns'], ['mp_weapon_lstar'])
 
     def test_the_scripts_have_every_function_the_specs_name(self):
         for folder in ('TFWeapons', 'ResourceRetailLstar'):

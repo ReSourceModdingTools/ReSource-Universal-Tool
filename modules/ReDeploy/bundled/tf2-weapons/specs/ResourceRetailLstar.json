@@ -274,7 +274,9 @@
   }
  },
  "classes": {
-  "guns": [],
+  "guns": [
+   "mp_weapon_lstar"
+  ],
   "files": [
    "scripts/weapons/{class}.txt",
    "overrides/scripts/weapons/mp_weapon_r2_{weapon}.txt"

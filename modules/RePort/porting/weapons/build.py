@@ -232,7 +232,10 @@ class Mod:
         self.kind = spec.get('classes', {}).get('of', 'pilot')
         if 'classes' in spec:
             of = games.class_guns(self.kind)
-            self.guns = {name: of[name] for name in sorted(spec['classes'].get('guns') or of.keys() - set(taken))}
+            listed = spec['classes'].get('guns')  # without a list the mod makes what no other mod of the job lists
+            if listed is not None and not listed:
+                raise ValueError(f'{spec["name"]}: its list of guns (classes.guns) is empty. Name the guns, or leave the list out for all that no other mod makes')
+            self.guns = {name: of[name] for name in sorted(listed or of.keys() - set(taken))}
         self.work = games.work / spec['name']
         ui = spec.get('ui', {})
         self.ui_name, self.widgets = ui.get('name', spec['name']), {}
@@ -601,6 +604,12 @@ def sounds_ahead(games, mods, name):
 
 def make_all(games, mods, output, name):
     """Convert what planned mods name, and bring their sounds in 1 bank."""
+    makers = {}
+    for mod in mods:
+        for gun in mod.guns:
+            makers.setdefault((mod.kind, gun), []).append(mod.folder.name)
+    if twice := [f'{gun} ({", ".join(folders)})' for (_, gun), folders in sorted(makers.items()) if len(folders) > 1]:
+        raise ValueError('More than 1 mod of this job makes the same gun: ' + ', '.join(twice))
     if any(mod.guns and mod.kind == 'pilot' for mod in mods) and (others := games.left_out(mods)):
         games.report(f'{len(others)} of {len(games.pilot_guns)} pilot weapons of {games.source.data["label"]} are not in this job: {", ".join(others)}')
     with ThreadPoolExecutor() as pool:

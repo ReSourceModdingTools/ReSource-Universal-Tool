@@ -65,8 +65,6 @@ Contract Parse(const rapidjson::Value &row)
     result.checksum = Hex<std::uint32_t>(row, "checksum", false);
     if (result.route.empty())
         throw std::runtime_error("route is missing");
-    if (result.name.size() >= models::HeaderNameBytes)
-        throw std::runtime_error("name does not fit the name field of a model header");
     const auto properties = row.FindMember("properties");
     if (properties == row.MemberEnd() || !properties->value.IsArray() || properties->value.Empty())
         throw std::runtime_error("properties is missing");

@@ -124,9 +124,22 @@ const std::vector<CatalogMaterial> &Catalog()
     return catalog;
 }
 
-const CatalogMaterial *FindMaterial(std::string_view query)
+// The route that a converted material has in the source game: without the digest that RePort puts before the geometry
+// (material_identity.py, private_names.py). Empty when the route has none.
+std::string SourceRoute(std::string_view route)
 {
-    const auto folded = Fold(query, true);
+    constexpr std::size_t digits = 8;
+    const auto geometry = route.rfind('_');
+    if (geometry == route.npos || geometry <= digits || route[geometry - digits - 1] != '_')
+        return {};
+    const auto digest = route.substr(geometry - digits, digits);
+    if (digest.find_first_not_of("0123456789abcdef") != digest.npos)
+        return {};
+    return std::string(route.substr(0, geometry - digits - 1)) + std::string(route.substr(geometry));
+}
+
+const CatalogMaterial *FindExact(const std::string &folded)
+{
     const std::string_view id = folded;
     const auto &catalog = Catalog();
     const auto bySource = [&catalog](std::string_view path) -> const CatalogMaterial * {
@@ -149,6 +162,15 @@ const CatalogMaterial *FindMaterial(std::string_view query)
     if (!id.starts_with(packed) || geometry == id.npos || geometry < packed.size())
         return nullptr;
     return bySource("materials/" + std::string(id.substr(packed.size(), geometry - packed.size())) + ".vmt");
+}
+
+const CatalogMaterial *FindMaterial(std::string_view query)
+{
+    const auto folded = Fold(query, true);
+    if (const auto *material = FindExact(folded))
+        return material;
+    const auto source = SourceRoute(folded);
+    return source.empty() ? nullptr : FindExact(source);
 }
 
 std::string_view Trim(std::string_view text)

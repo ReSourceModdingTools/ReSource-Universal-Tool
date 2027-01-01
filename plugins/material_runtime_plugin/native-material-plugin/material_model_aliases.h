@@ -77,7 +77,7 @@ inline const std::vector<Alias> &Catalog()
                 if (!(fields >> std::hex >> row.model >> row.material >> row.canonical >> row.shaderSet >> row.pixel >>
                       row.checksum >> row.name) ||
                     !row.model || !row.material || !row.shaderSet || !row.pixel ||
-                    row.name.size() >= HeaderNameBytes || row.name.find("mdl/") != 0 ||
+                    row.name.find("mdl/") != 0 ||
                     row.name.find("..") != std::string::npos)
                 {
                     Report(Utf8(path) + ", line " + std::to_string(number) + " is not a model row and is left out");

@@ -227,17 +227,7 @@ template <ReadSource source, bool vector> SQRESULT ReadValue(HSQUIRRELVM vm)
         const auto route = ReadString(vm, 2, 240);
         const auto name = ReadString(vm, 3, 96);
         property = name ? ParseProperty(*name) : std::nullopt;
-        std::uint64_t session = 0;
-        std::uint64_t material = 0;
-        const auto *values = callbacks.activeValues(session);
-        if (values && route && property && (property->width > 1) == vector && callbacks.readDefault &&
-            callbacks.resolveMaterial(*route, material) &&
-            (values->SupportedProperties(session, material) & PropertyMask(property->property)))
-        {
-            value = callbacks.readDefault(material, property->property);
-            width = property->width;
-        }
-        if (!value && route && name)
+        if (route && name)
         {
             if (const auto authored = catalog::ReadNumeric(*route, *name); authored && (authored->width > 1) == vector)
             {
@@ -255,15 +245,8 @@ template <ReadSource source, bool vector> SQRESULT ReadValue(HSQUIRRELVM vm)
             width = property->width;
             if constexpr (source == ReadSource::Override)
                 value = target->values->Get(target->session, target->key, property->property);
-            else
-            {
-                if (callbacks.readEngine &&
-                    (target->values->SupportedProperties(target->session, target->key.material) &
-                     PropertyMask(property->property)))
-                    value = callbacks.readEngine(target->key, property->property, *target->entity);
-                if (!value && callbacks.readCatalogEngine)
-                    value = callbacks.readCatalogEngine(target->route, property->property, *target->entity);
-            }
+            else if (callbacks.readCatalogEngine)
+                value = callbacks.readCatalogEngine(target->route, property->property, *target->entity);
         }
     }
 

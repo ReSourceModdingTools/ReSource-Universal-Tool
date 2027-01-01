@@ -393,18 +393,8 @@ const void *ResolveStockWeapon(std::uintptr_t image, IClientEntity &entity)
     return base ? resolve(base) : nullptr;
 }
 
-std::optional<std::array<float, 3>> ReadAuthoredDefault(std::uint64_t material, Property property)
+std::optional<std::array<float, 3>> ReadHeat(IClientEntity &entity)
 {
-    if (material != native::DemoMaterial || property != Property::Opacity)
-        return std::nullopt;
-    // The L-STAR VMT omits $alpha. The port compiler seeds global alpha at 1.
-    return std::array{1.0f, 0.0f, 0.0f};
-}
-
-std::optional<std::array<float, 3>> ReadEngineValue(const MaterialKey &key, Property property, IClientEntity &entity)
-{
-    if (key.material != native::DemoMaterial || property != Property::Opacity || !ClientThread())
-        return std::nullopt;
     // Stock S3 LSTARHeatFraction resolves the base entity to a weapon before
     // reading its heat phase. The loader admits only the audited game image.
     constexpr std::uintptr_t ReadHeatPhaseRva = 0xa60c70;
@@ -431,7 +421,7 @@ std::optional<std::array<float, 3>> ReadCatalogEngine(std::string_view id, Prope
         return std::nullopt;
     const auto image = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
     if (catalog::HasProxy(id, "lstarheatfraction"))
-        return ReadEngineValue({native::DemoMaterial}, property, entity);
+        return ReadHeat(entity);
     if (catalog::HasProxy(id, "weaponchargefraction"))
     {
         constexpr std::uintptr_t WeaponVtableRva = 0x14baf68;
@@ -501,8 +491,12 @@ bool IsModelHeader(const void *address, std::uint64_t model) noexcept
         return true;
 #endif
     const auto *contract = contracts::ByModel(model);
-    return contract && contract->checksum && !contract->name.empty() && header.checksum == contract->checksum &&
-           std::memcmp(header.name, contract->name.c_str(), contract->name.size() + 1) == 0;
+    if (!contract || !contract->checksum || contract->name.empty() || header.checksum != contract->checksum)
+        return false;
+    // A longer name has only its end in the header (modern_model.py).
+    constexpr std::size_t held = sizeof(header.name) - 1;
+    const auto &name = contract->name;
+    return std::strncmp(header.name, name.c_str() + (name.size() > held ? name.size() - held : 0), held + 1) == 0;
 }
 
 bool IsCanonicalRoute(std::string_view route)
@@ -641,8 +635,6 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
             return ClientThread() && native::SetCloakLook(entityHandle, on);
         };
         hostCallbacks.enableLiveMaterials = [](bool on) { native::EnableLiveMaterials(on); };
-        hostCallbacks.readDefault = ReadAuthoredDefault;
-        hostCallbacks.readEngine = ReadEngineValue;
         hostCallbacks.readCatalogEngine = ReadCatalogEngine;
 #ifdef RESOURCE_ORDINARY_OBSERVER
         hostCallbacks.startObservation = StartObservation;

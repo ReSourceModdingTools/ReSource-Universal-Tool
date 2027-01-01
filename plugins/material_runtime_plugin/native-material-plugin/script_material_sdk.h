@@ -35,9 +35,6 @@ struct Host
     void (*observationStatus)(char *output, std::size_t capacity) = nullptr;
     bool (*enableBinding)() = nullptr;
     bool (*enableBindingFor)(std::uint64_t material) = nullptr;
-    std::optional<std::array<float, 3>> (*readDefault)(std::uint64_t material, Property property) = nullptr;
-    std::optional<std::array<float, 3>> (*readEngine)(const MaterialKey &key, Property property,
-                                                      IClientEntity &entity) = nullptr;
     std::optional<std::array<float, 3>> (*readCatalogEngine)(std::string_view id, Property property,
                                                              IClientEntity &entity) = nullptr;
     const char *(*projectWorldDecal)(std::string_view route, const std::array<float, 3> &position,

@@ -857,7 +857,29 @@ def _parts_of(layout, name):
     ]
 
 
-def _check_data(layout, name, data, owned, leaving):
+def _hand_over(layout, names, data, owned):
+    """What moves from the record of 1 plugin of this change to that of another, because a part left its pack and is a
+    plugin of its own now: {lower-case name: (its data rows, the file that was in the place of its DLL or None)}."""
+    places = {layout.rel(layout.target(name)).lower(): name for name in names}
+    wants = {entry['to'].lower(): name for name in names for entry in data[name]}
+    rows, originals = {name: [] for name in names}, {}
+    for name in names:
+        if not (row := owned.get(name)):
+            continue
+        stays = []
+        for entry in row['data']:
+            taker = wants.get(entry['path'].lower(), name)
+            (stays if taker == name else rows[taker]).append(entry)
+        row['data'] = stays
+        for entry in row.get('replaced', []):
+            if (taker := places.get(entry['path'].lower(), name)) != name:
+                originals[taker] = entry['original']
+        if 'replaced' in row:
+            row['replaced'] = [e for e in row['replaced'] if places.get(e['path'].lower(), name) == name]
+    return {name: (rows[name], originals.get(name)) for name in names}
+
+
+def _check_data(layout, name, data, owned, leaving, handed=()):
     """Refuse when a data file is not there to install, or its place holds something RUT may not replace."""
     key = name.lower()
     others = {
@@ -866,7 +888,7 @@ def _check_data(layout, name, data, owned, leaving):
         for row in (plugin, *plugin['data'])
         if other != key and other not in leaving.rows
     }
-    recorded = {row['path'].lower(): row for row in [*leaving.data(), *owned.get(key, {}).get('data', [])]}
+    recorded = {row['path'].lower(): row for row in [*handed, *leaving.data(), *owned.get(key, {}).get('data', [])]}
     wanted = {entry['to'].lower(): entry for entry in data}
     for path, entry in wanted.items():
         if entry['source'] and not entry['source'].is_file():
@@ -980,9 +1002,10 @@ def _install(before, layout, sources, work):
     _game_closed(layout.root)
     notes = [dict(plugin=s.name, detail=text) for s in sources if (text := _other_build(layout, s.name, s))]
     notes += [note for source in sources for note in _make_data(source.name, data[source.name.lower()], work)]
+    handed = _hand_over(layout, names, data, owned)
     for source in sources:
         key = source.name.lower()
-        _check_data(layout, source.name, data[key], owned, leaving[key])
+        _check_data(layout, source.name, data[key], owned, leaving[key], handed[key][0])
         claimed |= {layout.rel(path).lower() for path in leaving[key].paths.values()}
     if not layout.listed and layout.loads_one:
         present = {n.lower() for n in layout.direct_plugins()} - {n for gone in leaving.values() for n in gone.rows}
@@ -1009,7 +1032,7 @@ def _install(before, layout, sources, work):
             row, gone = owned.get(key), leaving[key]
             if row and row['path'].lower() != layout.rel(target).lower():
                 row = None  # the record is about the other plugin folder
-            states, earlier = gone.states(), gone.data()
+            states, earlier = gone.states(), [*handed[key][0], *gone.data()]
             replaced = [*(row.get('replaced', []) if row else []), *gone.take_out(layout, txn)]
             left.extend(layout.rel(path) for path in gone.paths.values())
             for name in gone.rows:
@@ -1017,7 +1040,7 @@ def _install(before, layout, sources, work):
                 swap[name] = [source.name]
             if states:
                 _write_states(layout, txn, gone.parts, states)
-            original = _put(layout, txn, target, source, row)
+            original = _put(layout, txn, target, source, row) or handed[key][1]
             lists = layout.lists(source.name) and key not in active
             if lists or (layout.lists(source.name) and layout.lists_first(source.name)):
                 added.append(source.name)

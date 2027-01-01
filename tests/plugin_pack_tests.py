@@ -13,6 +13,7 @@ import json
 import os
 import re
 import struct
+import sys
 import unittest
 from pathlib import Path
 
@@ -110,6 +111,41 @@ class PluginPackTests(unittest.TestCase):
                 if len(kinds) > 1 and len(parts) > 1 and 'pack_shared' not in parts:
                     with self.subTest(pack=folder.name, function=name):
                         self.fail(' and '.join(f'{sorted(where)} ({code[0]} bytes)' for code, where in kinds.items()))
+
+
+class LeavesPackTests(unittest.TestCase):
+    """A part that is a plugin of its own again takes its files over from the pack that had it."""
+
+    class Layout:
+        rel = staticmethod(lambda path: path.as_posix())
+        target = staticmethod(lambda name: Path('plugins') / name)
+
+    def test_files_and_the_earlier_dll_go_to_the_new_plugin(self):
+        root = Path(__file__).resolve().parents[1]
+        sys.path[:0] = [str(root / 'modules/ReDeploy/scripts'), str(root / 'foundation/scripts')]
+        import universal_replug as replug
+
+        def row(path):
+            return dict(path=path, sha256='', original=None)
+
+        def owned():
+            return {'pack.dll': dict(
+                name='Pack.dll', data=[row('plugins/Part.json'), row('plugins/Pack.json')],
+                replaced=[dict(name='Part.dll', path='plugins/Part.dll', original='old'),
+                          dict(name='Other.dll', path='plugins/Other.dll', original='other')])}
+
+        data = {'pack.dll': [dict(to='plugins/Pack.json')], 'part.dll': [dict(to='plugins/part.json')]}
+        for names in (['pack.dll', 'part.dll'], ['part.dll', 'pack.dll']):
+            before = owned()
+            handed = replug._hand_over(self.Layout, names, data, before)
+            self.assertEqual(handed['part.dll'], ([row('plugins/Part.json')], 'old'))
+            self.assertEqual(handed['pack.dll'], ([], None))
+            self.assertEqual(before['pack.dll']['data'], [row('plugins/Pack.json')])
+            self.assertEqual([e['name'] for e in before['pack.dll']['replaced']], ['Other.dll'])
+        # Alone, the plugin gets nothing: the pack in the game still has the part inside.
+        before = owned()
+        self.assertEqual(replug._hand_over(self.Layout, ['part.dll'], data, before)['part.dll'], ([], None))
+        self.assertEqual(before, owned())
 
 
 if __name__ == '__main__':

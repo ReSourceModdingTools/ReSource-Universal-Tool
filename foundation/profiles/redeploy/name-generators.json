@@ -7,6 +7,7 @@
 {"id": "models", "types": ["mdl_", "arig", "aseq"], "pattern": "(?:mdl|animseq|animrig)/ports/(?P<stem>[^/]+)_(?P<digest>[0-9a-f]{8})/.+", "check": "model", "scriptable": true, "made_from": "the file of the model in the source game"},
 {"id": "effects", "types": ["efct"], "pattern": "resource/(?P<source>[^/]+)/(?P<name>.+)_(?P<digest>[0-9a-f]{8})", "check": "effect", "scriptable": true, "made_from": "see effect_identity.py"},
 {"id": "effect materials", "types": ["matl"], "pattern": "material/resource/(?P<source>[^/]+)/(?P<name>.+)_(?P<digest>[0-9a-f]{8})_[a-z]+\\.rpak", "check": "material", "scriptable": true, "made_from": "the files of the material and of its textures in the source game"},
+{"id": "ported materials", "types": ["matl"], "pattern": "material/(?!resource/)(?P<name>.+)_(?P<digest>[0-9a-f]{8})(?:_colpass)?_[a-z]{4}\\.rpak", "check": "ported_material", "scriptable": true, "made_from": "the files of the material and of its textures in the source game, and the options of the port; see material_identity.py"},
 {"id": "widgets", "types": ["ui"], "pattern": "(?P<name>.+)_(?P<digest>[0-9a-f]{8})", "check": "widget", "scriptable": true, "made_from": "the mod, the widget and the package of the source game that holds it"}
 ]
 }

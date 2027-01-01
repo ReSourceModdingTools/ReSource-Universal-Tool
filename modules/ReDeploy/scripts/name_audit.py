@@ -193,6 +193,9 @@ class Names:
                 out[m.string] = self._digest(m, digests, f'{game.label} has no material of this name')
         return {m.string: out.get(m.string, (UNDECIDABLE, '', 'its source game is not on this PC')) for m in rows}
 
+    def ported_material(self, rows):
+        return {m.string: (UNDECIDABLE, '', 'its digest also covers the options of the port, which the package does not keep') for m in rows}
+
     def widget(self, rows):
         found = defaultdict(dict)  # {widget: {digest: package}}
         for game in self.games:

@@ -4,9 +4,11 @@ The engine draws an error model, plays nothing or ends the match on such a name,
 source game says and does not have either is a mistake of that game: it does nothing there, so it is only reported.
 """
 
+import json
 import re
 from pathlib import Path
 
+import material_identity
 import port_sounds
 import rui_hud
 import universal_mod_merge as texts
@@ -14,7 +16,7 @@ import universal_redeploy as redeploy
 import universal_tf2port as tf2port
 from rui_retail_converter import atlas_catalog, sprite_source
 
-from . import material_twins
+from . import material_models, material_twins
 from .assets import is_widget
 
 CLIENT = 'Win64'
@@ -27,7 +29,10 @@ ASSET = re.compile(r'\$"([^"\n]+)"')
 def named(route, text):
     """{(kind, name)} that a weapon file, an impact table or a script asks for."""
     if route.endswith('nut'):
-        return {('asset', name) for name in ASSET.findall(COMMENT.sub(lambda m: m[1] or '', text))}
+        text = COMMENT.sub(lambda m: m[1] or '', text)
+        return {('asset', name) for name in ASSET.findall(text)} | {('material', name) for name in material_identity.NAMED.findall(text)}
+    if route.endswith(material_models.CONTRACTS):
+        return {('material', row['route']) for row in json.loads(text or '{}').get('contracts', ())}
     found = set()
     for _, _, (block, key), value in port_sounds.sound_names.setting_slots(text):
         low, block = value.casefold(), block.casefold()
@@ -64,6 +69,8 @@ class Have:
             return name in self.functions
         if kind == 'impact table':
             return name.casefold() in self.tables
+        if kind == 'material':
+            return tf2port.name_guid(name) in self.guids
         if kind == 'asset' and material_twins.plain(name) in self.materials:
             return True
         forms = {'effect': [f'effect/{name}.rpak'], 'model': [name], 'widget': [name, name + '.rpak'], 'icon': []}.get(
@@ -84,7 +91,8 @@ def files(folder):
     folder = Path(folder)
     places = [p for p in folder.rglob('*') if p.suffix in ('.txt', '.nut', '.gnut')]
     rows = {p.relative_to(folder).as_posix(): p for p in places}
-    return {route: texts.decode(p.read_bytes())[0] for route, p in rows.items() if re.search(r'scripts/(?:weapons|impacts|vscripts)/', route)}
+    return {route: texts.decode(p.read_bytes())[0] for route, p in rows.items() if re.search(r'scripts/(?:weapons|impacts|vscripts)/', route)} | {
+        p.name: p.read_text(encoding='utf-8') for p in (folder / material_models.CONTRACTS,) if p.is_file()}
 
 
 def find(contents, have, source_has, stock=lambda route: ''):

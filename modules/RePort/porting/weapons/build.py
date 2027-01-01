@@ -28,6 +28,7 @@ import ai_settings  # noqa: E402
 import effect_identity  # noqa: E402
 import effect_registration  # noqa: E402
 from effect_event_links import started_effects  # noqa: E402
+import material_identity  # noqa: E402
 import mod_banks  # noqa: E402
 from pilot_menu.catalog import TargetWeapons, weapon_classes  # noqa: E402
 from pilot_menu.game import Game as Tables  # noqa: E402
@@ -454,7 +455,8 @@ class Mod:
         effect_identity.rename_folder(self.folder, self.final)
         contents = {place: (effect_identity.renamed(text, self.final), encoding) for place, (text, encoding) in self.texts().items()}
         contents |= self.asset_script({**lacking.files(self.folder), **{place: text for place, (text, _) in contents.items()}})
-        material_paks = [*material_paks, *self.twins(contents)]
+        twins, contents = self.twins(contents)
+        material_paks = [*material_paks, *twins]
         model_paks += self.kept([*image_paks, *widget_paks, *material_paks, *model_paks, *effect_paks])
         for platform in games.platforms:
             # A dedicated server draws nothing, but it places the models and tests against them.
@@ -472,14 +474,20 @@ class Mod:
         return self
 
     def twins(self, contents):
-        """The package with the materials that these scripts name and the game has under another name only."""
+        """([the package with the materials that these scripts name and the game has under another name only], the texts with their names)"""
         scripts = {**lacking.files(self.folder), **{place: text for place, (text, _) in contents.items()}}
         wanted = {name for place, text in scripts.items() if place.endswith('nut') for kind, name in lacking.named(place, text) if kind == 'asset'}
         found = material_twins.find(wanted, self.games.files, self.games.stock_materials)
         for name, row in found.items():
-            self.games.report(f'{name} looks the same as {row["name"]} of the game, which is added under that name')
+            self.games.report(f'{name} looks the same as {row["name"]} of the game, of which the mod gets a copy')
         pak = material_twins.make(self.games.tools, found, self.work / 'twins', self.spec['name'] + '_materials_of_scripts')
-        return [pak] if pak else []
+        names = material_twins.own_names(found)
+        for path in (p for p in self.folder.rglob('*') if names and p.suffix in ('.nut', '.gnut') and p.is_file()):
+            old = path.read_bytes().decode('latin-1')  # every byte that is not in a name stays
+            if (new := material_twins.renamed(old, names)) != old:
+                path.write_bytes(new.encode('latin-1'))
+        return [pak] if pak else [], {place: (material_twins.renamed(text, names) if place.endswith('nut') else text, encoding)
+                                      for place, (text, encoding) in contents.items()}
 
     def finished_text(self, place):
         """A weapon file as the game finds it: the one of the mod, or else its own. The #base files of its own weapons are not in the mod."""
@@ -583,6 +591,9 @@ def make_all(games, mods, output, name):
         ahead = pool.submit(sounds_ahead, games, mods, bank_owner(mods, name)[1])
         for job in made:
             job.result()
+    for mod in mods:
+        used = sorted(set(map(Path, mod.packages.values())))
+        material_identity.name_scripts(mod.folder, games.tools.listed(lacking.loaded(mod.folder)), games.tools.listed(used) if used else [], games.stock_materials)
     scripts = games.scripts([mod.folder for mod in mods])
     assets.write_json(games.work / 'attachments.json', {mod.folder.name: mod.check_attachments(scripts) for mod in mods if mod.guns})
     sounds = add_sounds(games, mods, output, name, ahead.result())

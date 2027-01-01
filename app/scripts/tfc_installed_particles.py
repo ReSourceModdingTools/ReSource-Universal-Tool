@@ -70,7 +70,7 @@ def build(host, game, name, bootstrap, out, requested, verbose=False):
             raise ValueError('Missing source particle material inputs')
         atomic(scratch / 'particle_types.json', {route: sorted(kinds) for route, kinds in forms.items()})
         args = with_dependencies(
-            ['port', *map(str, roots), '--particle-types', str(scratch / 'particle_types.json'), '--pack', '--output', str(scratch / 'port')]
+            ['port', *map(str, roots), '--particle-types', str(scratch / 'particle_types.json'), '--pack', '--keep-material-names', '--output', str(scratch / 'port')]
         )
         with (out / 'materials.log').open('x', encoding='utf-8') as log:
 

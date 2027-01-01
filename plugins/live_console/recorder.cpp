@@ -469,7 +469,7 @@ char lower(char c)
 }
 
 // * stands for any text.
-bool fits(std::string_view text, std::string_view wanted)
+bool fits_one(std::string_view text, std::string_view wanted)
 {
     std::size_t at = 0, star = std::string_view::npos, from = 0, w = 0;
     while (at < text.size())
@@ -486,6 +486,20 @@ bool fits(std::string_view text, std::string_view wanted)
     while (w < wanted.size() && wanted[w] == '*')
         ++w;
     return w == wanted.size();
+}
+
+// Several texts to look for have a | between them.
+bool fits(std::string_view text, std::string_view wanted)
+{
+    for (;;)
+    {
+        const std::size_t end = wanted.find('|');
+        if (fits_one(text, wanted.substr(0, end)))
+            return true;
+        if (end == std::string_view::npos)
+            return false;
+        wanted.remove_prefix(end + 1);
+    }
 }
 
 bool passes(const Filter& filter, const std::uint8_t* value)

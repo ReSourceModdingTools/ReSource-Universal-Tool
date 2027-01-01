@@ -12,7 +12,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / folder) for folder in ('foundation', 'foundation/scripts', 'app/scripts', 'modules/ReDeploy/scripts')]
 
-from runtime_diagnostics import live_cli, live_events, live_fields, live_log
+from runtime_diagnostics import live_cli, live_events, live_facts, live_fields, live_log
 
 CODE = '48 89 5C 24 ?? 57'
 iso = lambda ms: datetime.fromtimestamp(ms / 1000).isoformat(sep=' ', timespec='milliseconds')
@@ -127,6 +127,10 @@ class Plan(unittest.TestCase):
         ):
             self.assertIn(said, self.source(fields=fields)['problem'])
 
+    def test_a_repeated_value_is_1_field_for_each_number(self):
+        one = self.source(fields={'argument{n}': {'repeat': [1, 2], 'from': 'rcx', 'path': '+{n}', 'type': 'int32', 'when': [dict(type='int32', atLeast='{n+1}')]}})
+        self.assertEqual([(f['name'], f['steps'][0]['add'], f['when'][0]['value']) for f in one['fields']], [('argument1', 1, 2), ('argument2', 2, 3)])
+
     def test_a_mod_brings_its_own_source(self):
         game = Path(self.folder.name)
         mod = game / 'mods/Someone.Mod'
@@ -216,6 +220,45 @@ class Questions(unittest.TestCase):
     def test_without_a_recording_it_says_so(self):
         found, bad = live_events.find(self.game / 'nothing', log=False)
         self.assertEqual((found, len(bad)), ([], 1))
+
+    def test_what_came_and_went_between_2_moments(self):
+        ends = {'entity.removed': ('entity.spawned', 'entity.index')}
+        row = lambda name, index: dict(event=name, side='server', time=1, values={'entity.index': index})
+        found = live_facts.difference([row('entity.spawned', 5), row('entity.spawned', 6), row('entity.removed', 5), row('entity.removed', 2)], ends)
+        self.assertEqual([one['values']['entity.index'] for one in found['came']['entity.spawned']], [6])
+        self.assertEqual([one['values']['entity.index'] for one in found['went']['entity.removed']], [2])
+        self.assertEqual(found['counts'], {'entity.spawned': 2, 'entity.removed': 2})
+
+    def test_state_is_compared_by_the_number_of_an_entity(self):
+        before, after = ({'players': [dict(index=i, health=h) for i, h in rows]} for rows in ([(1, 100), (2, 50)], [(2, 50), (1, 40)]))
+        self.assertEqual(live_facts.state_changes(before, after), [dict(name='players[1].health', before=100, after=40)])
+
+    def test_a_number_gets_the_name_script_has_for_it_only_in_the_same_start(self):
+        self.ring = Ring(self.game, {'damage.dealt': ['source']})
+        self.ring.add('damage.dealt', self.start, 7).save()
+        plan = json.loads((self.ring.folder / live_events.PLAN).read_text())
+        plan['sources'][0]['fields'] = [dict(name='source', namesFrom='eDamage')]
+        (self.ring.folder / live_events.PLAN).write_text(json.dumps(plan))
+        for started, expected in ((1, 'melee'), (2, 7)):
+            (self.ring.folder / live_facts.NAMES).write_text(json.dumps(dict(started=started, names=dict(eDamage={'7': 'melee'}))))
+            self.assertEqual(self.find()[0]['values'], dict(source=expected))
+
+    def test_where_a_name_comes_from(self):
+        for path, text in (('platform/scripts/vscripts/a.nut', '// function Spawn( x )\nvoid function Spawn( int x )\n{\n\tPlay( "spawn_sound" )\n}\n'), ('platform/scripts/weapons/gun.txt', '"a" "spawn_sound"')):
+            path = self.game / path
+            path.parent.mkdir(parents=True)
+            path.write_text(text)
+        places = live_fields.load(self.game)['places']
+        told = lambda name: [(one['what'], one['file'].rpartition('/')[2], one.get('line')) for one in live_facts.search(self.game, name, places)[0]]
+        self.assertEqual(told('Spawn')[0], ('function in script', 'a.nut', 2))
+        self.assertEqual(told('gun'), [('weapon file', 'gun.txt', None)])
+        self.assertEqual(told('spawn_sound'), [('named in script', 'a.nut', 4), ('named in a weapon file', 'gun.txt', 1)])
+
+    def test_a_trace_asks_every_source_of_calls_and_ends_them(self):
+        plan = dict(sources=[dict(name='call.a', trace='function'), dict(name='b'), dict(name='call.c', trace='function', problem='x')])
+        on, off = live_facts.trace_items(plan, ['Spawn*', 'Kill']), live_facts.trace_items(plan, [])
+        self.assertEqual(on, [dict(do='events', source='call.a', on=True, field='function', wanted='Spawn*|Kill')])
+        self.assertFalse(off[0]['on'])
 
     def test_a_time_as_the_answers_show_it(self):
         text = time.strftime('%H:%M:%S', time.localtime(self.start / 1000)) + f'.{int(self.start % 1000):03d}'

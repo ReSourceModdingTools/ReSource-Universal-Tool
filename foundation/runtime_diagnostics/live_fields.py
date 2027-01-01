@@ -2,7 +2,7 @@
 what a follower tells by itself.
 
 RUT's own part is live-test.json and live-events.json beside this file. Every mod that is on can bring a live-test.json in its folder in the
-same format: it adds fields to a group, groups, logs, kinds, notices and events, without a change in RUT.
+same format: it adds fields to a group, groups, logs, kinds, notices, events and places, without a change in RUT.
 """
 
 from __future__ import annotations
@@ -31,8 +31,8 @@ def mods_on(game, name=NAME):
 
 
 def load(game):
-    """{state: {group: {..., fields: {name: (code, from)}}}, events: {sources, ...: {name: {..., owner}}}, logs, kinds, notices, problems}"""
-    done = dict(state={}, events={key: {} for key in EVENTS}, logs=[], kinds=[], notices=[], problems=[])
+    """{state: {group: {..., fields: {name: (code, from)}}}, events: {sources, ...: {name: {..., owner}}}, places: {what: {files, line, owner}}, logs, kinds, notices, problems}"""
+    done = dict(state={}, events={key: {} for key in EVENTS}, places={}, logs=[], kinds=[], notices=[], problems=[])
     files = [*((path, 'RUT') for path in OWN), *((folder / NAME, folder.name) for folder in mods_on(Path(game)))]
     for path, owner in files:
         if not path.is_file():
@@ -44,6 +44,7 @@ def load(game):
             groups = {name: (group, dict(group['fields'])) for name, group in data.get('state', {}).items()}
             lists = {key: list(data.get(key, ())) for key in ('logs', 'kinds', 'notices')}
             events = {key: {name: dict(entry, owner=owner) for name, entry in data.get('events', {}).get(key, {}).items()} for key in EVENTS}
+            places = {name: dict(entry, owner=owner) for name, entry in data.get('places', {}).items()}
         except (ValueError, OSError, KeyError, TypeError, AttributeError) as error:
             done['problems'].append(f'{owner}: {path.name} cannot be used: {error!r}')
             continue
@@ -60,6 +61,11 @@ def load(game):
                     done['problems'].append(f"{owner}: events {key} {name} is already given by {done['events'][key][name]['owner']}")
                 else:
                     done['events'][key][name] = entry
+        for name, place in places.items():
+            if name in done['places']:
+                done['problems'].append(f"{owner}: the place {name} is already given by {done['places'][name]['owner']}")
+            else:
+                done['places'][name] = place
         for key, more in lists.items():
             done[key] += more
     return done

@@ -171,6 +171,20 @@ events --list
 - `--record-not thread` stops a kind, and `--record thread.started --only "thread.function=Spawn*"` records only what fits.
 - A follower adds the events that concern it to every script error, crash and hang.
 
+More questions about the same facts:
+
+```text
+explain SpawnWave
+diff 12:30:05 12:31:00
+watch "GetPlayerArray()[0].GetHealth()" --name health
+trace "Spawn*" --listen 5
+```
+
+- **Where it comes from.** `explain` takes a script function, weapon, sound, asset or entity name, or the number of an entity. It gives the files of the game and its mods that have it, its state, and what happened to it.
+- **What changed.** `diff` compares 2 moments, or 1 moment with now: what came and is still there, what went, and how often everything happened. Values of `state` are compared when `state` or `now` read them at the first moment.
+- **Tell me when it changes.** `watch` runs in the script of the game. Whoever follows the game gets every change. `--end health` stops it, and a new level stops all of them.
+- **Who calls it.** `trace` records the calls of script functions with their arguments, without what they give back. `trace` without a name ends it.
+
 The settings `liveEventsMegabytes` and `liveEventsTextBytes` say how much is kept. 0 MB records nothing.
 
 ## Look at players and entities
@@ -278,5 +292,11 @@ A mod or plugin can also add events. This one records every call of a function o
 - **path**: `+8` adds, `*` reads the pointer there, `@serverEntities` looks up an entity handle.
 - **type**: a plain type such as `int32`, `float`, `text` and `vector`, or a described one such as `entity`, `weapon` and `damage`. `foundation/runtime_diagnostics/live-events.json` has them all.
 - **when**: record it, or give the value, only when something has a value: `{ "from": "r8", "type": "int32", "atLeast": 1 }`.
+- **namesFrom**: an enum of script, so a number is shown with its name.
+- **repeat**: `"argument{n}": { "repeat": [1, 16], ... }` makes 1 value for each number, with `{n}` and `{n+1}` in its text.
+- **trace**: the value that `trace` looks for, for example `"trace": "function"`. Use `"on": false` with it, so it records only when it is asked.
+- **ends**: the event that this one ends, for example `{ "event": "entity.spawned", "by": "entity.index" }`. `diff` uses it.
+
+`"places"` in the same file, beside `"events"`, says where `explain` looks: `files` is a file pattern and `line` a text pattern, both with `{name}`.
 
 An event that does not fit the program is named with the reason, and the others still come. A plugin needs no entry: each line `[Name] event value=1` it prints is an event.

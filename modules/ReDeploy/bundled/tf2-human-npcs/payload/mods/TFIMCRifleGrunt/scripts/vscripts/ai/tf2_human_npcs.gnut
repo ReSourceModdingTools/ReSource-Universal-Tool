@@ -1,6 +1,6 @@
 global function CodeCallback_IMCRifleGrunt_ModInit
 
-const string SHIELD_CAPTAIN_SETTINGS = "npc_soldier_tf2_shield_captain"
+const string ENERGY_WALL_KEY = "SpawnWithEnergyWall" // in the AI settings of a soldier
 const array<asset> GRUNT_MODELS = [
     $"@models/humans/grunts/imc_grunt_rifle.mdl@",
     $"@models/humans/grunts/imc_grunt_lmg.mdl@",
@@ -33,6 +33,6 @@ void function CodeCallback_IMCRifleGrunt_ModInit()
 
 void function HumanNPC_OnSpawn( entity npc )
 {
-    if ( npc.GetAISettingsName() == SHIELD_CAPTAIN_SETTINGS )
+    if ( npc.Dev_GetAISettingByKeyField( ENERGY_WALL_KEY ) )
         ShieldCaptain_Attach( npc )
 }

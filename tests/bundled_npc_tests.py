@@ -766,5 +766,16 @@ class HookListTests(unittest.TestCase):
         self.assertGreater(len(owners), 0)
 
 
+class EnergyWall(unittest.TestCase):
+    def test_a_soldier_gets_the_energy_wall_by_his_settings(self):
+        folder = BUNDLED / 'tf2-human-npcs/payload/mods/TFIMCRifleGrunt'
+        script = (folder / 'scripts/vscripts/ai/tf2_human_npcs.gnut').read_text(encoding='utf-8')
+        key = re.search(r'ENERGY_WALL_KEY = "(\w+)"', script)[1]
+        settings = folder / 'overrides/scripts/aisettings'
+        having = [p.stem for p in settings.glob('*.txt') if key in p.read_text(encoding='utf-8')]
+        self.assertEqual(having, ['npc_soldier_tf2_shield_captain'])
+        self.assertNotIn(having[0], script)
+
+
 if __name__ == '__main__':
     unittest.main()

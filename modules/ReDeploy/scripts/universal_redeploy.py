@@ -707,8 +707,10 @@ def scan(game, *, verify=False, files=False):
     result['mods'] = mods
     result['packs'] = packs.listing(game)
     inside = {part['folder']: row['id'] for row in result['packs'] for part in row['parts']}
+    labels = {row['id']: row['label'] for row in result['packs']}
     for mod in mods:
         mod['pack'] = inside.get(mod['folder'])
+        mod['pack_label'] = labels.get(mod['pack'], 'None')
     result['dependencies'] = dependencies(mods)
     for mod in mods:
         mod['depends_on'] = sorted({p['mod'] for r in result['dependencies'] if r['mod'] == mod['folder'] for p in r['providers']})

@@ -20,7 +20,7 @@ def mods_on(game, name=NAME):
     """The folders of the mods that are on and have this file, or every one of them with name=''."""
     import universal_redeploy as redeploy
 
-    found = sorted((game / redeploy.MODS_DIR).glob(f'*/{name or "mod.vdf"}'))
+    found = [file for root in redeploy.packs.entries(game / redeploy.MODS_DIR).values() if (file := root / (name or 'mod.vdf')).is_file()]
     if not found:
         return []
     redeploy.configure(None, use_settings=True)

@@ -200,8 +200,25 @@ def _keep_files(game, files):
     return kept
 
 
+def _switch_parts(game, values):
+    """Write these values ({mod id: value}) in the mod list as it is without packs, and make the packs of the game from it."""
+    import universal_redeploy as redeploy
+
+    redeploy.configure(None, use_settings=True)
+    with redeploy.packs.flat(game):
+        path = game / redeploy.MODS_DIR / redeploy.STATUS_LIST
+        raw = path.read_bytes() if path.is_file() else b''
+        text = redeploy._text(path) if raw else None
+        for name, value in values.items():
+            text = redeploy.status_text(text, name, value is None or redeploy.switched_on(value))
+        _replace(path, redeploy._encode_like(raw, text))
+
+
 def _put_back(game, ours):
     folder, restored = game / FOLDER / BEFORE, []
+    if switched := ours.get('switched'):
+        _switch_parts(game, switched)
+        restored.append('mods.vdf')
     for number, name in enumerate(ours.get('files', ())):
         path, copy = Path(name), folder / str(number)
         if copy.is_file() and (not path.is_file() or path.read_bytes() != copy.read_bytes()):
@@ -231,6 +248,10 @@ def _set_mods(game, on, off):
     missing = [m for m in (*on, *off) if m.casefold() not in known]
     if missing:
         raise ValueError('These mods are not in the game: ' + ', '.join(missing))
+    if redeploy.packs.composed(game / redeploy.MODS_DIR):
+        status, _ = redeploy._status_list(game)
+        return None, {known[m.casefold()]: status.get(m.casefold(), (None, None))[1] for m in (*on, *off)}, {
+            known[m.casefold()]: '1' if m in on else '0' for m in (*on, *off)}
     raw = path.read_bytes() if path.is_file() else b''
     text = redeploy._text(path) if raw else None
     for names, enabled in ((on, True), (off, False)):
@@ -284,7 +305,9 @@ def _launch(game, level, command, mods, without_mods, note_more, apart=None, bac
     files = [] if apart else list(settings)
     if mods or without_mods:
         change = _set_mods(game, mods, without_mods)
-        if change[0].is_file():
+        if change[0] is None:  # the mods are in packs, which are made again with and without them
+            note_more, change = {**note_more, 'switched': change[1]}, change[2]
+        elif change[0].is_file():
             files.append(change[0])
     ours = dict(files=_keep_files(game, files), map=level, command=shlex.join(command), **note_more)
     if apart:
@@ -292,7 +315,9 @@ def _launch(game, level, command, mods, without_mods, note_more, apart=None, bac
     note = folder / KEPT
     note.write_text(json.dumps(ours, indent=1), encoding='utf-8')
     try:
-        if change:
+        if isinstance(change, dict):
+            _switch_parts(game, change)
+        elif change:
             _replace(*change)
         if apart:
             apart.make(settings)

@@ -1376,6 +1376,18 @@ def require_plugin(folder, file, contract=1):
         path.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8', newline='\n')
 
 
+def name_weapons(folder, key):
+    """List every weapon a mod brings under this key of its requirements, where a plugin reads which weapons it handles.
+    The list moves with the files, so it also counts when the mod is a part of a pack."""
+    names = sorted(p.stem.casefold() for p in (Path(folder) / 'scripts/weapons').glob('*.txt'))
+    if not names:
+        return
+    path = Path(folder) / 'resource_requirements.json'
+    data = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {'format': 'resource-mod-requirements-v1'}
+    data[key] = sorted({*data.get(key, ()), *names})
+    path.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8', newline='\n')
+
+
 def bind_streams(pak, target, directory, streams):
     """Write a copy of a pak that opens these stream files in this directory of the game.
 
@@ -1467,7 +1479,7 @@ def stage_paks(paks, folder, platform, preload=True, installed=None, *, game=Non
         place = f'{redeploy.MODS_DIR}/{installed or Path(folder).name}/{redeploy.PAKS_DIR}/{home.name}'
         bind_streams(pak, target / pak.name, place, streams)
         if game:
-            newer_than_installed(target / pak.name, Path(game) / redeploy.MODS_DIR / (installed or Path(folder).name))
+            newer_than_installed(target / pak.name, redeploy.packs.folder(game, installed or Path(folder).name))
     import port_camos
 
     if any(row.get('guid') and guid_key(row['guid']) == name_guid(port_camos.list_route(p.stem)) for p in paks for row in content[p]):
@@ -1711,11 +1723,11 @@ def installed_assets(tools, game, without=()):
     for mod in redeploy.scan(game)['mods']:
         if mod['load_state'] not in redeploy.PAKS['resident_load_states'] or mod['folder'].casefold() in without:
             continue
-        root = Path(game) / redeploy.MODS_DIR / mod['folder']
+        root = Path(mod['path'])
         listed = pak_lists(root)
         paks += [pak for pak in mod_paks(root) if pak.name.casefold() in listed]
     lists, failed = readable_lists(tools, paks)
-    unread = [{'pak': pak.relative_to(Path(game) / redeploy.MODS_DIR).as_posix(), 'message': str(exc)} for pak, exc in failed.items()]
+    unread = [{'pak': redeploy.packs.route(Path(game) / redeploy.MODS_DIR, pak), 'message': str(exc)} for pak, exc in failed.items()]
     for rows in lists.values():
         found.update(by_guid(rows))
     return found, unread
@@ -1777,7 +1789,7 @@ def loaded_too_late(tools, game, folder, pak):
     own = made(tools, pak)
     needed = {guid_key(guid) for asset in own.values() for guid in asset['dependencies']} - own.keys()
     before, after = set(), {}
-    roots = sorted((p for p in (Path(game) / redeploy.MODS_DIR).iterdir() if p.is_dir() and p.name.upper() != load_order(folder)), key=load_order)
+    roots = sorted((p for p in redeploy.packs.entries(Path(game) / redeploy.MODS_DIR).values() if p.is_dir() and p.name.upper() != load_order(folder)), key=load_order)
     paks = {root: mod_paks(root) for root in roots}
     lists = listings(tools, [pak for found in paks.values() for pak in found])
     for root in roots:
@@ -1811,7 +1823,7 @@ def order_folders(tools, game, output):
     names = {p: ids.get(redeploy.normalized_id(fields[p]), p.name) for p in staged}
     kept = {p for p in staged if redeploy.normalized_id(fields[p]) in ids}
     replaced = {name.upper() for name in names.values()}
-    there = [p for p in mods.iterdir() if p.is_dir() and p.name.upper() not in replaced] if mods.is_dir() else []
+    there = [p for p in redeploy.packs.entries(mods).values() if p.is_dir() and p.name.upper() not in replaced]
     lists = {}
     for roots, installed in ((there, True), (staged, False)):
         paks = {root: mod_paks(root) for root in roots}

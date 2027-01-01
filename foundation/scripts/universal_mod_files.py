@@ -197,9 +197,11 @@ def read_mod_id(mod_vdf_path):
 
 def mod_status(game_root, mod_id):
     """True/False from mods/mods.vdf, None when the id is not listed (the SDK then enables it)."""
-    path = Path(game_root) / 'mods' / 'mods.vdf'
+    import rut_paths  # noqa: F401  (finds every scripts folder)
+    import universal_mod_packs as packs
+
     try:
-        text = path.read_text(encoding='utf-8', errors='replace')
+        text = (packs.status(game_root) or b'').decode('utf-8', 'replace')
     except OSError:
         return None
     match = re.search(r'"' + re.escape(mod_id) + r'"\s+"([^"]*)"', text)

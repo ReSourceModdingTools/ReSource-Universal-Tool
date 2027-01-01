@@ -53,6 +53,7 @@ void function ResourceTitanHUD_Init()
     AddCallback_OnSelectedWeaponChanged( RememberPilotArms )
     // With the HUD parts in the game a Titan can have another HUD, which takes the place of this one.
     SafeCallFunction( "ResourceHud_AddOtherSet", [ "\"titanfall2_titan\"", "\"titan\"", "ResourceTitanHUD_SetInCharge" ], "Every Titan has the HUD of Titanfall 2: the mod with the HUD parts is not there", "[HUD]" )
+    ResourceTitanfallHUD_ReplaceGameParts( "titanfall2_titan" )
 }
 
 // A player in a Titan has the arms of the Titan, so his own are known only from before.

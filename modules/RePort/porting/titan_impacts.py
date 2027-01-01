@@ -19,6 +19,7 @@ TABLE = 'impact_effect_table'
 LANDING = 'landingimpacttable'  # the setting of a player class and of an NPC type
 SETTING = re.compile(rf'(?im)^(?P<before>[ \t]*"?(?P<key>{LANDING})"?[ \t]+)"(?P<value>[^"]+)"')
 DEFINITION = re.compile(r'\bdamagedef_\w+')
+NAMESPACE = 'resource/tf2/landing'  # of the tables. The engine compares only the first 31 letters of 2 table names, so this is short
 
 
 def letters(catalog):
@@ -89,6 +90,14 @@ def catalogs(files, game):
     manifest = files.unpack([SURFACES])[SURFACES]
     files.unpack(re.findall(r'(?i)"file"\s+"([^"]+)"', manifest.read_text(encoding='utf-8', errors='replace')))
     return letters(load_surface_catalog(game / 'platform' / SURFACES)), letters(load_surface_catalog(manifest, engine_profile='titanfall2'))
+
+
+def made(folder, text):
+    """Settings with the tables that this mod folder has for the ones they name."""
+    def name(found):
+        new = f'{NAMESPACE}_{found["value"].casefold()}'
+        return f'{found["before"]}"{new}"' if (folder / FOLDER / f'{new}.txt').is_file() else found[0]
+    return SETTING.sub(name, text)
 
 
 class LandingTables:

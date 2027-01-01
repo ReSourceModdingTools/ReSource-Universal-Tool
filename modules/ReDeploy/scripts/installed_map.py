@@ -121,6 +121,7 @@ class Map:
         self.bundled = entries
         self.part_of = {name.casefold(): key for key, entry in entries.items() for name in entry['mods']}
         receipts = bundled._receipt(self.game)
+        packs = {row['id']: row for row in self.scan['packs']}
         for mod in self.scan['mods']:
             said = self._said('mods', mod['folder'], mod['id'])
             key = self.part_of.get(mod['id'].casefold()) or self.part_of.get(mod['folder'].casefold())
@@ -145,6 +146,8 @@ class Map:
                 origin += ', packed for Thunderstore'
             if key in receipts:
                 origin += ', put in by ReDeploy'
+            if pack := packs.get(mod.get('pack')):
+                origin += f', a part of {pack["label"]}'
             self._add(dict(
                 kind='mod', key='mod:' + mod['folder'], name=mod['name'], label=said.get('label', ''), place='mods/' + mod['folder'],
                 state={'enabled': 'on', 'disabled': 'off'}.get(mod['load_state'], 'skipped'), version=mod['version'] or '', about=about,
@@ -195,6 +198,9 @@ class Map:
                 or self.data['plugin_default_group' if info else 'unknown_group'],
                 bytes=path.stat().st_size, sound_bytes=0, banks=[], go=said.get('go'), bundled=None, said=said, id=info.get('id', ''), path=str(path), listed=True,
                 changed=bool(row and row['state'] == 'changed'), mates=layout.needs(path.name)), path.name)
+        for item in [i for i in self.items if i['kind'] == 'plugin']:  # what needs a plugin inside a pack needs the pack
+            for part in infos.get(item['name'].casefold(), {}).get('parts', ()):
+                self.by.setdefault(part['file'].casefold(), item)
 
     # ---- what needs what
 
@@ -280,7 +286,7 @@ class Map:
                 self.go.append(dict(kind=item['kind'], level=item['go']['level'], name=item['name'], place=item['place'], bytes=item['bytes'],
                                     why=item['go']['why'], state=item['state'], key=item['key'], files=[]))
         mods = self.game / redeploy.MODS_DIR
-        used = {Path(i['path']).relative_to(mods).parts[0] for i in self.items if i['kind'] == 'mod'}
+        used = self._tops()
         self.folders, self.loose = [], []
         listed, _ = redeploy._status_list(self.game)
         for entry in sorted(os.scandir(mods), key=lambda e: e.name.casefold()) if mods.is_dir() else ():
@@ -339,6 +345,11 @@ class Map:
                                 place='game folder' if top == '.' else top, bytes=sum(f['bytes'] for f in files), why=why, state='backup', key='',
                                 files=sorted(files, key=lambda f: f['path'])))
 
+    def _tops(self):
+        """The folders right in mods that the mods are in. That of a part is the folder of its pack."""
+        packs = {row['id']: row['folder'] for row in self.scan['packs']}
+        return {packs.get(mod.get('pack')) or Path(mod['folder']).parts[0] for mod in self.scan['mods']}
+
     def _count(self):
         """What is on the disk, counted apart from the readers, beside what the page lists."""
         mods = self.game / redeploy.MODS_DIR
@@ -346,7 +357,7 @@ class Map:
         dlls = len({str(Path(b, n)) for folder in self.plugin_folders for b, _, names in os.walk(folder) for n in names if n.casefold().endswith('.dll')})
         rows = [i for i in self.items if i['kind'] == 'mod']
         plugins = [i for i in self.items if i['kind'] == 'plugin']
-        tops = {Path(i['path']).relative_to(mods).parts[0] for i in rows}
+        tops = self._tops()
         self.counts = dict(
             mods=len(rows), mods_on=sum(i['state'] == 'on' for i in rows), mods_off=sum(i['state'] == 'off' for i in rows),
             mods_skipped=sum(i['state'] == 'skipped' for i in rows), plugins=len(plugins), plugins_on=sum(i['state'] == 'on' for i in plugins),
@@ -558,6 +569,8 @@ def write_page(found):
     check = (f'Folders in mods: {c["disk_folders"]} on the disk, {c["listed_folders"]} on this page ({c["mods"]} mods and {c["other_folders"]} folders that are no mod). '
              f'Plugin files: {c["disk_plugins"]} on the disk, {c["plugins"]} on this page. ' + ('Nothing is missing.' if found.complete else 'These numbers differ, so something is missing here.')
              + f' Loose files in mods: {c["loose_files"]} ({", ".join(found.loose)}).')
+    for pack in found.scan['packs']:
+        check += f' {pack["label"]} is 1 mod, mods/{pack["folder"]}, made of ' + ', '.join(p['folder'] + ('' if p['on'] else ' (off)') for p in pack['parts']) + '.'
     if found.ghosts:
         check += f' mods.vdf also names {len(found.ghosts)} that no longer exist: {", ".join(found.ghosts)}.'
     info = {i['key']: dict(n=i['label'] if i['kind'] == 'plugin' and i['label'] else i['name'], a=i['about'], s=i['state'], k=i['kind'],

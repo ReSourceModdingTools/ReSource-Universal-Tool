@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 
 import rut_paths
+import universal_mod_packs as packs
 from universal_mod_files import CALLBACK_PREFIX, SCRIPT_ROOT, listed_scripts, mod_status, read_mod_id
 
 KINDS = {'.nut', '.gnut'}
@@ -39,7 +40,10 @@ def program(arguments, given=''):
 def mods(game, on=(), off=()):
     """(id, folder) of every mod that is on, with the ones switched for this start."""
     on, off = ({one.casefold() for one in names} for names in (on, off))
-    for about in sorted((Path(game) / 'mods').glob('*/mod.vdf')):
+    for root in packs.entries(Path(game) / 'mods').values():
+        about = root / 'mod.vdf'
+        if not about.is_file():
+            continue
         name = read_mod_id(about)
         if name and name.casefold() not in off and (name.casefold() in on or mod_status(game, name) is not False):
             yield name, about.parent

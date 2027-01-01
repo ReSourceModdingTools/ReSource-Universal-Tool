@@ -213,8 +213,9 @@ void function A()
 \t\tfile.ammo_status_hint = rui
 \t\tRuiTrackFloat( rui, "lifetimeShots", weapon, RUI_TRACK_WEAPON_LIFETIME_SHOTS )
 }
-void function AmmoStatusHint_OnCommsMenu( bool open )
+void function AmmoStatusHint_OnCommsMenu( bool menuOpened )
 {
+\tRuiSetVisible( file.ammo_status_hint, !menuOpened )
 }
 """,
     'client/cl_titan_cockpit.nut': """global function ClTitanCockpit_Init
@@ -224,6 +225,7 @@ void function ShowRUIHUD( entity cockpit )
 \tvector cameraOrigin = cockpit.GetAttachmentOrigin( cameraAttachId )
 \tint lowerScreenAttachId = cockpit.LookupAttachment( "COCKPIT_HUD_BOTTOM" )
 \tvector lowerScreenOrigin = cockpit.GetAttachmentOrigin( lowerScreenAttachId )
+\tvector lowerScreenAngles = cockpit.GetAttachmentAngles( lowerScreenAttachId )
 \tint instrument1AttachId = cockpit.LookupAttachment( "COCKPIT_OBJ_1" )
 \tvector instrument1Origin = cockpit.GetAttachmentOrigin( instrument1AttachId )
 \tvector instrument1Angles = cockpit.GetAttachmentAngles( instrument1AttachId )
@@ -245,6 +247,8 @@ void function ShowRUIHUD( entity cockpit )
 \tstring titanClass = "bt"//titanLoadout.titanClass
 \tfile.coreHintRui = CreateTitanCockpitRui( $"ui/core_hint.rpak" )
 \tRuiSetInt( rui, "a", 1 )
+
+\tthread CockpitDoomedThink( cockpit )
 }
 string function UpgradeLine( entity player, int index )
 {
@@ -570,36 +574,59 @@ class HudTests(unittest.TestCase):
         for part in ('\telse if ( StatusEffect_Get( player, eStatusEffect.lockon_detected_titan ) )\n\t{\n', '"#THERMITE_WARNING"', '\telse if ( weapon'):
             self.assertIn(part, warnings)
 
+    def elements(self):
+        """(the recipe of the HUD elements, its parts, its edits of scripts)"""
+        folder = BUNDLED.with_name('hud-elements')
+        spec = importlib.util.spec_from_file_location('hud_elements_recipe', folder / 'recipe.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return (module, json.loads((folder / 'game-parts.json').read_text(encoding='utf-8'))['parts'],
+                json.loads((folder / 'edits/scripts.json').read_text(encoding='utf-8')))
+
     def test_a_cockpit_without_an_attachment_misses_only_that_screen(self):
-        cockpit = (self.build() / 'overrides/scripts/vscripts/client/cl_titan_cockpit.nut').read_text()
-        show = cockpit[cockpit.index('void function ShowRUIHUD'):].split('\n}\n')[0]
+        module, _, more = self.elements()
+        name = 'client/cl_titan_cockpit.nut'
+        cockpit = module.npc_mods.edit_script(SCRIPTS[name], more[name])
+        # An attachment that is not there is not read, and the model decides, not the name of the Titan.
+        for line in re.findall(r'.*GetAttachment(?:Origin|Angles)\( \w+ \).*', cockpit):
+            self.assertRegex(line, r'= (\w+) > 0 \? cockpit\.GetAttachment\w+\( \1 \) : ')
+        end = cockpit[:cockpit.index('thread CockpitDoomedThink')]
+        for ident, rui in (('lowerScreenAttachId', 'file.cockpitLowerRui'), ('instrument1AttachId', 'instrument1Rui')):
+            block = re.search(rf'\tif \( {ident} <= 0 \)\n\t\{{\n(.*?)\n\t\}}', end, re.S)[1]
+            self.assertIn(f'TitanCockpitDestroyRui( {rui} )', block)
+            self.assertIn('printt(', block)
+        self.assertEqual(module.npc_mods.edit_script(cockpit, more[name]), cockpit)
 
-        def left(*missing):
-            """The lines that run on a model without these attachments."""
-            lines, skip, depth = [], False, 0
-            for line in show.splitlines():
-                text = line.strip()
-                if depth:
-                    depth += {'{': 1, '}': -1}.get(text, 0)
-                elif skip:
-                    skip, depth = False, int(text == '{')
-                elif (found := re.fullmatch(r'if \( (\w+) > 0 \)', text)) and found[1] in missing:
-                    skip = True
-                else:
-                    lines.append(text)
-            return '\n'.join(lines)
+    def test_each_part_of_the_hud_of_the_game_can_be_replaced(self):
+        module, parts, more = self.elements()
+        changes = module.edits(parts, more)
+        for script, rows in module.by_script(parts).items():
+            text = module.npc_mods.edit_script('struct\n{\n} file\nvoid function A()\n{\n}\n', changes[script][:1])
+            self.assertEqual(text.count(f'global function {module.function_of(script)}\n'), 1)
+            for name, row in rows.items():
+                self.assertIn(f'case "{name}":', text)
+                for rui in (*row.get('ruis', ()), *row.get('lists', ())):
+                    self.assertIn(f'( {rui} )', text)
+        self.assertEqual(module.part_list(parts).count('ResourceHud_AddGamePart('), len(parts))
+        # Each part that a HUD asks for is there.
+        sets = json.loads((BUNDLED.with_name('tf1-hud') / 'hud.json').read_text(encoding='utf-8'))['sets'].values()
+        script = (BUNDLED / 'payload/mods/ResourceTitanfallHUD/scripts/vscripts/cl_resource_titanfall_hud.gnut').read_text(encoding='utf-8')
+        asked = {part for row in sets for part in row['replaces']} | set(re.findall(r'"(\w+)"', re.search(r'GAME_PARTS = \[([^\]]*)\]', script)[1]))
+        self.assertTrue(asked and asked <= set(parts), asked - set(parts))
 
-        lower, instrument = 'lowerScreenAttachId', 'instrument1AttachId'
-        screens = {lower: ('topoTitanCockpitLowerHud', 'file.cockpitLowerRui'), instrument: ('topoTitanCockpitInstrument1', 'instrument1Rui')}
-        for missing in ((), (lower,), (instrument,), (lower, instrument)):
-            for ident, names in screens.items():
-                for name in names:
-                    (self.assertNotIn if ident in missing else self.assertIn)(name, left(*missing))
-            self.assertIn('RuiSetInt( file.cockpitRui, "numDashSegments", numDashPips )', left(*missing))
-        # An attachment that is not there is not read either, and the model decides, not the name of the Titan.
-        for ident in screens:
-            for line in re.findall(rf'.*GetAttachment(?:Origin|Angles)\( {ident} \).*', show):
-                self.assertRegex(line, rf'= {ident} > 0 \? .* : <0, 0, 0>$')
+    def test_both_mods_change_the_same_scripts_without_a_clash(self):
+        import universal_mod_merge as mod_merge
+
+        module, parts, more = self.elements()
+        changes = module.edits(parts, more)
+        made = self.build() / 'overrides/scripts/vscripts'
+        for name in ('client/cl_titan_cockpit.nut', 'client/rui/cl_weapon_status.gnut'):
+            ours = module.npc_mods.edit_script(SCRIPTS[name], more[name])
+            text, clashes = mod_merge.merge_files(SCRIPTS[name].encode(), [('a', ours.encode()), ('b', (made / name).read_bytes())], False)
+            self.assertEqual(clashes, [], name)
+            for edit in more[name]:
+                for line in edit['text']:
+                    self.assertIn(line.encode(), text)
 
     def test_a_titan_of_another_mod_brings_its_icons_in_its_settings(self):
         scripts = BUNDLED / 'payload/mods/ResourceTitanfallHUD/scripts/vscripts'

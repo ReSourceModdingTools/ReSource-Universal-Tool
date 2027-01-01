@@ -125,7 +125,7 @@ class Cockpits(unittest.TestCase):
 class Keys(unittest.TestCase):
     def test_only_the_use_button_lets_the_pilot_out(self):
         """The engine makes a Titan use itself with every use button; the second use key is the eject key."""
-        edits = json.loads((ROOT / 'modules/ReDeploy/bundled/tf2-titan-gameplay/edits/player.json').read_text(encoding='utf-8'))
+        edits = json.loads((ROOT / 'modules/ReDeploy/bundled/titan-systems/edits/player.json').read_text(encoding='utf-8'))
         (edit,) = [e for e in edits['sh_codecallbacks.gnut'] if e['in'] == 'CodeCallback_OnUseEntity']
         text = '\n'.join(edit['text'])
         self.assertRegex(text, r'if \(.*IsTitan\(\) && \( useInputFlags & \( USE_INPUT_DEFAULT \| USE_INPUT_LONG \) \) \)\s+ClientCommand_TitanDisembark')
@@ -135,8 +135,8 @@ class Keys(unittest.TestCase):
 class InAndOut(unittest.TestCase):
     """What a Pilot who gets into or out of a Titan, or dies in one, must have back."""
 
-    MOD = ROOT / 'modules/ReDeploy/bundled/tf2-titan-gameplay'
-    SCRIPTS = MOD / 'payload/mods/ResourceTitansGameplay/scripts/vscripts'
+    MOD = ROOT / 'modules/ReDeploy/bundled/titan-systems'
+    SCRIPTS = MOD / 'payload/mods/ResourceTitansCore/scripts/vscripts'
 
     def edits(self, function):
         files = json.loads((self.MOD / 'edits/player.json').read_text('utf-8'))
@@ -222,7 +222,7 @@ class InAndOut(unittest.TestCase):
 
 class Loot(unittest.TestCase):
     def test_the_weapons_of_a_titan_are_no_loot(self):
-        edits = json.loads((ROOT / 'modules/ReDeploy/bundled/tf2-titan-gameplay/edits/player.json').read_text(encoding='utf-8'))
+        edits = json.loads((ROOT / 'modules/ReDeploy/bundled/titan-systems/edits/player.json').read_text(encoding='utf-8'))
         script = 'array<entity> function GetPrimaryWeapons_( entity player )\n{\n\tarray<entity> results\n\tforeach ( w in weapons )\n\t\tresults.append( w )\n\treturn results\n}\n'
         new = npc_mods.edit_script(script, edits['sh_survival_loot.gnut'], ROOT)
         self.assertRegex(new, r'array<entity> results\n.*\n\tif \( player.IsTitan\(\) \)\n\t\treturn results\n\tforeach')
@@ -401,13 +401,14 @@ class OlderGame(unittest.TestCase):
         self.assertIn('row.title = "#old_one"', text)
 
     def test_the_data_script_knows_names_the_nose_arts_of_a_model(self):
-        text = titan_npcs.script([], {}, [], [], 'mdl/dome.rmdl', 'dome', {}, [], [], [('mdl/a.rmdl', ['v00/a', 'v01/a'])])
-        self.assertIn('array<string> function ResourceTF2TitanData_NoseArts( asset model )\n{\n\tif ( model == $"mdl/a.rmdl" )\n\t\treturn [ "v00/a", "v01/a" ]\n\treturn []\n}', text)
+        text = titan_npcs.more('New_', [], [], [], [('mdl/a.rmdl', ['v00/a', 'v01/a'])])
+        for line in ('global function New_NoseArts', 'row.model = $"mdl/a.rmdl"', 'row.mods.append( "v00/a" )', 'row.mods.append( "v01/a" )'):
+            self.assertIn(line, text)
 
     def test_the_impact_tables_of_a_landing_are_loaded(self):
-        text = titan_npcs.script([], {}, [], [], 'mdl/dome.rmdl', 'dome', {}, [], [], impacts=['resource/tf2/landing_a'])
+        text = titan_npcs.script('mdl/dome.rmdl', 'dome', {}, [], [], impacts=['resource/tf2/landing_a'])
         self.assertIn('"resource/tf2/landing_a"', text)
-        server = ROOT / 'modules/ReDeploy/bundled/tf2-titan-gameplay/payload/mods/ResourceTitansGameplay/scripts/vscripts/sv_resource_tf2_titan_npcs.gnut'
+        server = ROOT / 'modules/ReDeploy/bundled/titan-systems/payload/mods/ResourceTitansCore/scripts/vscripts/sv_resource_tf2_titan_npcs.gnut'
         self.assertIn('in ResourceTF2TitanData_Impacts() )\n\t\tPrecacheImpactEffectTable( impact )', server.read_text(encoding='utf-8'))
 
     def test_the_titans_of_titanfall_1_are_for_players_and_land_with_a_dome(self):
@@ -442,18 +443,18 @@ class OlderGame(unittest.TestCase):
         self.assertEqual(rows, [['name = "pas_new"', 'coreTime = 3.0', 'fullClips = true']])
         with self.assertRaisesRegex(ValueError, 'pas_new.*sings'):
             titan_npcs.passive_rows({'pas_new': {'sings': True}})
-        scripts = ROOT / 'modules/ReDeploy/bundled/tf2-titan-gameplay/payload/mods/ResourceTitansGameplay/scripts/vscripts'
+        scripts = ROOT / 'modules/ReDeploy/bundled/titan-systems/payload/mods/ResourceTitansCore/scripts/vscripts'
         used = ''.join(p.read_text(encoding='utf-8') for p in scripts.glob('s[hv]_*.gnut'))
         for field in titan_npcs.PASSIVE:
             self.assertIn(f'row.{field}', used)
-        for name in json.loads((ROOT / 'modules/ReDeploy/bundled/tf2-titan-gameplay/passives.json').read_text(encoding='utf-8')):
+        for name in json.loads((ROOT / 'modules/ReDeploy/bundled/titan-systems/passives.json').read_text(encoding='utf-8')):
             self.assertNotIn(f'"{name}"', used)
 
     def test_the_attacks_that_make_a_titan_stumble_come_from_the_source_game(self):
         found = titan_npcs.stagger('bool function TitanStagger( entity titan, damageInfo )\n{\n\tif ( Time() - titan.s.lastStaggerTime < 2.5 )\n\t\treturn false\n'
                                    '\tif ( DamageInfo_GetDamage( damageInfo ) < 700 )\n\t\treturn false\n\t\t// case eDamageSourceId.mp_off:\n\t\tcase eDamageSourceId.mp_new:\n\t\tcase eDamageSourceId.mp_new:\n}\n')
         self.assertEqual(found, {'sources': ['mp_new'], 'damage': 700.0, 'wait': 2.5})
-        self.assertIn('"mp_new"', titan_npcs.script([], [], [], [], 'd', 'e', {}, [], [], staggers=found))
+        self.assertIn('"mp_new"', titan_npcs.script('d', 'e', {}, [], [], staggers=found))
 
     def test_the_icons_of_titanfall_1_come_from_its_hud_script(self):
         recipe = runpy.run_path(str(ROOT / 'modules/ReDeploy/bundled/tf1-titan-gameplay/recipe.py'))
@@ -487,9 +488,9 @@ class OlderGame(unittest.TestCase):
         self.assertEqual(draw(bytes([0, 188, 0, 255]), additive=True, premultiplied=False), bytes([0, 255, 0, 128]))
 
     def test_the_effects_the_scripts_name_are_the_ones_that_get_converted(self):
-        folder = ROOT / 'modules/ReDeploy/bundled/tf2-titan-gameplay'
+        folder = ROOT / 'modules/ReDeploy/bundled/titan-systems'
         recipe = runpy.run_path(str(folder / 'recipe.py'))
-        found = recipe['script_effects'](folder / 'payload/mods/ResourceTitansGameplay')
+        found = recipe['script_effects'](folder / 'payload/mods/ResourceTitansCore')
         self.assertIn('P_titan_state_change', found)
         self.assertNotIn(recipe['DOME_EFFECT'], found)
         for path in (folder / 'payload').rglob('*.gnut'):  # Season 3's copy of the same name has no materials
@@ -515,10 +516,21 @@ class OlderGame(unittest.TestCase):
             titan_impacts.with_tables(text, {'c': 'mod_x'})
 
     def test_every_script_reads_the_titans_of_all_mods(self):
-        scripts = ROOT / 'modules/ReDeploy/bundled/tf2-titan-gameplay/payload/mods/ResourceTitansGameplay/scripts/vscripts'
+        scripts = ROOT / 'modules/ReDeploy/bundled/titan-systems/payload/mods/ResourceTitansCore/scripts/vscripts'
         for path in scripts.rglob('*.gnut'):
-            if path.name != 'sh_resource_tf2_titan_list.gnut':
-                self.assertNotRegex(path.read_text(encoding='utf-8'), r'ResourceTF2TitanData_(Classes|Loadouts)\(', path.name)
+            self.assertNotRegex(path.read_text(encoding='utf-8'), r'ResourceTF[12]Titan(Data|Roster|VoiceLines)_(Classes|Loadouts|Models|NoseArts|Voices|Of)\(', path.name)
+
+    def test_a_type_of_titanfall_1_is_complete_without_the_titans_of_titanfall_2(self):
+        recipe = bundled_recipe('tf1-titan-gameplay')
+        made = {'npc_titan_wasp': '#base "npc_titan.txt"\nnpc_titan_wasp\n{\n\ttitle "Theirs"\n\tMeleeChargeRange 300\n\tDefaultModelName "models/t/two.mdl"\n}\n',
+                'npc_titan': 'npc_titan\n{\n\tlandingImpactTable "mod/landing"\n\tYawSpeed 12\n}\n'}
+        row = {'id': 'titan_tf1_wasp', 'chassis': 'wasp', 'type': 'npc_titan_tf1_wasp', 'settings': {'global': {'bodymodel': 'models/t/one.mdl'}}}
+        text = recipe.npc_type(row, {'yawspeed': '15'}, made.__getitem__, {'YawSpeed': '10'}, {'models/t/one.mdl': 'mdl/one.rmdl'}, {'titan_tf1_wasp'})
+        self.assertEqual(titan_npcs.BASE.findall(text), ['npc_titan.txt'])
+        values = recipe.values_of(text)
+        self.assertEqual([values[k] for k in ('title', 'MeleeChargeRange', 'DefaultModelName', 'landingImpactTable', 'YawSpeed')],
+                         ['Wasp Titan', '300', 'mdl/one.rmdl', 'mod/landing', '15'])
+        self.assertNotIn('two.mdl', text)
 
 
 class Voices(unittest.TestCase):
@@ -530,7 +542,7 @@ class Voices(unittest.TestCase):
         self.assertEqual(names, ['big', 'big_prime', 'ion', 'mute'])
         spoken = titan_voices.lines(names, ['embark', 'coreOn'], ['diag_gs_titanBig_embark', 'diag_gs_titanbig_prime_coreon', 'diag_gs_titanion_other'])
         self.assertEqual(spoken, {'big': {'embark': 'diag_gs_titanBig_embark'}, 'big_prime': {'coreOn': 'diag_gs_titanbig_prime_coreon'}})
-        text = titan_voices.script([{'conversationname': 'coreOn', 'priority': '400', 'debounce': '3'}], spoken)
+        text = titan_voices.conversations_script([{'conversationname': 'coreOn', 'priority': '400', 'debounce': '3'}]) + titan_voices.lines_script('New_', spoken)
         for line in ('row.name = "coreOn"', 'row.priority = 400', 'row.debounce = 3.0', 'case "big_prime":', 'lines[ "coreon" ] <- "diag_gs_titanbig_prime_coreon"'):
             self.assertIn(line, text)
 

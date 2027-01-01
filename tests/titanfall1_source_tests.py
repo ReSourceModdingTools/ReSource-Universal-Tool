@@ -351,6 +351,22 @@ class PreparedSet(unittest.TestCase):
                 source.add_models(['models/x/none.mdl'])
 
 
+    def test_a_model_of_packed_files_has_its_companions_also_when_it_was_read_alone_before(self):
+        from source_set import SourceSet
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder, 'work')
+            packed = {'models/x/core.mdl': b'mdl', 'models/x/core.ani': b'ani'}
+
+            def unpack(names):
+                for name in names:
+                    (root / name).parent.mkdir(parents=True, exist_ok=True)
+                    (root / name).write_bytes(packed[name])
+
+            unpack(['models/x/core.mdl'])
+            path = SourceSet(root, Path(folder, 'set'), mock.Mock(names=packed, unpack=unpack))._game('models/x/core.mdl')
+            self.assertEqual(path.with_suffix('.ani').read_bytes(), b'ani')
+
     def test_animation_models_come_along_and_those_of_a_counterpart_stay(self):
         from source_set import SourceSet
 

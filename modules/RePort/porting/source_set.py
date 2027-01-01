@@ -76,7 +76,8 @@ class SourceSet:
         """The place of a file of the game, with the companions of a model beside it. It can be absent."""
         from resource_model.companions import SUFFIXES
 
-        if self.files and not (self.root / name).is_file() and name in self.files.names:
+        if self.files and name in self.files.names:
+            # The model can be there alone, when another step only read the model itself.
             beside = [name.removesuffix('.mdl') + s for s in SUFFIXES] if name.endswith('.mdl') else []
             self.files.unpack([name, *(n for n in beside if n in self.files.names)])
         return self.root / name

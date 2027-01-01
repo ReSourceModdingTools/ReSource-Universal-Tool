@@ -537,6 +537,16 @@ def _rules(document):
             for state in ai_data.selector_rules(document)[0] for rule in state['rules']}
 
 
+def types_with_behavior(folder):
+    """File names of the NPC types of a mod that name a behavior themselves, and not through the type they are based on."""
+    key, found = SETTINGS['selector_key'].casefold(), []
+    for place in ai_data.data_folders(Path(folder) / 'overrides', SETTINGS['folder']):
+        for path in sorted(place.glob(f'*{SETTINGS["suffix"]}')):
+            if path.name.casefold() != SETTINGS['index'].casefold() and key in (row := ai_data.own_values(path)) and row[key][2] == path:
+                found.append(path.name)
+    return found
+
+
 def source_behaviors(game, folder, types, read, report=lambda text: None):
     """Give NPC types whose bodies come from the source game the behavior that game made them for.
 

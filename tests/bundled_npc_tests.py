@@ -124,6 +124,16 @@ class Types(Folder):
         self.assertFalse((own / 'behaviors.txt').exists())  # the game lists it already
         self.assertEqual(npc_mods.source_behaviors(self.game, self.mod, ['npc_one.txt'], source.get), [])  # nothing left to do
 
+    def test_a_mod_gives_a_behavior_to_the_types_that_only_it_brings(self):
+        self.write(self.own / 'npc_new.txt', 'npc_new\n{\n\tBehaviorSelector\t"behavior_new"\n}\n')
+        self.write(self.own / 'npc_based.txt', '#base "npc_new.txt"\nnpc_based\n{\n\tHealth\t"5"\n}\n')
+        self.assertEqual(npc_mods.types_with_behavior(self.mod), ['npc_new.txt'])
+
+    def test_the_types_that_get_a_behavior_of_the_source_game_are_of_the_game_or_of_the_mod(self):
+        brought = {path.name for path in (rut_paths.MODS).glob('*/payload/**/aisettings/npc_*.txt')}
+        listed = json.loads((rut_paths.MODS / 'tf2-robot-behavior/edits/types.json').read_text(encoding='utf-8'))
+        self.assertFalse(brought & set(listed), 'a type that another mod brings is not there yet in an empty game')
+
     def test_routes_reach_settings_and_marks(self):
         routes = {'models/a/one.mdl': 'mdl/ports/one.rmdl'}
         self.assertEqual(npc_mods.route_settings(self.game, self.mod, routes), ['npc_one.txt'])

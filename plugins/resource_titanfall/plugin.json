@@ -1,7 +1,7 @@
 {
   "format": "resource-plugin-info-v1",
   "label": "ReSource Titanfall",
-  "about": "What Titanfall mods need from the game: the ordnance keys, Titan weapons in the hands of Titans and the light of menu scenes. Each part can be switched off on its own.",
+  "about": "What Titanfall mods need from the game: the ordnance keys, Titan weapons in the hands of Titans, the light of menu scenes and the glow, outline and shadow of menu texts. Each part can be switched off on its own.",
   "packName": "ReSource Titanfall",
   "files": [
     "ResourceTitanfall.dll"
@@ -16,6 +16,9 @@
     },
     {
       "plugin": "menu_light"
+    },
+    {
+      "plugin": "vgui_text_effects"
     }
   ]
 }

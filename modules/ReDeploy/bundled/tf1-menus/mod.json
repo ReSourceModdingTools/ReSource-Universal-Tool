@@ -8,5 +8,8 @@
   "sources": ["tf1"],
   "mods": ["ResourceTitanfallOneMenus"],
   "payload": "payload",
-  "recipe": "recipe.py"
+  "recipe": "recipe.py",
+  "plugins": [
+    "vgui_text_effects"
+  ]
 }

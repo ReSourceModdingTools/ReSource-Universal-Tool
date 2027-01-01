@@ -89,6 +89,18 @@ class Choices(unittest.TestCase):
         redeploy.rollback(self.game, out['transaction'])
         self.assertEqual(self.files(), before)
 
+    def test_a_mod_that_comes_and_goes_leaves_every_file_as_it_was(self):
+        for take_out in (redeploy.remove, lambda game, ident: redeploy.uninstall(game, ['Test.' + ident])):
+            for folder in ('A', 'B'):
+                self.mod(folder, {'overrides/scripts/x.txt': f'"x"\n{{\n\t"{folder}"\t"1"\n}}\n', 'overrides/scripts/own.txt': '"x"\n{\n\t"own"\t"1"\n}\n'})
+            redeploy.merge(self.game)
+            before = self.files()
+            self.mod('C', {'overrides/scripts/x.txt': '"x"\n{\n\t"C"\t"1"\n}\n', 'overrides/scripts/new.txt': '"x"\n{\n\t"C"\t"1"\n}\n'})
+            redeploy.merge(self.game)
+            self.assertNotEqual(self.files(), before)
+            take_out(self.game, 'C')
+            self.assertEqual(self.files(), before)
+
     def test_remove_of_a_second_copy_keeps_the_first_on(self):
         self.mod('A', {}, 'Test.Same')
         self.mod('B', {}, 'Test.Same')

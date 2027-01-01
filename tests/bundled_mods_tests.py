@@ -278,13 +278,24 @@ class Catalog(unittest.TestCase):
                 self.assertEqual(plugin.read_bytes(), b'new')
                 self.assertEqual(history.can_undo(self.game, value['installed'][0]['plugins'][0]), keep)
 
-    def test_nothing_goes_on_while_the_game_runs(self):
+    def test_mods_are_made_while_the_game_runs_and_wait_for_its_end(self):
+        from universal_map_delivery_run import GameRunning
+
         self.add('First')
         self.add('Second')
-        closed = mock.Mock(side_effect=[None, ValueError('The game is running'), ValueError('The game is running')])
-        with mock.patch.object(redeploy, '_game_closed', closed):
-            self.assertRaisesRegex(ValueError, 'is running', bundled.install, self.game, ['first', 'second'])
-        self.assertEqual([p.name for p in (self.game / 'mods').iterdir()], ['mods.vdf'])
+        runs, told, seen = [True, True], [], []
+
+        def closed(game):
+            if runs:
+                seen.append([p.name for p in (self.game / 'mods').iterdir()])
+                runs.pop()
+                raise GameRunning('The game is running')
+
+        with mock.patch.object(redeploy, '_game_closed', closed), mock.patch.object(redeploy.time, 'sleep'):
+            value = bundled.install(self.game, ['first', 'second'], report=told.append)
+        self.assertEqual(seen, [['mods.vdf']] * 2)
+        self.assertEqual([row['id'] for row in value['installed']], ['first', 'second'])
+        self.assertEqual(sum('Waiting until the game is closed' in text for text in told), 1)
 
     @keeping(True)
     def test_a_rollback_takes_the_list_of_installed_mods_along(self):

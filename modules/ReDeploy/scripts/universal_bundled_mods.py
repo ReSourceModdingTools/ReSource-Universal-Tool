@@ -527,7 +527,6 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None, o
     problems += [f"{labels[s]['label']} was not found; choose its folder" for s in sorted(names) if sources[s] is None]
     if problems:
         raise ValueError('; '.join(problems))
-    redeploy._game_closed(game)
     if other_mods is None:
         again = {m.casefold() for i in order for m in mods[i]['mods']}
         folders = [m['folder'] for m in redeploy.scan(game)['mods'] if m['id'].casefold() in again]
@@ -552,6 +551,7 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None, o
                  rut_scratch.TemporaryDirectory(prefix='bundled-', dir=rut_paths.WORKSPACE) as folder:
                 with contextlib.redirect_stderr(Progress(sys.stderr, mod['folder'], folder, plan, at)):
                     output = make(mod, game, sources, Path(folder), report, addition) if mod['mods'] else None
+                redeploy.wait_until_closed(game, report)  # only from here on are files of the game changed
                 places = in_place(game, output) if output and assets_only and ident in wanted else []
                 if output:
                     _check_slots(game, output)
@@ -598,8 +598,7 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None, o
                 raise
             if left:
                 error = ValueError('. '.join([str(error), *left]))
-            # Each mod is 1 change of its own. Only what needs this one cannot be installed without it, and nothing can while the game runs.
-            redeploy._game_closed(game)
+            # Each mod is 1 change of its own. Only what needs this one cannot be installed without it.
             failures.append(error)
             lost[ident] = str(error)
             for other in order[at + 1:]:  # Each comes after what it needs.

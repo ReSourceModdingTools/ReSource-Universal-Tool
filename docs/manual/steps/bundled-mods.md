@@ -16,7 +16,7 @@ Labels of buttons and panels are the ones RUT shows. For the numbers and names b
 
 RUT converts what the mod needs and puts it into the game.
 
-1. **Close the game.** RUT cannot change its files while it runs, and says "The game is running. Close it to install.".
+1. **The game can stay open at first.** RUT makes the mod while you play. When it says "Waiting until the game is closed", close the game and it installs by itself.
 2. **Open the list.** Open ReDeploy and click "Add" at the top right. The mods are under "Included with RUT". "Filter by name" finds 1.
 3. **Read what comes with it.** "Also installs" names the other mods that it needs. RUT adds them by itself. The Plugin Loader is installed with your first mod.
 4. **Install.** Click "Install".

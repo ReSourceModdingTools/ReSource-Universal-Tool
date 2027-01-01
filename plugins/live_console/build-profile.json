@@ -9,7 +9,10 @@
   "../console_filter/plugin.cpp",
   "../console_filter/sdk.cpp",
   "../console_filter/sink.cpp",
-  "live_console.cpp"
+  "live_console.cpp",
+  "recorder.cpp",
+  "../../foundation/plugin_mods.cpp",
+  "../../foundation/plugin_output.cpp"
  ],
  "includes": [
   "."
@@ -61,5 +64,25 @@
   "rpcrt4.lib",
   "winmm.lib"
  ],
- "linkOptions": []
+ "linkOptions": [],
+ "tests": [
+  {
+   "name": "live_recorder_tests",
+   "sources": [
+    "../../tests/live_recorder_tests.cpp",
+    "recorder.cpp",
+    "../../foundation/plugin_mods.cpp"
+   ],
+   "sdkIncludes": [
+    "src/thirdparty"
+   ],
+   "sdkLibraries": [
+    "lib/libdetours/Release/libdetours.lib"
+   ],
+   "libraries": [
+    "advapi32.lib"
+   ],
+   "folder": true
+  }
+ ]
 }

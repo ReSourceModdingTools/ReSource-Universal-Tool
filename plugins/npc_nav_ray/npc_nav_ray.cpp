@@ -14,6 +14,8 @@
 #include <string>
 #include <vector>
 
+#include "foundation/plugin_output.hpp"
+
 #include "whole_ray.hpp"
 
 namespace
@@ -24,15 +26,31 @@ struct Site
 {
     std::uintptr_t offset = 0;
     Bytes before, after;
+    std::string name;
 };
 std::vector<Site> sites;
 std::filesystem::path gameRoot;
 std::uintptr_t image = 0;
+std::string profileRow; // the last one read, for the message when it is wrong
 nav::RayFn gameRay = nullptr;
 
-void line(const std::string &message)
+void writeLog(const std::string &message)
 {
     std::ofstream(gameRoot / "platform/ResourceNpcNavRay.log", std::ios::app) << message << '\n';
+}
+void line(const std::string &message)
+{
+    writeLog(message);
+    plugin_output::say(plugin_output::Level::log, message);
+}
+void fail(const std::string &message)
+{
+    writeLog(message);
+    plugin_output::say(plugin_output::Level::warn, message);
+}
+const void *placeOf(std::uintptr_t offset)
+{
+    return reinterpret_cast<const void *>(image + offset);
 }
 std::uintptr_t targetOf(const Site &site)
 {
@@ -47,6 +65,7 @@ bool loadProfile(const std::filesystem::path &path)
     {
         for (std::string row; std::getline(input, row);)
         {
+            profileRow = row;
             const auto first = row.find_first_not_of(" \t\r");
             if (first == std::string::npos || row[first] == '#')
                 continue;
@@ -59,6 +78,7 @@ bool loadProfile(const std::filesystem::path &path)
                 site.before.push_back(static_cast<unsigned char>(std::stoul(token, nullptr, 16)));
             if (site.before.size() != CALL_SIZE || site.before[0] != 0xe8)
                 return false;
+            site.name = row.substr(first, row.find_last_not_of(" \t", name - 1) - first + 1);
             sites.push_back(std::move(site));
         }
     }
@@ -122,6 +142,9 @@ unsigned char *nearMemory(std::size_t size)
 extern "C" __declspec(dllexport) std::uint32_t ResourceNavRay(void *query, std::uint32_t start, const float *from,
                                                               const float *to, void *filter, nav::RayHit *hit)
 {
+    static plugin_output::Counter rays("rays");
+    if (rays.hit())
+        plugin_output::detail("%llu rays asked", static_cast<unsigned long long>(rays.count()));
     return nav::whole_ray(gameRay, query, start, from, to, filter, hit);
 }
 
@@ -169,26 +192,34 @@ std::filesystem::path modulePath(HMODULE module)
 
 extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const char *)
 {
+    plugin_output::start("ResourceNpcNavRay");
     const auto program = modulePath(nullptr);
     gameRoot = program.parent_path();
     if (_wcsicmp(program.filename().c_str(), L"r5apex.exe") != 0)
-        return true;
-    HMODULE self = nullptr;
-    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                       reinterpret_cast<LPCWSTR>(&loadProfile), &self);
-    sites.clear();
-    if (!loadProfile(gameRoot / "platform" / modulePath(self).filename().replace_extension(L".profile")))
     {
-        line("Missing or invalid profile; nothing changed");
+        plugin_output::log("Nothing to do: this program is not the game's client");
+        return true;
+    }
+    sites.clear();
+    profileRow.clear();
+    const auto profile = gameRoot / "platform" / std::filesystem::path(plugin_output::file()).replace_extension(L".profile");
+    if (!loadProfile(profile))
+    {
+        fail(std::filesystem::exists(profile)
+                 ? "The profile platform/" + profile.filename().string() + " is not valid, last row read: \"" +
+                       profileRow + "\"; nothing changed"
+                 : "The profile platform/" + profile.filename().string() + " is missing; nothing changed");
         return false;
     }
     image = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+    bool known = true;
     for (const auto &site : sites)
-        if (!holds(site.offset, site.before))
-        {
-            line("This build of the game is not the one of the profile; nothing changed");
-            return false;
-        }
+        known = plugin_output::matches(site.name, placeOf(site.offset), site.before) && known;
+    if (!known)
+    {
+        fail("This build of the game is not the one of the profile; nothing changed");
+        return false;
+    }
     // The start of the function, so what the SDK and other plugins put there still runs.
     gameRay = reinterpret_cast<nav::RayFn>(image + targetOf(sites.front()));
     bool done = makeStub();
@@ -197,14 +228,18 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
     if (!done)
     {
         restore();
-        line("The game code could not be changed");
+        fail("The game code could not be changed");
         return false;
     }
+    for (const auto &site : sites)
+        plugin_output::hook_set(site.name, placeOf(site.offset), "patch");
+    plugin_output::value("ray", plugin_output::place(reinterpret_cast<const void *>(gameRay)));
     line("Rays over the navmesh go to their end");
     return true;
 }
 extern "C" __declspec(dllexport) bool PluginInstance_OnUnload()
 {
     restore();
+    plugin_output::stop();
     return true;
 }

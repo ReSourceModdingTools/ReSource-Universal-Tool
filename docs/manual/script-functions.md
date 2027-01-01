@@ -243,6 +243,8 @@ DispatchSpawn( guard )
 
 The spawn options must be set before `DispatchSpawn`.
 
+To spawn NPCs from spawners that you placed in the map, see [Spawn groups of NPCs from a script](npcs-and-navigation.md#spawn-groups-of-npcs-from-a-script).
+
 ## Looking along a line
 
 ```

@@ -6,7 +6,8 @@
   "repaint_companion.cpp",
   "camo_list.cpp",
   "../../foundation/plugin_mods.cpp",
-  "../../formats/guid.cpp"
+  "../../formats/guid.cpp",
+  "../../foundation/plugin_output.cpp"
  ],
  "defines": [
   "_CRT_SECURE_NO_WARNINGS"

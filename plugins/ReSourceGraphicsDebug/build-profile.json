@@ -1,0 +1,46 @@
+{
+ "format": "resource-plugin-build-v1",
+ "name": "ReSourceGraphicsDebug",
+ "standard": "c++20",
+ "sources": [
+  "rsgd_main.cpp",
+  "../../foundation/plugin_output.cpp"
+ ],
+ "sdkSources": [
+  "src/thirdparty/imgui/imgui.cpp",
+  "src/thirdparty/imgui/imgui_draw.cpp",
+  "src/thirdparty/imgui/imgui_tables.cpp",
+  "src/thirdparty/imgui/imgui_widgets.cpp",
+  "src/thirdparty/imgui/backends/imgui_impl_dx11.cpp",
+  "src/thirdparty/imgui/backends/imgui_impl_win32.cpp"
+ ],
+ "sdkIncludes": [
+  "src/thirdparty",
+  "src/thirdparty/imgui",
+  "src/thirdparty/detours/include",
+  "src/thirdparty/rapidjson/include"
+ ],
+ "sdkLibraries": [
+  "lib/libdetours/Release/libdetours.lib"
+ ],
+ "libraries": [
+  "kernel32.lib",
+  "user32.lib",
+  "psapi.lib",
+  "advapi32.lib",
+  "bcrypt.lib",
+  "d3d11.lib",
+  "d3dcompiler.lib",
+  "dxguid.lib",
+  "dwmapi.lib",
+  "imm32.lib",
+  "delayimp.lib",
+  "gdi32.lib",
+  "ole32.lib",
+  "windowscodecs.lib"
+ ],
+ "linkOptions": [
+  "/DELAYLOAD:d3d11.dll",
+  "/DELAYLOAD:d3dcompiler_47.dll"
+ ]
+}

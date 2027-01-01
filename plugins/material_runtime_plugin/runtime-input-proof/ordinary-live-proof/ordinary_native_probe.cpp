@@ -5,6 +5,7 @@
 #include "material_contracts.h"
 #include "../../../../foundation/pause_threads.hpp"
 
+#include "foundation/plugin_output.hpp"
 #include <detours.h>
 #include <intrin.h>
 #include <algorithm>
@@ -1218,8 +1219,26 @@ void STDMETHODCALLTYPE ObserveDrawIndexedInstanced(ID3D11DeviceContext *context,
     stockDrawIndexedInstanced(context, count, instances, start, base, firstInstance);
 }
 
-template <typename T> bool Attach(T &target, T hook) noexcept
+// The start is tried again until Direct3D is there, so a reason is counted and comes at 1, 10, 100 times.
+bool Refuse(const char *reason) noexcept
 {
+    plugin_output::event("draw_hooks_not_set", {}, reason);
+    return false;
+}
+
+template <std::size_t Count> bool Known(std::uint32_t rva, const std::uint8_t (&expected)[Count]) noexcept
+{
+    if (SiteHas(rva, expected))
+        return true;
+    const auto *const site = reinterpret_cast<const void *>(imageBase + rva);
+    return plugin_output::matches("code_" + plugin_output::place(site), site, {expected, expected + Count}) && false;
+}
+
+std::vector<std::pair<const char *, const void *>> attached;
+
+template <typename T> bool Attach(const char *name, T &target, T hook) noexcept
+{
+    attached.emplace_back(name, reinterpret_cast<const void *>(target));
     return DetourAttach(reinterpret_cast<void **>(&target), reinterpret_cast<void *>(hook)) == NO_ERROR;
 }
 
@@ -1242,24 +1261,24 @@ bool StartOrdinaryObservation(const Config &offered) noexcept
     if (!offered.imageVerified || !offered.resolveOwner || !offered.acquireSnapshot || !offered.session ||
         !offered.trackedModel || !offered.hasDrawOwners || !offered.hasSonarOwners || !offered.hasMonitorOwners ||
         offered.bindEnabled || offered.approvedColorShader)
-        return false;
+        return Refuse("the offered settings are not complete");
     std::lock_guard guard(startupLock);
     if (started.load(std::memory_order_acquire))
         return false;
     const auto image = GetModuleHandleW(nullptr);
     if (!image || !offered.imageVerified(image))
-        return false;
+        return Refuse("the running game is not the build this was made for");
     imageBase = reinterpret_cast<std::uintptr_t>(image);
     // A verified on-disk image can still have an incompatible live patch.
-    if (!SiteHas(ModelRva, {0x48, 0x89, 0x54, 0x24, 0x10}) ||
-        !SiteHas(FastExecutorRva, {0x40, 0x53, 0x48, 0x83, 0xec, 0x30}) ||
-        !SiteHas(FastModelsRva, {0x44, 0x89, 0x4c, 0x24, 0x20}) ||
-        !SiteHas(FastInstancedCall, {0xff, 0x90, 0xa0, 0x00, 0x00, 0x00}) || !SiteHas(FastIndexedCall, {0xff, 0x50, 0x60}) ||
-        !SiteHas(OrdinaryQueueOwnership::AllocateReturn - 6, {0xff, 0x15, 0xd6, 0x72, 0xd8, 0x0b}) ||
-        !SiteHas(OrdinaryQueueOwnership::CommitReturn - 6, {0xff, 0x15, 0xb2, 0x71, 0xd8, 0x0b}) ||
-        !SiteHas(OrdinaryDrawAdapter::SetupReturn - 3, {0xff, 0x50, 0x20}) ||
-        !SiteHas(OrdinaryDrawAdapter::DrawIndexedReturn - 3, {0xff, 0x50, 0x60}) ||
-        !SiteHas(OrdinaryDrawAdapter::DrawReturn - 3, {0xff, 0x50, 0x68}))
+    if (!Known(ModelRva, {0x48, 0x89, 0x54, 0x24, 0x10}) ||
+        !Known(FastExecutorRva, {0x40, 0x53, 0x48, 0x83, 0xec, 0x30}) ||
+        !Known(FastModelsRva, {0x44, 0x89, 0x4c, 0x24, 0x20}) ||
+        !Known(FastInstancedCall, {0xff, 0x90, 0xa0, 0x00, 0x00, 0x00}) || !Known(FastIndexedCall, {0xff, 0x50, 0x60}) ||
+        !Known(OrdinaryQueueOwnership::AllocateReturn - 6, {0xff, 0x15, 0xd6, 0x72, 0xd8, 0x0b}) ||
+        !Known(OrdinaryQueueOwnership::CommitReturn - 6, {0xff, 0x15, 0xb2, 0x71, 0xd8, 0x0b}) ||
+        !Known(OrdinaryDrawAdapter::SetupReturn - 3, {0xff, 0x50, 0x20}) ||
+        !Known(OrdinaryDrawAdapter::DrawIndexedReturn - 3, {0xff, 0x50, 0x60}) ||
+        !Known(OrdinaryDrawAdapter::DrawReturn - 3, {0xff, 0x50, 0x68}))
         return false;
     stockModel = CodeAt<DrawModel>(ModelRva);
     stockStudio = CodeAt<DrawStudio>(StudioRva);
@@ -1274,42 +1293,43 @@ bool StartOrdinaryObservation(const Config &offered) noexcept
         !Access(reinterpret_cast<void *>(stockAdd), 16, true) ||
         !Access(reinterpret_cast<void *>(stockAdvance), 16, true) || !Access(immediate, sizeof(void *)) ||
         immediate->GetType() != D3D11_DEVICE_CONTEXT_IMMEDIATE)
-        return false;
+        return Refuse("a function, or the Direct3D context of the game, is not there yet");
     const auto methods = Read<void **>(immediate);
     if (!Access(methods, 21 * sizeof(void *)))
-        return false;
+        return Refuse("the functions of the Direct3D context cannot be read");
     stockDrawIndexed = reinterpret_cast<DrawIndexed>(methods[12]);
     stockDraw = reinterpret_cast<Draw>(methods[13]);
     stockDrawIndexedInstanced = reinterpret_cast<DrawIndexedInstanced>(methods[20]);
     if (!Access(reinterpret_cast<void *>(stockDrawIndexed), 16, true) ||
         !Access(reinterpret_cast<void *>(stockDraw), 16, true) ||
         !Access(reinterpret_cast<void *>(stockDrawIndexedInstanced), 16, true))
-        return false;
+        return Refuse("a draw function of Direct3D cannot be read");
     // Keep this library resident once any command can carry its executor.
     HMODULE self;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
                             reinterpret_cast<LPCWSTR>(&Replay), &self))
-        return false;
+        return Refuse("the plugin could not be kept in memory");
+    attached.clear();
     try
     {
         const std::string failed = resource::change_with_threads_paused([&] {
             config = offered;
-            return Attach(stockModel, ObserveModel) && Attach(stockStudio, ObserveStudio) && Attach(stockAdd, ObserveAdd) &&
-                   Attach(stockAdvance, ObserveAdvance) && Attach(stockSetup, ObserveSetup) &&
-                   Attach(stockDrawIndexed, ObserveDrawIndexed) && Attach(stockDraw, ObserveDraw) &&
-                   Attach(stockFastExecutor, ReplayFast) && Attach(stockFastModels, ObserveFastModels) &&
-                   Attach(stockDrawIndexedInstanced, ObserveDrawIndexedInstanced);
+            return Attach("Model", stockModel, ObserveModel) && Attach("Studio", stockStudio, ObserveStudio) &&
+                   Attach("Add", stockAdd, ObserveAdd) && Attach("Advance", stockAdvance, ObserveAdvance) &&
+                   Attach("Setup", stockSetup, ObserveSetup) && Attach("DrawIndexed", stockDrawIndexed, ObserveDrawIndexed) &&
+                   Attach("Draw", stockDraw, ObserveDraw) && Attach("FastExecutor", stockFastExecutor, ReplayFast) &&
+                   Attach("FastModels", stockFastModels, ObserveFastModels) &&
+                   Attach("DrawIndexedInstanced", stockDrawIndexedInstanced, ObserveDrawIndexedInstanced);
         });
         if (!failed.empty())
-        {
-            OutputDebugStringA(("[ResourceMaterial] hooks not installed: " + failed + "\n").c_str());
-            return false;
-        }
+            return Refuse(failed.c_str());
     }
     catch (...)
     {
-        return false;
+        return Refuse("the hooks could not be prepared");
     }
+    for (const auto &[name, address] : attached)
+        plugin_output::hook_set(name, address);
     started.store(true, std::memory_order_release);
     return true;
 }

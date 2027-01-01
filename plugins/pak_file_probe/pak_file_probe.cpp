@@ -17,6 +17,7 @@
 #include <string_view>
 #include <vector>
 #include "foundation/guid.hpp"
+#include "foundation/plugin_output.hpp"
 
 namespace fs = std::filesystem;
 namespace
@@ -33,7 +34,7 @@ fs::path logPath;
 std::mutex logMutex, pakMutex;
 ULONGLONG started = 0;
 
-void log(const std::string &message)
+void writeLog(const std::string &message)
 {
     const std::lock_guard lock(logMutex);
     static std::ofstream out(logPath, std::ios::trunc);
@@ -41,6 +42,11 @@ void log(const std::string &message)
     out << ++sequence << " ms=" << GetTickCount64() - started << " thread=" << GetCurrentThreadId() << ' ' << message
         << '\n';
     out.flush();
+}
+void log(const std::string &message)
+{
+    writeLog(message);
+    plugin_output::report(message);
 }
 std::string hex(std::uint64_t value)
 {
@@ -148,6 +154,16 @@ struct PakRuntime
                                      0x3c, 0x01});
         log("engine code: guid lookup " + std::string(lookup ? "found" : "MISSING") + ", asset tracker " +
             (tracker ? "found" : "MISSING") + ", pak slots " + (pak ? "found" : "MISSING"));
+        const auto note = [](const char *name, const std::uint8_t *at) {
+            if (at)
+                plugin_output::hook_set(name, at, "address");
+            else
+                plugin_output::hook_failed(name, nullptr, "its byte pattern is not in this game exactly once",
+                                           "address");
+        };
+        note("guid lookup", lookup);
+        note("asset tracker", tracker);
+        note("pak slots", pak);
         if (!lookup || !tracker || !pak)
             return false;
         registry = reinterpret_cast<std::uint64_t>(lookup + 9) + operand(lookup + 5);
@@ -417,8 +433,12 @@ void *hookedOpenEx(void *self, const char *name, const char *options, unsigned f
         else if (!why.empty())
             result = "missing; wrap asset " + hex(guid) + " not served: " + why;
     }
-    log("open \"" + std::string(name ? name : "") + "\" mode " + std::string(mode) + " path " +
-        (pathID ? pathID : "-") + " -> " + result);
+    const auto line = "open \"" + std::string(name ? name : "") + "\" mode " + std::string(mode) + " path " +
+                      (pathID ? pathID : "-") + " -> " + result;
+    writeLog(line);
+    static plugin_output::Counter opens("file_opens");
+    opens.hit();
+    plugin_output::say(plugin_output::Level::detail, line);
     return file;
 }
 
@@ -446,7 +466,13 @@ bool hook(void *files)
     originalFopen = reinterpret_cast<Fopen>(table[1 + fopenSlot]);
     table[1 + openExSlot] = reinterpret_cast<void *>(&hookedOpenEx);
     table[1 + fopenSlot] = reinterpret_cast<void *>(&hookedFopen);
-    return InterlockedCompareExchangePointer(object, table.data() + 1, originalTable) == originalTable;
+    const bool set = InterlockedCompareExchangePointer(object, table.data() + 1, originalTable) == originalTable;
+    for (const auto &[name, slot] : {std::pair{"file open", openExSlot}, std::pair{"file open on disk", fopenSlot}})
+        if (set)
+            plugin_output::hook_set(name, from + slot);
+        else
+            plugin_output::hook_failed(name, from + slot, "another plugin changed the filesystem's table meanwhile");
+    return set;
 }
 }
 
@@ -454,10 +480,14 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
 {
     try
     {
+        plugin_output::start("ResourcePakFileProbe");
         std::wstring executable(32768, L'\0'); // the longest path Windows has
         const auto length = GetModuleFileNameW(nullptr, executable.data(), DWORD(executable.size()));
         if (!length || length == executable.size())
+        {
+            plugin_output::warn("Not started: Windows does not tell the path of the game");
             return false;
+        }
         executable.resize(length);
         logPath = fs::path(executable).parent_path() / "platform" / "ResourcePakFileProbe.log";
         started = GetTickCount64();
@@ -466,10 +496,16 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
         const auto getFactory = sdk ? reinterpret_cast<GetFactory>(GetProcAddress(sdk, "GetFactorySystem")) : nullptr;
         const auto factory = getFactory ? getFactory() : nullptr;
         if (!factory || std::string_view(factory->GetVersion()) != "VFactorySystem002")
+        {
+            log("FAIL not started: the SDK does not offer VFactorySystem002");
             return false;
+        }
         const auto files = factory->GetFactory("VFileSystem017");
         if (!files)
+        {
+            log("FAIL not started: the SDK does not offer VFileSystem017");
             return false;
+        }
         log("probe loaded in " + fs::path(executable).filename().string());
         paksReady = paks.resolve();
         if (paksReady)
@@ -478,14 +514,17 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
         HMODULE self = nullptr;
         if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
                                 reinterpret_cast<const wchar_t *>(&hookedOpenEx), &self))
+        {
+            log("FAIL not started: the plugin could not keep itself loaded");
             return false;
+        }
         const bool hooked = hook(files);
-        log(hooked ? "file opens are logged" : "file opens are NOT logged: the filesystem table was not recognised");
+        log(hooked ? "file opens are logged" : "FAIL file opens are NOT logged: the filesystem table was not recognised");
         return hooked;
     }
     catch (const std::exception &error)
     {
-        OutputDebugStringA(error.what());
+        plugin_output::warn("Not started: %s", error.what());
         return false;
     }
 }
@@ -494,5 +533,6 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnUnload()
 {
     if (object && !table.empty())
         InterlockedCompareExchangePointer(object, originalTable, table.data() + 1);
+    plugin_output::stop();
     return true;
 }

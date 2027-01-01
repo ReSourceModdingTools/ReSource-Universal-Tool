@@ -3,11 +3,15 @@
 import contextlib
 import io
 import json
+import os
 import random
+import shutil
 from pathlib import Path
 import struct
+import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 import zlib
@@ -16,9 +20,10 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).res
 
 import rut_job_log
 
-from foundation.runtime_diagnostics import live_cli, live_console, live_expect, live_fields, live_game, live_hold, live_log, live_look, live_notice, live_state, live_steps, runtime_diagnostics
+from foundation.runtime_diagnostics import live_check, live_cli, live_console, live_expect, live_fields, live_game, live_hang, live_hold, live_log, live_look, live_notice, live_stack, live_state, live_steps, runtime_diagnostics
 
 STARTED = 7
+FOLDER = live_log.FOLDER
 
 
 def message(text, source='Script(S):', kind=4, at=1000.0):
@@ -504,6 +509,14 @@ class Watching(Folder):
         self.assertEqual(self.told('--tag', '[HEAT]', begin=more)[0], ['Level mp_x loads', 'The level can be played', '[heat] value=1'])
         self.assertIn('noise', self.told('--all', begin=([message('noise')],))[0])
 
+    def test_a_mod_without_a_start_function_is_told_once(self):
+        row = message(
+            "Mod 'My (new) Mod'(\"My.Mod\") has precompiled scripts, but entry point \"UICodeCallback_My_Mod_ModInit()\" was not found!",
+            'Native(U):', 3,
+        )  # fmt: skip
+        told = self.told(begin=[[row], [row]])[0]
+        self.assertEqual(told, ['Warning: the mod My (new) Mod has no start function UICodeCallback_My_Mod_ModInit'])
+
     def test_marks_change_while_it_runs(self):
         def lines():
             yield [message('[jump] 1')]
@@ -590,6 +603,17 @@ class OneFailureIsNotAll(Folder):
         failed = live_cli.listen(console, self.args(options=['--until', 'never']), done, set())
         self.assertTrue(failed)
         self.assertEqual((done['found'], done['missing']), (False, 'A script error came instead of such a line'))
+
+    def test_a_mark_with_a_time_gives_every_line_of_that_time(self):
+        for options, lines in ((['--listen', '0.4'], 2), ([], 1)):
+            console = self.console()
+            done = dict(cursor=live_log.Reader(self.game, 'now').cursor, commands=[dict(command='x', status='ok', at=0, output=[])])
+            later = threading.Timer(0.2, self.add, [message('[me] second')])
+            self.add(message('[me] first'))
+            later.start()
+            self.assertFalse(live_cli.listen(console, self.args(options=['--tag', '[me]', *options]), done, set()))
+            self.assertEqual((len(done['followed']), done['line']), (lines, '[me] first'))
+            later.join()
 
     def test_a_crash_ends_the_waiting_with_its_cause(self):
         # The session folder is made before the plugin loads.
@@ -696,6 +720,222 @@ class Commands(unittest.TestCase):
 
     def test_entity_keys_come_from_the_maps(self):
         self.assertIn('targetname', live_state.key_names())
+
+
+class ScriptCheck(unittest.TestCase):
+    """The scripts of the mods that are on, checked without a game."""
+
+    def setUp(self):
+        self.game = Path(tempfile.mkdtemp(prefix='rut-start-'))
+        self.addCleanup(shutil.rmtree, self.game, True)
+        for name, scripts in dict(On='When: "SERVER"\nScripts: [ on.nut gone.nut ]', Off='').items():
+            folder = self.game / 'mods' / name / 'scripts/vscripts'
+            folder.mkdir(parents=True)
+            (folder / f'{name.lower()}.nut').write_text('', encoding='utf-8')
+            (folder / 'scripts.rson').write_text(scripts, encoding='utf-8')
+            (folder.parents[1] / 'mod.vdf').write_text(f'"Mod" {{ "id" "{name}" }}', encoding='utf-8')
+        (self.game / 'mods/mods.vdf').write_text('"ModList" { "Off" "0" }', encoding='utf-8')
+        self.given, self.sides = [], ('SERVER', 'UI', '')
+        patch = mock.patch.object(live_check, 'program', self.program)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def program(self, arguments, given=''):
+        if not given:
+            return dict(checked=0, notRead=[], errors=[])
+        self.given = given.splitlines()
+        error = dict(file=self.given[0].partition('\t')[0], line=3, column=1, message='wrong', code='x')
+        return dict(checked=len(self.given), notRead=[], errors=[error | dict(side=side) for side in self.sides])
+
+    def test_only_mods_that_are_on_and_sides_that_load_the_file(self):
+        found = live_check.check(self.game)
+        self.assertEqual((found['mods'], found['checked']), (1, 1))
+        self.assertEqual([(e['side'], e['message']) for e in found['errors']],
+                         [('SERVER', 'scripts.rson lists a file that is not there'), ('SERVER', 'wrong'), ('', 'wrong')])  # fmt: skip
+        self.assertIn('On SERVER: wrong', live_check.text(found))
+
+    def test_mods_switched_for_the_start(self):
+        found = live_check.check(self.game, on=['off'], off=['ON'])
+        self.assertEqual([Path(one.partition('\t')[0]).name for one in self.given], ['off.nut'])
+        self.assertEqual(found['mods'], 1)
+
+    def test_a_check_that_cannot_run_does_not_hold_up_the_start(self):
+        with mock.patch.object(live_check, 'program', side_effect=live_check.NoCheck('no program')):
+            found = live_check.before_start(self.game)
+        self.assertEqual((found['errors'], found['notRun']), ([], 'no program'))
+        self.assertIn('not checked', live_check.text(found))
+
+
+class EnumCheck(unittest.TestCase):
+    """Members that an enum does not have, found by the program itself."""
+
+    def setUp(self):
+        try:
+            live_check.program([])
+        except live_check.NoCheck as error:
+            self.skipTest(str(error))
+        self.game = Path(tempfile.mkdtemp(prefix='rut-start-'))
+        self.addCleanup(shutil.rmtree, self.game, True)
+        self.write('platform', 'sh_a.nut', '''global enum eKit
+{
+    ONE, // TWO
+    THREE = 1 << 2,
+    FOUR
+    #if SERVER
+    ONLY_SERVER,
+    #endif
+}
+enum eOwn { HERE }
+void function A() { local a = eKit.THREE + eKit.FOUR }
+void function B() { return eKit.LOST }
+''')
+        (self.game / 'mods/On').mkdir(parents=True)
+        (self.game / 'mods/On/mod.vdf').write_text('"Mod" { "id" "On" }', encoding='utf-8')
+
+    def write(self, where, name, text):
+        file = self.game / where / 'scripts/vscripts' / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text, encoding='utf-8')
+
+    def found(self):
+        return [(one['mod'], one['line'], one['side'], one['message'].rpartition(' ')[2], one['inGame']) for one in live_check.check(self.game)['errors']]
+
+    def test_members_that_are_not_there(self):
+        self.write('mods/On', 'on.nut', '''void function C( table t )
+{
+    if ( "MAYBE" in eKit )
+        print( eKit.MAYBE )
+    print( eKit.TWO + "eKit.TEXT" ) // eKit.NOTE
+    print( t.eKit.FIELD + eKit.len() + eOwn.NOT_MINE )
+    print( eKit.ONLY_SERVER )
+}
+void function D()
+{
+    print( eKit.MAYBE )
+}
+#if false
+int x = eKit.NEVER
+#endif
+''')
+        every = 'SERVER, CLIENT, UI'
+        self.assertEqual(self.found(), [
+            ('', 12, every, 'LOST', True), ('On', 5, every, 'TWO', False),
+            ('On', 7, 'CLIENT, UI', 'ONLY_SERVER', False), ('On', 11, every, 'MAYBE', False)])  # fmt: skip
+
+    def test_a_mod_that_takes_a_member_out(self):
+        self.write('platform', 'use.nut', 'void function E() { print( eKit.ONE ) }')
+        self.write('mods/On/overrides', 'sh_a.nut', 'global enum eKit { THREE }')
+        self.assertEqual([(line, member, own) for _, line, _, member, own in self.found()], [(1, 'ONE', False)])
+        text = live_check.text(live_check.check(self.game))
+        self.assertIn('use.nut:1', text)
+
+
+class Standing(unittest.TestCase):
+    """A hang, a slow load and a pause, with a clock and threads of the test."""
+
+    def setUp(self):
+        self.now, self.main, self.server, self.spent, self.had_read, self.asked = 100.0, 100.0, 100.0, {1: 0.0, 2: 0.0}, 0, 0
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        game = Path(self.folder.name)
+        (game / FOLDER).mkdir(parents=True)
+
+        def stacks(pid):
+            self.asked += 1
+            return [dict(thread=tid, name='', seconds=0, frames=[dict(address='0x140001000', function='Waits+0x4', module='r5apex.exe', offset='0x1000')]) for tid in (1, 2, 3)]
+
+        self.stands = live_hang.Stands(
+            game, 7, 'playable', clock=lambda: self.now, effort=lambda pid: (dict(self.spent), self.had_read), stacks=stacks, boxes=lambda *_: [],
+            read=lambda *_: dict(main=dict(thread=1, count=1, last=self.main), server=dict(thread=2, count=1, last=self.server)))  # fmt: skip
+        self.stands.system = 5.0
+
+    def go(self, seconds, frames=(), works=None, reads=False):
+        out = []
+        for _ in range(round(seconds * 10)):
+            self.now = round(self.now + 0.1, 3)
+            for part in frames:
+                setattr(self, part, self.now)
+            if works:
+                self.spent[works] += 0.1
+            self.had_read += reads
+            if found := self.stands.look():
+                out.append(found)
+        return out
+
+    def test_a_game_that_waits_is_told_once_and_again_when_it_goes_on(self):
+        self.assertEqual([], self.go(3, ('main', 'server')))
+        found = self.go(60)
+        self.assertEqual(['main'], [one.get('stands') for one in found])
+        self.assertAlmostEqual(5.1, found[0]['seconds'], delta=0.2)
+        self.assertEqual((False, [], 1), (found[0]['works'], found[0]['busyThreads'], self.asked))
+        self.assertIn('Main thread 1', Path(found[0]['allStacks']).read_text())
+        self.assertIn('THE GAME STANDS STILL: no main frame for', live_hang.text(found[0]))
+        self.assertEqual(['main'], [one.get('goesOn') for one in self.go(1, ('main', 'server'))])
+        # It has shown that it can take this long, so the next pause of this length is none.
+        self.assertEqual([], self.go(30))
+
+    def test_a_thread_that_never_ends_is_a_hang_as_well(self):
+        self.go(1, ('main', 'server'))
+        self.assertTrue(self.go(7, works=1)[0]['works'])
+
+    def test_a_load_that_works_or_reads_is_none(self):
+        for work in (dict(works=3), dict(reads=True)):
+            with self.subTest(**work):
+                self.spent[3] = 0.0
+                self.stands.enter('loading')
+                self.go(1, ('main', 'server'))
+                found = self.go(25, **work)
+                self.assertEqual(['main', 'main'], [one.get('stillLoading') for one in found])  # after 10 and 20 s
+                self.assertEqual([], [one for one in found if 'stands' in one])
+                self.go(1, ('main', 'server'))
+                self.stands.longest.clear()
+
+    def test_a_load_in_which_nothing_works_is_a_hang(self):
+        self.stands.enter('loading')
+        self.go(1, ('main', 'server'))
+        self.go(3, works=3) if 3 in self.spent else None
+        self.assertEqual(['main'], [one.get('stands') for one in self.go(12)])
+
+    def test_the_server_alone_can_stand(self):
+        self.go(1, ('main', 'server'))
+        self.assertEqual(['server'], [one.get('stands') for one in self.go(12, ('main',))])
+
+    def test_a_game_without_a_server_of_its_own_misses_none(self):
+        self.assertEqual([], self.go(60, ('main',)))
+
+    def test_the_caller_can_give_the_limit(self):
+        self.stands.given = 2.0
+        self.go(1, ('main', 'server'))
+        self.assertAlmostEqual(2.1, self.go(4)[0]['seconds'], delta=0.2)
+
+    def test_the_frames_of_another_start_are_not_taken(self):
+        game = Path(self.folder.name)
+        row = live_hang.ROW.pack(b'main', 5, 9, 2000.0, 250.0) + live_hang.ROW.pack(b'server', 0, 0, 0.0, 0.0)
+        (game / FOLDER / live_hang.NOTE).write_bytes(live_hang.HEAD.pack(live_hang.MAGIC, 7, 1, 2) + row)
+        self.assertEqual(dict(main=dict(thread=5, count=9, last=2.0, longest=0.25)), live_hang.beats(game, 7))
+        self.assertIsNone(live_hang.beats(game, 8))
+
+
+@unittest.skipUnless(os.name == 'nt', 'Windows only')
+class Stacks(unittest.TestCase):
+    def test_every_thread_of_a_program_is_read_and_goes_on(self):
+        code = 'import threading,time; threading.Thread(target=time.sleep,args=(60,),daemon=True).start(); print(1,flush=True)\nfor _ in range(600): time.sleep(.1); print(2,flush=True)'
+        with subprocess.Popen([sys.executable, '-c', code], stdout=subprocess.PIPE) as child:
+            try:
+                child.stdout.readline()
+                found = live_stack.read(child.pid)
+                self.assertGreaterEqual(len(found), 2)
+                self.assertTrue(any('ntdll.dll' == (one['frames'][0]['module'] or '').lower() for one in found if one['frames']))
+                self.assertTrue(any('Sleep' in (f['function'] or '') or 'Wait' in (f['function'] or '') or 'Delay' in (f['function'] or '') for one in found for f in one['frames']))
+                for _ in range(3):
+                    self.assertEqual(b'2', child.stdout.readline().strip())
+            finally:
+                child.kill()
+
+    def test_threads_at_the_same_place_are_told_once(self):
+        frames = [dict(address=None, module='a.dll', offset='0x10', function='Wait+0x2')] * 3
+        text = live_stack.text([dict(thread=n, name='Job', seconds=1, frames=frames) for n in (4, 5)], frames=2)
+        self.assertEqual(['Threads 4 5 (Job), 2 s of work so far', '    a.dll+0x10 Wait+0x2', '    a.dll+0x10 Wait+0x2', '    1 more'], text.splitlines())
 
 
 if __name__ == '__main__':

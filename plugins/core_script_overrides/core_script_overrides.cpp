@@ -14,6 +14,7 @@
 #include <string_view>
 #include <vector>
 #include "foundation/plugin_mods.hpp"
+#include "foundation/plugin_output.hpp"
 
 namespace fs = std::filesystem;
 namespace
@@ -54,7 +55,7 @@ GameFileSystem *gameFiles = nullptr;
 fs::path gameRoot;
 std::vector<std::string> mounted;
 
-void log(std::string_view message)
+void writeLog(std::string_view message)
 {
     // One append stream for the plugin lifetime; mounting logs every override file.
     static std::ofstream out;
@@ -62,6 +63,11 @@ void log(std::string_view message)
         out.open(gameRoot / "platform" / "ResourceCoreScriptOverrides.log", std::ios::app);
     out << message << '\n';
     out.flush();
+}
+void log(std::string_view message)
+{
+    writeLog(message);
+    plugin_output::report(message);
 }
 
 std::string lower(std::string value)
@@ -313,10 +319,21 @@ void putBeforeArchives(const fs::path &executable)
     {
         const auto found = code.find(hook.bytes);
         if (!found)
+        {
+            plugin_output::hook_failed(hook.name, nullptr, "its byte pattern is not in this game exactly once");
             return log(std::string("FAIL files that are also in a VPK are not overridden: not found in this game: ") + hook.name);
+        }
         *hook.original = reinterpret_cast<void *>(image + *found);
     }
+    std::vector<const void *> places;
+    for (const auto &hook : hooks)
+        places.push_back(*hook.original);
     const auto error = changeHooks(DetourAttach);
+    for (std::size_t i = 0; i < std::size(hooks); ++i)
+        if (error == NO_ERROR)
+            plugin_output::hook_set(hooks[i].name, places[i]);
+        else
+            plugin_output::hook_failed(hooks[i].name, places[i], "Detours error " + std::to_string(error));
     archivesHooked = error == NO_ERROR;
     log(archivesHooked ? std::string("Override files win over the VPKs")
                        : "FAIL files that are also in a VPK are not overridden: hook error " + std::to_string(error));
@@ -350,14 +367,12 @@ void mountEnabledMods()
     };
     std::map<std::string, ModRoot> roots;
     std::set<std::string> duplicateIds;
-    for (const auto &entry : fs::directory_iterator(mods))
-        readMod(entry.path(), [&] {
-            if (!entry.is_directory() || isReparsePoint(entry.path()))
-                return;
-            const auto root = entry.path() / "overrides";
+    for (const auto &folder : modfiles::modFolders(mods, [](const std::string &text) { log(text); }))
+        readMod(folder, [&] {
+            const auto root = folder / "overrides";
             if (!fs::is_directory(root))
                 return;
-            const auto metadata = readVdf(entry.path() / "mod.vdf", "mod");
+            const auto metadata = readVdf(folder / "mod.vdf", "mod");
             const auto id = metadata.find("id");
             if (id == metadata.end())
                 return;
@@ -378,7 +393,7 @@ void mountEnabledMods()
                 }
                 catch (...)
                 {
-                    log("Skipped invalid overridePriority: " + normalized);
+                    log("FAIL skipped invalid overridePriority: " + normalized);
                     return;
                 }
             }
@@ -399,7 +414,7 @@ void mountEnabledMods()
         const auto &root = mod.root;
         if (duplicateIds.contains(id))
         {
-            log("Skipped duplicate mod ID: " + id);
+            log("FAIL skipped duplicate mod ID: " + id);
             continue;
         }
         std::vector<std::string> files;
@@ -412,7 +427,7 @@ void mountEnabledMods()
             continue;
         if (files.empty())
         {
-            log("Skipped empty or invalid override directory: " + id);
+            log("FAIL skipped empty or invalid override directory: " + id);
             continue;
         }
         mounted.push_back(folder);
@@ -432,7 +447,9 @@ void mountEnabledMods()
                 char resolved[4096]{};
                 const char *chosen =
                     gameFiles->RelativePathToFullPath(path.c_str(), pathId, resolved, sizeof(resolved), 0, nullptr);
-                log(id + " " + path + " (" + pathId + ") -> " + (chosen ? chosen : "<unresolved>"));
+                const auto line = id + " " + path + " (" + pathId + ") -> " + (chosen ? chosen : "<unresolved>");
+                writeLog(line);
+                plugin_output::say(plugin_output::Level::detail, line);
             }
         }
     }
@@ -443,32 +460,49 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
 {
     try
     {
+        plugin_output::start("ResourceCoreScriptOverrides");
         wchar_t executable[32768]{};
         const auto length = GetModuleFileNameW(nullptr, executable, static_cast<DWORD>(std::size(executable)));
         if (!length || length == std::size(executable))
+        {
+            plugin_output::warn("Not started: Windows does not tell the path of the game");
             return false;
+        }
         const auto filename = fs::path(executable).filename();
         if (_wcsicmp(filename.c_str(), L"r5apex.exe") != 0 && _wcsicmp(filename.c_str(), L"r5apex_ds.exe") != 0)
+        {
+            plugin_output::log("Nothing to do: this program is not the game");
             return true;
+        }
         gameRoot = fs::path(executable).parent_path();
         const auto sdk = GetModuleHandleA(sdkName);
         using GetFactory = Factory *(*)();
         const auto getFactory = sdk ? reinterpret_cast<GetFactory>(GetProcAddress(sdk, "GetFactorySystem")) : nullptr;
         const auto factory = getFactory ? getFactory() : nullptr;
         if (!factory || std::string_view(factory->GetVersion()) != "VFactorySystem002")
+        {
+            log("FAIL not started: the SDK does not offer VFactorySystem002");
             return false;
+        }
         gameFiles = static_cast<GameFileSystem *>(factory->GetFactory("VFileSystem017"));
         if (!gameFiles)
+        {
+            log("FAIL not started: the SDK does not offer VFileSystem017");
             return false;
+        }
 
         log("Loading enabled mod native filesystem overrides");
         mountEnabledMods();
+        plugin_output::value("folders_mounted", std::to_string(mounted.size()));
+        plugin_output::value("files_overridden", std::to_string(overridden.size()));
+        log("Mounted " + std::to_string(mounted.size()) + " override folders with " + std::to_string(overridden.size()) +
+            " files");
         putBeforeArchives(executable);
         return true;
     }
     catch (const std::exception &error)
     {
-        log(error.what());
+        log(std::string("FAIL not started: ") + error.what());
         unmount();
         return false;
     }
@@ -480,5 +514,6 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnUnload()
         changeHooks(DetourDetach);
     archivesHooked = false;
     unmount();
+    plugin_output::stop();
     return true;
 }

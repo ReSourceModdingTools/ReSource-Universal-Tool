@@ -10,7 +10,7 @@ namespace
 // Return false to disconnect the player.
 bool on_connect_client(CServer* /*server*/, CClient* /*client*/, user_creds_s* /*credentials*/)
 {
-    plugin::log("A player connects");
+    plugin::event("player_connects");
     return true;
 }
 } // namespace

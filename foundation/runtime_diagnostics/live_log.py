@@ -365,7 +365,10 @@ class Reader:
                 self.kinds.append((one['kind'], re.compile(one['pattern'])))
         for one in added.get('notices', ()):
             with self._part('notice', one):
-                self.notices.append((re.compile(one.get('pattern', '')), one.get('kind'), one.get('side'), one.get('say')))
+                pattern, say = re.compile(one.get('pattern', '')), one.get('say')
+                if say:
+                    say.format('', *[''] * pattern.groups)  # a text with a group that the pattern has not is told now
+                self.notices.append((pattern, one.get('kind'), one.get('side'), say, one.get('once', False)))
         self.restarted = False
         # What the game printed before its plugins were loaded is only in the files, which the SDK writes later.
         self.before, self.before_at, self.given, self.twice = None, {}, [], Counter()
@@ -395,7 +398,7 @@ class Reader:
         """A registered part that fails costs only itself."""
         try:
             yield
-        except (KeyError, TypeError, ValueError, OSError, re.error) as error:
+        except (LookupError, TypeError, ValueError, OSError, re.error) as error:
             name = entry.get('name') or entry.get('kind') or entry.get('pattern') if isinstance(entry, dict) else entry
             problem = f'The {what} {name} cannot be read: {error!r}'
             if problem not in self.problems:

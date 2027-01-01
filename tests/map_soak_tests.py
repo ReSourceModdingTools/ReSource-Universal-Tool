@@ -16,6 +16,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'foundation/scripts')]
+from foundation.runtime_diagnostics import live_game, live_process  # noqa: E402
 from modules.ReBuild.map_soak import soak_cli, soak_game, soak_map, soak_report, soak_script  # noqa: E402
 from tfc_container import COUNT, ENTRY, HEADER, START  # noqa: E402
 
@@ -152,7 +153,9 @@ class Soak(unittest.TestCase):
         with (
             mock.patch.object(soak_cli, 'work_root', lambda: self.root / 'work'),
             mock.patch.object(soak_cli.redeploy, '_game_closed', lambda game: None),
-            mock.patch.object(soak_game, 'command_line', lambda *a: command),
+            mock.patch.object(live_game, 'command_line', lambda game, level, *a: (level, command)),
+            mock.patch.object(live_game, 'processes', lambda: iter(())),
+            mock.patch.object(live_game, '_settings_files', lambda: []),
             mock.patch.object(soak_cli, '_host', mock.Mock(side_effect=RuntimeError('no probe'))),
             mock.patch.object(soak_cli, '_narrate', lambda text: None),
         ):
@@ -231,10 +234,9 @@ class Soak(unittest.TestCase):
         used -= {'if', 'while', 'for', 'foreach', 'functionref', 'bool', 'vector'}
         self.assertEqual(sorted(used - natives - defined - called), [])
 
-    def test_command_line(self):
-        settings = {'liveGameArguments': '-windowed +map {map}', 'gameLaunchOptions': '-dev +fps_max 60 -windowed'}
-        command = soak_game.command_line('game.exe', MAP, settings, ['+fps_max 0'])
-        self.assertEqual(command, ['game.exe', '+fps_max', '0', '-dev', '-windowed', '+map', MAP])
+    def test_start_options(self):
+        words = live_process.words('-windowed +map {map}', MAP, ['+fps_max 0', '-dev +fps_max 60 -windowed'])
+        self.assertEqual(words, ['+fps_max', '0', '-dev', '-windowed', '+map', MAP])
 
     def test_full_run(self):
         result, report, text = self.play('complete')

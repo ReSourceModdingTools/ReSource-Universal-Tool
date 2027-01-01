@@ -14,6 +14,8 @@
 #include <string>
 #include <vector>
 
+#include "foundation/plugin_output.hpp"
+
 namespace
 {
 using Bytes = std::vector<unsigned char>;
@@ -21,14 +23,30 @@ struct Site
 {
     std::uintptr_t offset = 0;
     Bytes before, after;
+    std::string name;
 };
 std::vector<Site> sites;
 std::filesystem::path gameRoot;
 std::uintptr_t image = 0;
+std::string profileRow; // the last one read, for the message when it is wrong
 
-void line(const std::string &message)
+void writeLog(const std::string &message)
 {
     std::ofstream(gameRoot / "platform/ResourceNpcFacing.log", std::ios::app) << message << '\n';
+}
+void line(const std::string &message)
+{
+    writeLog(message);
+    plugin_output::say(plugin_output::Level::log, message);
+}
+void fail(const std::string &message)
+{
+    writeLog(message);
+    plugin_output::say(plugin_output::Level::warn, message);
+}
+const void *placeOf(std::uintptr_t offset)
+{
+    return reinterpret_cast<const void *>(image + offset);
 }
 Bytes bytesOf(const std::string &text)
 {
@@ -45,6 +63,7 @@ bool loadProfile(const std::filesystem::path &path)
     {
         for (std::string row; std::getline(input, row);)
         {
+            profileRow = row;
             const auto first = row.find_first_not_of(" \t\r");
             if (first == std::string::npos || row[first] == '#')
                 continue;
@@ -55,6 +74,7 @@ bool loadProfile(const std::filesystem::path &path)
                       bytesOf(row.substr(before + 1, after - before - 1)), bytesOf(row.substr(after + 1))};
             if (site.before.empty() || site.before.size() != site.after.size())
                 return false;
+            site.name = row.substr(first, row.find_last_not_of(" \t", name - 1) - first + 1);
             sites.push_back(std::move(site));
         }
     }
@@ -99,38 +119,49 @@ std::filesystem::path modulePath(HMODULE module)
 
 extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const char *)
 {
+    plugin_output::start("ResourceNpcFacing");
     const auto program = modulePath(nullptr);
     gameRoot = program.parent_path();
     if (_wcsicmp(program.filename().c_str(), L"r5apex.exe") != 0)
-        return true;
-    HMODULE self = nullptr;
-    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                       reinterpret_cast<LPCWSTR>(&loadProfile), &self);
-    sites.clear();
-    if (!loadProfile(gameRoot / "platform" / modulePath(self).filename().replace_extension(L".profile")))
     {
-        line("Missing or invalid profile; nothing changed");
+        plugin_output::log("Nothing to do: this program is not the game's client");
+        return true;
+    }
+    sites.clear();
+    profileRow.clear();
+    const auto profile = gameRoot / "platform" / std::filesystem::path(plugin_output::file()).replace_extension(L".profile");
+    if (!loadProfile(profile))
+    {
+        fail(std::filesystem::exists(profile)
+                 ? "The profile platform/" + profile.filename().string() + " is not valid, last row read: \"" +
+                       profileRow + "\"; nothing changed"
+                 : "The profile platform/" + profile.filename().string() + " is missing; nothing changed");
         return false;
     }
     image = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+    bool known = true;
     for (const auto &site : sites)
-        if (!holds(site.offset, site.before))
-        {
-            line("This build of the game is not the one of the profile; nothing changed");
-            return false;
-        }
+        known = plugin_output::matches(site.name, placeOf(site.offset), site.before) && known;
+    if (!known)
+    {
+        fail("This build of the game is not the one of the profile; nothing changed");
+        return false;
+    }
     for (const auto &site : sites)
         if (!write(site.offset, site.after))
         {
             restore();
-            line("The game code could not be changed");
+            fail("The game code could not be changed");
             return false;
         }
+    for (const auto &site : sites)
+        plugin_output::hook_set(site.name, placeOf(site.offset), "patch");
     line("NPCs judge where they face from above");
     return true;
 }
 extern "C" __declspec(dllexport) bool PluginInstance_OnUnload()
 {
     restore();
+    plugin_output::stop();
     return true;
 }

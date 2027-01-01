@@ -26,6 +26,7 @@
 #include <intrin.h>
 #include <cmath>
 #include <cstring>
+#include "foundation/plugin_output.hpp"
 
 namespace
 {
@@ -93,6 +94,11 @@ Vector3D EntityPosition(const void* entity, size_t offset)
     Vector3D position;
     memcpy(&position, static_cast<const unsigned char*>(entity) + offset, sizeof(position));
     return position;
+}
+
+std::string Text(const Vector3D& at)
+{
+    return std::to_string(at.x) + "," + std::to_string(at.y) + "," + std::to_string(at.z);
 }
 
 const void* ResolveCorner(const EHANDLE& handle)
@@ -183,6 +189,7 @@ int PatrolGroundMotor(CAI_Component* motor, void* move)
     auto* head = query && query->getAttachedNavMesh() ? RepairSamePolygonLeg(path, *query) : nullptr;
     if (!head)
         return s_groundMotor(motor, move);
+    plugin_output::event("repaired_move", {{"at", Text(EntityPosition(npc, 0x450))}, {"to", Text(head->vecLocation)}});
 
     // The lookahead stays linked for native advancement. Only the current
     // ground movement call sees the active corner as the steering endpoint.
@@ -240,21 +247,42 @@ bool Resolve()
     const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
     const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
     if (nt->OptionalHeader.SizeOfImage != kImageSize || nt->FileHeader.TimeDateStamp != kTimeDateStamp)
+    {
+        plugin_output::log("Nothing to do: another build of the game. Image size expected %lx, found %lx; time stamp "
+                           "expected %lx, found %lx", kImageSize, nt->OptionalHeader.SizeOfImage, kTimeDateStamp,
+                           nt->FileHeader.TimeDateStamp);
         return false;
+    }
     // Prologues of unhooked targets, and the call opcodes at both steering sites.
-    if (memcmp(reinterpret_cast<const void*>(base + kGroundDispatch), "\x40\x53", 2) != 0 ||
-        memcmp(reinterpret_cast<const void*>(base + kGroundMotor), "\x40\x55\x56\x41\x55", 5) != 0 ||
-        memcmp(reinterpret_cast<const void*>(base + kAdvanceWaypoint), "\x48\x89\x5c\x24\x10", 5) != 0 ||
-        memcmp(reinterpret_cast<const void*>(base + kGetPortal), "\x48\x89\x5c\x24\x08", 5) != 0)
+    const struct
+    {
+        const char* name;
+        uintptr_t at;
+        std::vector<unsigned char> expected;
+    } sites[] = {
+        {"ground dispatch", kGroundDispatch, {0x40, 0x53}},
+        {"ground motor", kGroundMotor, {0x40, 0x55, 0x56, 0x41, 0x55}},
+        {"advance waypoint", kAdvanceWaypoint, {0x48, 0x89, 0x5c, 0x24, 0x10}},
+        {"get portal", kGetPortal, {0x48, 0x89, 0x5c, 0x24, 0x08}},
+        {"straight path call", kSteeringStraightPathReturn - 5, {0xe8}},
+        {"portal call", kSteeringPortalReturn - 5, {0xe8}},
+    };
+    bool known = true;
+    for (const auto& site : sites)
+        known = plugin_output::matches(site.name, reinterpret_cast<const void*>(base + site.at), site.expected, "address") && known;
+    if (!known)
         return false;
     const auto* straightCall = reinterpret_cast<const unsigned char*>(base + kSteeringStraightPathReturn - 5);
     const auto* portalCall = reinterpret_cast<const unsigned char*>(base + kSteeringPortalReturn - 5);
-    if (straightCall[0] != 0xE8 || portalCall[0] != 0xE8)
-        return false;
     int32_t rel;
     memcpy(&rel, portalCall + 1, sizeof(rel));
     if (base + kSteeringPortalReturn + rel != base + kGetPortal)
+    {
+        plugin_output::hook_failed("portal call", portalCall, "it calls " +
+            plugin_output::place(reinterpret_cast<const void*>(base + kSteeringPortalReturn + rel)) + " instead of " +
+            plugin_output::place(reinterpret_cast<const void*>(base + kGetPortal)), "address");
         return false;
+    }
     // findStraightPath is the steering site's call target (the SDK may already
     // have detoured its entry, so it is not pattern-scanned here).
     memcpy(&rel, straightCall + 1, sizeof(rel));
@@ -295,6 +323,7 @@ CFileSystem_Stdio* FileSystem()
 
 extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char*, const char* sdkModule)
 {
+    plugin_output::start("LinkedPatrolNavigation");
     if (const auto module = sdkModule ? GetModuleHandleA(sdkModule) : nullptr)
     {
         using FactoryFn = IFactorySystem* (*)();
@@ -306,9 +335,18 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char*, const c
     // Other game builds (including the dedicated server binary) are left untouched.
     if (!Resolve())
         return true;
+    const std::pair<const char*, const void*> hooks[] = {
+        {"ground dispatch", reinterpret_cast<const void*>(s_groundDispatch)},
+        {"ground motor", reinterpret_cast<const void*>(s_groundMotor)},
+        {"get portal", reinterpret_cast<const void*>(s_getPortal)},
+        {"find straight path", reinterpret_cast<const void*>(s_findStraightPath)},
+    };
     s_attached = SetHooks(true);
-    if (!s_attached)
-        OutputDebugStringA("LinkedPatrolNavigation: hook installation failed\n");
+    for (const auto& [name, at] : hooks)
+        if (s_attached)
+            plugin_output::hook_set(name, at);
+        else
+            plugin_output::hook_failed(name, at, "Detours could not set all hooks, so none is");
     return true;
 }
 
@@ -316,5 +354,9 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnUnload()
 {
     if (s_attached)
         s_attached = !SetHooks(false);
+    if (s_attached)
+        plugin_output::warn("The hooks could not be removed, so the plugin stays loaded");
+    else
+        plugin_output::stop();
     return !s_attached;
 }

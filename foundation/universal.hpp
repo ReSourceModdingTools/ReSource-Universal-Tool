@@ -11,6 +11,7 @@ bool universal_command(const std::vector<std::string> &args);
 int universal_run(const std::vector<std::string> &args);
 // Same worker command, output returned instead of printed.
 int universal_run_capture(const std::vector<std::string> &args, std::string &output);
+std::string universal_python(); // the Python that runs the worker commands
 void universal_draw(const std::function<void()> &application_settings = {}, ID3D11Device *device = nullptr);
 void universal_settings();
 bool universal_packing_active();

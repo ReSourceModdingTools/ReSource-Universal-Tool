@@ -5,7 +5,8 @@
  "sources": [
   "core_script_overrides.cpp",
   "../../foundation/plugin_mods.cpp",
-  "../../formats/guid.cpp"
+  "../../formats/guid.cpp",
+  "../../foundation/plugin_output.cpp"
  ],
  "defines": [
   "_CRT_SECURE_NO_WARNINGS"

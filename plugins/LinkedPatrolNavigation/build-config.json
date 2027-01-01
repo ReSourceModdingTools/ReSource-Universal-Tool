@@ -1,4 +1,0 @@
-{
-  "MsvcVersionPrefix": "14.50",
-  "Why": "The R5 SDK headers compile with MSVC 14.50; 14.52 fails in tier0/threadtools.h (ThreadInterlockedExchangeAdd64 not found). Build.ps1 searches every Visual Studio install for this toolset and falls back to the newest one if it is missing. Override with -MsvcRoot."
-}

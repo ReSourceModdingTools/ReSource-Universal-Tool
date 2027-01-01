@@ -32,6 +32,9 @@ constexpr char kBindingsFile[] = "bindings.json";
 constexpr char kHooksFile[] = "hooks.json";
 constexpr char kKernelFile[] = "kernel.json";
 
+// Says what is wrong with a place of the game: no address in bindings.json, or other bytes than that file expects.
+void report_site(const char* name);
+
 // The sites the core detours itself, because their events go to several modules.
 constexpr char kGather[] = "gather_conditions";
 constexpr char kDestructor[] = "npc_destructor";
@@ -291,8 +294,7 @@ class Core final : public Host
         const SiteState state = site_state(g_image, *site);
         if (state == SiteState::mismatch || (state == SiteState::hooked && !site->may_be_hooked))
         {
-            plugin::warn("site %s does not hold the expected bytes%s", site_name,
-                         state == SiteState::hooked ? ": something else already hooks it" : "");
+            report_site(site_name);
             return nullptr;
         }
         return const_cast<unsigned char*>(at_rva(site->rva));
@@ -976,6 +978,17 @@ bool read_hooks(std::vector<Entry>& wanted)
     return true;
 }
 
+void report_site(const char* name)
+{
+    const Site* const site = g_build->site(name);
+    if (!site)
+        return plugin::hook_failed(name, nullptr, "bindings.json has no address for this game build");
+    std::string why = plugin::difference(at_rva(site->rva), site->bytes);
+    if (site_state(g_image, *site) == SiteState::hooked)
+        why += ", which is a jump of something else that already hooks it";
+    plugin::hook_failed(name, at_rva(site->rva), why);
+}
+
 bool any_wants(std::string_view site)
 {
     for (const Entry& entry : g_entries)
@@ -989,7 +1002,7 @@ template <class Function> void add_shared(const char* site, Function& original, 
     if (!g_decisions || !any_wants(site))
         return;
     original = reinterpret_cast<Function>(g_core.callable(site));
-    g_installed.push_back(Detour{reinterpret_cast<void**>(&original), reinterpret_cast<void*>(replacement)});
+    g_installed.push_back(Detour{reinterpret_cast<void**>(&original), reinterpret_cast<void*>(replacement), site});
 }
 
 void start()
@@ -1028,6 +1041,7 @@ void start()
         return;
     }
     plugin::log("Game build: %s", g_build->id.c_str());
+    plugin::value("game_build", g_build->id);
 
     // Decision events need every shared site untouched and every field the core reads.
     g_fields_ok = resolve_fields();
@@ -1037,7 +1051,7 @@ void start()
         const Site* const found = g_build->site(site);
         if (!found || !usable(g_image, *found))
         {
-            plugin::warn("site %s is missing or does not hold the expected bytes", site);
+            report_site(site);
             g_decisions = false;
         }
     }
@@ -1064,7 +1078,10 @@ void start()
         const Site* const pass = g_build->site(kThinkPass);
         g_ticks = pass && usable(g_image, *pass);
         if (!g_ticks)
-            plugin::warn("site %s is missing or does not hold the expected bytes. Modules get no tick", kThinkPass);
+        {
+            report_site(kThinkPass);
+            plugin::warn("Modules get no tick");
+        }
         const Site* const budget = g_build->site(kThinkBudget);
         std::uint32_t limit = 0, seconds = 0;
         if (budget && site_state(g_image, *budget) == SiteState::ok && g_build->global("think_limit", limit) &&
@@ -1143,22 +1160,28 @@ void start()
     {
         g_think_pass = reinterpret_cast<ThinkPassFn>(g_core.callable(kThinkPass));
         g_installed.push_back(
-            Detour{reinterpret_cast<void**>(&g_think_pass), reinterpret_cast<void*>(&hook_think_pass)});
+            Detour{reinterpret_cast<void**>(&g_think_pass), reinterpret_cast<void*>(&hook_think_pass), kThinkPass});
         if (const Site* const commands = g_build->site(kPlayerCommands); commands && usable(g_image, *commands))
         {
             g_player_commands = reinterpret_cast<PlayerCommandsFn>(g_core.callable(kPlayerCommands));
             g_installed.push_back(Detour{reinterpret_cast<void**>(&g_player_commands),
-                                         reinterpret_cast<void*>(&hook_player_commands)});
+                                         reinterpret_cast<void*>(&hook_player_commands),
+                                         kPlayerCommands});
         }
         else
-            plugin::warn("site %s is missing or does not hold the expected bytes. The NPCs learn 1 tick later what "
-                         "the players did", kPlayerCommands);
+        {
+            report_site(kPlayerCommands);
+            plugin::warn("The NPCs learn 1 tick later what the players did");
+        }
     }
     for (const Subscription& subscription : g_subscriptions)
-        g_installed.push_back(Detour{subscription.original, subscription.replacement});
+        g_installed.push_back(Detour{subscription.original, subscription.replacement, subscription.site});
     if (!change_detours(g_installed, true))
     {
         plugin::warn("Inactive: the detours could not be installed. Nothing was changed");
+        for (const Detour& detour : g_installed)
+            plugin::hook_failed(detour.site, at_rva(g_build->site(detour.site)->rva), "the detours are set all at once or "
+                                                                                     "not at all, and 1 was refused");
         g_installed.clear();
         for (auto entry = g_entries.rbegin(); entry != g_entries.rend(); ++entry)
             entry->module->unload();
@@ -1166,11 +1189,23 @@ void start()
         return;
     }
 
+    for (const Detour& detour : g_installed)
+        plugin::hook_set(detour.site, at_rva(g_build->site(detour.site)->rva));
     {
         const Dispatch lock;
         for (const Entry& entry : g_entries)
             at_work(entry, [&](Module& module) { module.configure(g_core); });
     }
+    plugin::value("modules", [] {
+        std::string names;
+        for (const Entry& entry : g_entries)
+            names += (names.empty() ? "" : ", ") + entry.name;
+        return names;
+    });
+    plugin::value("npcs", [] {
+        const auto lock = g_core.guard();
+        return std::to_string(g_core.npcs().size());
+    });
     g_running.store(true, std::memory_order_release);
     plugin::log("Running %zu modules with %zu detours", g_entries.size(), g_installed.size());
 }

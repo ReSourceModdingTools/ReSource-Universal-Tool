@@ -21,6 +21,7 @@
 #include <thread>
 #include <chrono>
 #include <cmath>
+#include "../../foundation/plugin_output.hpp"
 #include "../../foundation/runtime_diagnostics/sources/RSCPUD/rscpud_api.hpp"
 namespace fs = std::filesystem;
 namespace
@@ -146,6 +147,12 @@ void WriteOptions()
 void Initialize()
 {
     std::call_once(initialized, [] {
+        plugin_output::start("RSCPUD");
+        plugin_output::value("capture", [] { return running ? "running" : "idle"; });
+        plugin_output::value("watchdog", [] { return watchdogEnabled ? "on" : "off"; });
+        plugin_output::value("watchdog_delay_ms", [] { return std::to_string(watchdogDelayMs); });
+        plugin_output::value("frames", [] { return std::to_string(frameOrdinal); });
+        plugin_output::value("last_frame_ms", [] { return std::to_string(lastFrameMs); });
         wchar_t exe[32768]{};
         GetModuleFileNameW(nullptr, exe, 32768);
         root = fs::path(exe).parent_path() / "platform/RSCPUD";
@@ -767,10 +774,12 @@ DWORD WINAPI CaptureWorker(void *)
             status.elapsedMs = (Qpc() - begin) * 1000 / frequency;
             strncpy_s(status.message, (std::string("Capture complete: ") + reason).c_str(), _TRUNCATE);
         }
+        plugin_output::log("%s", (std::string("CPU capture complete: ") + reason + ", in " + folder.filename().string()).c_str());
     }
     catch (const std::exception &e)
     {
         Message(std::string("Capture failed: ") + e.what());
+        plugin_output::warn("CPU capture failed: %s", e.what());
         std::ofstream(root / "watchdog-status.txt", std::ios::app) << "CPU capture/report failed: " << e.what() << "\n";
         std::lock_guard lock(stateMutex);
         status.errors++;
@@ -779,6 +788,7 @@ DWORD WINAPI CaptureWorker(void *)
     catch (...)
     {
         Message("Capture failed with an unexpected error.");
+        plugin_output::warn("CPU capture failed with an unexpected error");
         std::lock_guard lock(stateMutex);
         status.errors++;
         status.active = 0;
@@ -848,6 +858,7 @@ void AbortStart(const char *message)
         status.active = 0;
     }
     Message(message);
+    plugin_output::warn("%s", message);
     running = false;
 }
 bool StartCapture(bool automatic)
@@ -875,6 +886,10 @@ bool StartCapture(bool automatic)
             strcpy_s(status.message,
                      automatic ? "Presentation stalled: starting automatic CPU capture." : "Starting CPU capture.");
         }
+        if (automatic)
+            plugin_output::warn("The game shows no new frame: an automatic CPU capture starts");
+        else
+            plugin_output::log("CPU capture starts");
 #ifndef RSCPUD_SELFTEST
         HMODULE self{};
         if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
@@ -920,6 +935,7 @@ bool WatchdogTick(bool requireForeground)
     normalFrames = 0;
     if (StartCapture(true))
         return true;
+    plugin_output::warn("The game shows no new frame, and the automatic CPU capture could not start");
     std::ofstream(root / "watchdog-status.txt", std::ios::app)
         << "Automatic CPU capture failed to start at QPC " << now << "; last Present " << last << "\n";
     return false;
@@ -942,7 +958,13 @@ void EnsureWatchdog()
             return;
         HANDLE t = CreateThread(nullptr, 0, WatchdogWorker, nullptr, 0, nullptr);
         if (t)
+        {
             CloseHandle(t);
+            plugin_output::log("The first frame came; a stop of %u ms or more starts a capture",
+                               unsigned(watchdogDelayMs));
+        }
+        else
+            plugin_output::warn("A stopped game is not noticed: no thread, Windows error %lu", GetLastError());
 #endif
     });
 }
@@ -1051,8 +1073,9 @@ API bool PluginInstance_OnLoad(const char *, const char *)
         Initialize();
         return true;
     }
-    catch (...)
+    catch (const std::exception &e)
     {
+        plugin_output::warn("Not started: %s", e.what());
         return false;
     }
 }

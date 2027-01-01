@@ -19,6 +19,7 @@ import ctypes
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -28,11 +29,14 @@ from pathlib import Path
 
 import native_analysis as n
 
+from foundation.runtime_diagnostics import live_other
+
 LAUNCHERS = {'attach': 'local-dbgeng-attach.bat', 'launch': 'local-dbgeng-ext.bat'}
 SOURCE_PACKAGES = ('ghidradbg', 'ghidratrace')  # Ghidra's launchers load these from its own pypkg/src
 DEBUG_ONLY_THIS_PROCESS = 0x2
 CREATE_PROCESS_NO_DEBUG_HEAP = 0x400  # the game keeps the heap it has without a debugger
 HIDDEN = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+HOLDER = 'ghidra-live'
 
 
 class Status:
@@ -449,11 +453,17 @@ def run(session, request, status):
     status.value['project'] = str(project)
     status.done(str(project))
 
+    game = request['action'] == 'launch' and live_other.is_game(image)
+    if game:  # a test game like every other: it goes on after script errors and shows no error box
+        own = shlex.split(options['OPT_TARGET_ARGS'], posix=False)
+        options['OPT_TARGET_ARGS'] = ' '.join(live_other.options(image, own, HOLDER))
     options.update(OPT_PYTHON_EXE=str(python), WINDBG_DIR=str(engine))
     command = dict(action=request['action'], executable=str(image), sha256=sha, options=options)
     if request['action'] == 'attach':
         command['pid'] = int(request['pid'])
     if alive:
+        if game:
+            live_other.follow(image, HOLDER, previous['ghidraPid'], session / 'game.log')
         n.write(session / 'command.json', command)
         return
     status.step('start', 'Start Ghidra')
@@ -461,6 +471,8 @@ def run(session, request, status):
     child = start_ghidra(home, project, session)
     status.value['ghidraPid'] = child.pid
     status.done(f'Process {child.pid}')
+    if game:
+        live_other.follow(image, HOLDER, child.pid, session / 'game.log')
     n.write(session / 'command.json', command)
     while not held(session / 'alive.lock'):
         if child.poll() is not None:

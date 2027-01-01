@@ -6,7 +6,8 @@
  ],
  "standard": "c++20",
  "sources": [
-  "plugin.cpp",
+  "../../foundation/plugin_host.cpp",
+  "../../foundation/plugin_output.cpp",
   "data/settings_json.cpp",
   "kernel/kernel.cpp",
   "kernel/process_state.cpp",
@@ -304,7 +305,8 @@
   "NDEBUG",
   "WIN32",
   "_WINDOWS",
-  "_CRT_SECURE_NO_WARNINGS"
+  "_CRT_SECURE_NO_WARNINGS",
+  "PLUGIN_FEATURES=<plugins/npc_intellect/features.hpp>"
  ],
  "libraries": [
   "kernel32.lib",

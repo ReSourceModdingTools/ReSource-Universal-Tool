@@ -4,7 +4,7 @@
 
 Reuses the authored Shader and Material Tool and Asset Packing Tool backends.
 
-RePak remains an external program; the Universal Tool supplies its bundled ReSearch. Model/animation conversion
+RePackage remains an external program; the Universal Tool supplies its bundled ReSearch. Model/animation conversion
 
 uses original in-process writers in this uninstalled integration candidate.
 
@@ -543,7 +543,7 @@ def inspect_one(path, target, dependencies=None, root=None, evidence=None, optio
             row['note'] = info.get('error', 'Unrecognized format')
             return row
         if info.get('output_version') is None:
-            row['note'] = 'This asset is not supported by the S3 RePak profile.'
+            row['note'] = 'This asset is not supported by the S3 RePackage profile.'
             return row
         row.update(action='Validate and copy', status='Ready')
         if ext == '.rmdl':

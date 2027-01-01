@@ -568,7 +568,7 @@ class PackingTools(unittest.TestCase):
             there.touch()
             for later in ('--pack', '--merged-later'):
                 args = porting_cli.parser().parse_args(['port', 'a.mdl', '--output', folder, '--rsx', str(there), '--repak', str(lost), later])
-                with mock.patch.object(porting_cli, 'inputs_and_target') as read, self.assertRaisesRegex(ValueError, r'Locate repak \(.*packer\.exe\) before'):
+                with mock.patch.object(porting_cli, 'inputs_and_target') as read, self.assertRaisesRegex(ValueError, r'Locate RePackage \(.*packer\.exe\) before'):
                     porting_cli.execute(args, lambda *a: None, None)
                 read.assert_not_called()
 

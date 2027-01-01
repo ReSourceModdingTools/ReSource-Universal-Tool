@@ -23,6 +23,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "../../foundation/plugin_output.hpp"
+
 namespace fs = std::filesystem;
 namespace
 {
@@ -78,8 +80,16 @@ void append(const wchar_t *file, const std::string &line)
 }
 void event(const std::string &line)
 {
-    std::lock_guard g(lock);
-    append(L"events.txt", line);
+    {
+        std::lock_guard g(lock);
+        append(L"events.txt", line);
+    }
+    // The files the SDK's log writes are no part of the compile.
+    const bool was = inside;
+    inside = true;
+    const bool failed = line.rfind("fail\t", 0) == 0 || line.rfind("error\t", 0) == 0 || line.rfind("fatal\t", 0) == 0;
+    plugin_output::say(failed ? plugin_output::Level::warn : plugin_output::Level::log, line);
+    inside = was;
 }
 
 // ---------------------------------------------------------------- write journal
@@ -658,10 +668,14 @@ std::string readAll(const fs::path &p)
 
 extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const char *sdkName)
 {
+    plugin_output::start("ResourceSquirrelCompile");
     wchar_t value[32768]{};
     const DWORD n = GetEnvironmentVariableW(L"RUT_SQUIRREL_COMPILE", value, (DWORD)std::size(value));
     if (!n || n >= std::size(value))
-        return false; // not a RUT compile run: stay unloaded
+    {
+        plugin_output::log("Not needed: RUT did not start this game to compile scripts (RUT_SQUIRREL_COMPILE is not set)");
+        return false; // stay unloaded
+    }
     job = value;
     fs::create_directories(job / L"backup");
 
@@ -720,6 +734,7 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
     for (const auto &[name, at] : needed)
         if (!at)
         {
+            plugin_output::hook_failed(name, nullptr, "its byte pattern is not in this game exactly once");
             event(std::string("fail\tpattern for ") + name + " did not match exactly once");
             return false;
         }
@@ -744,10 +759,18 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
     if (!ok || DetourTransactionCommit() != NO_ERROR)
     {
         DetourTransactionAbort();
+        for (const auto &[name, at] : needed)
+            plugin_output::hook_failed(name, at, "Detours could not set all hooks, so none is");
         event("fail\tcould not install hooks");
         return false;
     }
     attached = true;
+    for (const auto &[name, at] : needed)
+        plugin_output::hook_set(name, at, at == (void *)errorLine ? "address" : "hook");
+    for (const auto &[name, at] : {std::pair{"NtCreateFile", (void *)realCreate}, std::pair{"NtOpenFile", (void *)realOpen},
+                                   std::pair{"NtSetInformationFile", (void *)realSetInformation}})
+        plugin_output::hook_set(name, at);
+    plugin_output::value("windows", hideWindows ? "hidden" : "shown");
     if (hideWindows)
         EnumWindows(hideExisting, 0);
 

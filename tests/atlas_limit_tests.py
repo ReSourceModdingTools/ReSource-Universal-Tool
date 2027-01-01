@@ -86,7 +86,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix='rut-atlas-limit-') as folder:
         built = subprocess.run(
             [str(compiler), '/nologo', '/W4', '/std:c++20', '/O2', '/EHsc', '/MT', '/utf-8', '/LD',
-             f'/I{Path(sdk) / "src/thirdparty/detours/include"}', str(PLUGIN / 'atlas_limit.cpp'), f'/Fo{folder}/',
+             f'/I{Path(sdk) / "src/thirdparty/detours/include"}', f'/I{ROOT}',
+             str(PLUGIN / 'atlas_limit.cpp'), str(ROOT / 'foundation/plugin_output.cpp'), f'/Fo{folder}/',
              f'/Fe{folder}/plugin.dll', '/link', str(Path(sdk) / 'lib/libdetours/Release/libdetours.lib'),
              'kernel32.lib', 'user32.lib', 'advapi32.lib', 'bcrypt.lib'],
             cwd=folder, env=env, capture_output=True, text=True, errors='replace',

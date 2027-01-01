@@ -52,6 +52,54 @@ std::vector<std::string> listed_plugins(const Path &listing)
     }
     return out;
 }
+// Whether the lines switch this plugin on or off: "on NAME" or "off NAME", the last one counts.
+bool switched_on(const std::vector<std::string> &lines, std::string file, bool usual)
+{
+    const auto stem = [](std::string name) { return name.ends_with(".dll") ? name.substr(0, name.size() - 4) : name; };
+    file = stem(lower(file));
+    for (const auto &line : lines)
+    {
+        std::istringstream words(line.substr(0, line.find('#')));
+        std::string state, name;
+        words >> state >> name;
+        if ((state == "on" || state == "off") && stem(name) == file)
+            usual = state == "on";
+    }
+    return usual;
+}
+}
+std::vector<PluginPack> packs_with(std::string_view plugin_file)
+{
+    const auto dll = [](const rapidjson::Document &d) {
+        const auto files = d.FindMember("files");
+        return files != d.MemberEnd() && files->value.IsArray() && !files->value.Empty() && files->value[0].IsString()
+                   ? std::string(files->value[0].GetString())
+                   : std::string();
+    };
+    std::vector<PluginPack> out;
+    for (const auto &folder : tool_folders())
+    {
+        if (!regular(folder / "plugin.json"))
+            continue;
+        const auto pack = parse(folder / "plugin.json");
+        const auto parts = pack.FindMember("parts");
+        if (parts == pack.MemberEnd() || !parts->value.IsArray())
+            continue;
+        for (const auto &part : parts->value.GetArray())
+        {
+            if (!part.IsObject())
+                continue;
+            const auto own = folder.parent_path() / path_utf8(text(part, "plugin")) / "plugin.json";
+            if (!regular(own) || lower(dll(parse(own))) != lower(std::string(plugin_file)))
+                continue;
+            const auto on = part.FindMember("on");
+            out.push_back({dll(pack), on == part.MemberEnd() || !on->value.IsBool() || on->value.GetBool()});
+        }
+    }
+    return out;
+}
+namespace
+{
 std::string plugins_json()
 {
     return std::string("[{\"file\":") + json_string(RpakOnlyMapsPlugin::file) +
@@ -82,22 +130,34 @@ PluginState plugin_state(const Path &inside, std::string_view plugin_file)
                     continue;
                 PluginState out;
                 out.game = folder;
-                const auto file = path_utf8(plugin_file);
                 const auto loader = game.value.FindMember("pluginLoader");
                 const bool has_loader = loader != game.value.MemberEnd() && loader->value.IsObject();
                 const auto direct = folder / path_utf8(has_loader ? text(loader->value, "dir") : managed);
                 const auto listing = text(game.value, "pluginListing");
                 // Without its loader DLL the listing is never read: the game loads the plugin folder itself.
-                if (!listing.empty() && has_loader && regular(direct / path_utf8(text(loader->value, "file"))))
-                {
-                    const auto names = listed_plugins(folder / path_utf8(managed) / path_utf8(listing));
-                    if (!regular(folder / path_utf8(managed) / file))
-                        out.problem = "is not installed";
-                    else if (std::find(names.begin(), names.end(), lower(std::string(plugin_file))) == names.end())
-                        out.problem = "is installed but not in " + listing;
-                }
-                else if (!regular(direct / file))
-                    out.problem = "is not installed";
+                const bool listed =
+                    !listing.empty() && has_loader && regular(direct / path_utf8(text(loader->value, "file")));
+                const auto place = listed ? folder / path_utf8(managed) : direct;
+                const auto names = listed ? listed_plugins(place / path_utf8(listing)) : std::vector<std::string>{};
+                const auto problem = [&](const std::string &name) -> std::string {
+                    if (!regular(place / path_utf8(name)))
+                        return "is not installed";
+                    if (listed && std::find(names.begin(), names.end(), lower(name)) == names.end())
+                        return "is installed but not in " + listing;
+                    return {};
+                };
+                out.problem = problem(std::string(plugin_file));
+                if (!out.problem.empty())
+                    for (const auto &pack : packs_with(plugin_file))
+                    {
+                        if (!problem(pack.file).empty())
+                            continue;
+                        const auto states = listed_plugins(place / "plugin_parts.txt");
+                        out.problem = switched_on(states, std::string(plugin_file), pack.on)
+                                          ? std::string()
+                                          : "is switched off in " + pack.file;
+                        break;
+                    }
                 out.loads = out.problem.empty();
                 return out;
             }

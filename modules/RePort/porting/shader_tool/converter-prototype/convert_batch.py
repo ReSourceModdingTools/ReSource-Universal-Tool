@@ -120,7 +120,7 @@ def convert_batch(
         raise ValueError("Workers must be at least 1")
     verify_rsx = pack and verify_rsx
     if pack and not repak.is_file():
-        raise ValueError(f"Choose an existing RePak executable: {repak}")
+        raise ValueError(f"Choose an existing RePackage executable: {repak}")
     manifest = manifest.resolve()
     if not SHORT_ID.fullmatch(run_id):
         raise ValueError(
@@ -178,7 +178,7 @@ def main():
     parser.add_argument("--run", required=True, help="Fresh run ID")
     parser.add_argument("-o", "--output", type=Path, help="New export directory for this batch")
     parser.add_argument("--pack", action="store_true", help="Build RPAKs after exporting")
-    parser.add_argument("--repak", type=Path, default=REPAK, help="Path to the RePak executable")
+    parser.add_argument("--repackage", "--repak", dest="repak", type=Path, default=REPAK, help="Path to the RePackage executable")
     parser.add_argument("--rsx", type=Path, default=RSX, help="Path to the headless RSX executable")
     parser.add_argument("--no-rsx", action="store_true", help="Skip RSX readback and GPU replay")
     parser.add_argument("--workers", type=int, help="Parallel jobs (defaults to the CPU count)")

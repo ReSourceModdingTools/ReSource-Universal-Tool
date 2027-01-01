@@ -11,9 +11,10 @@ from datetime import datetime
 import json
 import os
 import re
+import threading
 import time
 
-from . import live_game
+from . import live_events, live_game, live_hang, live_stack
 from .live_log import FOLDER, GAMES, SCRIPT_ERROR, Reader, Repeats, count_errors, unexpected, wanted
 import rut_job_log
 
@@ -143,30 +144,36 @@ class Sides:
 
 class Follower:
     """keep: lines that come through besides the notices, or None. gather, together: see Pace. close: what closes the
-    game when a side stays without scripts for repair_time seconds."""
+    game when a side stays without scripts for repair_time seconds. say: where the notices go."""
 
     def __init__(self, reader, alive, keep=None, job=False, errors=False, every=False, as_json=False, until_error=False,
-                 timeout=None, tags=(), gather=1.0, together=20, began=None, repair_time=None, close=None):  # fmt: skip
+                 timeout=None, tags=(), gather=1.0, together=20, began=None, repair_time=None, close=None, hang_seconds=None,
+                 say=lambda text: print(text, flush=True)):  # fmt: skip
         self.reader, self.alive, self.keep, self.job = reader, alive, keep, job
         self.errors, self.every, self.as_json, self.until_error, self.timeout = errors, every, as_json, until_error, timeout
         self.tags, self.marks, self.began, self.repair_time, self.close = list(tags), [], began, repair_time, close
         self.repeats, self.pace, self.sides, self.out = Repeats(), Pace(gather, together), Sides(), []
-        self.step, self.told = None, 0
+        self.step, self.told, self.said, self.say, self.result = None, 0, set(), say, {}
+        self.hang_seconds, self.stands, self.hung, self.last = hang_seconds, None, None, []
 
     # Everything of 1 look goes out together, so it is 1 notice.
     def put(self, value, text):
-        self.out.append(json.dumps(value, ensure_ascii=False) if self.as_json else text)
+        self.out.append(json.dumps(value | dict(told=text), ensure_ascii=False) if self.as_json else text)
 
     def flush(self):
         if self.out:
-            print('\n'.join(self.out), flush=True)
+            self.say('\n'.join(self.out))
             self.out = []
 
     def notice(self, one):
-        """What a notice says about a line, or None when none is for it."""
-        for pattern, kind, side, say in self.reader.notices:
+        """What a notice says about a line, None when none is for it, or '' when it says this once and has."""
+        for pattern, kind, side, say, once in self.reader.notices:
             if kind in (None, one['kind']) and side in (None, one['side']) and (match := pattern.search(one['text'])):
-                return say.format(match[0], *match.groups()) if say else one['text']
+                said = say.format(match[0], *match.groups()) if say else one['text']
+                if once and said in self.said:
+                    return ''
+                self.said.add(said)
+                return said
         return None
 
     def error(self, one):
@@ -181,7 +188,8 @@ class Follower:
             value = {key: value[key] for key in ('time', 'kind', 'side', 'message', 'times', 'seenAfterMs', 'cursor')}
             text += f' ({times} x now)'
         else:
-            text = '\n'.join([text, *error_lines(one), f'    read {late} ms after it came. Cursor: {self.reader.cursor}'])
+            value['before'] = live_events.before(self.reader.game, one)
+            text = '\n'.join([text, *error_lines(one), *live_events.before_text(value['before']), f'    read {late} ms after it came. Cursor: {self.reader.cursor}'])
         self.put(value, text)
 
     def side_change(self, one):
@@ -199,12 +207,16 @@ class Follower:
             return
         text = one['text']
         said = None if self.job or self.every else self.notice(one)
+        if said == '':
+            return
         if said is not None:
-            if self.began and live_game.PLAYABLE.search(text):
+            playable = live_game.PLAYABLE.search(text)
+            if self.began and playable:
                 said += f', {time.monotonic() - self.began:.0f} s after the start'
                 if not self.reader.log.immediate:
                     said += '. The Live Console plugin is not in this game: lines come seconds late, and commands do not work'
-            self.put(dict(one, notice=said), f"{one['time'][11:]} {said}")
+            level = dict(level='playable' if playable else 'loading') if playable or live_game.LOADING.search(text) else {}
+            self.put(dict(one, notice=said, **level), f"{one['time'][11:]} {said}")
             return
         tagged = any(tag.casefold() in text.casefold() for tag in self.tags + self.marks)
         if self.every:
@@ -242,7 +254,7 @@ class Follower:
             if one['times'] > 1:
                 self.put(dict(repeated=one['message'], side=one['side'], times=one['times'], stack=one['stack']),
                          f"{one['times']} x in all, {one['side']}: {one['message']}")  # fmt: skip
-        cursor = self.reader.cursor
+        cursor, self.result = self.reader.cursor, dict(more, exitCode=code)
         self.put(dict(end=why, exitCode=code, cursor=cursor, **more), f'{why}\nCursor: {cursor}')
         self.flush()
         return code
@@ -250,8 +262,12 @@ class Follower:
     def look(self):
         """Read and tell what is new. Returns the first error or problem that nobody expected."""
         self.marks = [] if self.job else wanted(self.reader.game)['tags']
-        first = None
-        for one in self.reader.new():
+        first, new = None, self.reader.new()
+        if new and not self.job:
+            self.last = [*self.last, *new][-10:]
+            if self.stands:
+                self.stands.enter(live_game.state_of(new, self.stands.state)[1])
+        for one in new:
             if one['kind'] == SCRIPT_ERROR:
                 self.error(one)
                 first = first or (None if 'expected' in one else one)
@@ -266,14 +282,45 @@ class Follower:
         self.told = len(self.reader.problems)
         if self.job:
             self.progress()
+        elif self.stands:
+            self.still(bool(new))
         self.held_back()
         return first
+
+    def watch_frames(self):
+        """Begin to notice when the game stands still."""
+        game = self.reader.game
+        if running := live_game.running_in(game):
+            state = 'starting' if self.began else live_game.state_of(Reader(game).new())[1]
+            stacks = live_stack.read if live_game.started_by_rut(game, running) else None
+            desktop = (live_game.record(game) or {}).get('desktop')
+            self.stands = live_hang.Stands(game, running['pid'], state, self.hang_seconds, desktop, stacks=stacks)
+
+    def still(self, lines):
+        try:
+            found = self.stands.look(lines)
+        except OSError as error:  # the process can end at this moment
+            self.put(dict(notRead=str(error)), f'Whether the game stands still is not watched any more: {error}')
+            self.stands = None
+            return
+        if not found or (live_game.record(self.reader.game) or {}).get('stopping'):
+            return
+        text = live_hang.text(found)
+        if 'stands' in found:
+            self.hung = text.splitlines()[0]
+            found['lastLines'] = [f"{one['time'][11:]} {one['text']}" for one in self.last]
+            found['before'] = live_events.before(self.reader.game)
+            text = '\n'.join([text, 'Its last lines:', *(f'    {line}' for line in found['lastLines']), *live_events.before_text(found['before'])])
+        elif 'goesOn' in found:
+            self.hung = None
+        self.put(found, f'{time.strftime("%H:%M:%S")} {text}')
 
     def run(self):
         """Until the game or job has ended. Returns the exit code."""
         limit, failed = self.timeout and time.monotonic() + self.timeout, None
         if not self.job:
             _note_follower(self.reader.game)
+            self.watch_frames()
         while True:
             running = self.alive()  # before reading, so the last lines are still given
             first = None
@@ -305,6 +352,47 @@ class Follower:
             return self.end(code, rut_job_log.describe(status), job=status)
         game = self.reader.game
         ended, errors = live_game.ending(game), count_errors(Reader(game).new())
-        text = ['The game has ended', *ending_text(ended), 'The whole run: ' + errors_text(errors)]
+        ended['before'] = live_events.before(game) if ended['crash'] else []
+        text = ['The game has ended', *ending_text(ended), *live_events.before_text(ended['before']), 'The whole run: ' + errors_text(errors)]
         passed = not (ended['crash'] or unexpected(errors))
         return self.end(BROKEN if ended['crash'] else CLOSED, '\n'.join(text), ended=ended, scriptErrors=errors, passed=passed)
+
+
+class Watch:
+    """Follows a game that has just begun, for a program that does something else with it. say gets every notice at once.
+    What goes wrong in here is told and never stops that program."""
+
+    def __init__(self, begun, say, timeout):
+        self.begun, self.say, self.timeout, self.follower = begun, say, timeout, None
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def _run(self):
+        try:
+            if reader := self.begun.reader(self.timeout):
+                self.follower = Follower(reader, self.begun.alive, began=self.begun.began, say=self.say)
+                self.follower.run()
+            else:
+                self.say('The game wrote no log')
+        except Exception as error:
+            self.say(f'The game is not followed any more: {error!r}')
+
+    @property
+    def without(self):
+        """The sides that have no scripts now because they do not compile."""
+        return sorted(self.follower.sides.broken) if self.follower else []
+
+    @property
+    def hung(self):
+        """In words, when the game stands still now."""
+        return self.follower.hung if self.follower else None
+
+    def finish(self, timeout):
+        """Close the game if it still runs, put everything back and give the end result of the run."""
+        if self.begun.alive():
+            done = live_game.stop(self.begun.game, timeout)
+            out = dict(closed=done['ended'], restoredFiles=done['restoredFiles'])
+        else:
+            out = dict(closed='exited', restoredFiles=self.begun.over())
+        self.thread.join(timeout)
+        return out | (self.follower.result if self.follower else {})

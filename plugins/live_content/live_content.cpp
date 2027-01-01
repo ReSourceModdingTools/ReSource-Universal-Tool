@@ -15,6 +15,7 @@
 #include <thread>
 #include <unordered_set>
 #include "foundation/guid.hpp"
+#include "foundation/plugin_output.hpp"
 #include "live_content_core.hpp"
 
 namespace fs = std::filesystem;
@@ -28,7 +29,7 @@ struct Factory
 };
 
 fs::path gameRoot, logPath;
-void log(const std::string &message)
+void writeLog(const std::string &message)
 {
     static std::mutex mutex;
     const std::lock_guard lock(mutex);
@@ -36,6 +37,16 @@ void log(const std::string &message)
     static std::ofstream out(logPath, std::ios::trunc);
     out << "ms=" << GetTickCount64() - started << ' ' << message << '\n';
     out.flush();
+}
+void log(const std::string &message)
+{
+    writeLog(message);
+    plugin_output::say(plugin_output::Level::log, message);
+}
+void fail(const std::string &message)
+{
+    writeLog(message);
+    plugin_output::say(plugin_output::Level::warn, message);
 }
 // Engine memory can be freed by another thread at any time; a failed copy is an answer, not a fault.
 template <class T> std::optional<T> peek(std::uint64_t address)
@@ -249,14 +260,14 @@ class Worker
                                                          FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME |
                                                              FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE);
         if (change == INVALID_HANDLE_VALUE)
-            return log(live::text(folder) + " is not watched for changes, Windows error " +
+            return fail(live::text(folder) + " is not watched for changes, Windows error " +
                        std::to_string(GetLastError()));
         std::thread([this, change] {
             while (WaitForSingleObject(change, INFINITE) == WAIT_OBJECT_0)
             {
                 SetEvent(changed_);
                 if (!FindNextChangeNotification(change))
-                    return log("a folder is no longer watched, Windows error " + std::to_string(GetLastError()));
+                    return fail("a folder is no longer watched, Windows error " + std::to_string(GetLastError()));
             }
         }).detach();
     }
@@ -281,7 +292,7 @@ class Worker
             }
             catch (const std::exception &error)
             {
-                log(std::string("loose files were not updated: ") + error.what());
+                fail(std::string("loose files were not updated: ") + error.what());
             }
         }
     }
@@ -320,7 +331,7 @@ class Worker
         }
         catch (const std::exception &error)
         {
-            log(std::string("loose assets were not packed: ") + error.what());
+            fail(std::string("loose assets were not packed: ") + error.what());
         }
         for (const auto &pak : batch.paks)
             used_.insert(pak.path);
@@ -346,7 +357,7 @@ class Worker
         });
         if (left.size() == request.staged.assets.size())
         {
-            log(request.staged.root + ": the loose files of the rejected assets were not found, so this package is " +
+            fail(request.staged.root + ": the loose files of the rejected assets were not found, so this package is " +
                 "not loaded");
             return {};
         }
@@ -559,7 +570,7 @@ class Loader
             Request request{Request::Kind::without, batch.generation, batch.nothingInUse, batch.paks[i], {}, {}};
             for (const auto &problem : plan.problems[i])
             {
-                log(batch.paks[i].root + ": " + nameOf(batch.paks[i], problem.guid) + " is not loaded now: " +
+                fail(batch.paks[i].root + ": " + nameOf(batch.paks[i], problem.guid) + " is not loaded now: " +
                     problem.why);
                 request.guids.insert(problem.guid);
                 if (problem.kind == live::Problem::Kind::missing)
@@ -583,7 +594,7 @@ class Loader
                 }
                 catch (const std::exception &error)
                 {
-                    log(std::string("an older copy of these assets can stay in use: ") + error.what());
+                    fail(std::string("an older copy of these assets can stay in use: ") + error.what());
                 }
             }
             newest = std::max(newest, pak.info.created);
@@ -607,10 +618,10 @@ class Loader
         const auto relative = pak.path.lexically_relative(gameRoot);
         const auto name = (fs::equivalent(fs::current_path(ignored), gameRoot, ignored) ? relative : pak.path).string();
         if (name.size() >= sizeof(CommonPak::name))
-            return log(pak.root + ": not loaded, because the path is longer than the engine can open: " + name);
+            return fail(pak.root + ": not loaded, because the path is longer than the engine can open: " + name);
         const auto handle = engine.load(name.c_str(), engine.allocator, 4, 0);
         if (handle == -1)
-            return log(pak.root + ": not loaded, because the engine has no free package slot. Change the map to " +
+            return fail(pak.root + ": not loaded, because the engine has no free package slot. Change the map to " +
                        "free those of earlier edits");
         loading_.emplace(handle, std::move(pak));
     }
@@ -626,7 +637,7 @@ class Loader
             loaded_.push_back(loading_->first);
         }
         else if (status == Engine::failed || status == Engine::invalid || status == Engine::freed)
-            log(what + " failed to load, engine status " + std::to_string(status));
+            fail(what + " failed to load, engine status " + std::to_string(status));
         else
             return false;
         loading_.reset();
@@ -683,7 +694,7 @@ bool resolve(const live::Code &code, std::uint64_t image, void *files, bool &ass
         if (const auto found = code.find(pattern.bytes))
             at[pattern.name] = image + *found;
         else
-            log(std::string("not found in this game: ") + pattern.name);
+            fail(std::string("not in this game exactly once: ") + pattern.name);
     const auto has = [&](std::initializer_list<const char *> names) {
         return std::all_of(names.begin(), names.end(), [&](const char *name) { return at.contains(name); });
     };
@@ -727,7 +738,7 @@ bool resolve(const live::Code &code, std::uint64_t image, void *files, bool &ass
         engine.slotStride = value("pak slots", 12);
         if (target("common paks", 15, 19) != first + offsetof(CommonPak, name))
         {
-            log("the engine's list of packages has another layout");
+            fail("the engine's list of packages has another layout");
             assets = false;
         }
         originalFrame = reinterpret_cast<void (*)()>(engine.frame);
@@ -737,7 +748,9 @@ bool resolve(const live::Code &code, std::uint64_t image, void *files, bool &ass
 bool attach(bool ordinary, bool assets)
 {
     LONG error = DetourTransactionBegin();
-    const auto add = [&](auto &original, auto hook) {
+    std::vector<std::pair<const char *, const void *>> wanted;
+    const auto add = [&](const char *name, auto &original, auto hook) {
+        wanted.emplace_back(name, reinterpret_cast<const void *>(original));
         if (error == NO_ERROR)
             error = DetourAttach(&reinterpret_cast<void *&>(original), reinterpret_cast<void *>(hook));
     };
@@ -745,19 +758,24 @@ bool attach(bool ordinary, bool assets)
         error = DetourUpdateThread(GetCurrentThread());
     if (ordinary)
     {
-        add(originalReadVpk, &hookedReadVpk);
-        add(originalReadCache, &hookedReadCache);
-        add(originalMountedVpk, &hookedMountedVpk);
-        add(originalReadKeyValues, &hookedReadKeyValues);
+        add("read from VPK", originalReadVpk, &hookedReadVpk);
+        add("read from cache", originalReadCache, &hookedReadCache);
+        add("mounted VPK", originalMountedVpk, &hookedMountedVpk);
+        add("read KeyValues", originalReadKeyValues, &hookedReadKeyValues);
     }
     if (assets)
-        add(originalFrame, &frame);
+        add("pak frame", originalFrame, &frame);
     if (error == NO_ERROR)
         error = DetourTransactionCommit();
     else
         DetourTransactionAbort();
+    for (const auto &[name, place] : wanted)
+        if (error == NO_ERROR)
+            plugin_output::hook_set(name, place);
+        else
+            plugin_output::hook_failed(name, place, "Detours error " + std::to_string(error));
     if (error != NO_ERROR)
-        log("the game functions could not be hooked, error " + std::to_string(error));
+        fail("the game functions could not be hooked, error " + std::to_string(error));
     return error == NO_ERROR;
 }
 fs::path executablePath()
@@ -772,6 +790,7 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
 {
     try
     {
+        plugin_output::start("ResourceLiveContent");
         const auto executable = executablePath();
         gameRoot = executable.parent_path();
         logPath = gameRoot / "platform" / "ResourceLiveContent.log";
@@ -779,20 +798,23 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
         HMODULE self = nullptr;
         if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
                                 reinterpret_cast<const wchar_t *>(&frame), &self))
+        {
+            fail("not started: the plugin could not keep itself loaded");
             return false;
+        }
         using GetFactory = const Factory *(*)();
         const auto sdk = GetModuleHandleA(sdkName);
         const auto getFactory = sdk ? reinterpret_cast<GetFactory>(GetProcAddress(sdk, "GetFactorySystem")) : nullptr;
         const auto factory = getFactory ? getFactory() : nullptr;
         if (!factory || std::string_view(factory->GetVersion()) != "VFactorySystem002")
         {
-            log("not started: this SDK has another plugin interface");
+            fail("not started: this SDK has another plugin interface");
             return false;
         }
         const auto files = factory->GetFactory("VFileSystem017");
         if (!files)
         {
-            log("not started: the game's filesystem was not found");
+            fail("not started: the game's filesystem was not found");
             return false;
         }
         if (std::wstring_view(GetCommandLineW()).find(L"-modsystem_disable") != std::wstring_view::npos)
@@ -812,18 +834,23 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
             return false;
         const auto packer = (folder / config.packer).lexically_normal();
         if (assets && !fs::is_regular_file(packer))
-            log("source files cannot be packed, only finished packages load: " + live::text(packer) + " is missing");
+            fail("source files cannot be packed, only finished packages load: " + live::text(packer) + " is missing");
         const auto cache = (folder / config.cache).lexically_normal();
         worker.start(std::move(config), packer, cache, assets);
         if (!attach(ordinary, assets))
             return false;
+        plugin_output::value("loose_files", [] {
+            const auto names = looseFiles.load();
+            return std::to_string(names ? names->size() : 0);
+        });
+        plugin_output::value("loose_assets", assets ? "on" : "off");
         if (assets)
             loader.prepare();
         return true;
     }
     catch (const std::exception &error)
     {
-        log(std::string("not started: ") + error.what());
+        fail(std::string("not started: ") + error.what());
         return false;
     }
 }
@@ -831,5 +858,6 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
 extern "C" __declspec(dllexport) bool PluginInstance_OnUnload()
 {
     stopping = true;
+    plugin_output::stop();
     return true;
 }

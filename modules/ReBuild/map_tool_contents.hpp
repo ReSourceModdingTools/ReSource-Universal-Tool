@@ -7,7 +7,7 @@
 
 namespace rsr::map
 {
-constexpr std::uint32_t contents_player_clip = 0x10000u, contents_monster_clip = 0x20000u;
+constexpr std::uint32_t contents_solid = 0x1u, contents_player_clip = 0x10000u, contents_monster_clip = 0x20000u;
 struct ToolContents
 {
     std::uint32_t contents{};

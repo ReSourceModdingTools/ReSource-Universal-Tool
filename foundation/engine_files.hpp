@@ -23,7 +23,6 @@ using Bytes = std::vector<std::uint8_t>;
 
 // ---- The Menu Light plugin changes files of maps, also of maps that another plugin supplies ----
 
-inline constexpr const wchar_t *mapLightPlugin = L"ResourceMenuLight.dll";
 // True when that plugin has the file with this game name. The BSP of a map it changes only for an open by name, which
 // gives the file system it was made on; for other requests that is null.
 inline constexpr const char *mapLightServes = "ResourceMapLightServes";

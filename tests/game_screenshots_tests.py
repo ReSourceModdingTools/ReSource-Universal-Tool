@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -117,6 +118,14 @@ class Screenshot(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'did not take the request'):
             self.shoot('--timeout', 1, '--interval-ms', 0)
         self.assertFalse(self.request.exists())
+
+    def test_a_plugin_inside_a_pack_counts_as_installed(self):
+        tool.installed_path(tool.game_layout('apex', self.root)[1], 'graphics').unlink()
+        with self.assertRaisesRegex(ValueError, 'is not installed'):
+            self.shoot()
+        self.answer()
+        with mock.patch.object(tool, 'carrying_pack', lambda root: lambda component: 'Pack.dll'):
+            self.assertEqual(1, len(self.shoot('--output', self.root / 'out')['pictures']))
 
     def test_a_folder_with_files_is_refused(self):
         out = self.root / 'full'

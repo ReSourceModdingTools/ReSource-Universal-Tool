@@ -1,0 +1,195 @@
+{
+  "format": "resource-live-test-data-v1",
+  "events": {
+    "about": "What the recorder of the Live Console plugin writes down, for the program of Season 3. pattern: the first bytes of the function, which have to be in the program exactly once. from: the register or stack5, stack6 ... the function gets a value in. path: +8 adds, * reads the pointer there, @table looks up a handle, [r8 -1]*16 adds a register with -1 times 16, [rcx+0x78 0]*16 adds the number that is there. Addresses: The Book",
+    "globals": {
+      "time": { "pattern": "F3 0F 11 05 ?? ?? ?? ?? F3 0F 11 05 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 0D", "offset": 4, "end": 8, "type": "float" },
+      "tick": { "pattern": "F3 0F 11 05 ?? ?? ?? ?? F3 0F 11 05 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 0D", "offset": 4, "end": 8, "add": "0x30", "type": "int32" },
+      "frame": { "pattern": "F3 0F 11 05 ?? ?? ?? ?? F3 0F 11 05 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 0D", "offset": 4, "end": 8, "add": "-8", "type": "int32" }
+    },
+    "tables": {
+      "serverEntities": { "pattern": "48 8D 15 ?? ?? ?? ?? C1 E9 10 48 8D 04 40 48 03 C0 39 4C C2 08 75 05 48 8B 04 C2 C3", "offset": 3, "end": 7, "apart": 48, "serial": 8 }
+    },
+    "types": {
+      "entity": {
+        "fields": {
+          "index": { "path": "+0x58", "type": "int16" },
+          "class": { "path": "+0x78 *", "type": "text" },
+          "name": { "path": "+0x238 *", "type": "text" }
+        }
+      },
+      "entityHandle": { "path": "@serverEntities", "as": "entity" },
+      "weapon": {
+        "fields": {
+          "index": { "path": "+0x58", "type": "int16" },
+          "class": { "path": "+0x15b0 *", "type": "text" },
+          "ammo": { "path": "+0x1224", "type": "int32" }
+        }
+      },
+      "damage": {
+        "fields": {
+          "amount": { "path": "+0x38", "type": "float" },
+          "attacker": { "path": "+0x2c", "type": "entityHandle" },
+          "inflictor": { "path": "+0x28", "type": "entityHandle" },
+          "weapon": { "path": "+0x30", "type": "entityHandle" },
+          "source": { "path": "+0x60", "type": "int32", "namesFrom": "eDamageSourceId" },
+          "type": { "path": "+0x4c", "type": "int32" },
+          "hitbox": { "path": "+0x58", "type": "int32" },
+          "distance": { "path": "+0x68", "type": "float" }
+        }
+      },
+      "scriptText": { "path": "+8 * +0x40", "as": "text", "when": [{ "type": "uint32", "anyBit": "0x10" }] },
+      "scriptEntity": { "path": "+8 * +0x50 *", "as": "entity", "when": [{ "type": "uint32", "anyBit": "0x408000" }] },
+      "scriptFunction": {
+        "when": [{ "type": "uint32", "anyBit": "0x100" }],
+        "fields": {
+          "function": { "path": "+8 * +0x58 * +0x60 * +0x40", "type": "text" },
+          "file": { "path": "+8 * +0x58 * +0x50 * +0x40", "type": "text" }
+        }
+      },
+      "scriptSide": { "as": "side", "names": { "0": "server", "1": "client", "2": "ui" } },
+      "scriptSideNumber": { "path": "+0x10", "as": "int32", "names": { "0": "server", "1": "client", "2": "ui" } }
+    },
+    "sources": {
+      "entity.spawned": {
+        "about": "An entity of the server goes into the level (DispatchSpawn)",
+        "side": "server",
+        "pattern": "48 89 5C 24 10 48 89 6C 24 18 48 89 7C 24 20 41 56 48 83 EC 40 48 8B F9",
+        "fields": { "entity": { "from": "rcx", "type": "entity" }, "origin": { "from": "rcx", "path": "+0x450", "type": "vector" } }
+      },
+      "entity.removed": {
+        "about": "An entity of the server is taken out of the level (UpdateOnRemove)",
+        "side": "server",
+        "pattern": "48 89 5C 24 20 55 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 D9",
+        "ends": { "event": "entity.spawned", "by": "entity.index" },
+        "fields": { "entity": { "from": "rcx", "type": "entity" } }
+      },
+      "entity.killed": {
+        "about": "An entity of the server dies",
+        "side": "server",
+        "pattern": "48 8B C4 53 48 81 EC 80 00 00 00 48 89 68 08",
+        "fields": { "entity": { "from": "rdx", "type": "entity" }, "damage": { "from": "r8", "type": "damage" } }
+      },
+      "damage.dealt": {
+        "about": "Damage goes to an entity, before armor and script change it",
+        "side": "server",
+        "pattern": "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 4C 89 64 24 20 55 41 56 41 57 48 8D 6C 24 D0",
+        "fields": { "entity": { "from": "rcx", "type": "entity" }, "health": { "from": "rcx", "path": "+0x48c", "type": "int32" }, "damage": { "from": "rdx", "type": "damage" } }
+      },
+      "damage.taken": {
+        "about": "Damage that is taken off the health of a living entity (OnTakeDamage_Alive); health: before it",
+        "side": "server",
+        "pattern": "48 8B C4 55 53 57 41 54 41 55 48 8D 68 A1",
+        "fields": { "entity": { "from": "rcx", "type": "entity" }, "health": { "from": "rcx", "path": "+0x48c", "type": "int32" }, "damage": { "from": "rdx", "type": "damage" } }
+      },
+      "weapon.given": {
+        "about": "Somebody gets a weapon",
+        "side": "server",
+        "pattern": "44 88 44 24 18 53 55 56 41 54 41 55",
+        "fields": { "owner": { "from": "rcx", "type": "entity" }, "weapon": { "from": "r9", "type": "text" }, "slot": { "from": "r8", "type": "int8" } }
+      },
+      "weapon.equipped": {
+        "about": "A weapon goes to its owner",
+        "side": "server",
+        "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 54 41 56 41 57 48 83 EC 20 45 33 E4",
+        "fields": { "owner": { "from": "rdx", "type": "entity" }, "weapon": { "from": "rcx", "type": "weapon" } }
+      },
+      "weapon.taken": {
+        "about": "A player loses a weapon",
+        "side": "server",
+        "pattern": "48 89 5C 24 20 56 57 41 54 41 56 41 57 48 83 EC 30",
+        "fields": { "owner": { "from": "rcx", "type": "entity" }, "weapon": { "from": "rdx", "type": "text" }, "slot": { "from": "r8", "type": "int32" } }
+      },
+      "weapon.takenFromNpc": {
+        "about": "An NPC loses a weapon",
+        "side": "server",
+        "pattern": "48 89 5C 24 08 57 48 83 EC 60 48 63 FA",
+        "fields": { "owner": { "from": "rcx", "type": "entity" }, "slot": { "from": "rdx", "type": "int32" } }
+      },
+      "weapon.fired": {
+        "about": "A weapon fires (Weapon_PrimaryAttack); ammo: in the clip before it",
+        "side": "server",
+        "pattern": "40 55 56 57 41 55 48 81 EC D8 00 00 00 48 8B F9",
+        "fields": { "weapon": { "from": "rcx", "type": "weapon" }, "owner": { "from": "rcx", "path": "+0x11f0", "type": "entityHandle" } }
+      },
+      "pak.requested": {
+        "about": "An RPAK is asked for (Pak_LoadAsync)",
+        "pattern": "40 53 48 83 EC 40 48 89 6C 24 50 41 0F B6 E9",
+        "fields": { "pak": { "from": "rcx", "type": "text" } }
+      },
+      "pak.unloaded": {
+        "about": "An RPAK is taken out again; handle: as pak_listpaks shows it",
+        "pattern": "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 30 8B C1",
+        "fields": { "handle": { "from": "rcx", "type": "int32" } }
+      },
+      "thread.started": {
+        "about": "Script starts a thread",
+        "pattern": "44 89 4C 24 20 55 57 41 54 41 57 48 81 EC 88 00 00 00",
+        "fields": {
+          "side": { "from": "rcx", "type": "scriptSide" },
+          "thread": [
+            { "from": "rcx", "path": "+0x58 * [r8 -1]*16", "type": "scriptFunction", "when": [{ "from": "r8", "type": "int32", "atLeast": 0 }] },
+            { "from": "rcx", "path": "+0x88 * [rcx+0x78 0]*16 [r8 0]*16", "type": "scriptFunction", "when": [{ "from": "r8", "type": "int32", "below": 0 }] }
+          ],
+          "delay": { "from": "xmm1", "type": "float" },
+          "mode": { "from": "r9", "type": "int32", "names": { "0": "thread", "1": "waitthread", "2": "waitthreadsolo" } }
+        }
+      },
+      "thread.ended": {
+        "about": "A thread of script is over",
+        "pattern": "48 89 5C 24 10 48 89 74 24 18 57 48 83 EC 20 41 80 78 49 00",
+        "ends": { "event": "thread.started", "by": "thread.function" },
+        "when": [{ "from": "r8", "path": "+0x49", "type": "uint8", "equal": 0 }],
+        "fields": { "side": { "from": "rdx", "type": "scriptSideNumber" }, "thread": { "from": "r8", "path": "+0x78", "type": "scriptFunction" } }
+      },
+      "signal": {
+        "about": "Script sends a signal; owner: only for entities of the server",
+        "pattern": "4C 89 4C 24 20 4C 89 44 24 18 55 56 41 56",
+        "fields": {
+          "side": { "from": "rdx", "type": "scriptSideNumber" },
+          "signal": { "from": "r9", "type": "scriptText" },
+          "owner": { "from": "r8", "type": "scriptEntity", "when": [{ "from": "rdx", "path": "+0x10", "type": "int32", "equal": 0 }] },
+          "value": { "from": "stack5", "type": "script" }
+        }
+      },
+      "call.closure": {
+        "about": "Script calls a script function through a value, or the game calls it (SQVM::StartCall)",
+        "on": false,
+        "trace": "function",
+        "pattern": "48 89 5C 24 08 44 89 44 24 18 48 89 54 24 10 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 40 4C 8B 72 58",
+        "fields": {
+          "side": { "from": "rcx", "type": "scriptSide" },
+          "function": { "from": "rdx", "path": "+0x58 * +0x60 * +0x40", "type": "text" },
+          "file": { "from": "rdx", "path": "+0x58 * +0x50 * +0x40", "type": "text" },
+          "argument{n}": { "repeat": [1, 16], "from": "rcx", "path": "+0x88 * [stack5 {n}]*16", "type": "script", "when": [{ "from": "r9", "type": "int32", "atLeast": "{n+1}" }] },
+          "argumentsWithThis": { "from": "r9", "type": "int32" }
+        }
+      },
+      "call.direct": {
+        "about": "Script calls a script function by its name (SQVM::StartCallProto)",
+        "on": false,
+        "trace": "function",
+        "pattern": "44 89 44 24 18 53 56 57 41 57 48 83 EC 48",
+        "fields": {
+          "side": { "from": "rcx", "type": "scriptSide" },
+          "function": { "from": "rdx", "path": "+0x60 * +0x40", "type": "text" },
+          "file": { "from": "rdx", "path": "+0x50 * +0x40", "type": "text" },
+          "argument{n}": { "repeat": [1, 16], "from": "rcx", "path": "+0x88 * [stack5 {n}]*16", "type": "script", "when": [{ "from": "r9", "type": "int32", "atLeast": "{n+1}" }] },
+          "argumentsWithThis": { "from": "r9", "type": "int32" }
+        }
+      },
+      "call.native": {
+        "about": "Script calls a function of the game (SQVM::CallNative)",
+        "on": false,
+        "trace": "function",
+        "pattern": "48 89 5C 24 18 55 56 57 41 56 41 57 48 83 EC 40 33 FF",
+        "fields": {
+          "side": { "from": "rcx", "type": "scriptSide" },
+          "function": { "from": "rdx", "path": "+0x88 * +0x40", "type": "text" },
+          "argument{n}": { "repeat": [1, 16], "from": "rcx", "path": "+0x88 * [r9 {n}]*16", "type": "script", "when": [{ "from": "r8", "type": "int32", "atLeast": "{n+1}" }] },
+          "argumentsWithThis": { "from": "r8", "type": "int32" }
+        }
+      }
+    }
+  }
+}

@@ -6,7 +6,8 @@
   "live_content.cpp",
   "live_content_core.cpp",
   "../../foundation/plugin_mods.cpp",
-  "../../formats/guid.cpp"
+  "../../formats/guid.cpp",
+  "../../foundation/plugin_output.cpp"
  ],
  "defines": [
   "_CRT_SECURE_NO_WARNINGS"

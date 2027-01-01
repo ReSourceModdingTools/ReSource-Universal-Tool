@@ -108,7 +108,7 @@ std::map<std::string, std::string> readVdf(const fs::path &path, std::string_vie
         }
         if (input.compare(i, 2, "//") == 0)
         {
-            i = std::min(input.find('\n', i), input.size());
+            i = (std::min)(input.find('\n', i), input.size());
             continue;
         }
         if (input[i] == '{' || input[i] == '}')
@@ -151,6 +151,30 @@ std::map<std::string, std::string> readVdf(const fs::path &path, std::string_vie
     if (depth)
         throw std::runtime_error(text(path) + " has a brace that is not closed");
     return out;
+}
+
+std::vector<fs::path> modFolders(const fs::path &mods, const Log &log)
+{
+    std::vector<fs::path> found, open{mods};
+    while (!open.empty())
+    {
+        const auto folder = std::move(open.back());
+        open.pop_back();
+        std::error_code error;
+        for (fs::directory_iterator at(folder, error), end; !error && at != end; at.increment(error))
+        {
+            std::error_code ignored;
+            const auto attributes = GetFileAttributesW(at->path().c_str());
+            if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY) ||
+                attributes & FILE_ATTRIBUTE_REPARSE_POINT)
+                continue;
+            (fs::is_regular_file(at->path() / "mod.vdf", ignored) ? found : open).push_back(at->path());
+        }
+        if (error)
+            log("FAIL the folder " + text(folder) + " could not be read completely: " + error.message());
+    }
+    std::sort(found.begin(), found.end());
+    return found;
 }
 
 std::vector<Root> findRoots(const fs::path &game, const std::vector<std::string> &extra, const Log &log)

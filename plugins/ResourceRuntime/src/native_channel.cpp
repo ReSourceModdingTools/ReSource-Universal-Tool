@@ -3,7 +3,9 @@
 #include "engine/client/clientstate.h"
 #include "native_channel.h"
 #include "runtime_profiles.h"
+#include "foundation/plugin_output.hpp"
 #include <bcrypt.h>
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <deque>
@@ -60,7 +62,10 @@ bool startHook = false;
 bool Attach(CNetChan* channel, bool server, std::uint32_t peer);
 bool ConnectionStarted(CClientState* state, CNetChan* channel) {
     const bool result = originalStart(state, channel);
-    if (result && active) Attach(channel, false, 0);
+    if (result && active) {
+        const bool attached = Attach(channel, false, 0);
+        plugin_output::event("client_connection_started", {{"attached", attached}});
+    }
     return result;
 }
 bool ChangeStartHook(bool enable) {
@@ -133,7 +138,10 @@ public:
     bool Process() override {
         std::lock_guard lock(mutex);
         if (!active || !connection_->alive) return true;
-        if (incoming.size() >= 256) return false;
+        if (incoming.size() >= 256) {
+            plugin_output::event("message_refused", {{"from_server", !connection_->server}, {"waiting", incoming.size()}});
+            return false;
+        }
         incoming.push_back({connection_->server, connection_->peer, connection_->serial, bytes_}); return true;
     }
     bool ReadFromBuffer(bf_read* input) override {
@@ -175,32 +183,41 @@ bool Attach(CNetChan* channel, bool server, std::uint32_t peer) {
 }
 }
 bool Initialize(void* sdkModule) {
+    const void* entryPoint{};
+    const auto off = [&](const char* reason) {
+        profile = reason; plugin_output::hook_failed("connection_start", entryPoint, reason); return false;
+    };
     // Runs on every build: activation depends only on structural discovery succeeding, never on file hashes.
     const auto executable = GetModuleHandleW(nullptr);
     const auto sdk = static_cast<HMODULE>(sdkModule);
     const bool tested = profiles::IsTestedBuild(HashModule(executable), sdk ? HashModule(sdk) : std::string());
     clientState = LocateClient(executable);
     if (!clientState && sdk) clientState = LocateClient(sdk);
-    if (!clientState) { profile = "inactive: client-state pattern not found (or not unique) on this build"; return false; }
+    if (!clientState) return off("inactive: client-state pattern not found (or not unique) on this build");
     // Attach during connection startup, before ordinary packet processing;
     // never grow a live channel's message vector from a VScript frame.
     void** table{}; void* entry{}; SIZE_T copied{};
     if (!ReadProcessMemory(GetCurrentProcess(), clientState, &table, sizeof(table), &copied) || copied != sizeof(table) || !table ||
-        !ReadProcessMemory(GetCurrentProcess(), table + 1, &entry, sizeof(entry), &copied) || copied != sizeof(entry) || !entry) {
-        profile = "inactive: client-state function table unreadable on this build"; return false;
-    }
+        !ReadProcessMemory(GetCurrentProcess(), table + 1, &entry, sizeof(entry), &copied) || copied != sizeof(entry) || !entry)
+        return off("inactive: client-state function table unreadable on this build");
+    entryPoint = entry;
     HMODULE owner{};
     if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-            static_cast<LPCSTR>(entry), &owner) || (owner != executable && owner != sdk)) {
-        profile = "inactive: connection-start function is outside the game and SDK modules"; return false;
-    }
+            static_cast<LPCSTR>(entry), &owner) || (owner != executable && owner != sdk))
+        return off("inactive: connection-start function is outside the game and SDK modules");
     originalStart = reinterpret_cast<StartConnection>(entry);
-    if (!ChangeStartHook(true)) { profile = "inactive: connection-start hook could not be installed"; return false; }
+    if (!ChangeStartHook(true)) return off("inactive: connection-start hook could not be installed");
     startHook = true;
     profile = tested ? "s3-native-channel-v1" : "s3-native-channel-v1 (untested build; structure matched)";
+    plugin_output::hook_set("connection_start", entry);
+    plugin_output::line("channel", {{"profile", profile}, {"tested_build", tested}});
     active = true; return true;
 }
 const char* Profile() { return profile; }
+std::size_t ConnectionCount() {
+    std::lock_guard lock(mutex);
+    return static_cast<std::size_t>(std::count_if(connections.begin(), connections.end(), [](const auto& item) { return item.second->alive.load(); }));
+}
 bool AttachServer(CClient* client) { return active && client && client->GetHandle() && Attach(client->GetNetChan(), true, client->GetHandle()); }
 void AttachClient() { /* ConnectionStarted installs the handler before traffic. */ }
 bool Pop(bool server, Packet& packet) {
@@ -233,7 +250,8 @@ bool Alive(bool server, std::uint32_t peer, std::uint64_t serial) {
 }
 void Stop() {
     active = false;
-    if (startHook && ChangeStartHook(false)) startHook = false;
+    if (startHook && ChangeStartHook(false)) { startHook = false; plugin_output::hook_removed("connection_start"); }
+    else if (startHook) plugin_output::warn("The connection start hook could not be taken back");
 }
 #ifdef RESOURCE_CHANNEL_TEST_FIXTURE
 unsigned TestWire() {

@@ -3,6 +3,10 @@
  "name": "ResourceTitanWeaponUse",
  "standard": "c++20",
  "sources": [
-  "titan_weapon_use.cpp"
+  "titan_weapon_use.cpp",
+  "../../foundation/plugin_output.cpp"
+ ],
+ "includes": [
+  "../.."
  ]
 }

@@ -73,4 +73,15 @@ int realm_condition(const std::string &expression, const std::string &realm); //
 // unbalanced #if/#endif. Runs without the game, so builds and self-tests can call it; compile() stays the full check.
 std::vector<Diagnostic> check_structure(const std::string &text, const std::filesystem::path &path);
 
+struct ScriptFile
+{
+    std::filesystem::path path;
+    std::string text;
+    unsigned contexts = 0; // the sides that load it, 0 when unknown: then each one may
+};
+
+// Members that scripts read from an enum that does not have them, over all scripts a game loads together. The vm of
+// an error names every side it is on. Only enums that the files declare are looked at.
+std::vector<Diagnostic> check_enums(const std::vector<ScriptFile> &files);
+
 }

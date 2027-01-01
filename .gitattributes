@@ -64,6 +64,11 @@ test_*.py export-ignore
 /foundation/*.hpp export-ignore
 /foundation/*.inl export-ignore
 /foundation/*.h export-ignore
+# New plugin projects get a copy of these.
+/foundation/plugin_output.cpp -export-ignore
+/foundation/plugin_output.hpp -export-ignore
+/foundation/plugin_host.cpp -export-ignore
+/foundation/plugin_host.hpp -export-ignore
 /foundation/alpha/*.cpp export-ignore
 /foundation/alpha/*.hpp export-ignore
 /foundation/alpha/*.inl export-ignore

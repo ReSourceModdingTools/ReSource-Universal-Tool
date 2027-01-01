@@ -274,7 +274,7 @@ def inspect_physics(data, *, expected_checksum=None):
 
 
 def bind_s3_physics(model, data, *, source_profile='apex-s3-phy20-id1'):
-    """Return new model,external PHY,report for verified native RePak linkage."""
+    """Return new model,external PHY,report for verified native RePackage linkage."""
     model = bytes(model)
     if model[:8] != b'IDST\x36\0\0\0' or len(model) < 548:
         raise PhysicsError('Expected complete S3 model header')

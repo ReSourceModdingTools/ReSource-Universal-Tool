@@ -36,6 +36,7 @@ struct Launch
     std::filesystem::path root;
     std::string executable, arguments, map;
     bool background = false; // open the window without taking focus
+    std::string python;      // runs the worker that starts and follows the game
 };
 // What starting the game takes, for callers that create the process themselves (a debugger).
 struct LaunchSpec
@@ -68,10 +69,48 @@ std::vector<RunningGame> running_games(const std::filesystem::path &executable);
 bool find_running(const std::filesystem::path &executable, Process &out);
 // The level the running game's log names last; empty when none was loaded.
 std::string running_map(const std::filesystem::path &root);
-// Starts the game and follows its log (<game>/platform/logs/<session>/message.log) until the level is loaded, the game
-// reports an error or closes, or `stop` is set. `message` holds the outcome, `process` the game while it runs.
+// One thing that is told about a game while it runs.
+struct Notice
+{
+    enum class Kind
+    {
+        Started,
+        Loading,
+        Playable,
+        Problem, // a script error, or a side that has no scripts
+        Other,
+        Ended
+    };
+    Kind kind = Kind::Other;
+    std::string text;       // 1 line
+    std::string detail;     // all of it, with the calls that led to an error
+    unsigned long id = 0;   // Started: the process
+    bool passed = false;    // Ended: no crash and no script error
+};
+// The worker that starts a game and follows it to its end (runtime-diagnostics start --follow). It lives as long as the
+// game does, also without RUT, and then puts the settings files of the game back.
+class Follower
+{
+  public:
+    Follower() = default;
+    Follower(const Follower &) = delete;
+    Follower &operator=(const Follower &) = delete;
+    ~Follower();
+    bool start(const Launch &launch, std::string &error);
+    std::vector<Notice> read(); // what is new
+    bool running() const;
+    void close(); // lets go of it
+
+  private:
+    void *worker = nullptr;
+    std::filesystem::path file;
+    std::streamoff offset = 0;
+    std::string partial;
+};
+// Starts the game with the follower and waits until the level can be played, the game ends, or `stop` is set. report
+// gets every notice. `message` holds the outcome, `process` the game while it runs; the follower tells what comes later.
 bool launch_map(const Launch &launch, const std::atomic<bool> &stop,
-                const std::function<void(Stage, const std::string &)> &report, Process &process,
+                const std::function<void(Stage, const Notice &)> &report, Process &process, Follower &follower,
                 std::string &message);
 
 // Map and start options of the live game data, in universal-settings.json; the shipped defaults are in

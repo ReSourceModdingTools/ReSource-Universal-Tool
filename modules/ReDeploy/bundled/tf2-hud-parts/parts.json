@@ -72,6 +72,9 @@
     "helmet_",
     "titan_protocol_"
   ],
+  "own_image_groups": [
+    "minimap_"
+  ],
   "image_groups": [
     "rui/hud/",
     "rui/titan_loadout/",

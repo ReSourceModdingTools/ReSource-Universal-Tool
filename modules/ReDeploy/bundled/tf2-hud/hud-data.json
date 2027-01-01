@@ -1,4 +1,10 @@
 {
+  "widgets": {
+    "earn_popup": "ready_info",
+    "minimap_object": "minimap_object",
+    "named_in_layouts": ["scoreboard_*", "score_header"],
+    "named_in_ai_settings": ["targetinfo_*"]
+  },
   "titan_icons": {
     "coreBuildingIcon": "core_building_icon",
     "coreReadyIcon": "core_ready_icon",

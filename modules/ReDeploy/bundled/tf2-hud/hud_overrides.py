@@ -113,7 +113,6 @@ void function ResourceTitanfallHUD_UpdateGameState()
 # ---------------------------------------------------------------- minimap
 
 
-OBJECT_WIDGET = 'minimap_object'
 # RegisterMinimapPackage and RegisterDefaultMinimapPackage: the widget of an object and the function that sets it up.
 PACKAGE = re.compile(r'^[^\S\n]*Register(?:Default)?MinimapPackage\([^\n]*?\bMINIMAP_OBJECT_RUI\s*,\s*(\w+)', re.M)
 SET_CALL = re.compile(r'\b' + hud_scripts.PREFIX + r'Rui(?:Set|Track)\w*\(\s*rui\s*,\s*"(\w+)"')
@@ -132,8 +131,8 @@ def object_setups(text, arguments):
     return found
 
 
-def minimap(edit, overviews, objects):
-    """overviews {image: width of its texture}, objects: the arguments of the map-object widget of Titanfall 2."""
+def minimap(edit, overviews, widget, objects):
+    """overviews {image: width of its texture}, widget and objects: the map-object widget of Titanfall 2 and its arguments."""
     edit.route_calls()
     setups = object_setups(edit.text, objects)
     if setups:
@@ -145,7 +144,7 @@ asset function ResourceTitanfallHUD_ObjectWidget( entity ent, asset source )
     if ( source != MINIMAP_OBJECT_RUI || !ResourceTitanfallHUD_IsEnabled() )
         return source
     void functionref( entity, var ) setup = minimapAssetMap[ expect string( ent.GetNetworkedClassName() ) ][ ent.Minimap_GetCustomState() ].initFunction
-''' + ''.join(f'    if ( setup == {name} )\n        return $"ui/{OBJECT_WIDGET}.rpak"\n' for name in setups) + '''    return source
+''' + ''.join(f'    if ( setup == {name} )\n        return $"ui/{widget}.rpak"\n' for name in setups) + '''    return source
 }
 ''')
     # The circular base of Titanfall 2 holds its own frame.
@@ -465,10 +464,10 @@ def named_widgets(edit, routes):
     edit.sub('name the widgets', f'"({names})"', lambda m: f'"{routes[m[1]]}"')
 
 
-def scripts(overviews, objects):
-    """{route below platform: operation} of the scripts the HUD changes. overviews and objects as in minimap()."""
+def scripts(overviews, widget, objects):
+    """{route below platform: operation} of the scripts the HUD changes. overviews, widget and objects as in minimap()."""
     return {
-        VSCRIPTS + 'client/cl_minimap.gnut': lambda edit: minimap(edit, overviews, objects),
+        VSCRIPTS + 'client/cl_minimap.gnut': lambda edit: minimap(edit, overviews, widget, objects),
         VSCRIPTS + 'client/cl_gamestate.gnut': gamestate,
         VSCRIPTS + 'client/cl_obituary.gnut': wrapped,
         VSCRIPTS + 'client/cl_damage_indicator.gnut': wrapped,

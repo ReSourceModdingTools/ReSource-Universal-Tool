@@ -5,6 +5,7 @@ import json
 import re
 import shutil
 import sys
+from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
 
 import rut_paths
@@ -100,6 +101,7 @@ def table(tools, pak, name, work):
 
 # What the scripts of Titanfall 2 say about single Titans, modes and points. None of its tables has it, so a new one is a new row here.
 DATA = json.loads((HERE / 'hud-data.json').read_text(encoding='utf-8'))
+WIDGETS = DATA['widgets']  # what the HUD uses the widgets of Titanfall 2 for: a name, or patterns of names
 EARN_TEXTS = DATA['earn_texts']  # the popup beside the meter: {name in the script: key in the texts of Titanfall 2}
 # The announcement of a boost: its weapon has the keys of the texts.
 READY_TEXT = re.compile(r'"(?:readymessage|readyhint)"\s*"(#[^"\n]+)"', re.I)
@@ -123,9 +125,9 @@ def earn_data(tools, source, game, parts, work):
         for key in READY_TEXT.findall(decode(path.read_bytes())):
             if (text := config_edits.labelled(key, known, words)) != key:
                 shown[key] = text
-    popup = parts['widgets'].get('ready_info')
+    popup = parts['widgets'].get(WIDGETS['earn_popup'])
     return hud_scripts.earn_data(
-        objects, rewards, shown, parts['image_aliases'], popup and f'ui/{popup[0]}.rpak', parts['sizes'].get('ready_info', (1920, 1080)),
+        objects, rewards, shown, parts['image_aliases'], popup and f'ui/{popup[0]}.rpak', parts['sizes'].get(WIDGETS['earn_popup'], (1920, 1080)),
         DATA['earn_modes_without_titan'], DATA['earn_points'],
     )
 
@@ -249,6 +251,11 @@ def localizations(tools, source, game, folder, aliases, work):
     return [route_of('%language%')] if written else []
 
 
+def named(routes, patterns):
+    """The routes {own file of a widget: new file} whose widget fits 1 of the patterns."""
+    return {old: new for old, new in routes.items() if any(fnmatchcase(PurePosixPath(old).stem, p) for p in patterns)}
+
+
 def write_overrides(job, routes, config_routes, weapons, widths, used, objects):
     platform, target = job.game / 'platform', job.output / FOLDER / 'overrides'
 
@@ -274,12 +281,12 @@ def write_overrides(job, routes, config_routes, weapons, widths, used, objects):
             raise ValueError(f'{path} is missing')
         change(path, run)
 
-    for route, operation in hud_overrides.scripts(widths, objects).items():
+    for route, operation in hud_overrides.scripts(widths, WIDGETS['minimap_object'], objects).items():
         edited(route, operation)
-    boards = {old: new for old, new in routes.items() if old.startswith(('ui/scoreboard_', 'ui/score_header.'))}
+    boards = named(routes, WIDGETS['named_in_layouts'])
     for route in hud_overrides.LAYOUTS:
         edited(route, lambda edit: hud_overrides.named_widgets(edit, boards))
-    marks = {old.removesuffix('.rpak'): new.removesuffix('.rpak') for old, new in routes.items() if old.startswith('ui/targetinfo_')}
+    marks = {old.removesuffix('.rpak'): new.removesuffix('.rpak') for old, new in named(routes, WIDGETS['named_in_ai_settings']).items()}
     for path in sorted((platform / 'scripts/aisettings').glob('*.txt')):
         def marked(text):
             new = re.sub(r'"([^"\n]+)"', lambda m: f'"{marks.get(m[1], m[1])}"', text)
@@ -333,7 +340,7 @@ def build(job):
     write_overrides(
         job, routes, rui_crosshair.config_routes(routes, aliases), weapons,
         overviews(tools, job.game, job.work / 'overviews'), used_classes(tools, job.game, job.work / 'classes'),
-        arguments.get(hud_overrides.OBJECT_WIDGET, ()),
+        arguments.get(WIDGETS['minimap_object'], ()),
     )
     written = localizations(tools, source, job.game, job.output / FOLDER, aliases, job.work / 'texts')
     manifest = job.output / FOLDER / 'mod.vdf'

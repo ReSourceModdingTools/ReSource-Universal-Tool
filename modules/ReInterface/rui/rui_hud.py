@@ -31,6 +31,7 @@ PARTS = 'hud-parts.json'  # what the scripts of the HUD need to know about the p
 PAKS = 'paks/Win64'
 WIDGETS = set(LIST['widgets'])
 WIDGET_GROUPS, IMAGE_GROUPS = tuple(LIST['widget_groups']), tuple(LIST['image_groups'])
+OWN_IMAGE_GROUPS = tuple(LIST['own_image_groups'])  # widgets of Season 3 that ask for images it no longer has
 
 
 def layout_options(rows):
@@ -157,13 +158,13 @@ def key_caps(game, images, work):
 
 
 def own_images(game, images, text_names, work):
-    """[UIMG recipe] of the images that the minimap widgets of Season 3 still ask for and Season 3 no longer has, under their own names."""
+    """[UIMG recipe] of the images that widgets of Season 3 still ask for and Season 3 no longer has, under their own names."""
     host = rui.HOME / 'build/resource_universal.exe'
     paks = [pak for stem in ('ui', 'common', 'startup') for pak in sorted((game / PAKS).glob(stem + '*.rpak'))]
     there = {name for pak in paks for atlas in atlas_names.atlases(pak, host) for name in atlas['names']}
     sheets = {}
     pak = game / PAKS / 'ui.rpak'
-    names = [row['name'] for row in rui.list_native_widgets(pak, host) if row['name'].startswith('minimap_')]
+    names = [row['name'] for row in rui.list_native_widgets(pak, host) if row['name'].startswith(OWN_IMAGE_GROUPS)]
     asked = set()
     for _, project in rui.retail_projects(pak, names, work / 'projects', host):
         bindings = project.get('preview_bindings', {})

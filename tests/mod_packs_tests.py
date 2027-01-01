@@ -10,6 +10,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'modules/ReDeploy/scripts'))
 import universal_mod_packs as packs  # noqa: E402
+import universal_mod_uses as mod_uses  # noqa: E402
 import universal_redeploy as redeploy  # noqa: E402
 
 VDF = '"Mod"\n{{\n\t"name"\t"{0}"\n\t"id"\t"{1}"\n\t"author"\t"a"\n\t"description"\t"d"\n\t"version"\t"1"\n{2}}}\n'
@@ -200,7 +201,46 @@ class Packs(unittest.TestCase):
         value = packs.catalog(ROOT / 'modules/ReDeploy/bundled/packs.json')
         for rule in value['combine']:
             self.assertIn(rule['how'], packs.COMBINE)
-        self.assertTrue(all(pack['members'] for pack in value['packs']))
+        for pack in value['packs']:  # a part this RUT does not have yet is named, and nothing else of the pack depends on it
+            self.assertEqual(len(pack['absent']) + len({m['bundled'] or i for i, m in pack['members'].items()}), len(pack['parts']), pack['id'])
+
+
+class Games(unittest.TestCase):
+    """The packs of a game work with every pack of the other game off. Only a pack without a game may be needed by both."""
+    bundled = ROOT / 'modules/ReDeploy/bundled'
+
+    def setUp(self):
+        self.packs = packs.catalog(self.bundled / 'packs.json')['packs']
+        self.game = {pack['id']: pack.get('game') for pack in self.packs}
+        self.shared = [i for i, game in self.game.items() if not game]
+
+    def between(self, groups, stock):
+        return [row for row in mod_uses.uses(groups, stock, self.shared)
+                if self.game[row['to']] and self.game[row['from']] != self.game[row['to']]]
+
+    def test_no_part_needs_one_of_the_other_game(self):
+        of = {part['bundled']: pack['id'] for pack in self.packs for part in pack['parts'] if 'bundled' in part}
+        crossing = [(part, need) for part, needs in mod_uses.needs(self.bundled, of).items() for need in needs
+                    if need in of and self.game[of[need]] and self.game[of[need]] != self.game[of[part]]]
+        self.assertEqual(crossing, [])
+
+    def test_the_files_that_are_kept_use_none_of_the_other_game(self):
+        groups = {pack['id']: [mod for part in pack['parts'] if 'bundled' in part
+                               for mod in sorted((self.bundled / part['bundled'] / 'payload/mods').glob('*'))] for pack in self.packs}
+        self.assertTrue(any(groups.values()))
+        self.assertEqual(self.between(groups, self.bundled / 'none'), [])
+
+    def test_a_use_of_the_other_game_is_found_in_both_directions(self):
+        one, two = (next(i for i, game in self.game.items() if game == name) for name in ('tf1', 'tf2'))
+        with tempfile.TemporaryDirectory() as temp:
+            root, groups = Path(temp), {}
+            for pack, name, other in ((one, 'One', 'Two'), (two, 'Two', 'One'), (self.shared[0], 'Core', 'One')):
+                scripts = root / name / 'scripts/vscripts'
+                scripts.mkdir(parents=True)
+                (scripts / (name + '.gnut')).write_text(f'global function {name}_Run\nvoid function {name}_Run()\n{{\n\t{other}_Run()\n}}\n', encoding='utf-8')
+                groups[pack] = [root / name]
+            found = {(r['from'], r['to'], *r['names']) for r in self.between(groups, root / 'none')}
+        self.assertEqual(found, {(one, two, 'Two_Run'), (two, one, 'One_Run'), (self.shared[0], one, 'One_Run')})
 
 
 if __name__ == '__main__':

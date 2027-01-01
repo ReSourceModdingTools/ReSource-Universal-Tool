@@ -1,0 +1,7 @@
+When: "CLIENT"
+Scripts:
+[
+    cl_resource_tf1_hud_data.gnut
+    cl_resourcetitanfall1hud_parts.gnut
+    cl_resource_tf1_hud.gnut
+]

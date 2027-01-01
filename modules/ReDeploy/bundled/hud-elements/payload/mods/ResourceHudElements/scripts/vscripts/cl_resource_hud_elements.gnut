@@ -13,6 +13,7 @@ global function ResourceHud_AddText
 global function ResourceHud_AddInput
 global function ResourceHud_AddWidget
 global function ResourceHud_AddPicture
+global function ResourceHud_HasPicture
 global function ResourceHud_GetPicture
 global function ResourceHud_AddCurve
 global function ResourceHud_HasPart
@@ -280,6 +281,11 @@ var function ResourceHud_GetValue( string name, entity player )
 void function ResourceHud_AddPicture( string group, string name, asset picture )
 {
 	file.pictures[ group.tolower() + "/" + name.tolower() ] <- picture
+}
+
+bool function ResourceHud_HasPicture( string group, string name )
+{
+	return ( group.tolower() + "/" + name.tolower() ) in file.pictures
 }
 
 // $"" when no mod has it.

@@ -1,0 +1,44 @@
+{
+	"prefix": "tf1",
+	"scheme": "resource/hudscriptedscheme.res",
+	"texts": "resource/r1_{}.txt",
+	"places": {"*": {"wide": 46.0, "center": [22, 0, 0], "warp": [42, 1.22, 30, 0.96, 1.0]}},
+	"pictures": ["HUD/empty", "HUD/rodeo_icon_friendly", "HUD/rodeo_icon_enemy"],
+	"script_texts": ["HUD_TIME_EARNED", "HUD_READY", "HUD_TITAN_CORE_READY", "HUD_TITAN_CORE_CHARGING", "HUD_RODEO_RIDER_FRIENDLY", "HUD_RODEO_RIDER_ENEMY", "HUD_RODEO_RIDER_ENEMY_SPECTRE"],
+	"constants": {
+		"EJECT_FADE_TIME": "scripts/vscripts/_consts.nut",
+		"SHIELD_BOOST_R": "scripts/vscripts/_consts.nut",
+		"SHIELD_BOOST_G": "scripts/vscripts/_consts.nut",
+		"SHIELD_BOOST_B": "scripts/vscripts/_consts.nut"
+	},
+	"sets": {
+		"titanfall1_titan": {
+			"screens": ["vgui_fullscreen_titan"],
+			"start": {
+				"ShieldBar": {"color": [176, 227, 227]},
+				"HazardStripTop": {"color": [32, 32, 32]},
+				"HazardStripBottom": {"color": [32, 32, 32]},
+				"DoomedHealthBar": {"direction": 1},
+				"CrosshairHealthLabel": {"text": "#HUD_EJECT"}
+			},
+			"parts": {
+				"HealthBar": {"bar": ["health", 0, 1, 0.05625, 1], "shown": "not_doomed"},
+				"ShieldBar": {"bar": "shield", "shown": "not_doomed"},
+				"DoomedHealthBar": {"bar": ["health", 1, 0, 0, 1], "shown": "doomed"},
+				"DashLabel": {},
+				"DashBar": {"segments": "dashes", "bar": "suit_power"},
+				"DashBarFG": {"segments": "dashes", "bar": ["suit_power", 0, 1, 0, 1.01]},
+				"dpadIconBG": {},
+				"dpadIcon": {},
+				"dpadSideBG": {},
+				"dpadSide": {},
+				"weaponLabel": {"text": "weapon_name"},
+				"weaponAmmoCount": {"text": "weapon_ammo"}
+			},
+			"drivers": [
+				"ResourceTF1HUD_Screen", "ResourceTF1HUD_Damage", "ResourceTF1HUD_Eject", "ResourceTF1HUD_Core", "ResourceTF1HUD_Earned",
+				"ResourceTF1HUD_Weapon", "ResourceTF1HUD_Ordnance", "ResourceTF1HUD_Special", "ResourceTF1HUD_Rodeo"
+			]
+		}
+	}
+}

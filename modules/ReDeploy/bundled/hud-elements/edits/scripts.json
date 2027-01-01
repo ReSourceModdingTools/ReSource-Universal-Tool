@@ -1,46 +1,146 @@
 {
 	"client/cl_minimap.gnut": [
-		{"at": "^\\}\\s*file$", "do": "after", "text": "minimap.gnut"}
+		{
+			"at": "^\\}\\s*file$",
+			"do": "after",
+			"text": "minimap.gnut"
+		},
+		{
+			"in": "Minimap_RingPulseAtLocation",
+			"at": "^return rui$",
+			"do": "before",
+			"text": [
+				"\tResourceGameMinimap_MirrorPulse( rui, origin, radius, color, pulseDuration, lifeTime, reverse, customRing )"
+			]
+		},
+		{
+			"in": "Minimap_RingPulseCleanup",
+			"at": "^RuiDestroy\\( rui \\)$",
+			"do": "before",
+			"text": [
+				"\tResourceHudMinimap_RemoveOther( rui )"
+			]
+		},
+		{
+			"in": "Minimap_AddIconAtPosition",
+			"at": "^return rui$",
+			"do": "before",
+			"text": [
+				"\tResourceGameMinimap_MirrorIcon( rui, position, angles, icon, scale, iconColor )"
+			]
+		},
+		{
+			"in": "Minimap_CommonCleanup",
+			"at": "^RuiDestroy\\( rui \\)$",
+			"do": "before",
+			"text": [
+				"\tResourceHudMinimap_RemoveOther( rui )"
+			]
+		},
+		{
+			"in": "Minimap_AddCustomLayer",
+			"at": "^return rui$",
+			"do": "before",
+			"text": [
+				"\tResourceGameMinimap_MirrorLayer( rui, ruiAsset )"
+			]
+		},
+		{
+			"in": "MinimapJammed_Enabled",
+			"at": "^thread LoopRadarJammerSounds\\( ent \\)$",
+			"do": "before",
+			"text": [
+				"\tResourceHudMinimap_RemoveOther( file.minimap_jammed_layer )"
+			]
+		},
+		{
+			"in": "MinimapJammed_Enabled",
+			"at": "^RuiTrackFloat\\( file\\.minimap_jammed_layer, \"scriptAlphaVar\".*$",
+			"do": "after",
+			"text": [
+				"\t\tResourceGameMinimap_MirrorJammer( file.minimap_jammed_layer, ent, statusEffect )"
+			]
+		}
 	],
 	"client/cl_player.gnut": [
-		{"in": "ClientCodeCallback_OnCrosshairCurrentTargetChanged", "at": "^if \\( file\\.crosshairTarget == newTarget \\)$", "do": "before", "text": [
-			"\tResourceHudValues_SetCrosshairTarget( newTarget )"
-		]}
+		{
+			"in": "ClientCodeCallback_OnCrosshairCurrentTargetChanged",
+			"at": "^if \\( file\\.crosshairTarget == newTarget \\)$",
+			"do": "before",
+			"text": [
+				"\tResourceHudValues_SetCrosshairTarget( newTarget )"
+			]
+		}
 	],
 	"client/rui/cl_weapon_status.gnut": [
-		{"in": "AmmoStatusHint_OnCommsMenu", "at": "^RuiSetVisible\\( file\\.ammo_status_hint, !menuOpened \\)$", "do": "replace", "text": [
-			"\tRuiSetVisible( file.ammo_status_hint, !menuOpened && !ResourceHud_IsGamePartReplaced( \"ammo_hint\" ) )"
-		]}
+		{
+			"in": "AmmoStatusHint_OnCommsMenu",
+			"at": "^RuiSetVisible\\( file\\.ammo_status_hint, !menuOpened \\)$",
+			"do": "replace",
+			"text": [
+				"\tRuiSetVisible( file.ammo_status_hint, !menuOpened && !ResourceHud_IsGamePartReplaced( \"ammo_hint\" ) )"
+			]
+		}
 	],
 	"client/cl_titan_cockpit.nut": [
-		{"in": "ShowRUIHUD", "at": "^vector cameraOrigin = cockpit\\.GetAttachmentOrigin\\( cameraAttachId \\)$", "do": "replace", "text": [
-			"\tvector cameraOrigin = cameraAttachId > 0 ? cockpit.GetAttachmentOrigin( cameraAttachId ) : cockpit.GetOrigin()"
-		]},
-		{"in": "ShowRUIHUD", "at": "^vector lowerScreenOrigin = cockpit\\.GetAttachmentOrigin\\( lowerScreenAttachId \\)$", "do": "replace", "text": [
-			"\tvector lowerScreenOrigin = lowerScreenAttachId > 0 ? cockpit.GetAttachmentOrigin( lowerScreenAttachId ) : cameraOrigin"
-		]},
-		{"in": "ShowRUIHUD", "at": "^vector lowerScreenAngles = cockpit\\.GetAttachmentAngles\\( lowerScreenAttachId \\)$", "do": "replace", "text": [
-			"\tvector lowerScreenAngles = lowerScreenAttachId > 0 ? cockpit.GetAttachmentAngles( lowerScreenAttachId ) : <0, 0, 0>"
-		]},
-		{"in": "ShowRUIHUD", "at": "^vector instrument1Origin = cockpit\\.GetAttachmentOrigin\\( instrument1AttachId \\)$", "do": "replace", "text": [
-			"\tvector instrument1Origin = instrument1AttachId > 0 ? cockpit.GetAttachmentOrigin( instrument1AttachId ) : cameraOrigin"
-		]},
-		{"in": "ShowRUIHUD", "at": "^vector instrument1Angles = cockpit\\.GetAttachmentAngles\\( instrument1AttachId \\)$", "do": "replace", "text": [
-			"\tvector instrument1Angles = instrument1AttachId > 0 ? cockpit.GetAttachmentAngles( instrument1AttachId ) : <0, 0, 0>"
-		]},
-		{"in": "ShowRUIHUD", "at": "^thread CockpitDoomedThink\\( cockpit \\)$", "do": "before", "text": [
-			"\t// The model says where a screen is. LookupAttachment gives 0 for a place that it does not have, and then there is no such screen.",
-			"\tif ( lowerScreenAttachId <= 0 )",
-			"\t{",
-			"\t\tprintt( \"[HUD] The cockpit\", cockpit.GetModelName(), \"has no COCKPIT_HUD_BOTTOM, so it has no lower screen\" )",
-			"\t\tTitanCockpitDestroyRui( file.cockpitLowerRui )",
-			"\t\tfile.cockpitLowerRui = null",
-			"\t}",
-			"\tif ( instrument1AttachId <= 0 )",
-			"\t{",
-			"\t\tprintt( \"[HUD] The cockpit\", cockpit.GetModelName(), \"has no COCKPIT_OBJ_1, so it has no instrument\" )",
-			"\t\tTitanCockpitDestroyRui( instrument1Rui )",
-			"\t}"
-		]}
+		{
+			"in": "ShowRUIHUD",
+			"at": "^vector cameraOrigin = cockpit\\.GetAttachmentOrigin\\( cameraAttachId \\)$",
+			"do": "replace",
+			"text": [
+				"\tvector cameraOrigin = cameraAttachId > 0 ? cockpit.GetAttachmentOrigin( cameraAttachId ) : cockpit.GetOrigin()"
+			]
+		},
+		{
+			"in": "ShowRUIHUD",
+			"at": "^vector lowerScreenOrigin = cockpit\\.GetAttachmentOrigin\\( lowerScreenAttachId \\)$",
+			"do": "replace",
+			"text": [
+				"\tvector lowerScreenOrigin = lowerScreenAttachId > 0 ? cockpit.GetAttachmentOrigin( lowerScreenAttachId ) : cameraOrigin"
+			]
+		},
+		{
+			"in": "ShowRUIHUD",
+			"at": "^vector lowerScreenAngles = cockpit\\.GetAttachmentAngles\\( lowerScreenAttachId \\)$",
+			"do": "replace",
+			"text": [
+				"\tvector lowerScreenAngles = lowerScreenAttachId > 0 ? cockpit.GetAttachmentAngles( lowerScreenAttachId ) : <0, 0, 0>"
+			]
+		},
+		{
+			"in": "ShowRUIHUD",
+			"at": "^vector instrument1Origin = cockpit\\.GetAttachmentOrigin\\( instrument1AttachId \\)$",
+			"do": "replace",
+			"text": [
+				"\tvector instrument1Origin = instrument1AttachId > 0 ? cockpit.GetAttachmentOrigin( instrument1AttachId ) : cameraOrigin"
+			]
+		},
+		{
+			"in": "ShowRUIHUD",
+			"at": "^vector instrument1Angles = cockpit\\.GetAttachmentAngles\\( instrument1AttachId \\)$",
+			"do": "replace",
+			"text": [
+				"\tvector instrument1Angles = instrument1AttachId > 0 ? cockpit.GetAttachmentAngles( instrument1AttachId ) : <0, 0, 0>"
+			]
+		},
+		{
+			"in": "ShowRUIHUD",
+			"at": "^thread CockpitDoomedThink\\( cockpit \\)$",
+			"do": "before",
+			"text": [
+				"\t// The model says where a screen is. LookupAttachment gives 0 for a place that it does not have, and then there is no such screen.",
+				"\tif ( lowerScreenAttachId <= 0 )",
+				"\t{",
+				"\t\tprintt( \"[HUD] The cockpit\", cockpit.GetModelName(), \"has no COCKPIT_HUD_BOTTOM, so it has no lower screen\" )",
+				"\t\tTitanCockpitDestroyRui( file.cockpitLowerRui )",
+				"\t\tfile.cockpitLowerRui = null",
+				"\t}",
+				"\tif ( instrument1AttachId <= 0 )",
+				"\t{",
+				"\t\tprintt( \"[HUD] The cockpit\", cockpit.GetModelName(), \"has no COCKPIT_OBJ_1, so it has no instrument\" )",
+				"\t\tTitanCockpitDestroyRui( instrument1Rui )",
+				"\t}"
+			]
+		}
 	]
 }

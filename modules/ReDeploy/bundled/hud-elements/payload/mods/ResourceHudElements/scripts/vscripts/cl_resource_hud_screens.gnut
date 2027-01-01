@@ -7,6 +7,7 @@ global function ResourceHud_HasScreen
 global function ResourceHud_SetScreenOpen
 global function ResourceHud_SetScreenAlpha
 global function ResourceHud_ResetScreen
+global function ResourceHud_SetScreenPlace
 
 global function ResourceHudScreen_Find
 global function ResourceHudScreen_Control
@@ -29,6 +30,10 @@ global struct ResourceHudScreen
 	float worldTall
 	array<float> warp     // curve: across, its scale, down, its scale, distance. Empty: flat
 	string attachment     // of the cockpit model
+	bool fillsView = false // as wide and tall as what the player sees at the distance of the center
+	vector home           // the center, and the size that it has there
+	float homeWide
+	float homeTall
 }
 
 // 1 screen in the world. Each part of the layout is there 1 time, so a second one of the same part gets a screen of its own.
@@ -61,6 +66,10 @@ void function ResourceHud_AddScreen( string name, string type, float wide, float
 	screen.tall = tall
 	screen.worldWide = worldWide
 	screen.worldTall = worldTall > 0.0 ? worldTall : worldWide * tall / wide
+	screen.fillsView = worldWide <= 0.0
+	screen.home = center
+	screen.homeWide = screen.worldWide
+	screen.homeTall = screen.worldTall
 	screen.center = center
 	screen.angles = angles
 	screen.warp = warp
@@ -96,6 +105,43 @@ void function ResourceHud_SetScreenAlpha( string name, float alpha )
 		instance.panelEntity.SetAlpha( int( alpha * 255.0 ) )
 		instance.change++
 	}
+}
+
+vector function OriginOf( ResourceHudScreen screen )
+{
+	vector angles = AnglesCompose( screen.angles, <0, -90, 90> )
+	return screen.center - AnglesToForward( angles ) * ( screen.worldWide / 2 ) + AnglesToRight( angles ) * ( screen.worldTall / 2 )
+}
+
+// Moves a whole screen from where its HUD has it: forward, left, up. scale: of its size.
+void function ResourceHud_SetScreenPlace( string name, vector moved, float scale = 1.0 )
+{
+	if ( !( name in file.screens ) )
+		throw "There is no screen " + name
+	ResourceHudScreen screen = file.screens[name]
+	screen.center = screen.home + moved
+	screen.worldWide = max( 0.01, screen.homeWide * scale )
+	screen.worldTall = max( 0.01, screen.homeTall * scale )
+	foreach ( ResourceHudInstance instance in file.instances )
+	{
+		if ( instance.screen.name != name )
+			continue
+		instance.panelEntity.SetSize( screen.worldWide, screen.worldTall )
+		instance.panelEntity.SetAttachOffsetOrigin( OriginOf( screen ) )
+		instance.change++
+	}
+}
+
+// The field of view of the game is that across a picture of 4 to 3, and a wider one sees more at its sides.
+void function FillView( ResourceHudScreen screen )
+{
+	UISize window = GetScreenSize()
+	float across = 2.0 * screen.center.x * tan( GetLocalClientPlayer().GetFOV() * PI / 360.0 )
+	screen.worldTall = across * 3.0 / 4.0
+	screen.worldWide = screen.worldTall * window.width / window.height
+	screen.homeWide = screen.worldWide
+	screen.homeTall = screen.worldTall
+	ResourceHud_Log( 1, screen.name + " fills the view: " + screen.worldWide + " by " + screen.worldTall + " at " + screen.center.x )
 }
 
 // Open and visible, as the screen is in its layout.
@@ -149,9 +195,9 @@ ResourceHudInstance function ResourceHudScreen_Find( string name, string path, e
 	made.screen = file.screens[name]
 	ResourceHudScreen screen = made.screen
 	vector angles = AnglesCompose( screen.angles, <0, -90, 90> )
-	vector right = AnglesToForward( angles )
-	vector up = AnglesToRight( angles ) * -1.0
-	vector origin = screen.center - right * ( screen.worldWide / 2 ) - up * ( screen.worldTall / 2 )
+	if ( screen.fillsView )
+		FillView( screen )
+	vector origin = OriginOf( screen )
 	entity panelEntity = CreateClientsideVGuiScreen( screen.type, VGUI_SCREEN_PASS_COCKPIT, origin, angles, screen.worldWide, screen.worldTall )
 	if ( !IsValid( panelEntity ) )
 		throw "The game did not make the screen " + screen.type

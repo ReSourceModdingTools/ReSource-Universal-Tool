@@ -1682,10 +1682,11 @@ void asset_rows(Rows<taking> &rows, bsp::CandidateAssetIsolationOutput &value, R
 {
     auto &[runtime_document, reclassed, script_models, material_dimensions, surface_only_materials, static_prop_models,
            model_lighting, model_surfaces, files, manifest_json, warnings, alerts, diagnostics, unpacked, assets,
-           terrain_blend_providers, bind_terrain_blends, keep_static, cubemap_projections, projected_shaders, phases] =
+           terrain_blend_providers, bind_terrain_blends, keep_static, cubemap_projections, carried_models,
+           projected_shaders, phases] =
         value;
     not_input(runtime_document, files); // as `renamed`, and behind the list
-    not_input(bind_terrain_blends, keep_static, cubemap_projections, phases);
+    not_input(bind_terrain_blends, keep_static, cubemap_projections, carried_models, phases);
     rows.all(renamed.entities, renamed.materials, reclassed, script_models, material_dimensions,
              surface_only_materials, static_prop_models, model_lighting, model_surfaces, manifest_json, warnings,
              alerts, diagnostics, unpacked, assets, terrain_blend_providers, projected_shaders);
@@ -1708,6 +1709,9 @@ Ticket admit_assets(const std::filesystem::path &folder, const Document &documen
         options.all(map_name, asked.bind_terrain_blends, std::uint64_t(asked.keep_static.size()));
         for (const auto id : asked.keep_static)
             options.add(id);
+        options.add(std::uint64_t(asked.carried_models.size()));
+        for (const auto &name : asked.carried_models)
+            options.add(std::string_view(name));
         options.add(std::uint64_t(asked.cubemap_projections.size()));
         for (const auto &box : asked.cubemap_projections)
         {
@@ -1715,7 +1719,7 @@ Ticket admit_assets(const std::filesystem::path &folder, const Document &documen
             options.all(enabled, axes, center, half, origin);
         }
         inputs.ready("tool build", tool.finish());
-        inputs.ready("options and cubemap boxes", options.finish());
+        inputs.ready("options, cubemap boxes and models the game lacks", options.finish());
         inputs.part("models and materials of the map", [&] { return asset_document(document); });
         inputs.part("scripts", [&] { return asset_scripts(document); });
         inputs.part("game packages", [&] { return asset_packages(packages); });

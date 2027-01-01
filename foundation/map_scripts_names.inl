@@ -249,6 +249,16 @@ std::set<std::string> scene_models(const Document &document)
     }
     return out;
 }
+std::set<std::string> plain_script_models(const Document &document)
+{
+    std::set<std::string> out;
+    for (const auto &s : document.scripts)
+        if (!scene_script(s))
+            for (auto &literal : script_literals(s.text))
+                if (lower(literal).ends_with(".rmdl"))
+                    out.insert(literal);
+    return out;
+}
 // The document with the packed names in its scene scripts and without the keys that carried them; nothing without keys.
 static std::optional<Document> with_packed_models(const Document &document)
 {
@@ -355,6 +365,7 @@ static void test_script_names()
     d.scripts.push_back({"other.nut", "SERVER", "void function Other()\n{\n\tPrecacheModel( $\"mdl/a/b.rmdl\" )\n}\n",
                          false});
     check(scene_models(d) == std::set<std::string>{original, "mdl/a/c.rmdl"}, "the models of a scene are not read");
+    check(plain_script_models(d) == std::set<std::string>{original}, "the models of a script that is no scene are not read");
     auto &keys = d.entities.front();
     check(store_packed_models(keys, {{original, packed}}) && !store_packed_models(keys, {{original, packed}}),
           "packed models are not kept once");

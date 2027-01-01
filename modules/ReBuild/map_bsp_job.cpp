@@ -18,6 +18,7 @@
 #include "modules/ReBuild/map_entity_partition_header.hpp"
 #include "modules/ReBuild/map_world_collision_packet.hpp"
 #include "foundation/map_naming.hpp"
+#include "foundation/rb_profile.hpp"
 #include <charconv>
 #include <bit>
 #include "map_compile_visibility.hpp"
@@ -392,7 +393,7 @@ std::string receipt(const CandidateJobResult &result, std::string_view name, con
         comma = true;
         s << quote(warning);
     }
-    s << "],\"isolated_assets\":" << result.isolated_assets
+    s << "],\"outside_assets\":" << outside_assets_json(result.outside_assets) << ",\"isolated_assets\":" << result.isolated_assets
       << ",\"baked_lighting\":" << (result.baked_lighting ? "true" : "false")
       << ",\"lighting_samples\":" << result.lighting_samples
       << ",\"lighting_shadow_rays\":" << result.lighting_shadow_rays
@@ -1417,8 +1418,43 @@ bool compile_candidate(const Document &project, const std::filesystem::path &fre
         {
             begin_stage("Requirements");
             const auto npc_models = installed_npc_models(job_options.cancel, std::string(mp_name));
-            const auto needs = collect_map_requirements(document, isolation.unpacked, npc_models,
-                                                        installed_model_sources(job_options.cancel, std::string(mp_name)));
+            const auto sources = installed_model_sources(job_options.cancel, std::string(mp_name));
+            std::set<std::string> packed;
+            if (isolation.assets)
+            {
+                rapidjson::Document manifest;
+                manifest.Parse(isolation.manifest_json.data(), isolation.manifest_json.size());
+                if (const auto *identities = manifest.HasParseError() ? nullptr : rb_profile::member(&manifest, "identities");
+                    identities && identities->IsArray())
+                    for (const auto &identity : identities->GetArray())
+                    {
+                        auto name = lower(std::string(rb_profile::text(identity, "private_name")));
+                        std::replace(name.begin(), name.end(), '\\', '/');
+                        packed.insert(std::move(name));
+                    }
+                // The scripts below name the packed ones instead of these.
+                for (const auto &[original, name] : isolation.script_models)
+                    packed.insert(original);
+            }
+            std::vector<std::string> unread_sources;
+            result.outside_assets = collect_outside_assets(*runtime_document, script_files, packed, mp_name, sources,
+                                                           unread_sources, job_options.cancel);
+            result.warnings.insert(result.warnings.end(), unread_sources.begin(), unread_sources.end());
+            for (const auto &a : result.outside_assets)
+            {
+                std::string mods, where;
+                for (const auto &m : a.mods)
+                    mods += (mods.empty() ? "" : " or ") + m;
+                for (const auto &w : a.used_in)
+                    where += (where.empty() ? "" : ", ") + w;
+                alert("\"" + a.name + "\" (" + a.type + "), used in " + where + ", is not part of this map: " +
+                          (!mods.empty()         ? "players also need the mod " + mods + "."
+                           : !a.package.empty() ? "it is in " + a.package + ", which this map does not load."
+                                                : "no installed package holds it."),
+                      a.object);
+            }
+            const auto needs = collect_map_requirements(document, isolation.unpacked, npc_models, sources,
+                                                        result.outside_assets, packed);
             for (const auto &r : needs.needs)
                 result.warnings.push_back("This map needs " + r.need + ": " + r.affects + ".");
             for (const auto &[object, text] : needs.problems)

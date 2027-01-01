@@ -4,8 +4,14 @@
 #include "formats/rpak.hpp"
 #include "foundation/core.hpp"
 #include "foundation/game_session.hpp"
+#include "foundation/guid.hpp"
 #include "formats/map_entity_output.hpp"
 #include "formats/map_guard_duty.hpp"
+#include "formats/map_bsp_job.hpp"
+#include "formats/map_material_names.hpp"
+#include "formats/material.hpp"
+#include "modules/ReAudition/map_audio_sources.hpp"
+#include "formats/map_audio_entities.hpp"
 #include "formats/map_scripts.hpp"
 #include "modules/ReBuild/map_baked_cache.hpp"
 #include "modules/ReBuild/map_reference_exhibits.hpp"
@@ -59,6 +65,17 @@ struct Affected
         names.insert(shown.substr(0, shown.find('.')));
     }
 };
+// The form the asset index compares names in.
+std::string asset_key(std::string name)
+{
+    name = rsr::lower(std::move(name));
+    std::replace(name.begin(), name.end(), '\\', '/');
+    return name;
+}
+std::string file_part(const std::string &name)
+{
+    return name.substr(name.find_last_of('/') + 1);
+}
 MapRequirement fill(const rapidjson::Value &rule, const Affected &a, const std::string &mod = {})
 {
     MapRequirement out;
@@ -144,6 +161,234 @@ ModelSourceLookup installed_model_sources(const std::atomic_bool *cancel, std::s
         return npc_asset_source(model, map);
     };
 }
+std::set<std::string> script_models_to_carry(const Document &document, const ModelSourceLookup &lookup)
+{
+    std::set<std::string> out;
+    auto names = map_scripts::scene_models(document);
+    names.merge(map_scripts::plain_script_models(document));
+    for (const auto &name : names)
+        if (const auto source = lookup ? lookup(name) : std::nullopt;
+            source && source->installed && (!source->loaded || !source->mods.empty()))
+            out.insert(asset_key(name));
+    return out;
+}
+namespace
+{
+// What the enabled mods put over the game beside packages: text settings by relative path, and sound banks.
+struct ModExtras
+{
+    struct Text
+    {
+        std::string folder, mod; // folder below scripts, title of the mod
+        bool game{};             // the game has the same file
+    };
+    std::map<std::string, std::vector<Text>> texts;            // by lower-case file stem
+    std::map<std::uint64_t, std::set<std::string>> sounds;     // event id to mod titles; only what the game lacks
+    std::set<std::uint64_t> game_sounds;
+};
+ModExtras read_mod_extras(const std::string &own_mod, std::vector<std::string> &problems, const std::atomic_bool *cancel)
+{
+    namespace fs = std::filesystem;
+    ModExtras out;
+    const auto data = npc_game_data();
+    const auto *root = rb_profile_json("rebuild/npc-game-data.json");
+    const auto *rule = root ? rb_profile::member(root, "aisettings") : nullptr;
+    if (!data || data->game.empty() || !rule)
+        return out;
+    std::vector<fs::path> game_folders;
+    for (const auto &sub : strings_of(*rule, "search"))
+        game_folders.push_back(sub.empty() ? data->game : data->game / fs::path(sub));
+    for (const auto &[id, banks] : index_game_audio_events().index.matches)
+        out.game_sounds.insert(id);
+    std::error_code ec;
+    std::vector<fs::path> mods;
+    for (fs::directory_iterator at(data->game / "mods", fs::directory_options::skip_permission_denied, ec), end;
+         !ec && at != end; at.increment(ec))
+        mods.push_back(at->path());
+    std::sort(mods.begin(), mods.end());
+    for (const auto &mod : mods)
+    {
+        if (cancel && cancel->load(std::memory_order_relaxed))
+            throw std::runtime_error("Map build cancelled before publication");
+        const auto id = rsr::game::vdf_value(mod / "mod.vdf", "id");
+        if (id.empty() || id == own_mod || rsr::game::vdf_value(mod.parent_path() / "mods.vdf", id) == "0")
+            continue;
+        const auto title = mod_title(mod);
+        for (const auto &sub : strings_of(*rule, "mod_search"))
+        {
+            const auto base = mod / fs::path(sub);
+            std::error_code skip;
+            for (fs::recursive_directory_iterator at(base, fs::directory_options::skip_permission_denied, skip), end;
+                 !skip && at != end; at.increment(skip))
+            {
+                const auto relative = at->path().lexically_relative(base);
+                if (rsr::lower(path_text(at->path().extension())) != ".txt" || !relative.has_parent_path())
+                    continue;
+                const bool game = std::any_of(game_folders.begin(), game_folders.end(), [&](const fs::path &f) {
+                    std::error_code none;
+                    return fs::is_regular_file(f / relative, none);
+                });
+                out.texts[rsr::lower(path_text(at->path().stem()))].push_back(
+                    {path_text(relative.parent_path().generic_wstring()), title, game});
+            }
+        }
+        std::error_code skip;
+        for (fs::recursive_directory_iterator at(mod / "audio", fs::directory_options::skip_permission_denied, skip), end;
+             !skip && at != end; at.increment(skip))
+            if (rsr::lower(path_text(at->path().extension())) == ".mbnk")
+                try
+                {
+                    sound_script::Results bank;
+                    sound_script::index_bank(at->path(), bank);
+                    for (const auto &[event, banks] : bank.matches)
+                        if (!out.game_sounds.contains(event))
+                            out.sounds[event].insert(title);
+                }
+                catch (const std::exception &e)
+                {
+                    problems.push_back("The sounds of the mod " + title + " could not be read, so the map's use of them is "
+                                       "not listed: " + e.what());
+                }
+    }
+    return out;
+}
+}
+std::vector<OutsideAsset> collect_outside_assets(const Document &document, const std::vector<map_scripts::File> &scripts,
+                                                 const std::set<std::string> &packed, std::string_view map,
+                                                 const ModelSourceLookup &lookup, std::vector<std::string> &problems,
+                                                 const std::atomic_bool *cancel)
+{
+    std::vector<OutsideAsset> out;
+    struct Use
+    {
+        std::string shown;
+        std::set<std::string> where;
+        ObjectId object{};
+        bool asset{}; // a script writes it as an asset ($"..."), so it is the name of 1 for certain
+    };
+    std::map<std::string, Use> used;
+    const auto add = [&](const std::string &name, std::string where, ObjectId object, bool asset = false) {
+        if (name.empty() || name.front() == '*')
+            return;
+        auto &use = used[asset_key(name)];
+        if (use.shown.empty())
+            use = {name, {}, object, asset};
+        use.where.insert(std::move(where));
+        use.asset |= asset;
+    };
+    for (const auto &e : document.entities)
+        for (const auto &[key, value] : e.properties)
+            add(value, e.property("classname") + "." + key, e.id);
+    for (const auto &file : scripts)
+        for (const auto &literal : map_scripts::script_literals(file.text))
+            add(literal, path_text(std::filesystem::path(file.path).filename()), {},
+                file.text.find("$\"" + literal + "\"") != file.text.npos);
+    const auto own_mod = bsp::default_map_mod_id(map);
+    const auto extras = read_mod_extras(own_mod, problems, cancel);
+    const auto index = installed_asset_index();
+    const auto &materials = map_material_names();
+    std::set<std::string> files; // file names of what the map or the game delivers
+    for (const auto &name : packed)
+        files.insert(file_part(name));
+    for (const auto &[key, use] : used)
+    {
+        if (cancel && cancel->load(std::memory_order_relaxed))
+            throw std::runtime_error("Map build cancelled before publication");
+        if (packed.contains(key))
+            continue;
+        OutsideAsset found{{}, use.shown, {use.where.begin(), use.where.end()}, {}, {}, use.object};
+        // A material is named without its folder and shader family.
+        std::vector<std::string> names{key};
+        if (key.find('/') != key.npos && key.find('.') == key.npos)
+            for (const auto &family : material_shader_families())
+                names.push_back(asset_key(materials.packed_path(materials.source_key(key), family.code)));
+        if (std::any_of(names.begin(), names.end(), [&](const std::string &n) { return packed.contains(n); }))
+            continue;
+        // The engine finds what a script writes as an asset by the GUID of that text; its package can list another name.
+        if (use.asset && index)
+            for (const auto &candidate : index->find_guid(string_to_guid(key)).candidates)
+                names.push_back(candidate.name);
+        bool game = false, known = false;
+        std::set<std::string> titles;
+        for (const auto &name : names)
+        {
+            const auto source = lookup ? lookup(name) : std::nullopt;
+            if (!source || !source->installed)
+                continue;
+            game |= source->loaded && source->mods.empty();
+            std::filesystem::path holder;
+            if (index)
+                for (const auto &candidate : index->find_name(name).candidates)
+                {
+                    const auto mod = candidate.source.package.parent_path().parent_path().parent_path();
+                    if (rsr::game::vdf_value(mod / "mod.vdf", "id") == own_mod)
+                        continue; // an earlier build of this map
+                    holder = candidate.source.package;
+                    if (found.type.empty())
+                        found.type = candidate.type;
+                    break;
+                }
+            for (const auto &mod : source->mods)
+                if (rsr::game::vdf_value(mod / "mod.vdf", "id") != own_mod)
+                    titles.insert(mod_title(mod));
+            if (found.package.empty())
+                found.package = path_text(holder.filename());
+            known |= !titles.empty() || !holder.empty();
+        }
+        if (game)
+        {
+            files.insert(file_part(key));
+            continue;
+        }
+        if (!known)
+        {
+            if (const auto text = extras.texts.find(key); text != extras.texts.end())
+            {
+                if (std::any_of(text->second.begin(), text->second.end(), [](const auto &t) { return t.game; }))
+                    continue;
+                for (const auto &t : text->second)
+                {
+                    found.type = t.folder;
+                    titles.insert(t.mod);
+                }
+            }
+            else if (const auto sound = extras.sounds.find(point_audio::sound_id(use.shown)); sound != extras.sounds.end())
+            {
+                found.type = "sound";
+                titles = sound->second;
+            }
+            else if (key.ends_with(".rmdl"))
+                found.type = "mdl_";
+            else if (use.asset)
+                found.type = "asset";
+            else
+                continue; // no asset name, or an alternative that this install has no copy of
+        }
+        found.mods.assign(titles.begin(), titles.end());
+        if (!found.mods.empty())
+            found.package.clear();
+        out.push_back(std::move(found));
+    }
+    // A scene lists a sequence under every path it may have, and takes the first one its model has. The engine finds a
+    // sequence by its file name too, so 1 delivered path is enough.
+    std::erase_if(out, [&](const OutsideAsset &a) { return a.type == "aseq" && files.contains(file_part(asset_key(a.name))); });
+    return out;
+}
+std::string outside_assets_json(const std::vector<OutsideAsset> &assets)
+{
+    const auto list = [](const std::vector<std::string> &values) {
+        std::string out = "[";
+        for (const auto &v : values)
+            out += (out.size() > 1 ? "," : "") + json_string(v);
+        return out + "]";
+    };
+    std::string out = "[";
+    for (const auto &a : assets)
+        out += std::string(out.size() > 1 ? "," : "") + "{\"type\":" + json_string(a.type) + ",\"name\":" +
+               json_string(a.name) + ",\"used_in\":" + list(a.used_in) + ",\"mods\":" + list(a.mods) +
+               ",\"package\":" + json_string(a.package) + "}";
+    return out + "]";
+}
 NpcModelLookup installed_npc_models(const std::atomic_bool *cancel, std::string map)
 {
     return [cancel, map = std::move(map)](const Entity &e) -> NpcModelUse {
@@ -163,7 +408,8 @@ NpcModelLookup installed_npc_models(const std::atomic_bool *cancel, std::string 
     };
 }
 MapRequirements collect_map_requirements(const Document &document, const std::vector<UnpackedAsset> &unpacked,
-                                         const NpcModelLookup &lookup, const ModelSourceLookup &models)
+                                         const NpcModelLookup &lookup, const ModelSourceLookup &models,
+                                         const std::vector<OutsideAsset> &outside, const std::set<std::string> &packed)
 {
     MapRequirements out;
     const auto *root = rb_profile_json(profile_name);
@@ -172,6 +418,7 @@ MapRequirements collect_map_requirements(const Document &document, const std::ve
         throw std::runtime_error("profiles/" + std::string(profile_name) + " is missing or has no rules");
     std::map<std::string, Affected> by_mod, scenes_by_mod; // mod title, or titles when any of them will do
     Affected absent, scenes_absent;
+    std::set<std::string> told; // models the scene rules speak about
     const auto titles_of = [](const std::vector<std::filesystem::path> &mods) {
         std::set<std::string> titles;
         for (const auto &mod : mods)
@@ -209,6 +456,9 @@ MapRequirements collect_map_requirements(const Document &document, const std::ve
         };
         for (const auto &model : scene->models)
         {
+            if (packed.contains(asset_key(model)))
+                continue;
+            told.insert(asset_key(model));
             const auto source = models(model);
             if (!source)
                 continue;
@@ -223,6 +473,17 @@ MapRequirements collect_map_requirements(const Document &document, const std::ve
             else if (!source->mods.empty())
                 add(scenes_by_mod[titles_of(source->mods)], model);
         }
+    }
+    std::map<std::string, Affected> outside_by_mod;
+    Affected outside_unloaded;
+    for (const auto &a : outside)
+    {
+        if (told.contains(asset_key(a.name)))
+            continue;
+        std::string any;
+        for (const auto &title : a.mods)
+            any += (any.empty() ? "" : " or ") + title;
+        (a.mods.empty() ? outside_unloaded : outside_by_mod[any]).add(a.object, a.name);
     }
     const auto *world = world_of(document);
     for (const auto &rule : rules->GetArray())
@@ -276,6 +537,16 @@ MapRequirements collect_map_requirements(const Document &document, const std::ve
         {
             if (scenes_absent.count)
                 out.needs.push_back(fill(rule, scenes_absent));
+        }
+        else if (when == "outside_mod")
+        {
+            for (const auto &[mod, a] : outside_by_mod)
+                out.needs.push_back(fill(rule, a, mod));
+        }
+        else if (when == "outside_unloaded")
+        {
+            if (outside_unloaded.count)
+                out.needs.push_back(fill(rule, outside_unloaded));
         }
         else if (when == "unpacked")
         {
@@ -575,6 +846,29 @@ void test_map_requirements()
     check(map_requirements_label(d, scenes).find("gone, lost in 1 scene.") != std::string::npos,
           "the scene text is not filled in");
     check(!has(collect_map_requirements(d, {}, none), "scene_absent"), "a scene need is claimed without a lookup");
+    // What the map packs is no need any more, and what it still names elsewhere is.
+    const auto own = collect_map_requirements(
+        d, {}, none, [](const std::string &) { return std::optional(NpcAssetSource{true, true, {"mods/porter"}}); },
+        {{"efct", "P_ported", {"scene.nut"}, {"Porter"}, {}, 0}},
+        {"mdl/a/ported.rmdl", "mdl/a/gone.rmdl", "mdl/a/lost.rmdl", "mdl/a/stock.rmdl"});
+    check(!has(own, "scene_mod") && has(own, "outside_mod"), "a packed model is still a need, or an effect of a mod is none");
+    // Origin decides what a map carries: a mod's model and one of a package that is not loaded, never the game's own.
+    d.scripts.push_back({"plain.nut", "SERVER", "void function Plain()\n{\n\tPrecacheModel( $\"mdl/b/ported.rmdl\" )\n}\n", false});
+    const auto carried = script_models_to_carry(d, [](const std::string &model) -> std::optional<NpcAssetSource> {
+        if (model.find("gone") != model.npos)
+            return NpcAssetSource{};
+        if (model.find("ported") != model.npos)
+            return NpcAssetSource{true, true, {"mods/porter"}};
+        return NpcAssetSource{true, model.find("stock") != model.npos, {}};
+    });
+    check(carried == std::set<std::string>{"mdl/a/ported.rmdl", "mdl/a/lost.rmdl", "mdl/b/ported.rmdl"},
+          "the models a map carries do not follow their origin");
+    std::vector<std::string> unread;
+    const auto outside = collect_outside_assets(d, {{"scripts/plain.nut", "$\"mdl/a/ported.rmdl\" $\"mdl/b/none.rmdl\" $\"P_requirements_none\" \"plain text\""}},
+                                                {"mdl/a/ported.rmdl"}, "mp_requirements_test", {}, unread);
+    check(outside.size() == 2 && outside[0].name == "mdl/b/none.rmdl" && outside[1].name == "P_requirements_none" &&
+              outside[0].used_in == std::vector<std::string>{"plain.nut"},
+          "an asset that nothing delivers is not listed, or a plain text is");
     d.scripts.clear();
     const auto text = map_requirements_label(d, found);
     check(text.find("1 NPC (soldier)") != text.npos && text.find("2 objects (crate)") != text.npos &&

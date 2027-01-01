@@ -940,6 +940,17 @@ std::string sequence_blocker(const Package &p, const Asset &a)
         return e.what();
     }
 }
+std::uint64_t sequence_file_size(const Asset &a, std::uint64_t studio_size)
+{
+    const std::uint64_t alignment = a.version >= 11 ? 2 : 4;
+    return (studio_size + alignment - 1) & ~(alignment - 1);
+}
+Range sequence_studio(const Package &p, const Asset &a)
+{
+    if (a.index >= p.assets.size() || p.assets[a.index].guid != a.guid)
+        throw Error("Sequence asset does not belong to this package");
+    return inspect(p, a).studio;
+}
 ExportResult export_sequence(const Package &p, const Asset &a, const SequenceExportContext &context)
 {
     if (a.index >= p.assets.size() || p.assets[a.index].guid != a.guid)
@@ -949,8 +960,7 @@ ExportResult export_sequence(const Package &p, const Asset &a, const SequenceExp
     Bytes standalone(bytes.begin(), bytes.end());
     // Verified loose S3 RSEQ convention: zero-fill to a DWORD boundary. Source
     // package padding can be absent or contain another allocation; never copy it.
-    const std::size_t alignment = a.version >= 11 ? 2 : 4;
-    standalone.resize((standalone.size() + alignment - 1) & ~(alignment - 1), 0);
+    standalone.resize(std::size_t(sequence_file_size(a, standalone.size())), 0);
     ExportResult result;
     result.files.push_back({seq.name, std::move(standalone)});
     if (seq.extra_size)

@@ -3405,11 +3405,27 @@ bool package_map_mod(const MapModPackageOptions &o, MapModPackageResult &out, st
         std::string every_map_names;
         for (const auto &name : every_map_paks)
             every_map_names += (every_map_names.empty() ? "" : ",") + json_string(name);
+        // What the map needs from other mods, as the build found it.
+        std::string outside = "[]";
+        {
+            const auto built = read_file(candidate / L"receipt.json");
+            J told;
+            told.Parse(reinterpret_cast<const char *>(built.data()), built.size());
+            if (!told.HasParseError() && told.IsObject())
+                if (const auto at = told.FindMember("outside_assets"); at != told.MemberEnd())
+                {
+                    rapidjson::StringBuffer buffer;
+                    rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+                    at->value.Accept(writer);
+                    outside.assign(buffer.GetString(), buffer.GetSize());
+                }
+        }
         std::ostringstream receipt_out;
         receipt_out << "{\"schema\":" << json_string(MapModReceipt::schema) << ",\"map\":" << json_string(o.map_name)
                     << ",\"map_version\":" << json_string(o.map_version)
                     << ",\"engine_ready\":false"
                     << (files_in_rpak ? ",\"requires_plugins\":" + map_mod_plugin_requirement_json() : std::string())
+                    << ",\"outside_assets\":" << outside
                     << ",\"files\":" << manifest.str() << ",\"" << MapModReceipt::every_map_paks << "\":["
                     << every_map_names << ']'
                     << ",\"marker_self_hashed\":false,\"warnings\":[";

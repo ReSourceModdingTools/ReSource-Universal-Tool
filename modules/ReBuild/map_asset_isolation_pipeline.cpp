@@ -183,6 +183,8 @@ MapDocumentAssetRoots document_asset_roots(const Document &source)
     }
     for (const auto &model : map_scripts::scene_models(source))
         guids.insert(string_to_guid(normalized(model)));
+    for (const auto &model : map_scripts::plain_script_models(source))
+        guids.insert(string_to_guid(normalized(model)));
     guids.erase(0);
     std::sort(surface_types.begin(), surface_types.end());
     return {{guids.begin(), guids.end()}, {effects.begin(), effects.end()}, std::move(surface_types)};
@@ -190,7 +192,8 @@ MapDocumentAssetRoots document_asset_roots(const Document &source)
 bool isolate_document_assets(const Document &source, std::string_view map_name, std::span<const Package> packages,
                              MapDocumentAssetIsolation &out, std::string &error, const std::atomic_bool *cancel,
                              bool bind_terrain_blends, const std::set<ObjectId> *keep_static,
-                             std::vector<CubemapProjection> cubemap_projections)
+                             std::vector<CubemapProjection> cubemap_projections,
+                             const std::set<std::string> &carried)
 {
     try
     {
@@ -335,22 +338,47 @@ bool isolate_document_assets(const Document &source, std::string_view map_name, 
                     material(f.material, b.id);
         }
         // Scene scripts create their actors by model name. A model whose animations need their root rotation back is
-        // packed like a placed one, and the scene names the packed model. The others stay the game's own.
-        std::set<std::string> scene_models;
+        // packed like a placed one, and the scene names the packed model. So is every model the game does not load on
+        // this map by itself (carried): it comes from a mod or from a package of another level, which whoever gets the
+        // map may not have. The others stay the game's own. A script that is no scene may build or compare names in any
+        // way, so a carried model it names is packed under its own name.
+        std::set<std::string> scene_models, repaired_models, named_models;
+        std::vector<std::string> next_notes;
         for (const auto &model : map_scripts::scene_models(source))
+            scene_models.insert(normalized(model));
+        auto script_models = scene_models;
+        for (const auto &model : map_scripts::plain_script_models(source))
         {
-            const auto name = normalized(model);
+            named_models.insert(normalized(model));
+            script_models.insert(normalized(model));
+        }
+        for (const auto &name : script_models)
+        {
             const auto guid = string_to_guid(name);
             const auto found = provider(packages, *guid_index, guid, "mdl_");
-            if (!found.asset || !model_lost_sequence_root(packages, found.root.package_index, *found.asset))
+            const bool lost = scene_models.contains(name) && found.asset &&
+                              model_lost_sequence_root(packages, found.root.package_index, *found.asset);
+            if (!found.asset || (!lost && !carried.contains(name)))
+            {
+                scene_models.erase(name);
+                named_models.erase(name);
                 continue;
+            }
             if (!models.contains(name))
             {
-                if (!root(guid, "mdl_", ObjectId{}).empty())
+                if (const auto problem = root(guid, "mdl_", ObjectId{}); !problem.empty())
+                {
+                    next_notes.push_back("Model \"" + name + "\" of a script is not packed with this map: " + problem + ".");
+                    scene_models.erase(name);
+                    named_models.erase(name);
                     continue;
+                }
                 models[name] = guid;
             }
-            scene_models.insert(name);
+            if (lost)
+                repaired_models.insert(name);
+            if (!carried.contains(name))
+                named_models.erase(name);
         }
         // Decal meshes bind, pack and rename through the same world (_wldc) material path as every surface: the
         // game's own maps list decal materials in texdata and resolve them as type7 world materials.
@@ -367,6 +395,7 @@ bool isolate_document_assets(const Document &source, std::string_view map_name, 
                     material(layer, t.id);
         clock.mark("roots");
         MapDocumentAssetIsolation next;
+        next.warnings = std::move(next_notes);
         // Two-layer blends of painted terrain: the layer pair of every triangle (terrain_triangle_layers, the rule
         // CompileScene uses) gets one generated material in the private package.
         struct BlendUse
@@ -600,6 +629,7 @@ bool isolate_document_assets(const Document &source, std::string_view map_name, 
         // animated copy, which a static-prop draw cannot pose; that is reported per model.
         {
             std::set<std::string> placed_static, placed_other = scene_models;
+            placed_other.insert(named_models.begin(), named_models.end());
             for (const auto &e : next.runtime_document.entities)
                 if (auto name = normalized(e.property("model")); !name.empty() && !name.starts_with("*"))
                     (is_static(e) ? placed_static : placed_other).insert(name);
@@ -631,9 +661,9 @@ bool isolate_document_assets(const Document &source, std::string_view map_name, 
             const auto compared = compared_model_names(source);
             for (const auto &[name, guid] : models)
             {
-                if (!compared->compares(name))
+                if (!compared->compares(name) && !named_models.contains(name))
                     continue;
-                if (scene_models.contains(name))
+                if (repaired_models.contains(name))
                 {
                     next.warnings.push_back("Model \"" + name +
                                             "\" is compared by name in a game script, but a scene of this map needs its "
@@ -730,7 +760,7 @@ bool isolate_document_assets(const Document &source, std::string_view map_name, 
             if (i.type != "shds" && i.type != "shdr")
                 need(private_names.emplace(i.source_guid, i.private_name).second, "Ambiguous source identity remapping");
         for (const auto &name : scene_models)
-            if (const auto model = models.find(name); model != models.end())
+            if (const auto model = models.find(name); model != models.end() && private_names.at(model->second) != name)
                 next.script_models[name] = private_names.at(model->second);
         next.warnings.insert(next.warnings.end(), next.assets.notes.begin(), next.assets.notes.end());
         // Static-prop visibility borrows exact native provider bounds, not an editor
@@ -1356,6 +1386,10 @@ bsp::CandidateAssetIsolationCallback make_candidate_asset_isolation_callback(
         MapDocumentAssetIsolation isolated;
         const bool bind_terrain_blends = out.bind_terrain_blends;
         const auto keep_static = out.keep_static;
+        // What the game lacks on this map by itself is part of the ticket below: a mod that is added, removed or turned
+        // off changes it.
+        out.carried_models = script_models_to_carry(document, installed_model_sources(cancel, std::string(map_name)));
+        clock.mark("models the map carries");
         // The assets of an earlier build that read the same are taken back instead of packed again.
         const auto ticket = baked_cache::admit_assets(keep, document, map_name, sources, out, cancel);
         std::string changed;
@@ -1374,7 +1408,7 @@ bsp::CandidateAssetIsolationCallback make_candidate_asset_isolation_callback(
             return true;
         }
         if (!isolate_document_assets(document, map_name, sources, isolated, error, cancel, bind_terrain_blends,
-                                     &keep_static, out.cubemap_projections))
+                                     &keep_static, out.cubemap_projections, out.carried_models))
             return false;
         clock.mark("document assets").parts = std::move(isolated.phases);
         bsp::CandidateAssetIsolationOutput next;

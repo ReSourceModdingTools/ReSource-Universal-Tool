@@ -68,10 +68,12 @@ class DocumentProvidersHold
 // and no blend material is generated (CompileScene draws each triangle with its strongest layer).
 // keep_static: static props that must stay static (sky-cell members, which only the static-prop route carries).
 // cubemap_projections: MapAssetIsolationOptions::cubemap_projections.
+// carried: models of scripts that are packed because the game alone does not load them (script_models_to_carry).
 bool isolate_document_assets(const Document &, std::string_view map_name, std::span<const Package>,
                              MapDocumentAssetIsolation &, std::string &error, const std::atomic_bool *cancel = nullptr,
                              bool bind_terrain_blends = true, const std::set<ObjectId> *keep_static = nullptr,
-                             std::vector<CubemapProjection> cubemap_projections = {});
+                             std::vector<CubemapProjection> cubemap_projections = {},
+                             const std::set<std::string> &carried = {});
 // keep: the folder that keeps the packed assets of the map for its next build (map_baked_cache.hpp); empty keeps nothing.
 bsp::CandidateAssetIsolationCallback make_candidate_asset_isolation_callback(
     std::shared_ptr<const std::vector<Package>> packages, std::filesystem::path keep = {});

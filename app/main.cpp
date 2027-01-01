@@ -1733,6 +1733,7 @@ static int run_command(int argc, wchar_t **argv)
                               << ",\"candidate_published\":" << (build.candidate.published ? "true" : "false")
                               << ",\"candidate\":" << rsr::json_string(rsr::path_text(build.candidate.output_dir))
                               << ",\"mod\":" << rsr::json_string(rsr::path_text(build.mod.output_directory))
+                              << ",\"outside_assets\":" << rsr::map::outside_assets_json(build.candidate.outside_assets)
                               << ",\"retained_staging\":"
                               << rsr::json_string(rsr::path_text(build.stage == "Package"
                                                                      ? build.mod.retained_staging

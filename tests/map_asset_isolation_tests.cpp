@@ -5,6 +5,7 @@
 #include <fstream>
 #include "formats/map_asset_isolation.hpp"
 #include "formats/rpak.hpp"
+#include "formats/sequence.hpp"
 #include "foundation/package_time.hpp"
 #include "foundation/guid.hpp"
 #include <algorithm>
@@ -379,6 +380,38 @@ void test_event_assets()
             "An event without room for the packed name was not refused");
 }
 // Settings a sequence event names, with their layout and the asset paths among their values.
+// A packer can put the next allocation right behind a sequence whose data does not end on a word: those bytes are not
+// the sequence's, and it still packs.
+void test_packed_sequence_extent()
+{
+    const std::string name = "animseq/isolation_packed.rseq", ending = "event_12";
+    auto packed = sequence_asset(name, "none");
+    auto studio = packed.pages[2];
+    studio.resize(studio.size() - 8);
+    const auto end = studio.size() + ending.size() + 1; // 1 byte past a word
+    require(end % 4 == 1, "The sequence of this test ends on a word");
+    studio.resize(end);
+    write(studio, end - ending.size() - 1, ending);
+    // File name, data and the next allocation on 1 page, as packers write them.
+    Bytes page(32);
+    require(name.size() < page.size(), "The file name of this test does not fit");
+    write(page, 0, name);
+    page.insert(page.end(), studio.begin(), studio.end());
+    page.resize(page.size() + 7, 0xa5);
+    packed.pages = {packed.pages[0], page};
+    packed.pointers = {{{0, 0}, {1, 32}}, {{0, 8}, {1, 0}}};
+    std::vector<MapAssetDropped> dropped;
+    const auto result = isolate(package({packed}), {name}, &dropped);
+    require(dropped.empty() && result.identities.size() == 1,
+            "A sequence with another allocation right behind it was not packed: " +
+                (dropped.empty() ? std::string() : dropped[0].reason));
+    const auto output = parse_normalized_rpak("private.rpak", result.files[0].bytes);
+    const auto exported = export_sequence(output, output.assets.at(0), {});
+    const auto &file = exported.files.at(0).bytes;
+    require(file.size() == end + 3 && std::equal(file.begin(), file.begin() + std::ptrdiff_t(end), studio.begin()) &&
+                std::all_of(file.begin() + std::ptrdiff_t(end), file.end(), [](auto b) { return !b; }),
+            "A packed sequence holds bytes of the allocation behind it");
+}
 void test_event_settings()
 {
     const std::string name = "animseq/isolation_window.rseq", values = "settings/isolation/window.rpak",
@@ -626,6 +659,7 @@ void test_map_asset_isolation()
     test_private_names();
     test_dropped_assets();
     test_event_assets();
+    test_packed_sequence_extent();
     test_event_settings();
     test_kept_assets();
     test_kept_events();

@@ -12,7 +12,9 @@ from pathlib import Path
 import private_names
 import rut_paths
 
-OWN = re.compile(rf'_[0-9a-f]{{{private_names.DIGITS}}}(?=(?:_colpass)?_[a-z]{{4}}\.rpak$)')  # the family of its shaders ends a name
+DIGEST = rf'_[0-9a-f]{{{private_names.DIGITS}}}'
+OWN = re.compile(DIGEST + r'(?=(?:_colpass)?_[a-z]{4}\.rpak$)')  # the family of its shaders ends a name
+FAMILY = re.compile(r'_[a-z]{4}\.rpak$')
 NAMED = re.compile(r'"(material/[^"\n]+\.rpak)"', re.I)
 CONTRACTS = rut_paths.ROOT / 'plugins/material_runtime_plugin/ResourceMaterial.contracts.json'
 
@@ -25,6 +27,18 @@ def own_name(name, source):
 def source_route(route):
     """The route that a converted material has without its digest."""
     return OWN.sub('', route.replace('\\', '/').casefold())
+
+
+def source_name(route):
+    """source_route without the shader family, which the source game may not have in its name."""
+    return FAMILY.sub('', source_route(route))
+
+
+def look_name(name, suffix, changed):
+    """The name of a copy of a converted material in another look. changed: {texture slot: route} of what the look replaces.
+    The digest says what the copy is made from: the material behind it, and the textures, whose names say it of themselves."""
+    route, own, companion = re.fullmatch(rf'(.+?)({DIGEST})?(_colpass)?', name).groups()
+    return own_name(route + suffix, private_names.digest('look', name, suffix, changed)) + (companion or '')
 
 
 @functools.cache

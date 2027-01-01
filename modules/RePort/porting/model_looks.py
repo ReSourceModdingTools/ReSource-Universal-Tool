@@ -21,6 +21,7 @@ import os
 from pathlib import Path
 import shutil
 
+import material_identity
 import model_states
 import rut_paths
 import texture_recolor
@@ -156,7 +157,7 @@ def _rules_of(model, worn, recolors, together=()):
 def _copy(port, assets, route, suffix, changed, entries):
     """The copy of a material, and of the materials it links to, with other textures. Returns (name, route)."""
     material = _read((port.assets / route).with_suffix('.json'))
-    name = material['name'] + suffix
+    name = material_identity.look_name(material['name'], suffix, changed)
     end = Path(route).stem.removeprefix(Path(material['name']).name)
     target = Path(route).with_name(Path(name).name + end + '.rpak').as_posix()
     if any(e['_path'] == target for e in entries):

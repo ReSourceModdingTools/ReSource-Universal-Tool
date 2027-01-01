@@ -150,7 +150,8 @@ class Boosts(unittest.TestCase):
 
 class Motes(unittest.TestCase):
     def test_the_effect_names_the_converted_material(self):
-        element = {'name': 'ns/P_menu_motes', 'children': [], 'material': 'particle\\x.vmt', **{k: [] for k in ('initializers', 'operators', 'renderers', 'emitters', 'forces', 'constraints')}}
+        element = {'name': 'ns/P_menu_motes', 'children': [], 'material': 'particle\\x.vmt',
+                   'source': {'file': '2' * 64, 'id': '3', 'assets': ['particle\\x.vmt']}, **{k: [] for k in ('initializers', 'operators', 'renderers', 'emitters', 'forces', 'constraints')}}
         source = 'materials/particle/x.vmt'
 
         def convert(path, out, group, stem, target):

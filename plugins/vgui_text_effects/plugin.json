@@ -1,0 +1,9 @@
+{
+  "format": "resource-plugin-info-v1",
+  "label": "VGUI Text Effects",
+  "about": "Draws the glow, outline and shadow of the fonts in ported menus. The game draws all menu text without them. A mod names its fonts with effects, and all other text stays as it is.",
+  "files": [
+    "ResourceVguiTextEffects.dll"
+  ],
+  "binaries": "plugins/vgui_text_effects"
+}

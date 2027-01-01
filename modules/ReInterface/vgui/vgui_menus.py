@@ -8,11 +8,13 @@ and the rest is made without it. Nothing in here knows a menu: which ones there 
 import json
 import posixpath
 import re
+import shutil
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import vgui_script_port
+import vgui_text
 from vgui_port import (
     CALLS, PAKS, TEXT_KEY, Converter, Face, SourceScheme, font_files, font_packages, known_to, on_this_pc, port_pictures,
     quoted, config_edits, rui_fonts, rut_job_log, stage_pictures, tf2port, vgui_fonts, write_texts,
@@ -45,22 +47,31 @@ class MenuConverter(Converter):
         self.found, self.open, self.made = [], [], {}
         self.pressed, self.buttons = [], {}  # buttons: {menu: [(path, name, classes, whether the layout itself says what it does)]}
         self.styles, self.groups, self.faces, self.texts = {}, {}, {}, set()
+        self.looks = {}  # {own name of a typeface: its name in the source, and its glow, outline and shadow}
         block = {n.key.casefold(): n for n in on_this_pc(parse(scheme_text))[0].children if n.value is None}
         self.settings = {n.key.casefold(): n.value for n in block['basesettings'].children if n.value is not None}
         self.child_groups = {n.key.casefold(): n for n in block['buttonchildgroups'].children} if 'buttonchildgroups' in block else {}
 
     def face(self, name, where):
-        """(typeface, height) of a font. The typeface is the name under which the game finds it."""
+        """(typeface, height) of a font. The typeface is the name under which the game finds it: 1 for each typeface with its effects,
+        since the font is all that the engine tells when it draws a text."""
         try:
             font = self.scheme.font(name)
         except ValueError as error:
             self.result.problem(f'{error}. Its Default is used, as the engine does', where)
             font = self.scheme.font('Default')
-        for effect in ('scanlines', 'blur', 'shadowglow', 'outline', 'dropshadow'):
+        for effect in ('scanlines', 'blur'):
             if float(font.get(effect, 0)):
                 self.result.problem(f'The font effect {effect} is left out', f'{name}')
-        self.faces[font['name']] = self.faces.get(font['name'], 0) + 1
-        return font['name'], max(1, int(float(font['tall']) * self.factor))
+        glow, outline = float(font.get('shadowglow', 0)), float(font.get('outline', 0))
+        effects = {'glow': glow, 'outline': outline, 'shadow': float(font.get('dropshadow', 0)) and not glow}  # a glow is also the shadow
+        effects = {key: value for key, value in effects.items() if value}
+        own = '_'.join([self.prefix, font['name'], *(f'{key}{value:g}' for key, value in effects.items())])
+        if 'glow' in effects:
+            effects['glow'] *= self.factor  # a size of the source's screen, as the height is. An outline is always that many pixels
+        self.looks[own] = dict(typeface=font['name'], **effects)
+        self.faces[own] = self.faces.get(own, 0) + 1
+        return own, max(1, int(float(font['tall']) * self.factor))
 
     def image(self, value):
         """A material that only names a color has no texture to convert: where the game has a picture of that name, it is that one."""
@@ -433,14 +444,14 @@ def inventory(menus, converter, names):
 
 
 def own_fonts(tools, converter, files, scheme_text, game, mod, work):
-    """[pak] with the typefaces of the menus under their own names. Free places only: a typeface of the game or of another mod is not
-    used, since a mod can be taken away."""
+    """([pak] with the typefaces of the menus under their own names, {name: the one of the game instead}, {name: place in the font table}).
+    Free places only: a typeface of the game or of another mod is not used, since a mod can be taken away."""
     opened = {}
     for route in font_files(scheme_text):
         try:
             path = files.unpack([route])[route.casefold()]
             with Face(path.read_bytes()) as face:
-                opened |= {name: path for name in converter.faces if name.casefold() in {n.casefold() for n in face.names}}
+                opened |= {name: path for name, look in converter.looks.items() if look['typeface'].casefold() in {n.casefold() for n in face.names}}
         except ValueError as error:
             converter.result.problem(f'A font could not be read: {error}', route)
     taken = {slot for package in font_packages(tools, game, mod) for slot in rui_fonts.all_advances(package)}
@@ -455,7 +466,28 @@ def own_fonts(tools, converter, files, scheme_text, game, mod, work):
             continue
         other[name] = TARGET['label_font']
         converter.result.problem(f'{why}. {TARGET["label_font"]} is used', f'{name} ({converter.faces[name]} texts)')
-    return ([vgui_fonts.build_fonts(rows, game / PAKS / 'ui.rpak', work, f'{mod.casefold()}_fonts')] if rows else []), other
+    return ([vgui_fonts.build_fonts(rows, game / PAKS / 'ui.rpak', work, f'{mod.casefold()}_fonts')] if rows else []), other, {name: slot for name, _, slot in rows}
+
+
+def text_effects(converter, places, game, mod, work):
+    """[pak] with the widgets that draw the fonts with a glow, outline or shadow. The plugin gives them to the engine, which draws all
+    VGUI text with 1 widget. Without the plugin the texts are there without the effects."""
+    name = mod.name.casefold()
+    looks = {own: dict(look, native=True) for own, look in converter.looks.items() if own in places and len(look) > 1}
+    if not looks:
+        return []
+    titles = {own: re.sub(r'\W', '_', own).casefold() for own in looks}
+    drawn = work / 'made'
+    drawn.mkdir(parents=True, exist_ok=True)
+    vgui_text.build_text_widgets({titles[own]: look for own, look in looks.items()}, game / PAKS / 'ui.rpak', work / 'texts', drawn, f'{name}_text')
+    (mod / PAKS).mkdir(parents=True, exist_ok=True)
+    for program in drawn.glob('*.dll'):
+        shutil.copyfile(program, mod / PAKS / program.name)
+    paks = sorted(drawn.glob('*.rpak'))
+    rows = [dict(pak=f'{name}_text_widgets.rpak', font=own, face=places[own], widget=titles[own], stock=vgui_text.WIDGET) for own in sorted(looks)]
+    needs = dict(format='resource-mod-requirements-v1', plugins=[dict(file='ResourceVguiTextEffects.dll', contract=1)], vguiTextEffects=rows)
+    (mod / 'resource_requirements.json').write_text(json.dumps(needs, indent=2) + '\n', encoding='utf-8', newline='\n')
+    return paks
 
 
 def stock_pictures(folder):
@@ -494,12 +526,16 @@ def port_menus(tools, files, data, game, work, mod, report=print):
     except (ValueError, OSError, KeyError, StopIteration) as error:
         result.problem(f'The scripts could not be translated: {error!r}. The mod has the layouts only', data['scripts_first'])
 
-    fonts, other = [], {}
+    fonts, other, places = [], {}, {}
     try:
-        fonts, other = own_fonts(tools, converter, files, scheme_text, game, mod.name, work / 'fonts')
+        fonts, other, places = own_fonts(tools, converter, files, scheme_text, game, mod.name, work / 'fonts')
     except (ValueError, OSError, KeyError) as error:
         other = {name: TARGET['label_font'] for name in converter.faces}
         result.problem(f'The fonts could not be made: {error}. {TARGET["label_font"]} is used', f'{len(other)} fonts')
+    try:
+        fonts += text_effects(converter, places, game, mod, work / 'text')
+    except (ValueError, OSError, KeyError) as error:
+        result.problem(f'The glow, outline and shadow of the fonts are left out: {error}', f'{len(converter.looks)} fonts')
     stock = (game / 'platform' / MENUS['scheme']).read_text('utf-8', 'replace').replace('\r\n', '\n')
     written = {**result.layouts, MENUS['scheme']: converter.scheme_with(stock)}
     for route, text in written.items():

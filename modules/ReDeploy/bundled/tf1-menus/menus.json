@@ -1,6 +1,6 @@
 {
  "about": "How the menus of Titanfall 1 are read. Which menus there are comes from its files and scripts.",
- "prefix": "tf1",
+ "prefix": "tf1_menus",
  "height": 480,
  "scheme": "resource/basemodui_scheme.res",
  "texts": "resource/r1_{}.txt",

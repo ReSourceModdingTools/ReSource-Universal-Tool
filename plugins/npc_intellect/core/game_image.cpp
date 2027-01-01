@@ -7,6 +7,8 @@
 
 #include <detours.h>
 
+#include "foundation/plugin_output.hpp"
+
 #include <cstring>
 
 namespace npci
@@ -26,7 +28,11 @@ SiteState site_state(const Image& image, const Site& site)
 {
     if (site.bytes.empty() || static_cast<std::uint64_t>(site.rva) + site.bytes.size() > image.size)
         return SiteState::mismatch;
-    const auto* const code = reinterpret_cast<const unsigned char*>(image.base + site.rva);
+    // What was there before the hooks of this DLL: in a pack, another part can have one on the same function.
+    const std::vector<unsigned char> code =
+        plugin_output::original_bytes(reinterpret_cast<const void*>(image.base + site.rva), site.bytes.size());
+    if (code.size() < site.bytes.size())
+        return SiteState::mismatch;
     bool same = true;
     for (std::size_t i = 0; same && i < site.bytes.size(); ++i)
         same = site.bytes[i] == kAnyByte || site.bytes[i] == code[i];

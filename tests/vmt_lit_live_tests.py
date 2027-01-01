@@ -1,8 +1,10 @@
 """Lit model materials that follow the running game: which values, where they go in the buffer, and what is told."""
 import struct
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'modules/RePort/porting'), str(ROOT / 'foundation/scripts')]
@@ -84,6 +86,49 @@ class PanelLive(unittest.TestCase):
         self.assertEqual(sinks, {'$basetexturetransform': (368, 'matrix')})
         self.assertEqual(struct.unpack_from('<8f', values, 368), (1, 0, 0, 0, 0, 1, 0, 0))
         self.assertEqual(struct.unpack_from('<f', values, 368 + 76), (.5,))
+
+
+class Names(unittest.TestCase):
+    def digest(self, text):
+        from port_preflight import _Proof
+
+        with tempfile.TemporaryDirectory() as home:
+            path = Path(home) / 'materials/a.vmt'
+            path.parent.mkdir()
+            path.write_text(text)
+            return _Proof({}, None).source_digest(path, Path(home))
+
+    def test_what_follows_the_game_is_part_of_the_name(self):
+        text = '''"%s" { "$basetexture" "a" "$alpha" "1" "$translucent" "1" "Proxies" { %s { resultVar $alpha } } }'''
+        for shader in ('UnlitTwoTexture', 'VertexLitGeneric'):
+            vmt = text % (shader, 'WeaponChargeFraction')
+            live = self.digest(vmt)
+            self.assertEqual(self.digest(vmt), live)
+            with mock.patch.object(port_vmt_live, 'identity', return_value=[]):
+                self.assertNotEqual(self.digest(vmt), live)
+
+    def test_a_material_without_such_values_keeps_its_name(self):
+        for text in ('"VertexLitGeneric" { "$basetexture" "a" }',
+                     '"VertexLitGeneric" { "$basetexture" "a" "Proxies" { EntityIDLightColor { resultVar $selfillumtint } } }',
+                     '"UnlitTwoTexture" { "$basetexture" "a" "Proxies" { TextureScroll { textureScrollVar $basetexturetransform } } }'):
+            self.assertEqual(port_vmt_live.identity(port_materials.parse_vmt(text)), [])
+
+
+class Packages(unittest.TestCase):
+    def test_a_package_with_a_program_module_is_read_and_a_compressed_one_is_not(self):
+        with tempfile.TemporaryDirectory() as home:
+            path = Path(home) / 'a.rpak'
+            for flags, read in ((0, True), (1, True), (3, True), (1 << 8, False), (1 << 15, False)):
+                head = bytearray(128)
+                struct.pack_into('<4sHH', head, 0, b'RPak', 8, flags)
+                struct.pack_into('<Q', head, 24, 128)
+                struct.pack_into('<Q', head, 48, 128)
+                path.write_bytes(head)
+                with self.subTest(flags=flags):
+                    if read:
+                        self.assertEqual(port_vmt_live.packaged(path), {})
+                    else:
+                        self.assertRaises(AssertionError, port_vmt_live.packaged, path)
 
 
 if __name__ == '__main__':

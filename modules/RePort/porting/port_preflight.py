@@ -9,6 +9,7 @@ callers must still key transformed results by role/profile/transform options.
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import hashlib
 import json
@@ -266,11 +267,12 @@ class _Proof:
 
     def source_digest(self, path, root, *options):
         """What a material is made from: every file it names with its content, what is missing by its name, and the options."""
-        from port_materials import shown_vmt, vmt_material_references, vmt_references
+        from port_materials import parse_vmt, shown_vmt, vmt_material_references, vmt_references
+        import port_vmt_live
         from resource_model.source_identity import identities
 
         identity = identities(root)
-        files, missing, waiting = {}, set(), [path]
+        files, missing, waiting, live = {}, set(), [path], []
         for file in waiting:
             route = file.relative_to(root).as_posix().casefold()
             if route in files:
@@ -281,6 +283,8 @@ class _Proof:
                 named = [('texture', ref) for ref in vmt_references(text)] + [('material', ref) for ref in vmt_material_references(text)]
                 if (shown := shown_vmt(file, root)) != file:
                     waiting.append(_bounded(shown, root))
+                with contextlib.suppress(ValueError):  # the conversion names what it cannot read
+                    live += port_vmt_live.identity(parse_vmt(text))
             elif file.suffix.casefold() == '.json':
                 doc = self.metadata(file)
                 named = [('texture', ref) for ref in (doc.get('$textures') or {}).values()]
@@ -297,7 +301,7 @@ class _Proof:
                     waiting.append(self.find(root, str(ref), kind))
                 except (LookupError, ValueError):
                     missing.add(f'{kind} {ref}'.casefold())
-        return digest(files, sorted(missing), *options)
+        return digest(files, sorted(missing), *options, *([{'live': live}] if live else []))
 
     def name_materials(self, rows):
         """Give the materials what makes their names their own (porting_core.own_material_name).

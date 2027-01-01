@@ -191,6 +191,19 @@ def plan_lit(parsed, shown):
     return {'inputs': sorted({p['name'] for p in moving}, key=str.casefold), 'sinks': sinks, 'text': text}, notes
 
 
+def identity(parsed):
+    """What the running game sets in a material of this VMT, for its name; [] for 1 that stays as declared.
+
+    The same VMT without these values is another material, so the 2 may not have 1 name: the game keeps only 1 of them."""
+    if not parsed['proxies']:
+        return []
+    if 'unlit' in parsed['shader'] or parsed['shader'] == 'basic':
+        plans = [plan(parsed), plan_panel(parsed)]
+    else:
+        plans = [plan_lit(parsed, set(LIT_SINKS))[0]]
+    return [[live['text'], live['sinks']] for live in plans if live]
+
+
 def place(live, fields):
     """(plan with the offsets of this shader, variables that it has no constant for). fields: {constant: (offset, bytes)} of b0."""
     sinks, lacking = {}, []

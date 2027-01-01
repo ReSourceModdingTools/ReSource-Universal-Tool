@@ -870,6 +870,9 @@
    ],
    "set": {
     "grenade_fuse_time": "2.55",
+    "projectile_launch_speed": "1500",
+    "projectile_launch_pitch_offset": "5",
+    "projectile_inherit_owner_velocity_scale": "0.0",
     "start_fuse_on_launch": "0",
     "max_cook_time": "2.55",
     "sound_throw_1p": "Weapon_FragGrenade_Throw",
@@ -889,6 +892,9 @@
    },
    "set": {
     "grenade_fuse_time": "1.75",
+    "projectile_launch_speed": "1500",
+    "projectile_launch_pitch_offset": "5",
+    "projectile_inherit_owner_velocity_scale": "0.0",
     "start_fuse_on_launch": "0",
     "max_cook_time": "1.75",
     "sound_throw_1p": "Weapon_EMPGrenade_Throw",

@@ -1,7 +1,7 @@
 {
   "format": "resource-plugin-info-v1",
   "label": "Engine Capacity",
-  "about": "Raises the Season 3 limits for loaded assets, materials, image atlases, sound banks, sounds, weapon types, weapon mod names, particle effect names, HUD elements of menus and key callbacks of client scripts. Use it when large maps, added sound banks, many weapons, many particle effects or many mods run into those limits. It also keeps a match going when a bullet leaves an open map or when many NPCs move at once, and makes starting and quitting with many mods faster.",
+  "about": "Raises the Season 3 limits for loaded assets, materials, image atlases, sound banks, sounds, weapon types, weapon mod names, particle effect names, HUD elements of menus and key callbacks of client scripts. Use it when large maps, added sound banks, many weapons, many particle effects or many mods run into those limits. It also keeps a match going when a bullet leaves an open map, when the fuse of a held grenade runs out or when many NPCs move at once, and makes starting and quitting with many mods faster.",
   "files": [
     "resource_s3_asset_limit.dll"
   ],

@@ -23,6 +23,7 @@
 #include "sound_bank_slots.hpp"
 #include "bounds_job_hold.hpp"
 #include "bullet_map_limit.hpp"
+#include "think_result_store.hpp"
 #include "dependents_index.hpp"
 #include "weapon_types.hpp"
 #include "key_callbacks.hpp"
@@ -42,6 +43,7 @@ WeaponModNameStorage weaponModNames;
 ServerSoundRegistry serverSounds;
 SoundBankSlots soundBanks;
 BulletMapLimit bulletLimit;
+ThinkResultStore thinkResult;
 BoundsJobHold boundsJobs;
 DependentsIndex dependentsIndex;
 WeaponTypes weaponTypes;
@@ -415,6 +417,8 @@ bool install()
         replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});
     for (auto &patch : bulletLimit.Prepare(host))
         replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});
+    auto thinkStore = thinkResult.Prepare(host);
+    replacement.push_back({thinkStore.address, std::move(thinkStore.before), std::move(thinkStore.after)});
     for (auto &patch : boundsJobs.Prepare(host))
         replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});
     for (auto &patch : dependentsIndex.Prepare(host))
@@ -513,6 +517,7 @@ bool install()
     serverSounds.Publish();
     soundBanks.Publish();
     bulletLimit.Publish();
+    thinkResult.Publish();
     boundsJobs.Publish();
     dependentsIndex.Publish();
     weaponTypes.Publish();
@@ -575,6 +580,7 @@ bool install()
     std::snprintf(text, sizeof(text), "Server bullets that hit nothing end at the map limit, %.0f to %.0f",
                   BulletMapLimit::Low(), BulletMapLimit::High());
     logStatus(text);
+    logStatus("Client think results go to any address; a grenade whose fuse ends on the client no longer stops the game");
     logStatus("Client bounds jobs share the collision lock of the thread that waits for them; many moving entities no "
               "longer stop the game");
     std::snprintf(text, sizeof(text), "Weapon types of client and server expanded %u -> %u",
@@ -603,7 +609,7 @@ bool active()
     return pool.buffer == storage.trackers && pool.capacity == expandedCapacity && pool.stride == trackerStride &&
            hash.items == storage.hashItems && hash.capacity == expandedCapacity && hash.bucketMask == 0x3ffff &&
            materialAllocator.Active() && weaponModNames.Active() && atlasMetadata.Active() &&
-           serverSounds.Active() && soundBanks.Active() && bulletLimit.Active() && boundsJobs.Active() && dependentsIndex.Active() &&
+           serverSounds.Active() && soundBanks.Active() && bulletLimit.Active() && thinkResult.Active() && boundsJobs.Active() && dependentsIndex.Active() &&
            weaponTypes.Active() && keyCallbacks.Active() && particleEffectNames.Active() &&
            hudElements.Active();
 }

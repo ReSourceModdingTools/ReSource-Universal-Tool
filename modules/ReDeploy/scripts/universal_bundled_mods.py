@@ -13,7 +13,8 @@ mod.json (format resource-bundled-mod-v1):
   payload        folder with our own files, laid out like the game folder
   recipe         Python file with build(job), which makes the rest from the user's own games
   sounds         name of the sound bank for what the animations of the port play, default its own; mods may share 1 bank.
-                 A recipe that makes a bank itself does not need it
+                 A recipe that makes a bank itself does not need it. false: the mod plays nothing of its own, its copies of the
+                 game's scripts only name what the game names itself
 A mod can be offered only when its folder has all it names; until then the list says what is missing.
 """
 
@@ -322,6 +323,8 @@ def _name_addition(mod, output, addition):
 def _sounds(mod, job):
     """The sounds that a finished port names, for a mod that has no sound bank yet: in its animations, settings and texts,
     and in the game's own scripts that only run because of this mod (game_scripts, file name patterns)."""
+    if mod['sounds'] is False:
+        return
     # mod['mods'] has the ids of the mods, and a folder can have another name.
     folders = sorted(p for p in (job.place / redeploy.MODS_DIR).glob('*') if p.is_dir())
     packages = sorted(p for folder in folders for p in (folder / 'paks/Win64').glob('*.rpak'))

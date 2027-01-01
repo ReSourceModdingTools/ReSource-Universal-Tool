@@ -4,6 +4,9 @@
   "about": "Lets every script, mod and map make single parts of a HUD, and lets each Titan and Pilot class have a HUD of its own. It shows nothing by itself. RUT adds it by itself with the HUDs that use it.",
   "category": "general",
   "order": 15,
+  "needs": ["core-script-overrides"],
   "mods": ["ResourceHudElements"],
-  "payload": "payload"
+  "payload": "payload",
+  "recipe": "recipe.py",
+  "sounds": false
 }

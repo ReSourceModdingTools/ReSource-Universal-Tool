@@ -525,8 +525,8 @@ class NativePreview:
         template = U64()
         if not self.api("EventResolveName", U32, PTR, STR, c.POINTER(U64))(self.driver, name, c.byref(template)):
             raise ValueError(f"The preview bank has no event named {event}.")
-        if not isinstance(parameters, dict) or len(parameters) > 255:
-            raise ValueError("Preview accepts up to 255 real-time parameters.")
+        if not isinstance(parameters, dict):
+            raise ValueError("Real-time parameters must be an object with 1 value per name.")
         self.seek_parameters = dict(parameters)
         supplied = [controller(key, value) for key, value in parameters.items()]
         self.set_distance(distance, apply_live=False)
@@ -686,7 +686,7 @@ class NativePreview:
             if "normalize" in message:
                 self.set_normalization(message["normalize"], live=False)
             globals_ = message.get('global_parameters', {})
-            if not isinstance(globals_, dict) or len(globals_) > 255:
+            if not isinstance(globals_, dict):
                 raise ValueError('Invalid project controller values.')
             for key, value in globals_.items():
                 name, number = controller(key, value)

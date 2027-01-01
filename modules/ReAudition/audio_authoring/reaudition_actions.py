@@ -830,14 +830,14 @@ class Registry:
         action = self.actions.get(id)
         return bool(action and action.custom and any(self._cycle(s, trail + (id,)) for s in action.steps))
 
-    def expand(self, id, depth=0):
+    def expand(self, id, trail=()):
         """Built-in action ids that a (custom) action runs, in order."""
         action = self.actions.get(id)
-        if action is None or depth > 16:
+        if action is None or id in trail:
             return []
         if not action.custom:
             return [id]
-        return [leaf for step in action.steps for leaf in self.expand(step, depth + 1)]
+        return [leaf for step in action.steps for leaf in self.expand(step, trail + (id,))]
 
     # ----- mouse modifiers -----
     @staticmethod

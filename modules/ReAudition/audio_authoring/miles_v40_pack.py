@@ -394,8 +394,8 @@ def project_name(project, strings, ref):
 
 
 def install_controllers(project, definitions):
-    if not isinstance(definitions, dict) or len(definitions) > 32:
-        raise ValueError("Controllers must be an object with up to 32 custom definitions")
+    if not isinstance(definitions, dict):
+        raise ValueError("Controllers must be an object with 1 definition per name")
     table, count, strings = (u32(project, p) for p in (0x10, 0xE4, 0x18))
     rows = bytearray(project[table : table + 0x2C * count])
     layout = {}
@@ -439,8 +439,8 @@ def install_voice_classes(project, voices):
     if "overflow" in voices:
         project[0xF6] = overflow_flag(voices["overflow"])
     definitions = voices.get("classes", {})
-    if not isinstance(definitions, dict) or len(definitions) > 16:
-        raise ValueError("Voice classes must be an object with up to 16 custom definitions")
+    if not isinstance(definitions, dict):
+        raise ValueError("Voice classes must be an object with 1 definition per name")
     table, strings, count = u32(project, 0x80), u32(project, 0x18), project[0xF3]
     rows = bytearray(project[table : table + 0x44 * count])
     ids = {rows[i * 0x44 + 0x17] for i in range(count)}
@@ -455,7 +455,7 @@ def install_voice_classes(project, voices):
         parent = integer(spec.get("inherit_index", 62), 0, count - 1, "Stock voice class index")
         slot = next(free, None)
         if slot is None or count + len(authored) >= U8_MAX:
-            raise ValueError("The project has no free voice class identifier")
+            raise ValueError(f"A sound project holds up to {U8_MAX} voice classes: {count} are its own, so {name} has no place")
         row = bytearray(rows[parent * 0x44 : (parent + 1) * 0x44])
         ref = append(project, name.encode("ascii") + b"\0", 1) - strings
         struct.pack_into("<I", row, 0, ref)

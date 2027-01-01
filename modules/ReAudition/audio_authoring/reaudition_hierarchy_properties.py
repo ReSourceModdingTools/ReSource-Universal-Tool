@@ -506,20 +506,17 @@ class HierarchyProperties:
         self.overview.configure(state="disabled")
         self.tab_changed()
 
-    def native_values(self, value, path="", depth=0):
-        if depth > 64:
-            yield path, "Depth limit"
-            return
+    def native_values(self, value, path=""):
         if isinstance(value, dict):
             if not value:
                 yield path, "None"
             for key, child in value.items():
-                yield from self.native_values(child, f"{path} / {key}" if path else str(key), depth + 1)
+                yield from self.native_values(child, f"{path} / {key}" if path else str(key))
         elif isinstance(value, (list, tuple)):
             if not value:
                 yield path, "None"
             for index, child in enumerate(value):
-                yield from self.native_values(child, f"{path} [{index+1}]", depth + 1)
+                yield from self.native_values(child, f"{path} [{index+1}]")
         else:
             yield path, display(value)
 

@@ -87,7 +87,7 @@ class Names(unittest.TestCase):
             second, = rui.pack_atlases([recipe(top, 'c', ['z'], shade=2)], top / 'two', 'second')
             paks = [top / 'out/paks/Win64' / first, top / 'two/paks/Win64' / second]
             self.assertEqual(atlas_names.atlases(paks[0])[0]['names'], {hash_of(n): n for n in 'xyz'})
-            kinds = unittest.mock.patch.object(tf2port.Tools, 'list', lambda self, paks: [{'type': 'uimg'}])
+            kinds = unittest.mock.patch.object(tf2port.Tools, 'list', lambda self, paks: [{'type': 'uimg', 'package': str(pak)} for pak in paks])
             with kinds, self.assertRaisesRegex(ValueError, 'First: z in first_images_0.rpak and second_images_0.rpak'):
                 tf2port.stage_paks(paks, top / 'mod', 'Win64')
             self.assertFalse((top / 'mod').exists())

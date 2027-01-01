@@ -126,3 +126,16 @@ def listed(host, packages, list_packages, folder=None, failed=None):
     if lacking and unread and failed is None:
         raise Unread(result, unread)
     return result
+
+
+def remembered(host, package, kind, read, folder=None):
+    """read(package), a value JSON can hold, kept between runs under this kind until the package, its patch chain or RUT changes."""
+    package = Path(package).resolve(strict=True)
+    file = Path(folder or rut_paths.WORKSPACE / 'cache/source-content') / 'listings' / kind / (
+        hashlib.sha256(os.path.normcase(str(package)).encode()).hexdigest()[:32] + '.json')
+    before = _identity(host, package, {})
+    if (kept := _read(file, before)) is None:
+        kept = read(package)
+        if _identity(host, package, {}) == before:  # one that changed while it was read is not kept
+            _keep(file, before, kept)
+    return kept

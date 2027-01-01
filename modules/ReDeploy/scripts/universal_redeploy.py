@@ -825,12 +825,23 @@ def shared_images(game, added=(), without=(), unread=None):
     for row in rows:
         if row['type'] == 'ui' and row['package'] in of_mods:
             widgets.setdefault(row['name'], set()).add(row['package'])
-    for pak in paks:
-        if str(pak.resolve()) in drawn:
-            try:
-                found += atlas_names.atlases(pak, rut_paths.HOST)
-            except (ValueError, OSError) as exc:
-                failed[pak] = str(exc)
+
+    def images(pak):
+        """([[guid, [[hash, name]]]], cause): what a package draws does not change until the package does."""
+        try:
+            return package_listings.remembered(rut_paths.HOST, pak, 'atlases', lambda path: [
+                [a['guid'], list(a['names'].items())] for a in atlas_names.atlases(path, rut_paths.HOST)]), None
+        except (ValueError, OSError) as exc:
+            return [], str(exc)
+
+    from universal_resources import pool_workers
+
+    wanted = [pak for pak in paks if str(pak.resolve()) in drawn]
+    with ThreadPoolExecutor(max_workers=max(1, pool_workers(None, len(wanted), worker_mib=512))) as pool:
+        for pak, (rows_of, cause) in zip(wanted, pool.map(images, wanted)):
+            found += [{'package': str(pak), 'guid': guid, 'names': dict(map(tuple, names))} for guid, names in rows_of]
+            if cause:
+                failed[pak] = cause
     unreadable += [{'pak': _short(pak, game), 'message': cause} for pak, cause in failed.items()]
     if unread is not None:
         unread.update(failed)

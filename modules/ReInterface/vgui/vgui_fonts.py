@@ -246,7 +246,7 @@ def free_slots(count, packages):
 
     used = set()
     for path in packages:
-        with open_native_package(Path(path), rut_paths.ROOT / 'build/resource_universal.exe') as (package, _):
+        with open_native_package(Path(path), rut_paths.HOST) as (package, _):
             used |= face_ids(package)
     free = [slot for slot in range(SLOTS) if slot not in used]
     if count > len(free):
@@ -257,7 +257,7 @@ def free_slots(count, packages):
 @rut_job_log.tracked('fonts', name=3)
 def build_fonts(fonts, target, work, name):
     """Write 1 pak. fonts: [(name, path of the font file, place in the font table)], target: the ui package of the game."""
-    with open_native_package(Path(target), rut_paths.ROOT / 'build/resource_universal.exe') as (package, _):
+    with open_native_package(Path(target), rut_paths.HOST) as (package, _):
         breaks, classes = line_breaks(package)
     rows = []
     for title, path, slot in fonts:

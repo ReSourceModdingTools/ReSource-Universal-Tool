@@ -22,7 +22,7 @@ def build(source, callback, resources, targets, work, name):
 
     source, callback: the interface package and its program. resources: more packages with images. targets: packages of the target game.
     """
-    decoder = rut_paths.ROOT / 'build/resource_universal.exe'
+    decoder = rut_paths.HOST
     with open_native_package(Path(source), decoder) as (package, _):
         wanted = text_images(package.data)
     wanted |= text_images(Path(callback).read_bytes())
@@ -42,7 +42,7 @@ def build(source, callback, resources, targets, work, name):
 def installed(game):
     """The images that build() put in the installed mod."""
     paks = sorted((Path(game) / MOD / 'paks/Win64').glob('*.rpak'))
-    names = {name for pak in paks for atlas in atlas_names.atlases(pak, rut_paths.ROOT / 'build/resource_universal.exe') for name in atlas['names'].values()}
+    names = {name for pak in paks for atlas in atlas_names.atlases(pak, rut_paths.HOST) for name in atlas['names'].values()}
     if not names:
         raise ValueError(f'{Path(game) / MOD} has no images for texts; install or update the TF|2 Fonts first')
     return names

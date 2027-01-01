@@ -16,6 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_job_log  # noqa: E402
+import rut_paths  # noqa: E402
 import package_listings
 
 if (porting := str(Path(__file__).resolve().parents[3] / 'modules/RePort/porting')) not in sys.path:
@@ -59,7 +60,7 @@ def atlas_catalog(packages, destination, failed=None):
     """Index exported sprite names once per package, in caller-specified order.
 
     A package that cannot be read is named, also in failed, a dict of {package: cause}, and the images of the others are there."""
-    host = HOME / 'build/resource_universal.exe'
+    host = rut_paths.HOST
     packages = list(dict.fromkeys(Path(p).resolve(strict=True) for p in packages))
 
     def inventory(paths):
@@ -158,7 +159,7 @@ def convert_retail(
         raise ValueError('Package name must be an identifier.')
     if not targets:
         raise ValueError('Supply at least one S3 target package.')
-    decoder = HOME / 'build/resource_universal.exe'
+    decoder = rut_paths.HOST
     source_widgets = {row['name']: row for row in list_native_widgets(source, decoder)}
     target_widgets = {}
     for package in targets:

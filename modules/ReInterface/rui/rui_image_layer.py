@@ -567,7 +567,7 @@ def build_image_layers(
         pngs.append(png)
     atlas = work / 'atlas'
     atlas_command = [
-        HOME / 'build/resource_universal.exe',
+        rut_paths.HOST,
         'atlas',
         *pngs,
         '--out',

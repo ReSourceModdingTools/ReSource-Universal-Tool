@@ -104,7 +104,7 @@ void function StepMap( int element )
 		if ( !( string( widget ) in file.widgets ) )
 		{
 			file.things.removebyvalue( thing )
-			printt( "[HUD] The map leaves out " + thing + ": there is no copy of " + string( widget ) )
+			printt( "[HUD] The map leaves out " + string( thing ) + ": there is no copy of " + string( widget ) )
 			break
 		}
 		var rui = MakeWidget( map, widget, 1 )

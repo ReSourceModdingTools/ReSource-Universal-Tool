@@ -79,7 +79,7 @@ class Registration(unittest.TestCase):
             pak = Path(top) / 'x.rpak'
             pak.write_bytes(NO_ASSETS)
             with unittest.mock.patch.object(tf2port.Tools, 'list', lambda self, paks: rows), unittest.mock.patch.object(
-                    efct_pack, 'effects_of', lambda pak: effects):
+                    efct_pack, 'effects_of', lambda pak: effects), unittest.mock.patch.object(tf2port, 'live_materials', return_value={}):
                 tf2port.stage_paks([pak], Path(top) / 'mod', 'Win64')
 
         with tempfile.TemporaryDirectory() as top:

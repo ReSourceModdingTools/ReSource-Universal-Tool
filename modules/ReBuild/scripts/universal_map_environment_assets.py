@@ -14,6 +14,7 @@ import argparse
 import hashlib
 import importlib.util
 import json
+import private_names
 import re
 import shutil
 import subprocess
@@ -226,11 +227,16 @@ def prepare(request, host):
             if not source.is_relative_to(export.resolve()):
                 raise ValueError('Environment DDS escapes its export')
             source_sha256 = _sha(source)
-            relative = 'texture/resource_environment/' + source_sha256 + '.dds'
+            # An original texture is named by its own hash, a converted VTF by the VTF.
+            vtf = (raw_export / row['source_asset']).read_bytes() if row['source_type'] == 'vtf' else None
+            name = private_names.digest('texture', 'vtf', hashlib.sha256(vtf).hexdigest()) if vtf else source_sha256
+            relative = 'texture/resource_environment/' + name + '.dds'
             destination = asset_root / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
             if not destination.exists():
                 shutil.copyfile(source, destination)
+            elif _sha(destination) != source_sha256:
+                raise ValueError('2 different environment textures have the name ' + name)
             row.update(
                 source_dds_sha256=source_sha256, packed_name=str(Path(relative).with_suffix('.rpak')).replace('\\', '/')
             )

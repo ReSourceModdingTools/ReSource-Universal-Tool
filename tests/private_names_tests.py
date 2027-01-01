@@ -19,7 +19,8 @@ import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / part) for part in ('modules/RePort/porting', 'modules/ReInterface/rui', 'foundation/scripts')]
+sys.path[:0] = [str(ROOT / part) for part in (
+    'modules/RePort/porting', 'modules/RePort/porting/shader_tool/converter-prototype', 'modules/ReInterface/rui', 'foundation/scripts')]
 import rut_paths  # noqa: E402
 
 rut_paths.bootstrap()
@@ -129,6 +130,61 @@ class Generators(unittest.TestCase):
             ), unittest.mock.patch('sys.stderr') as said:
                 self.assertRaises(SystemExit, main, *args)
                 self.assertIn('--namespace', ''.join(str(call) for call in said.method_calls))
+
+
+class Textures(unittest.TestCase):
+    """A texture is named by its original file and what was done to it, never by the bytes a converter wrote."""
+
+    def setUp(self):
+        import batch_work_cache
+
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.home, self.cache = Path(home.name), batch_work_cache
+
+    def planned(self, folder, pixels, *made_from):
+        from port_vmt_surface_model import RGBA8_SRGB, _dds
+
+        path = self.home / folder / 'work.dds'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(_dds(4, 4, 1, RGBA8_SRGB, pixels * 64))
+        if made_from:
+            self.cache.made_dds(path, *made_from)
+        with self.cache.worker_scope(self.home / 'cache'):
+            return self.cache.shared_dds(path)
+
+    def test_a_converted_texture_is_named_by_its_source_and_options(self):
+        first = self.planned('one', b'a', 'vtf', b'source')['route']
+        self.assertEqual(self.planned('another user/deep', b'a', 'vtf', b'source')['route'], first)
+        self.assertEqual(self.planned('other encoder', b'b', 'vtf', b'source')['route'], first)
+        others = [self.planned(f'other{at}', b'a', *made)['route'] for at, made in enumerate((
+            ('vtf', b'other source'), ('vtf linear', b'source'), ('vtf', b'source', True), ()))]
+        self.assertEqual(len({first, *others}), 5)
+
+    def test_an_original_is_named_by_its_own_hash(self):
+        planned = self.planned('one', b'a')
+        self.assertEqual(Path(planned['route']).stem, planned['sha256'])
+        # A file that took the place of a converted one is not named after that.
+        self.planned('two', b'b', 'vtf', b'source')
+        self.assertEqual(self.planned('two', b'a')['route'], planned['route'])
+
+    def test_2_contents_under_1_name_are_an_error(self):
+        target = self.home / 'target.dds'
+        self.cache.stage_shared_dds(self.planned('one', b'a', 'vtf', b'source'), target)
+        self.cache.stage_shared_dds(self.planned('two', b'a', 'vtf', b'source'), target)
+        with self.assertRaisesRegex(ValueError, '2 different textures'):
+            self.cache.stage_shared_dds(self.planned('three', b'b', 'vtf', b'source'), target)
+
+    def test_the_maps_of_a_lit_material_are_named_by_their_files(self):
+        from port_vmt_surface_model import _made_from
+
+        for name in 'ab':
+            (self.home / name).write_bytes(name.encode())
+        profile = {'alpha': False, 'maps': {'color': 'a', 'specular': 'b', 'emissive': 'a'}}
+        made = _made_from(profile, self.home.joinpath)
+        self.assertEqual(made['0'], made['4'])  # the same file, converted the same way
+        self.assertNotEqual(made['2'], made['3'])  # the alpha and the color of 1 file
+        self.assertNotEqual(_made_from(profile | {'alpha': True}, self.home.joinpath)['0'], made['0'])
 
 
 def uses():

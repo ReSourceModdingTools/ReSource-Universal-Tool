@@ -107,7 +107,20 @@ global struct ResourceTF2TitanLoadout
 	array<string> specialMods
 	array<string> passives
 }
+
+// What a passive does to a Titan, besides the weapon mod of its name.
+global struct ResourceTF2TitanPassive
+{
+	string name
+	float coreTime
+	bool electricSmoke
+	bool preventCrits
+	bool fullClips
+	bool warpfall
+}
 """
+PASSIVE = {name: kind for kind, name in re.findall(r'(?m)^\t(\w+) (\w+)$', STRUCTS[STRUCTS.index('ResourceTF2TitanPassive'):])}  # field: its type
+STAGGER = re.compile(r'(?ms)^bool function TitanStagger\(.*?^\}')
 
 
 def _flag(row, name):
@@ -140,6 +153,24 @@ def data_rows(rows, properties):
     return classes, loadouts
 
 
+def passive_rows(passives):
+    """The fields of the struct of a passive. passives: {passive: {field: value}}."""
+    out = []
+    for name, values in passives.items():
+        if unknown := values.keys() - PASSIVE.keys():
+            raise ValueError(f'The passive {name} has fields that the scripts do not know: ' + ', '.join(sorted(unknown)))
+        out.append([f'name = {quote(name)}', *(f'{key} = {str(bool(value)).lower() if PASSIVE[key] == "bool" else float(value)}' for key, value in values.items())])
+    return out
+
+
+def stagger(text):
+    """{'sources': [weapon], 'damage': number, 'wait': seconds}: the attacks that make a Titan stumble, from the script of the source game."""
+    text = '\n'.join(line.split('//')[0] for line in STAGGER.search(text.replace('\r\n', '\n'))[0].split('\n'))
+    return {'sources': list(dict.fromkeys(re.findall(r'case eDamageSourceId\.(\w+):', text))),
+            'damage': float(re.search(r'DamageInfo_GetDamage\( damageInfo \) < ([\d.]+)', text)[1]),
+            'wait': float(re.search(r'lastStaggerTime < ([\d.]+)', text)[1])}
+
+
 def with_passives(properties, defaults):
     """The loadouts with the passives of the default loadouts of the source game, which names them by class. Some classes have none."""
     have = {row['setFile'].casefold(): [row[key] for n in range(1, 7) if (key := f'passive{n}') in row] for row in defaults}
@@ -158,20 +189,25 @@ def more(prefix, rows, properties, models):
     return '\n'.join(out + _values('asset', prefix + 'Models', [f'$"{m}"' for m in models]))
 
 
-def script(rows, properties, kinds, models, dome, dome_effect, texts, camos, kits, nose_arts=(), impacts=()):
+def script(rows, properties, kinds, models, dome, dome_effect, texts, camos, kits, nose_arts=(), impacts=(), passives=None, staggers=None):
     """The script with the data of the Titans: their classes, the loadouts of the source game, the NPC types, the models to load,
     the texts {'#KEY': text} that the scripts show, the camos in the order of the source game, the kits for a Titanfall,
-    the impact tables to load and (model, the skin mods of its nose arts) for each model that has some."""
+    the impact tables to load, (model, the skin mods of its nose arts) for each model that has some, what the passives do as for
+    passive_rows() and the result of stagger()."""
+    staggers = staggers or {'sources': [], 'damage': 0.0, 'wait': 0.0}
     classes, loadouts = data_rows(rows, properties)
     prefix = 'ResourceTF2TitanData_'
-    out = [f'global function {prefix}{name}' for name in ('Classes', 'Loadouts', 'Types', 'Models', 'Dome', 'DomeEffect', 'Label', 'Camos', 'Kits', 'Impacts', 'NoseArts')] + ['', STRUCTS]
+    out = [f'global function {prefix}{name}' for name in ('Classes', 'Loadouts', 'Types', 'Models', 'Dome', 'DomeEffect', 'Label', 'Camos', 'Kits', 'Impacts', 'NoseArts', 'Passives', 'StaggerSources', 'StaggerDamage', 'StaggerWait')] + ['', STRUCTS]
     out += _list('ResourceTF2TitanClass', prefix + 'Classes', classes) + _list('ResourceTF2TitanLoadout', prefix + 'Loadouts', loadouts)
+    out += _list('ResourceTF2TitanPassive', prefix + 'Passives', passive_rows(passives or {}))
     for kind, name, values in (('string', 'Types', [quote(k) for k in kinds]), ('string', 'Camos', [quote(c) for c in camos]), ('string', 'Kits', [quote(k) for k in kits]),
-                               ('string', 'Impacts', [quote(i) for i in impacts]),
+                               ('string', 'Impacts', [quote(i) for i in impacts]), ('string', 'StaggerSources', [quote(s) for s in staggers['sources']]),
                                ('asset', 'Models', [f'$"{m}"' for m in models])):
         out += _values(kind, prefix + name, values)
     for name, value in (('Dome', dome), ('DomeEffect', dome_effect)):
         out += [f'asset function {prefix}{name}()', '{', f'\treturn $"{value}"', '}', '']
+    for name, value in (('StaggerDamage', staggers['damage']), ('StaggerWait', staggers['wait'])):
+        out += [f'float function {prefix}{name}()', '{', f'\treturn {value}', '}', '']
     out += [f'string function {prefix}Label( string key )', '{', '\tswitch ( key )', '\t{',
             *(line for key, text in texts.items() for line in (f'\t\tcase {quote(key)}:', f'\t\t\treturn {quote(text)}', '')),
             '\t}', '', '\treturn key', '}', '']

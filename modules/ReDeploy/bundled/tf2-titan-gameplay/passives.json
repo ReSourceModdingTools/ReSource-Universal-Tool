@@ -1,0 +1,6 @@
+{
+	"pas_hyper_core": {"coreTime": 0.2, "electricSmoke": true},
+	"pas_scorch_selfdmg": {"preventCrits": true},
+	"pas_legion_weapon": {"fullClips": true},
+	"pas_warpfall": {"warpfall": true}
+}

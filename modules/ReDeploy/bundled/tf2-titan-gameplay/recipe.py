@@ -1,6 +1,7 @@
 """Titans that work: their classes, NPC types, behaviors and loadouts from Titanfall 2, and the game's own Titan scripts brought back."""
 
 import csv
+import json
 from pathlib import Path, PurePosixPath
 import re
 import sys
@@ -42,6 +43,7 @@ DOME_EFFECT = 'P_shield_hld_01_CP'  # what is seen of it. Season 3 has the effec
 KIT = 'TITAN_TITANFALL_PASSIVE'  # the passives that say how a Titan arrives
 NAMESPACE = 'resource/tf2/titan_gameplay'  # of the converted effects in the texts, until they get their final names
 TABLES = 'resource/tf2/landing'  # the engine compares only the first 31 letters of 2 table names, so this is short
+STAGGER = 'scripts/vscripts/titan/sh_titan.gnut'
 LANDING = 'scripts/vscripts/titan/_titan_hotdrop.gnut'
 DATA = 'scripts/vscripts/sh_resource_tf2_titan_data.gnut'
 VOICE = 'scripts/vscripts/sh_resource_tf2_titan_voice_data.gnut'
@@ -169,7 +171,8 @@ def build(job):
         for values in (row['settings']['global'], *row['settings']['mods'].values()):
             values.update({key: label(value) for key, value in values.items() if key.casefold() == 'printname'})
     write(folder / DATA, titan_npcs.script(rows, properties, kinds, sorted(set(routes.values())), dome,
-                                          f'{NAMESPACE}/{DOME_EFFECT}', {key: label(key) for key in TEXTS}, camos, kits, nose_arts(source.runtime_skins(), routes), sorted(landing.names.values())))
+                                          f'{NAMESPACE}/{DOME_EFFECT}', {key: label(key) for key in TEXTS}, camos, kits, nose_arts(source.runtime_skins(), routes), sorted(landing.names.values()),
+                                          json.loads((HERE / 'passives.json').read_text(encoding='utf-8')), titan_npcs.stagger(files.text(STAGGER))))
     write(folder / VOICE, voice_lines(job, tools, root, common, rows))
     job.report(f'Making {len(rows)} Titan classes and {len(kinds)} NPC types')
     drawn = converted_effects(job, tools, profile, source, files, sorted({DOME_EFFECT, *script_effects(folder), *landings}))

@@ -17,6 +17,7 @@ global function ResourceTF2Titan_Paint
 global function ResourceTF2Titan_CopyPaint
 global function ResourceTF2Titan_DecalIndex
 global function ResourceTF2Titan_HasPassive
+global function ResourceTF2Titan_ArrivesByWarpfall
 global function ResourceTF2Titan_GetSoulBatteryCount
 
 #if SERVER
@@ -38,6 +39,7 @@ global function ServerCallback_ResourceTF2Titan_LandingRings
 #endif
 
 const string PRIME = "titan_is_prime"
+const string PRIME_WEAPON_MOD = "modelset_prime" // of a weapon that looks different on a Prime Titan
 const string NPC_CORE_MOD = "resource_npc_core"
 const float LANDING_RING_RADIUS = 64.0
 const int LANDING_RINGS = 4
@@ -370,6 +372,18 @@ bool function ResourceTF2Titan_HasPassive( entity soul, string passive )
 #endif
 }
 
+bool function ResourceTF2Titan_ArrivesByWarpfall( TitanLoadoutDef loadout )
+{
+	array<string> passives = PassivesOf( loadout )
+	foreach ( ResourceTF2TitanPassive row in ResourceTF2TitanList_Passives() )
+	{
+		if ( row.warpfall && passives.contains( row.name ) )
+			return true
+	}
+
+	return false
+}
+
 int function ResourceTF2Titan_GetSoulBatteryCount( entity soul )
 {
 	return soul.GetTitanSoulNetInt( "rodeoBatteryCount" )
@@ -510,10 +524,14 @@ void function GivePassivesAndCore( entity titan, TitanLoadoutDef loadout, bool n
 	}
 
 	SoulTitanCore_SetNextAvailableTime( soul, 0.0 )
-	if ( ResourceTF2Titan_HasPassive( soul, "pas_hyper_core" ) )
+	foreach ( ResourceTF2TitanPassive row in ResourceTF2TitanList_Passives() )
 	{
-		SoulTitanCore_SetNextAvailableTime( soul, 0.2 )
-		ResourceTF2Titan_GiveOffhandElectricSmoke( titan )
+		if ( !ResourceTF2Titan_HasPassive( soul, row.name ) )
+			continue
+		if ( row.coreTime > 0 )
+			SoulTitanCore_SetNextAvailableTime( soul, row.coreTime )
+		if ( row.electricSmoke )
+			ResourceTF2Titan_GiveOffhandElectricSmoke( titan )
 	}
 }
 
@@ -524,35 +542,36 @@ void function ApplyPassivesToWeapons( entity titan, TitanLoadoutDef loadout )
 	if ( !IsValid( soul ) ) // ejecting
 		return
 
-	if ( loadout.titanClass == "ronin" && loadout.isPrime == PRIME )
-	{
-		foreach ( int slot in [ OFFHAND_MELEE, OFFHAND_LEFT, OFFHAND_RIGHT ] )
-		{
-			entity weapon = titan.GetOffhandWeapon( slot )
-			if ( IsValid( weapon ) && DoesModExist( weapon, "modelset_prime" ) )
-				weapon.AddMod( "modelset_prime" )
-		}
-	}
-
 	array<entity> weapons = titan.GetMainWeapons()
 	weapons.extend( titan.GetOffhandWeapons() )
+	if ( loadout.isPrime == PRIME )
+		AddModWhereKnown( weapons, PRIME_WEAPON_MOD )
+
 	foreach ( string name in PassivesOf( loadout ) )
 	{
 		string passive = name.tolower()
-		foreach ( entity weapon in weapons )
+		AddModWhereKnown( weapons, passive )
+		foreach ( ResourceTF2TitanPassive row in ResourceTF2TitanList_Passives() )
 		{
-			if ( IsValid( weapon ) && DoesModExist( weapon, passive ) && !weapon.HasMod( passive ) )
-				weapon.AddMod( passive )
+			if ( row.name != passive )
+				continue
+			if ( row.preventCrits )
+				soul.SetPreventCrits( true )
+			if ( row.fullClips )
+			{
+				foreach ( entity weapon in titan.GetMainWeapons() )
+					weapon.SetWeaponPrimaryClipCount( weapon.GetWeaponPrimaryClipCountMax() )
+			}
 		}
+	}
+}
 
-		if ( passive == "pas_scorch_selfdmg" )
-			soul.SetPreventCrits( true )
-
-		if ( passive == "pas_legion_weapon" )
-		{
-			foreach ( entity weapon in titan.GetMainWeapons() )
-				weapon.SetWeaponPrimaryClipCount( weapon.GetWeaponPrimaryClipCountMax() )
-		}
+void function AddModWhereKnown( array<entity> weapons, string mod )
+{
+	foreach ( entity weapon in weapons )
+	{
+		if ( IsValid( weapon ) && DoesModExist( weapon, mod ) && !weapon.HasMod( mod ) )
+			weapon.AddMod( mod )
 	}
 }
 

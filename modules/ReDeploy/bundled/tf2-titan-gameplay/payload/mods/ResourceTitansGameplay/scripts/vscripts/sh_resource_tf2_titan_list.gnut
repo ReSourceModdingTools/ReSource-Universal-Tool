@@ -2,12 +2,18 @@
 global function ResourceTF2TitanList_Classes
 global function ResourceTF2TitanList_Loadouts
 global function ResourceTF2TitanList_Add
+global function ResourceTF2TitanList_Passives
+global function ResourceTF2TitanList_AddPassives
+global function ResourceTF2TitanList_StaggerSources
+global function ResourceTF2TitanList_AddStaggerSources
 
 struct
 {
 	bool loaded = false
 	array<ResourceTF2TitanClass> classes
 	array<ResourceTF2TitanLoadout> loadouts
+	array<ResourceTF2TitanPassive> passives
+	array<string> staggerSources
 } file
 
 void function Load()
@@ -18,6 +24,8 @@ void function Load()
 	file.loaded = true
 	file.classes = ResourceTF2TitanData_Classes()
 	file.loadouts = ResourceTF2TitanData_Loadouts()
+	file.passives = ResourceTF2TitanData_Passives()
+	file.staggerSources = ResourceTF2TitanData_StaggerSources()
 }
 
 array<ResourceTF2TitanClass> function ResourceTF2TitanList_Classes()
@@ -38,4 +46,29 @@ void function ResourceTF2TitanList_Add( array<ResourceTF2TitanClass> classes, ar
 	Load()
 	file.classes.extend( classes )
 	file.loadouts.extend( loadouts )
+}
+
+array<ResourceTF2TitanPassive> function ResourceTF2TitanList_Passives()
+{
+	Load()
+	return file.passives
+}
+
+void function ResourceTF2TitanList_AddPassives( array<ResourceTF2TitanPassive> passives )
+{
+	Load()
+	file.passives.extend( passives )
+}
+
+// The attacks that can make a Titan stumble. Names, because a list of the game has them only while the Titan weapons are on.
+array<string> function ResourceTF2TitanList_StaggerSources()
+{
+	Load()
+	return file.staggerSources
+}
+
+void function ResourceTF2TitanList_AddStaggerSources( array<string> sources )
+{
+	Load()
+	file.staggerSources.extend( sources )
 }

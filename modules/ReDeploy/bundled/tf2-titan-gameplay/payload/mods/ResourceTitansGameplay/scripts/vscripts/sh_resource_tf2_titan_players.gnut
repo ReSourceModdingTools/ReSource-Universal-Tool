@@ -52,23 +52,12 @@ global enum eResourceTF2RodeoSpot
 }
 
 const string FAST_EMBARK_KIT = "pas_fast_embark"
-const float STAGGER_DEBOUNCE = 1.0
-const float STAGGER_DAMAGE = 1000.0
 const int HATCH_BOLTS = 6
 const float SPOT_HINT_TIME = 5.0
 const string SPOT_HINT = "%moveleft% or %moveright% to climb to another spot"
 const asset HATCH_BOLT_FX = $"resource/tf2/titan_gameplay/xo_spark_bolt"
 const asset SEGMENT_LOST_FX = $"resource/tf2/titan_gameplay/P_titan_state_change"
 const vector SEGMENT_LOST_COLOR = < 1, 0.06, 0 >
-
-// The attacks that can make a Titan stumble. Names, because a list of the game has them only while the Titan weapons are on.
-const array<string> STAGGER_SOURCES = [
-	"mp_titanweapon_shoulder_rockets", "mp_titanweapon_tracker_rockets", "mp_titanweapon_laser_lite", "mp_titanweapon_stun_laser",
-	"mp_titanweapon_arc_wave", "mp_titanweapon_dumbfire_rockets", "mp_titanability_power_shot", "mp_titanweapon_sticky_40mm",
-	"mp_titanweapon_meteor", "mp_titanweapon_rocketeer_rocketstream", "mp_titanweapon_particle_accelerator", "mp_titanweapon_leadwall",
-	"mp_titanweapon_sniper", "mp_titancore_amp_core", "mp_titancore_salvo_core", "mp_titancore_flame_wave", "mp_titanweapon_flightcore_rockets",
-	"mp_titancore_laser_cannon", "mp_titancore_shift_core", "mp_titancore_siege_mode"
-]
 
 #if SERVER
 struct PilotBody
@@ -355,14 +344,14 @@ void function ResourceTF2Titan_GiveSoulPassives( entity player, entity soul )
 // One heavy hit makes a player's Titan stumble, unless a shield takes the hit.
 bool function ResourceTF2Titan_Stagger( entity titan, var damageInfo )
 {
-	if ( !IsAlive( titan ) || !titan.IsPlayer() || DamageInfo_GetDamage( damageInfo ) < STAGGER_DAMAGE )
+	if ( !IsAlive( titan ) || !titan.IsPlayer() || DamageInfo_GetDamage( damageInfo ) < ResourceTF2TitanData_StaggerDamage() )
 		return false
 	entity soul = titan.GetTitanSoul()
 	if ( !IsValid( soul ) || soul.GetShieldHealth() > 0 )
 		return false
-	if ( !STAGGER_SOURCES.contains( DamageSourceIDToString( DamageInfo_GetDamageSourceIdentifier( damageInfo ) ) ) )
+	if ( !ResourceTF2TitanList_StaggerSources().contains( DamageSourceIDToString( DamageInfo_GetDamageSourceIdentifier( damageInfo ) ) ) )
 		return false
-	if ( "lastStaggerTime" in titan.s && Time() - expect float( titan.s.lastStaggerTime ) < STAGGER_DEBOUNCE )
+	if ( "lastStaggerTime" in titan.s && Time() - expect float( titan.s.lastStaggerTime ) < ResourceTF2TitanData_StaggerWait() )
 		return false
 	titan.s.lastStaggerTime <- Time()
 	titan.SetStaggering()

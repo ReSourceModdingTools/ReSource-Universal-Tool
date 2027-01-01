@@ -303,13 +303,15 @@
 			"at": "^thread PlayerEmbarksTitan",
 			"do": "replace",
 			"text": [
-				"\tif ( !PlayerCanEmbarkTitan( user, bt ) )",
+				"\t// Titanfall 2 knows only the use key. Season 3 also sends its second one here.",
+				"\tif ( !( useInputFlags & ( USE_INPUT_DEFAULT | USE_INPUT_LONG ) ) || !PlayerCanEmbarkTitan( user, bt ) )",
 				"\t\treturn",
 				"",
 				"\tvar embark = FindBestEmbark( user, bt, false )",
 				"\tif ( embark == null )",
 				"\t\treturn",
 				"",
+				"\tprintt( \"[Embark] starts from use\", user, bt, \"flags\", useInputFlags, \"animated\", user.Anim_IsActive(), \"rides\", IsValid( user.GetParent() ) )",
 				"\tthread PlayerEmbarksTitan( user, bt, expect table( embark ) )"
 			]
 		},
@@ -1007,6 +1009,18 @@
 			"do": "replace",
 			"text": [
 				"\t\t\tguy.SetBodygroupModelByIndex( bodyGroupIndex, stateCount - 1 )"
+			]
+		},
+		{
+			"in": "FirstPersonSequence",
+			"at": "^WaittillAnimDone\\( firstPersonProxy \\)$",
+			"do": "replace",
+			"text": [
+				"\t\t// Some first person moves of Titanfall 2 are marked as looping, as the ways up a Titan are. Such a move never tells",
+				"\t\t// its end: the engine only marks it as finished when it starts again.",
+				"\t\tstring armsMove = firstPersonProxy.GetCurrentSequenceName()",
+				"\t\twhile ( IsValid( firstPersonProxy ) && firstPersonProxy.Anim_IsActive() && !firstPersonProxy.IsSequenceFinished() && firstPersonProxy.GetCurrentSequenceName() == armsMove )",
+				"\t\t\tWaitFrame()"
 			]
 		}
 	],

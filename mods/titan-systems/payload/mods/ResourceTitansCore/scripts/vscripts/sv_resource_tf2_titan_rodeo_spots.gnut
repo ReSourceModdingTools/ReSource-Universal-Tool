@@ -18,6 +18,7 @@ global function ResourceTF2RodeoSpots_Steer
 global function ResourceTF2RodeoSpots_Push
 global function ResourceTF2RodeoSpots_HasPose
 global function ResourceTF2RodeoSpots_Pose
+global function ResourceTF2RodeoSpots_Moves
 
 const float STEER_STICK = 0.5 // the prototype of Titanfall 1 for climbing around
 const string COMMON = "of the Atlas"
@@ -225,6 +226,18 @@ void function AddPose( string name, string atlas, string ogre = COMMON, string s
 		file.poses[ "ogre " + name ] <- ogre
 	if ( stryder != COMMON )
 		file.poses[ "stryder " + name ] <- stryder
+}
+
+// The names of the third person moves of a Pilot, without "pt_".
+array<string> function ResourceTF2RodeoSpots_Moves()
+{
+	array<string> names = []
+	foreach ( string name, string pose in file.poses )
+	{
+		if ( name.find( "pt_" ) == 0 )
+			names.append( name.slice( "pt_".len() ) )
+	}
+	return names
 }
 
 bool function ResourceTF2RodeoSpots_HasPose( string kind, string name )

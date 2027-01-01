@@ -310,6 +310,16 @@ def wrap(code, value=None):
     return f'{{ var liveConsoleValue = {code}\nLiveConsole_Result( liveConsoleValue, string( liveConsoleValue ) )\n}}'
 
 
+# Why the plugin did not run script code. An older plugin gives no reason.
+REFUSED = {
+    'no machine': 'The {side} side has no scripts now: no level is loaded, or its scripts did not compile. The lines script_started '
+                  'and script_ended of the Live Console plugin say when that changed',
+    'not reached': 'The game did not carry out its own script command for the {side} side, although its scripts are there',
+    'other machine': 'The game ran the script command on another script machine than the one of the {side} side that is known',
+    None: 'The {side} script did not run the code, and the plugin in this game is too old to say why',
+}  # fmt: skip
+
+
 def script_result(side, item, sent=None):
     rows = group_errors(map(PluginLog.row, item['lines']))
     errors = [r for r in rows if r['kind'] == SCRIPT_ERROR]
@@ -318,7 +328,8 @@ def script_result(side, item, sent=None):
     if not item['known']:
         return out | dict(status='not run', why='This game has no script command for this side')
     if not item['ran']:
-        return out | dict(status='not run', why=f'The {side} script is not running. Is a map loaded?')
+        why = REFUSED.get(item.get('refused'), REFUSED[None]).format(side=side)
+        return out | dict(status='not run', why=why, refused=item.get('refused'))
     if errors or not item['ok']:
         out |= dict(status='error', why=errors[0]['message'] if errors else 'The code did not run', scriptErrors=errors)
     if result := item.get('result'):

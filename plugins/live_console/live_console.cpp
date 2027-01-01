@@ -332,6 +332,7 @@ struct Script
     std::string value; // JSON
     std::string text;
     bool ran = false, ok = false;
+    const void* other = nullptr; // the script machine the game ran it on, when that is none of the known ones
 };
 Script* g_script = nullptr; // while an item runs it
 
@@ -431,8 +432,10 @@ SQRESULT run_script(HSQUIRRELVM vm)
             {
                 g_script->ran = true;
                 g_script->ok = g_pSquirrelVMBridge->Run(known, g_script->code.c_str());
-                break;
+                return SQ_OK;
             }
+    if (g_script && !g_script->ran)
+        g_script->other = vm;
     return SQ_OK;
 }
 
@@ -460,7 +463,8 @@ SQRESULT take_result(HSQUIRRELVM vm)
 
 template <std::size_t Context> void add_functions(CSquirrelVM* vm)
 {
-    g_vms[Context] = vm;
+    const CSquirrelVM* const before = g_vms[Context].exchange(vm);
+    plugin::event("script_started", {{"side", kSides[Context]}, {"vm", plugin_output::place(vm)}, {"replaces", before ? plugin_output::place(before) : "none"}});
     auto& [run, result] = g_bindings[Context];
     if (!g_bound[Context])
     {
@@ -681,8 +685,15 @@ void script_item(Running& run, const rapidjson::Value& item)
     Script script;
     // The SDK keeps its own pointer to a script VM that the game has destroyed and would run the code in freed memory.
     const std::size_t context = std::find(std::begin(kSides), std::end(kSides), side) - std::begin(kSides);
+    const auto refused = [&](const char* reason, const void* vm) {
+        put(run.out, "refused", reason);
+        plugin::warn("The %s script did not run the code of a tool: %s. Known script machine %s, met %s", side.c_str(), reason,
+                     context < kContexts && g_vms[context] ? plugin_output::place(g_vms[context]).c_str() : "none",
+                     vm ? plugin_output::place(vm).c_str() : "none");
+    };
     if (context == kContexts || !g_vms[context])
     {
+        refused("no machine", nullptr);
         run.out.Key("ran");
         run.out.Bool(false);
         run.out.Key("ok");
@@ -697,6 +708,8 @@ void script_item(Running& run, const rapidjson::Value& item)
     g_dispatch(ECommandTarget_t::CBUF_SERVER, base, &command, false);
     capture_main(false);
     g_script = nullptr;
+    if (!script.ran)
+        refused(script.other ? "other machine" : "not reached", script.other);
     run.out.Key("ran");
     run.out.Bool(script.ran);
     run.out.Key("ok");
@@ -871,9 +884,12 @@ void work()
 // The game destroys a script VM: when a level ends, when UI script starts again and after a compile error.
 void on_shutdown(CSquirrelVM* vm)
 {
-    for (auto& known : g_vms)
-        if (known.load() == vm)
-            known = nullptr;
+    for (std::size_t context = 0; context < kContexts; ++context)
+        if (g_vms[context].load() == vm)
+        {
+            g_vms[context] = nullptr;
+            plugin::event("script_ended", {{"side", kSides[context]}, {"vm", plugin_output::place(vm)}});
+        }
     g_shutdown(vm);
 }
 

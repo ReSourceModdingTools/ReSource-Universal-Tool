@@ -21,6 +21,7 @@ import rut_job_log
 # Exit codes, so a program that waits for the end knows why it ended.
 NEW_ERROR, CLOSED, BROKEN = 3, 4, 5
 TEST = GAMES['apex']['liveTest']
+SENT_CODE = TEST['scripts']['sentCode']  # the name the game gives to code that a command runs
 STARTING, FINISHED = (re.compile(TEST['scripts'][key]) for key in ('starting', 'finished'))
 NOTE = 'follower.json'
 
@@ -126,7 +127,8 @@ class Sides:
         """What changed, in words, or None."""
         side = one['side']
         if one['kind'] == SCRIPT_ERROR:
-            if one['compile']:
+            # Code that a command ran belongs to no file. Its mistakes leave the scripts of the side as they are.
+            if one['compile'] and not (one.get('stack') and all(place['file'] == SENT_CODE for place in one['stack'])):
                 self.failed.add(side)
                 if side not in self.broken:
                     self.broken[side] = time.monotonic()

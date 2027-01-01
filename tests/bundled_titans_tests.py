@@ -195,6 +195,45 @@ class InAndOut(unittest.TestCase):
                 if name != 'rodeo_back_right':  # that spot has the aliases of the game
                     self.assertLessEqual({f'{prefix}{name}_entrance', f'{prefix}{name}_idle'}, poses)
 
+    def test_a_rider_who_gets_into_a_titan_ends_his_ride_before_he_is_moved(self):
+        """The Titan of the ride is the player himself after that, and a ride that goes on would move him onto himself."""
+        self.assertTrue(any('ResourceTF2Rodeo_EndForEmbark( player )' in t for t in self.edits('PlayerEmbarksTitan')))
+        end = self.function('sv_resource_tf2_titan_rodeo.gnut', 'EndRide')
+        self.assertLess(end.index('player.Anim_Stop()'), end.index('ride.embarks )'))
+        self.assertLess(end.index('ResourceTF2Titan_ReturnPilotBody( player )'), end.index('ride.embarks )'))
+        self.assertLess(end.index('ride.embarks )'), end.index('player.SetVelocity('))  # no jump off the Titan he gets into
+
+    def test_a_player_chooses_which_titans_need_a_held_key_for_a_ride(self):
+        """The choice "HoldToRodeo" of Titanfall 2. Without it a touch of a Titan is enough."""
+        watch = self.function('sv_resource_tf2_titan_rodeo.gnut', 'WatchPilotThread')
+        self.assertRegex(watch, r'ResourceTF2Rodeo_NeedsHold\( player, titan \) && !player.IsInputCommandHeld\( IN_USE \)')
+        self.assertLess(watch.index('ResourceTF2Rodeo_NeedsHold('), watch.index('RideTitan( player, titan )'))
+        names = (self.SCRIPTS.parent.parent / 'mod.vdf').read_text('utf-8')
+        self.assertIn('"resource_titan_rodeo_hold"', names)
+
+    def test_only_the_use_key_gets_into_a_titan(self):
+        """Season 3 sends its second use key to the same callback, which Titanfall 2 does not have."""
+        rows = json.loads((self.MOD / 'edits/npc.json').read_text('utf-8'))['mp/_titan_npc.nut']
+        text = '\n'.join('\n'.join(e.get('text', ())) for e in rows if e['in'] == 'bt_OnUse')
+        self.assertIn('useInputFlags & ( USE_INPUT_DEFAULT | USE_INPUT_LONG )', text)
+
+    def test_first_person_arms_with_a_looping_clip_do_not_hold_up_a_sequence(self):
+        """A looping clip never tells its end, so a ride would stay in its way up for ever."""
+        rows = json.loads((self.MOD / 'edits/npc.json').read_text('utf-8'))['_anim.gnut']
+        text = '\n'.join('\n'.join(e.get('text', ())) for e in rows if e['in'] == 'FirstPersonSequence')
+        self.assertIn('!firstPersonProxy.IsSequenceFinished()', text)
+        self.assertNotIn('WaittillAnimDone( firstPersonProxy )', text)
+
+    def test_a_rider_takes_a_new_spot_only_with_a_body_that_has_the_move(self):
+        """Characters of Season 3 have none of these moves, so a Pilot body makes them."""
+        change = self.function('sv_resource_tf2_titan_rodeo.gnut', 'ChangeSpot')
+        self.assertLess(change.index('if ( !canMove )'), change.index('ResourceTF2RodeoSpots_Take('))
+        ride = self.function('sv_resource_tf2_titan_rodeo.gnut', 'RideTitan')
+        self.assertRegex(ride, r'ResourceTF2Titan_TakePilotBody\( player, [^\n]+, moves \)')
+        self.assertIn('ResourceTF2RodeoSpots_Moves()', self.function('sv_resource_tf2_titan_rodeo.gnut', 'RideMoves'))
+        self.assertIn('ResourceTF2Titan_CountMoves( player, wanted )',
+                      self.function('sh_resource_tf2_titan_players.gnut', 'ResourceTF2Titan_TakePilotBody'))
+
     def test_only_one_rider_works_at_the_hatch(self):
         ride = self.function('sv_resource_tf2_titan_rodeo.gnut', 'RideTitan')
         self.assertIn('!HatchIsTaken( soul )', ride)
@@ -213,6 +252,19 @@ class InAndOut(unittest.TestCase):
         for name in ('TitanEmbark_PlayerEmbarks', 'PlayerDisembarksTitanWithSequenceFuncs'):
             self.assertTrue(any(re.search(r'(\w+)\.firstPersonAnim = ResourceTF2Titan_TakePilotBody\( player, \1\.thirdPersonAnim, ', t)
                                 for t in self.edits(name)), name)
+
+    def test_the_way_out_gives_the_settings_from_before_the_embark(self):
+        script = 'sh_resource_tf2_titan_players.gnut'
+        store, restore = (self.function(script, f'ResourceTF2Titan_{name}') for name in ('StorePilotLook', 'RestorePilot'))
+        self.assertIn('file.pilotSettings[ player ] <- own', store)
+        self.assertIn('SetPlayerSettingsWithMods( own.settings, own.mods )', restore)
+        # Jump pads use these for a flight.
+        self.assertNotRegex(store + restore, r'player\.p\.storedPlayerSettings')
+        self.assertTrue(any('EndSignal( "player_embarks_titan" )' in t for t in self.edits('JumpPad_GiveDoubleJump')))
+
+    def test_the_server_learns_the_choices_in_the_first_life(self):
+        script = (self.SCRIPTS / 'sh_resource_tf2_titan_players.gnut').read_text('utf-8')
+        self.assertIn('AddCallback_OnClientScriptInit( SendChoices )', script)
 
     def test_a_respawn_after_a_death_in_a_titan_gives_the_weapons_back(self):
         script = 'sh_resource_tf2_titan_players.gnut'

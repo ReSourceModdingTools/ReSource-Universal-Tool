@@ -19,7 +19,9 @@ global function ResourceTF2Titan_StoreWeaponLooks
 global function ResourceTF2Titan_RestoreWeaponLooks
 global function ResourceTF2Titan_RestorePilot
 global function ResourceTF2Titan_TakePilotBody
+global function ResourceTF2Titan_CountMoves
 global function ResourceTF2Titan_EmbarkMove
+global function ResourceTF2Rodeo_NeedsHold
 global function ResourceTF2Titan_ReturnPilotBody
 global function ResourceTF2Titan_ReadPilots
 global function ResourceTF2Titan_ReadKits
@@ -40,6 +42,16 @@ global enum eResourceTF2RodeoEvent
 	FRIEND_ATTACHED,
 	BATTERY_LOST,
 	BATTERY_STOLEN,
+	HOLD_HINT,
+}
+
+// The choices of Titanfall 2 for its "HoldToRodeo".
+global enum eResourceTF2RodeoHold
+{
+	NONE,
+	ALL,
+	FRIENDLY,
+	_count,
 }
 
 global enum eResourceTF2RodeoSpot
@@ -54,12 +66,20 @@ global enum eResourceTF2RodeoSpot
 const string FAST_EMBARK_KIT = "pas_fast_embark"
 const int HATCH_BOLTS = 6
 const float SPOT_HINT_TIME = 5.0
+const float HOLD_HINT_TIME = 0.25
+const string HOLD_HINT = "Hold %use% to rodeo"
 const string SPOT_HINT = "%moveleft% or %moveright% to climb to another spot"
 const asset HATCH_BOLT_FX = $"resource/tf2/titan_gameplay/xo_spark_bolt"
 const asset SEGMENT_LOST_FX = $"resource/tf2/titan_gameplay/P_titan_state_change"
 const vector SEGMENT_LOST_COLOR = < 1, 0.06, 0 >
 
 #if SERVER
+struct PilotSettings
+{
+	asset settings
+	array<string> mods
+}
+
 struct PilotBody
 {
 	asset body = $""
@@ -91,10 +111,12 @@ struct
 #if SERVER
 	table< entity, array<int> > pilotPassives
 	table< entity, PilotBody > pilotLooks
+	table< entity, PilotSettings > pilotSettings
 	table< entity, table< int, WeaponLook > > weaponLooks
 	table< entity, PilotBody > ownLooks
 	table< entity, array<entity> > standIns
 	array<entity> thirdPersonEmbarks
+	table< entity, int > rodeoHolds
 	array<PilotBody> pilotBodies
 	array<string> kits
 	// Asked once, because each question to a mod that is not there writes an error into the log.
@@ -123,6 +145,7 @@ void function ResourceTF2TitanPlayers_Init()
 	RegisterSignal( "StopAmpedWeapons" )
 	RegisterSignal( "ResourceTF2StandInsDone" )
 	AddClientCommandCallback( "resource_titan_embark_view", ClientCommand_EmbarkView )
+	AddClientCommandCallback( "resource_titan_rodeo_hold_choice", ClientCommand_RodeoHold )
 #else
 	// The cockpit scripts set up only the models they know as Titan cockpits.
 	foreach ( ResourceTF2TitanClass row in ResourceTF2TitanList_Classes() )
@@ -136,7 +159,8 @@ void function ResourceTF2TitanPlayers_Init()
 	RegisterConCommandTriggeredCallback( "-offhand4", TitanUtilityReleased )
 	AddCreateCallback( "titan_cockpit", TitanCockpitCreated )
 	AddCallback_OnSelectedWeaponChanged( TitanWeaponSelected )
-	AddCallback_LocalClientPlayerSpawned( SendEmbarkView )
+	// Not the spawn: the first one of a map comes before the client scripts are ready, and its callbacks are left out.
+	AddCallback_OnClientScriptInit( SendChoices )
 	RegisterSignal( "TitanDash" )
 	RegisterSignal( "TitanBindingsThink" )
 	RegisterSignal( "PetTitanModeChanged" )
@@ -169,10 +193,11 @@ void function ResourceTF2TitanPlayers_RegisterNetworking()
 }
 
 #if CLIENT
-// The game keeps the choice with the other settings of the player. The server forgets it with every map.
-void function SendEmbarkView( entity player )
+// The game keeps the choices with the other settings of the player. The server forgets them with every map.
+void function SendChoices( entity player )
 {
 	player.ClientCommand( "resource_titan_embark_view " + GetConVarInt( "resource_titan_embark_third_person" ) )
+	player.ClientCommand( "resource_titan_rodeo_hold_choice " + GetConVarInt( "resource_titan_rodeo_hold" ) )
 }
 #endif
 
@@ -595,6 +620,9 @@ void function ServerCallback_ResourceTF2Rodeo_Event( int event, int otherHandle 
 		case eResourceTF2RodeoEvent.BATTERY_STOLEN:
 			Announce( player, "#RODEO_STOLE_BATTERY_ANNOUNCEMENT", name )
 			break
+		case eResourceTF2RodeoEvent.HOLD_HINT:
+			AddPlayerHint( HOLD_HINT_TIME, 0.25, $"", HOLD_HINT )
+			break
 	}
 }
 
@@ -709,9 +737,14 @@ void function SetLook( entity player, PilotBody look )
 	player.SetFullBodygroup( look.groups )
 }
 
-// An override of the Pilot's body would stay on the player as a Titan.
+// An override of the Pilot's body would stay on the player as a Titan. The settings have a place of their own: jump pads
+// write player.p.storedPlayerSettings too.
 void function ResourceTF2Titan_StorePilotLook( entity player )
 {
+	PilotSettings own
+	own.settings = player.GetPlayerSettings()
+	own.mods = player.GetPlayerSettingsMods()
+	file.pilotSettings[ player ] <- own
 	file.pilotLooks[ player ] <- player in file.ownLooks ? file.ownLooks[ player ] : LookOf( player )
 	if ( player in file.ownLooks )
 		delete file.ownLooks[ player ]
@@ -723,7 +756,10 @@ void function ResourceTF2Titan_StorePilotLook( entity player )
 // Gives a player the class and the look from before the embark.
 void function ResourceTF2Titan_RestorePilot( entity player )
 {
-	player.SetPlayerSettingsWithMods( player.p.storedPlayerSettings, player.p.storedPlayerSettingsMods )
+	PilotSettings own = file.pilotSettings[ player ]
+	delete file.pilotSettings[ player ]
+	player.SetPlayerSettingsWithMods( own.settings, own.mods )
+	printt( "[Titan] Pilot again", player, "settings", player.GetPlayerSettings(), "mods", player.GetPlayerSettingsMods().len() )
 	RestorePilotLook( player )
 	player.SetSkin( expect int( player.s.storedPlayerSkinIndex ) )
 	player.SetCamo( expect int( player.s.storedPlayerCamoIndex ) )
@@ -772,9 +808,14 @@ void function RestorePilotLook( entity player )
 // character takes the body of a Pilot for the length of the move. Nobody sees that body: the character's own model, with
 // its skin, camo and parts, follows its bones, which have the same names in both games.
 // Returns the first person move, or nothing if Titanfall 2 has none for this Titan and direction.
-string function ResourceTF2Titan_TakePilotBody( entity player, string move, string firstPersonMove )
+// "moves" are all moves that follow on the same body, if there are more: characters of Season 3 have only some of them.
+string function ResourceTF2Titan_TakePilotBody( entity player, string move, string firstPersonMove, array<string> moves = [] )
 {
-	if ( move == "" || player in file.ownLooks || player.Anim_HasSequence( move ) )
+	if ( move == "" || player in file.ownLooks )
+		return FirstPersonMove( player, firstPersonMove )
+	array<string> wanted = moves.len() > 0 ? moves : [ move ]
+	int most = player.Anim_HasSequence( move ) ? ResourceTF2Titan_CountMoves( player, wanted ) : 0
+	if ( most == wanted.len() )
 		return FirstPersonMove( player, firstPersonMove )
 	if ( file.pilotBodies.len() == 0 && !file.noLoadouts )
 		file.noLoadouts = !SafeCallFunction( "ResourceTF2Titan_ReadPilots", [ "TF2PilotLoadouts_GetCatalog()" ] )
@@ -791,11 +832,22 @@ string function ResourceTF2Titan_TakePilotBody( entity player, string move, stri
 	}
 
 	file.ownLooks[ player ] <- own
-	foreach ( PilotBody body in file.pilotBodies )
+	int best = -1
+	foreach ( int i, PilotBody body in file.pilotBodies )
 	{
 		player.SetBodyModelOverride( body.body )
-		if ( !player.Anim_HasSequence( move ) )
+		int count = player.Anim_HasSequence( move ) ? ResourceTF2Titan_CountMoves( player, wanted ) : 0
+		if ( count <= most )
 			continue
+		most = count
+		best = i
+		if ( most == wanted.len() )
+			break
+	}
+	if ( best >= 0 )
+	{
+		PilotBody body = file.pilotBodies[ best ]
+		player.SetBodyModelOverride( body.body )
 		player.SetArmsModelOverride( body.arms )
 		firstPersonMove = FirstPersonMove( player, firstPersonMove )
 		bool firstPerson = firstPersonMove != ""
@@ -819,9 +871,22 @@ string function ResourceTF2Titan_TakePilotBody( entity player, string move, stri
 		thread KeepStandIns( player, standIns )
 		return firstPersonMove
 	}
-	printt( "No Pilot body in the game has the move", move, file.pilotBodies.len() )
 	ResourceTF2Titan_ReturnPilotBody( player )
+	if ( most > 0 )
+		return FirstPersonMove( player, firstPersonMove )
+	printt( "No Pilot body in the game has the move", move, file.pilotBodies.len() )
 	return ""
+}
+
+int function ResourceTF2Titan_CountMoves( entity player, array<string> moves )
+{
+	int count = 0
+	foreach ( string move in moves )
+	{
+		if ( player.Anim_HasSequence( move ) )
+			count++
+	}
+	return count
 }
 
 string function FirstPersonMove( entity player, string move )
@@ -845,6 +910,28 @@ bool function ClientCommand_EmbarkView( entity player, array<string> args )
 	file.thirdPersonEmbarks.fastremovebyvalue( player )
 	if ( args[0] == "1" )
 		file.thirdPersonEmbarks.append( player )
+	return true
+}
+
+// Does this player grab this Titan only while holding the use key? Until the choice of the player is here nothing needs it.
+bool function ResourceTF2Rodeo_NeedsHold( entity player, entity titan )
+{
+	if ( !( player in file.rodeoHolds ) )
+		return false
+	int hold = file.rodeoHolds[ player ]
+	return hold == eResourceTF2RodeoHold.ALL || ( hold == eResourceTF2RodeoHold.FRIENDLY && titan.GetTeam() == player.GetTeam() )
+}
+
+// "resource_titan_rodeo_hold_choice 1": see eResourceTF2RodeoHold.
+bool function ClientCommand_RodeoHold( entity player, array<string> args )
+{
+	if ( args.len() == 0 )
+		return true
+	int hold = args[0].tointeger()
+	if ( hold < 0 || hold >= eResourceTF2RodeoHold._count )
+		return true
+	file.rodeoHolds[ player ] <- hold
+	printt( "[Rodeo] hold choice", player, hold )
 	return true
 }
 

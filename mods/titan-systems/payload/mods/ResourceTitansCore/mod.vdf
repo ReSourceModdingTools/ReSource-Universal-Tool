@@ -13,5 +13,11 @@
 			"helpText"	"How you see yourself get into a Titan: in first person (0) or in third person (1)."
 			"Values" { "default" "0" "min" "0" "max" "1" }
 		}
+		"resource_titan_rodeo_hold"
+		{
+			"flags"		"ARCHIVE|RELEASE"
+			"helpText"	"Which Titans you grab only while you hold the use key: none (0), all (1) or friendly ones (2). The same choice as in Titanfall 2."
+			"Values" { "default" "1" "min" "0" "max" "2" }
+		}
 	}
 }

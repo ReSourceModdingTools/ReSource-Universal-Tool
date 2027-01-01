@@ -42,7 +42,7 @@
         "echo": "echo",
         "eventsBefore": { "seconds": 3, "events": 6 },
         "functionTables": ["~/.claude/skills/*/references/*/data/functions/functions.csv"],
-        "scripts": { "starting": "^Starting script compiler", "finished": "^Script compiler finished" },
+        "scripts": { "starting": "^Starting script compiler", "finished": "^Script compiler finished", "sentCode": "unnamed" },
         "loading": "(?:Loading level|Changing multiplayer level to): '([^']+)'",
         "playable": "^signon state: SIGNONSTATE_FULL",
         "left": "^signon state: SIGNONSTATE_NONE",

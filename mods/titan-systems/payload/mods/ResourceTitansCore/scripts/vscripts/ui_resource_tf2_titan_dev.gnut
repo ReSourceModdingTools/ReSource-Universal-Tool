@@ -5,9 +5,13 @@ untyped
 global function UICodeCallback_ResourceTitanSystems_ModInit
 global function ResourceTF2TitanDev_Rows
 global function ResourceTF2TitanDev_SwitchEmbarkView
+global function ResourceTF2TitanDev_SwitchRodeoHold
 global function ResourceTF2TitanDev_SwitchLooksOwner
 
 const string EMBARK_VIEW = "resource_titan_embark_third_person"
+const string RODEO_HOLD = "resource_titan_rodeo_hold"
+// By eResourceTF2RodeoHold
+const array<string> RODEO_HOLDS = [ "Rodeo: automatic", "Rodeo: hold use", "Rodeo: hold use on friendly Titans" ]
 
 struct
 {
@@ -39,6 +43,7 @@ array function ResourceTF2TitanDev_Rows()
 	AddCommand( rows, "Titans", "Embark", "resource_titan_dev embark" )
 	AddCommand( rows, "Titans", "Disembark", "resource_titan_dev disembark" )
 	AddAction( rows, "Titans", GetConVarInt( EMBARK_VIEW ) == 1 ? "Embark view: third person" : "Embark view: first person", "ResourceTF2TitanDev_SwitchEmbarkView" )
+	AddAction( rows, "Titans", RODEO_HOLDS[ GetConVarInt( RODEO_HOLD ) ], "ResourceTF2TitanDev_SwitchRodeoHold" )
 	AddCommand( rows, "Titans", "Fill the core", "resource_titan_dev core" )
 	AddCommand( rows, "Titans", "Give a battery", "resource_titan_dev battery" )
 	AddCommand( rows, "Titans", "Doom your Titan", "resource_titan_dev doom" )
@@ -82,6 +87,12 @@ void function ResourceTF2TitanDev_SwitchEmbarkView()
 {
 	SetConVarInt( EMBARK_VIEW, GetConVarInt( EMBARK_VIEW ) == 1 ? 0 : 1 )
 	ClientCommand( "resource_titan_embark_view " + GetConVarInt( EMBARK_VIEW ) )
+}
+
+void function ResourceTF2TitanDev_SwitchRodeoHold()
+{
+	SetConVarInt( RODEO_HOLD, ( GetConVarInt( RODEO_HOLD ) + 1 ) % RODEO_HOLDS.len() )
+	ClientCommand( "resource_titan_rodeo_hold_choice " + GetConVarInt( RODEO_HOLD ) )
 }
 
 void function ResourceTF2TitanDev_SwitchLooksOwner()

@@ -40,6 +40,30 @@
 		},
 		{
 			"in": "PlayerEmbarksTitan",
+			"at": "^player\\.Signal\\( \"player_embarks_titan\" \\)$",
+			"do": "after",
+			"text": [
+				"\tResourceTF2Rodeo_EndForEmbark( player )"
+			]
+		},
+		{
+			"in": "CodeCallback_EmbarkTitan",
+			"at": "^thread PlayerEmbarksTitan\\( player, titan, embarkDirection \\)$",
+			"do": "before",
+			"text": [
+				"\tprintt( \"[Embark] starts from a lunge\", player, titan, \"animated\", player.Anim_IsActive(), \"rides\", IsValid( player.GetParent() ) )"
+			]
+		},
+		{
+			"in": "CodeCallback_EmbarkTitanFromGrapple",
+			"at": "^thread PlayerEmbarksTitan\\( player, titan, embarkDirection \\)$",
+			"do": "before",
+			"text": [
+				"\tprintt( \"[Embark] starts from a grapple\", player, titan, \"animated\", player.Anim_IsActive(), \"rides\", IsValid( player.GetParent() ) )"
+			]
+		},
+		{
+			"in": "PlayerEmbarksTitan",
 			"at": "^LetTitanPlayerShootThroughBubbleShield",
 			"do": "uncomment"
 		},
@@ -374,16 +398,9 @@
 			"at": "^player\\.s\\.storedPlayerSettings <-",
 			"do": "replace",
 			"text": [
-				"\tplayer.p.storedPlayerSettings = player.GetPlayerSettings()"
-			]
-		},
-		{
-			"in": "PilotBecomesTitan",
-			"at": "^player\\.s\\.storedPlayerSettingsMods <-",
-			"do": "replace",
-			"text": [
-				"\tplayer.p.storedPlayerSettingsMods = player.GetPlayerSettingsMods()"
-			]
+				"\tResourceTF2Titan_StorePilotLook( player )"
+			],
+			"to": "^player\\.s\\.storedPlayerSettingsMods <-"
 		},
 		{
 			"in": "PilotBecomesTitan",
@@ -445,14 +462,6 @@
 			"do": "replace",
 			"text": [
 				"\t// The mods belong to the settings, not to the weapons."
-			]
-		},
-		{
-			"in": "PilotBecomesTitan",
-			"at": "^player\\.p\\.storedPlayerSettings = ",
-			"do": "before",
-			"text": [
-				"\tResourceTF2Titan_StorePilotLook( player )"
 			]
 		},
 		{
@@ -585,6 +594,23 @@
 			"do": "replace",
 			"text": [
 				"\treturn ResourceTF2Titan_Stagger( titan, damageInfo )"
+			]
+		}
+	],
+	"mp/_jump_pads.gnut": [
+		{
+			"in": "JumpPad_GiveDoubleJump",
+			"at": "^player\\.p\\.usingJumpPad = true$",
+			"do": "after",
+			"text": [
+				"",
+				"\t// The double jump is lent for 1 flight. Who gets into a Titan gives it back first, or the way out would bring it for good.",
+				"\tplayer.EndSignal( \"player_embarks_titan\" )",
+				"\tOnThreadEnd( function() : ( player )",
+				"\t{",
+				"\t\tif ( IsValid( player ) )",
+				"\t\t\tplayer.p.usingJumpPad = false",
+				"\t})"
 			]
 		}
 	],

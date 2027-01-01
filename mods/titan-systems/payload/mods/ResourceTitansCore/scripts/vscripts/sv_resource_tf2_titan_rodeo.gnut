@@ -8,10 +8,12 @@ global function ResourceTF2Rodeo_UpdateRiderHud
 global function ResourceTF2Rodeo_ThrowRiderOff
 global function ResourceTF2Rodeo_ApplyBattery
 global function ResourceTF2Rodeo_SetCooldown
+global function ResourceTF2Rodeo_EndForEmbark
 
 // When the engine of Titanfall 2 lets a Pilot grab a Titan (its server.dll; the cooldown is the default of rodeoCooldownTime).
 const float START_AIR_TIME = 0.25
 const float START_COOLDOWN = 1.5
+const float HOLD_HINT_REPEAT = 0.25
 const float START_REACH = 200.0
 const float START_LOOK = 0.3
 const float START_SPEED = 1000.0
@@ -55,6 +57,7 @@ struct Ride
 	bool acted = false
 	bool working = false // at the hatch, which has room for 1
 	bool jumpOffReady = false
+	bool embarks = false // the rider gets into a Titan
 	array<string> climbSounds
 	array<entity> props
 }
@@ -64,6 +67,7 @@ struct Start
 	float cooldownFrom = -START_COOLDOWN
 	entity lastTitan
 	float lastTitanTime
+	float holdHintTime
 }
 
 struct
@@ -129,9 +133,22 @@ void function WatchPilotThread( entity player )
 		if ( Time() - lastGround <= START_AIR_TIME || !CanStart( player ) )
 			continue
 		entity titan = FindTitan( player )
-		if ( IsValid( titan ) )
+		if ( !IsValid( titan ) )
+			continue
+		if ( ResourceTF2Rodeo_NeedsHold( player, titan ) && !player.IsInputCommandHeld( IN_USE ) )
+			ShowHoldHint( player, titan )
+		else
 			waitthread RideTitan( player, titan )
 	}
+}
+
+void function ShowHoldHint( entity player, entity titan )
+{
+	Start start = StartOf( player )
+	if ( Time() < start.holdHintTime + HOLD_HINT_REPEAT )
+		return
+	start.holdHintTime = Time()
+	Remote_CallFunction_NonReplay( player, "ServerCallback_ResourceTF2Rodeo_Event", eResourceTF2RodeoEvent.HOLD_HINT, titan.GetEncodedEHandle() )
 }
 
 Start function StartOf( entity player )
@@ -330,7 +347,9 @@ void function RideTitan( entity player, entity titan )
 	// The ways up from every side end on the first spot. The other spots have 1 way up each.
 	bool first = spot == eResourceTF2RodeoSpot.BACK_RIGHT
 	string climb = first ? "rodeo_move_" + way[0] + "_entrance" : SpotName( spot ) + "_entrance"
-	ResourceTF2Titan_TakePilotBody( player, Pose( ride, "pt_", climb ), Pose( ride, "ptpov_", climb ) )
+	array<string> moves = RideMoves( ride )
+	ResourceTF2Titan_TakePilotBody( player, Pose( ride, "pt_", climb ), Pose( ride, "ptpov_", climb ), moves )
+	printt( "[Rodeo] starts", player, "titan", titan, "kind", ride.kind, "enemy", ride.enemy, "way", way[0], "spot", SpotName( spot ), "body", player.GetModelName(), "moves", ResourceTF2Titan_CountMoves( player, moves ) + "/" + moves.len() )
 	string sound = "Rodeo_" + ride.kind + "_Rodeo_" + way[1]
 	ride.climbSounds = [ sound + "_Interior", sound + "_Exterior" ]
 	EmitDifferentSoundsOnEntityForPlayerAndWorld( ride.climbSounds[0], ride.climbSounds[1], player, player )
@@ -376,11 +395,17 @@ void function ChangeSpot( Ride ride, int next )
 	entity player = ride.pilot
 	string from = SpotName( ResourceTF2RodeoSpots_SpotOf( player ) )
 	string to = SpotName( next )
+	// "rodeo_" stands once in the name of a move between 2 spots.
+	string move = from + "_to_" + to.slice( "rodeo_".len() )
+	// The seat changes only together with the body.
+	bool canMove = player.Anim_HasSequence( Pose( ride, "pt_", move ) ) && player.Anim_HasSequence( Pose( ride, "pt_", to + "_idle" ) )
+	printt( "[Rodeo] changes", player, "from", from, "to", to, "move", Pose( ride, "pt_", move ), "possible", canMove )
+	if ( !canMove )
+		return
 	ResourceTF2RodeoSpots_Take( player, ride.soul, next )
 	thread HoldWeaponsBack( player )
 	player.SetOneHandedWeaponUsageOn()
-	// "rodeo_" stands once in the name of a move between 2 spots.
-	waitthread Play( ride, from + "_to_" + to.slice( "rodeo_".len() ), to + "_idle", BLEND_OUT )
+	waitthread Play( ride, move, to + "_idle", BLEND_OUT )
 
 	ride.working = CanBringBattery( ride )
 	if ( ride.working )
@@ -435,6 +460,32 @@ void function HoldWeaponsBack( entity player )
 		}
 	)
 	WaitForever()
+}
+
+// A rider who gets into a Titan is no rider any more: the ride must not move him on.
+void function ResourceTF2Rodeo_EndForEmbark( entity player )
+{
+	if ( !( player in file.rides ) )
+		return
+	file.rides[ player ].embarks = true
+	player.Signal( "RodeoOver" )
+}
+
+// Every third person move that this ride can come to.
+array<string> function RideMoves( Ride ride )
+{
+	array<string> names = ResourceTF2RodeoSpots_Moves()
+	names.extend( [ "rodeo_move_back_idle", "rodeo_back_right_idle", "rodeo_back_right_apply_battery", "rodeo_back_right_hijack_battery", "rodeo_grenade" ] )
+	foreach ( string way in [ "front", "back", "left", "right", "front_lower", "back_lower", "back_mid" ] )
+		names.append( "rodeo_move_" + way + "_entrance" )
+	array<string> moves = []
+	foreach ( string name in names )
+	{
+		string move = Pose( ride, "pt_", name )
+		if ( move != "" && !moves.contains( move ) )
+			moves.append( move )
+	}
+	return moves
 }
 
 string function Pose( Ride ride, string prefix, string name )
@@ -762,6 +813,7 @@ void function EndRide( Ride ride )
 	if ( !IsValid( player ) )
 		return
 	entity titan = IsValid( ride.soul ) ? ride.soul.GetTitan() : null
+	printt( "[Rodeo] ends", player, "titan", titan, "embarks", ride.embarks, "acted", ride.acted, "alive", IsAlive( player ) )
 	player.Signal( "RodeoWeaponsBack" )
 	if ( ride.jumpOffReady )
 		RemoveButtonPressedPlayerInputCallback( player, IN_JUMP, JumpOff )
@@ -779,7 +831,7 @@ void function EndRide( Ride ride )
 	player.ClearParent()
 	ClearPlayerAnimViewEntity( player )
 	ResourceTF2Titan_ReturnPilotBody( player )
-	if ( !IsAlive( player ) )
+	if ( !IsAlive( player ) || ride.embarks )
 		return
 	player.AnimViewEntity_SetLerpOutTime( BLEND_OUT )
 	player.TouchGround()

@@ -345,6 +345,9 @@ def looking(game, args):
     return live_look.Look(game, order, args.take_pictures, args.compare)
 
 
+REFUSED = 'blocked', 'not run', 'not sent'  # an unknown command may still be one of the server
+
+
 def listen(game, args, done, known, look=None):
     """Add to an answer what the game printed after it, the values in it and whether they are as expected."""
     texts, patterns = [*(args.until or ()), *([args.tag] if args.tag else ())], args.until_pattern
@@ -355,16 +358,20 @@ def listen(game, args, done, known, look=None):
     printed = [dict(text=text) for one in own for text in one.get('output', ())]
     # An answer that holds the line already ends the waiting.
     here = wanted and (any(one.get('scriptErrors') for one in own) or any(until(one | dict(kind='')) for one in printed))
-    seconds = args.listen if args.listen is not None else 60 if until and not here else FOLLOW
+    # What the game did not carry out prints nothing, so its refusal is told at once.
+    refused = all(one['status'] in REFUSED for one in own)
+    seconds = FOLLOW if refused else args.listen if args.listen is not None else 60 if until and not here else FOLLOW
     if look and not (until or here):
         seconds = max(seconds, args.delay)
     # A mark with a time to listen only chooses the lines: every one of that time is wanted, not the first.
     whole = args.listen is not None and not (args.until or patterns)
-    game.followed(done, known, seconds, None if here or whole else until)
+    game.followed(done, known, seconds, None if here or whole or refused else until)
     if wanted:
         line = next((one['text'] for one in printed + done['followed'] if wanted(one)), None)
         done |= dict(found=line is not None, line=line)
-        if line is None:
+        if line is None and refused:
+            done['missing'] = 'No such line can come: nothing of it was carried out'
+        elif line is None:
             error, ended = done['scriptErrors']['count'], 'ended' in done
             done['missing'] = ('The game ended before such a line' if ended else 'A script error came instead of such a line' if error
                                else f'No such line came in {seconds:g} s')  # fmt: skip
@@ -446,7 +453,7 @@ def send(args):
     for one in done['commands']:
         live_steps.note(game, dict(do='command', text=one['command']), one)
     show(args, done, '\n'.join(answers_text(done)))
-    if failed or any(one['status'] in ('unknown', 'blocked', 'not run', 'not sent') for one in done['commands']):
+    if failed or any(one['status'] in ('unknown', *REFUSED) for one in done['commands']):
         raise NotDone
 
 
@@ -529,7 +536,8 @@ class Words(dict):
 
 
 def group_lines(name, form, values):
-    for one in values if isinstance(values, list) else [values]:
+    # A group that could not be read has no values. Its reason is among the problems.
+    for one in values if isinstance(values, list) else [] if values is None else [values]:
         words = {k: numbers(v) if isinstance(v, list) and all(isinstance(n, (int, float)) for n in v) else v for k, v in one.items()}
         # Fields a mod has added are not in the text of the group.
         rest = [k for k in words if not form or not re.search(r'\{%s\b' % re.escape(k), form)]
@@ -543,7 +551,7 @@ def state(args):
     done, forms = live_state.state(console)
     remember_state(console.game, done['groups'])
     done['scriptErrorsGoOn'] = live_game.script_errors_go_on(console.game)
-    text = [line for name, values in done['groups'].items() if values is not None for line in group_lines(name, forms[name], values)]
+    text = [line for name, values in done['groups'].items() for line in group_lines(name, forms[name], values)]
     for one in done['notRead']:
         text.append('Not read: ' + (f"{one['group']}.{one['field']} of {one['from']}: " if 'field' in one else '') + one['why'])
     done['withoutScripts'] = live_game.without_scripts(console.game)

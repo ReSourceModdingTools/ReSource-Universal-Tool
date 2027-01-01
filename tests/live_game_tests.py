@@ -1,5 +1,6 @@
 """The live test tools of runtime diagnostics: reading the log, console answers, script code and saved tests."""
 
+import argparse
 import contextlib
 import io
 import json
@@ -13,6 +14,7 @@ import sys
 import tempfile
 import time
 import threading
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 import zlib
@@ -159,6 +161,25 @@ class Answers(unittest.TestCase):
         self.assertEqual(self.status(about=entry(flags=['cheat']), cheats=False)['status'], 'blocked')
         self.assertEqual(self.status(serverRan=False)['status'], 'not run')
         self.assertEqual(self.status(tooLong=511)['status'], 'not sent')
+
+    def test_script_code_that_did_not_run_says_why(self):
+        item = dict(known=True, ran=False, ok=False, lines=[], ms=1.0, at=1000.0)
+        why = {reason: live_console.script_result('server', item | dict(refused=reason))['why'] for reason in live_console.REFUSED}
+        self.assertEqual(len(set(why.values())), len(why))
+        self.assertIn('no level is loaded', why['no machine'])
+        self.assertIn('too old', live_console.script_result('server', item)['why'])
+
+    def test_a_refusal_is_told_without_listening(self):
+        args = argparse.Namespace(until=None, until_pattern=None, tag='x', listen=90.0, expect=None, delay=0)
+        for status, seconds in (('not run', live_cli.FOLLOW), ('ok', 90.0)):
+            heard = []
+
+            def followed(done, known, seconds, until):
+                heard.append(seconds)
+                done |= dict(followed=[], scriptErrors=dict(count=0, different=[], expected=0), warnings=[])
+
+            live_cli.listen(SimpleNamespace(followed=followed), args, dict(status=status, at=1.0), set())
+            self.assertEqual(heard, [seconds])
 
     def test_a_console_variable_answers_with_its_value(self):
         about = entry('convar', value='750', default='750')
@@ -565,9 +586,19 @@ class Watching(Folder):
         errors = live_log.count_errors(live_log.Reader(self.game).new())
         self.assertEqual((errors['count'], live_log.unexpected(errors)), (2, 1))
 
+    def test_a_group_that_could_not_be_read_gives_no_line(self):
+        lines = lambda values: list(runtime_diagnostics.live_cli.group_lines('level', '{map}', values))
+        self.assertEqual((lines(None), lines(dict(map='x'))), ([], ['x']))
+
+    def test_a_mistake_in_sent_code_leaves_the_scripts_of_the_side(self):
+        told = self.told(begin=[COMPILE_ERROR])[0]
+        self.assertIn('COMPILE ERROR', told[0])
+        self.assertNotIn('no scripts now', '\n'.join(told))
+
     def test_a_side_without_scripts_is_told_and_when_it_has_them_again(self):
         ui = lambda text: dict(message(text), s='Native(U):')
-        begin = [COMPILE_ERROR + [ui('Script compiler finished in 1 seconds')], [ui('Starting script compiler...')], [ui('Script compiler finished in 1 seconds')]]
+        of_a_file = [*COMPILE_ERROR[:2], dict(COMPILE_ERROR[2], **message('cl_probe.gnut line [2] column [11]', 'Native(U):', 3))]
+        begin = [of_a_file + [ui('Script compiler finished in 1 seconds')], [ui('Starting script compiler...')], [ui('Script compiler finished in 1 seconds')]]
         told = self.told(begin=begin)[0]
         self.assertEqual(len(told), 3)
         self.assertIn('The ui side has no scripts now', told[1])

@@ -26,7 +26,7 @@
     "tf1-titan-gameplay": "titans", "tf1-titans": "titans", "titan-systems": "titans", "tf2-titan-gameplay": "titans", "tf2-titan-weapons": "titans", "tf2-titans": "titans",
     "hud-elements": "hud", "tf1-hud": "hud", "tf2-fonts": "hud", "tf2-hud": "hud", "tf2-hud-parts": "hud", "tf2-lobby-loadouts": "hud",
     "tf2-utility-wheel": "hud", "tf2-utility-wheel-battery": "hud", "tf2-utility-wheel-melee": "hud",
-    "tf2-melee": "weapons", "tf2-ordnance": "weapons", "tf2-weapons": "weapons",
+    "tf1-weapons": "weapons", "tf2-melee": "weapons", "tf2-ordnance": "weapons", "tf2-weapons": "weapons",
     "tf2-movement": "pilots", "tf2-pilot-health": "pilots", "tf2-pilots": "pilots"
   },
   "content": [

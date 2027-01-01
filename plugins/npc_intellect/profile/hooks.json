@@ -12,7 +12,8 @@
    "name": "drops",
    "enabled": true,
    "hooks": [
-    "weapon_drop"
+    "weapon_drop",
+    "client_weapon_owner_changed"
    ]
   },
   {

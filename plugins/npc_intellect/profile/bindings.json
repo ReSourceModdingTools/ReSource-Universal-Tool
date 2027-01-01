@@ -390,6 +390,10 @@
      "rva": "0x101e370",
      "bytes": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18 48 89 7c 24 20 41 54 41 56 41 57 48 83 ec 50 4d 8b f8"
     },
+    "client_weapon_owner_changed": {
+     "rva": "0xa3bcd0",
+     "bytes": "48 83 ec 38 48 89 5c 24 40 48 8b d9 48 89 74 24 50 49 8b f0 48 89 7c 24 58 48 8b fa"
+    },
     "find_clip_name": {
      "rva": "0x1ee220",
      "bytes": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18 57 41 56 41 57 48 83 ec 20"
@@ -2340,6 +2344,12 @@
      "class": [
       "0x10dc",
       4
+     ]
+    },
+    "client_weapon": {
+     "fire_loop_of_npc": [
+      "0x29f9",
+      1
      ]
     },
     "weapon_asset": {

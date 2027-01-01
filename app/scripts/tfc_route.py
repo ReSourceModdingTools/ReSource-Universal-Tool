@@ -525,33 +525,38 @@ def _source_manifest(recipe, root, host, scratch):
                 capture_output=True,
                 creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
             )
-            if result.returncode:
-                raise ValueError('Surface inventory failed: ' + result.stderr.decode(errors='replace').strip())
-            providers = {
-                Path(row['package']).resolve()
-                for row in json.loads(result.stdout)['assets']
-                if Path(row['name']).name.lower()
-                in ('surfaceproperties_manifest.txt', 'surfaceproperties_manifest.rson')
-            }
-            candidates = [p for p in candidates if p.resolve() in providers]
-    if candidates:
-        archive = candidates[0]
-        export = scratch / '0'
+            try:
+                listed = json.loads(result.stdout)
+                rows = listed['assets']
+                errors += [f"{row['package']}: {row['error']}" for row in listed.get('unread', [])]
+            except (ValueError, KeyError):  # nothing was listed: every archive is asked for the scripts
+                errors.append('Surface inventory failed: ' + result.stderr.decode(errors='replace').strip())
+                rows = None
+            if rows is not None:
+                providers = {
+                    Path(row['package']).resolve()
+                    for row in rows
+                    if Path(row['name']).name.lower()
+                    in ('surfaceproperties_manifest.txt', 'surfaceproperties_manifest.rson')
+                }
+                candidates = [p for p in candidates if p.resolve() in providers]
+    for index, archive in enumerate(candidates):
+        export = scratch / str(index)
         result = subprocess.run(
             [str(host), 'export', str(archive), '--match', 'scripts/surfaceprop', '--out', str(export)],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
         )
-        if result.returncode:
-            errors.append(f"{archive}: {result.stderr.decode(errors='replace').strip()}")
-        else:
-            manifest = surface_manifest(export, 'source')
-            if manifest:
-                return manifest
+        manifest = surface_manifest(export, 'source') if not result.returncode else None
+        if manifest:
+            for error in errors:
+                print('Not read, so the surfaces come from another archive: ' + error, file=sys.stderr)
+            return manifest
+        errors.append(f"{archive}: {result.stderr.decode(errors='replace').strip() or 'no surface manifest'}")
     raise ValueError(
         'Missing TF|2 surfaceproperties_manifest in source tree or frontend VPK. '
-        'Provide source_surface_manifest or models.source_surface_cache. ' + ' '.join(errors)
+        'Provide source_surface_manifest or models.source_surface_cache. ' + '; '.join(errors)
     )
 
 

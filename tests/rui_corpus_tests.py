@@ -24,7 +24,7 @@ class Corpus(unittest.TestCase):
                            check=True, stdout=subprocess.DEVNULL)
             result = json.loads((out / 'corpus.json').read_text(encoding='utf-8'))
         self.assertGreater(result['total'], 0)
-        self.assertEqual(result['widgets'], {})
+        self.assertEqual((result['widgets'], result['unread']), ({}, {}))
 
 
 if __name__ == '__main__':

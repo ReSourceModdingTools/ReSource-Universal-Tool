@@ -180,7 +180,9 @@ def sounds(tools, installed, folder):
     from universal_map_audio_names import miles_inventory
 
     ship = port_sounds.target_ship([installed.game / 'mods'])
-    present = {sound_names.event_key(event) for _, event in miles_inventory(tools.host, port_sounds.loaded_banks(ship))}
+    unread = {}
+    present = {sound_names.event_key(event) for _, event in miles_inventory(tools.host, port_sounds.loaded_banks(ship), unread)}
+    installed.unread += [f'{bank.name}: {cause}' for bank, cause in unread.items()]
     disabled = {}  # event: bank on the disk that no list loads
     loaded = {p.stem.casefold() for p in port_sounds.loaded_banks(ship)}
     for bank in sorted(p for p in ship.glob('*.mbnk') if p.stem.casefold() not in loaded):

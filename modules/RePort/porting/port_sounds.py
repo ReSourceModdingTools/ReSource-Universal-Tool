@@ -125,9 +125,26 @@ def _native(args):
     return result.stdout
 
 
-def _inventory(files, *filters, form='csv'):
-    text = _native(['list', *files, *filters, '--format', form]).decode('utf-8-sig')
-    return list(csv.DictReader(text.splitlines()))
+def _inventory(files, *filters, form='csv', failed=None):
+    """What these files hold. failed: a dict that gets {file: cause} of those that cannot be read, and the others are returned."""
+    def rows(paths):
+        text = _native(['list', *paths, *filters, '--format', form]).decode('utf-8-sig')
+        return list(csv.DictReader(text.splitlines()))
+
+    if failed is None:
+        return rows(files)
+    from resource_model.concurrency import ProgramPool
+
+    with ProgramPool(name='list') as pool:
+        found, unread = package_listings._found(rows, list(files), pool, True)
+    failed.update(unread)
+    return found
+
+
+def tell_unread(failed, what):
+    """Name the files that what was done without."""
+    for path, cause in failed.items():
+        print(f'Not read, so {what} goes on without it: {path}: {cause}', file=sys.stderr)
 
 
 @rut_job_log.tracked('sounds', name=lambda packages, *a: ', '.join(Path(p).name for p in packages))
@@ -173,8 +190,8 @@ def ended_texts(data, letters):
     return {text.decode('ascii') for text, end in re.findall(rb'([ -~]{%d,}+)(\0?)' % letters, data) if end}
 
 
-def names_said(folders, packages, wanted):
-    """The event keys of wanted that texts or packages say: scripts, settings, and the events of sequences."""
+def names_said(folders, packages, wanted, failed=None):
+    """The event keys of wanted that texts or packages say: scripts, settings, and the events of sequences. failed: as in _inventory."""
     found = set()
     for path in sound_names.text_files(folders):
         text = sound_names._text(path)
@@ -184,11 +201,11 @@ def names_said(folders, packages, wanted):
     found |= sound_names.joined_names(folders, wanted - found)[0]
     packages = [Path(p) for p in packages] if wanted - found else []
     if packages:
-        holders = {row['file_name'] for row in _inventory(packages) if row['type'] in ('aseq', 'stgs')}
+        holders = {row['file_name'] for row in _inventory(packages, failed=failed) if row['type'] in ('aseq', 'stgs')}
         packages = _different(p for p in packages if p.name in holders)
         with rut_scratch.TemporaryDirectory(prefix='names-said-', dir=rut_paths.WORKSPACE) as work:
-            unpack(packages, work)
-            for package in packages:
+            unpack(packages, work, failed)
+            for package in packages if failed is None else [p for p in packages if p not in failed]:
                 found |= wanted.intersection(map(event_key, ended_texts(unpacked(package, work), min(map(len, wanted)))))
     return found
 
@@ -215,25 +232,44 @@ def _flat(package, work):
         return Path(work) / file_digest(file, 'sha256').hexdigest() / 'flat.rpak'
 
 
-def unpack(packages, work):
-    """Take the compression off packages, all at the same time and each content once."""
+def unpack(packages, work, failed=None):
+    """Take the compression off packages, all at the same time and each content once.
+
+    failed: a dict that gets {package: cause}. Without it the error names every package that failed, after the others are done."""
     from pilots.player_settings import repackage
 
+    causes, flats = {}, {}
+
+    def place(package):
+        try:
+            return _flat(package, work)
+        except OSError as error:
+            causes[package] = str(error)
+
     def one(item):
-        flat, package = item
-        if not flat.is_file():
-            made = flat.with_name('new.rpak')
-            made.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(package, made)
-            repackage('-decompress', made)
-            rut_scratch.replace(made, flat)
+        flat, same = item
+        try:
+            if not flat.is_file():
+                made = flat.with_name('new.rpak')
+                made.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(same[0], made)
+                repackage('-decompress', made)
+                rut_scratch.replace(made, flat)
+        except (OSError, RuntimeError, ValueError) as error:
+            causes.update(dict.fromkeys(same, str(error)))
 
     with ThreadPoolExecutor() as pool:
-        flats = dict(zip(pool.map(lambda p: _flat(p, work), packages), packages))
+        for package, flat in zip(packages, pool.map(place, packages)):
+            if flat and flat != Path(package):
+                flats.setdefault(flat, []).append(package)
     from resource_model.concurrency import ProgramPool
 
     with ProgramPool(name='unpack') as pool:
-        list(pool.map(one, ((flat, package) for flat, package in flats.items() if flat != Path(package))))
+        list(pool.map(one, flats.items()))
+    if failed is not None:
+        failed.update(causes)
+    elif causes:
+        raise ValueError('Not unpacked: ' + '; '.join(f'{package}: {cause}' for package, cause in causes.items()))
 
 
 def unpacked(package, work):
@@ -262,8 +298,10 @@ def stock_guids(install):
 
 @lru_cache(maxsize=None)
 def _stock_guids(install):
-    packages = stock_packages(install)
-    return {row['guid'] for row in _inventory(packages, '--type', 'aseq,stgs', form='guids')} if packages else set()
+    packages, failed = stock_packages(install), {}
+    guids = {row['guid'] for row in _inventory(packages, '--type', 'aseq,stgs', form='guids', failed=failed)} if packages else set()
+    tell_unread(failed, 'the list of the own assets of the game')
+    return guids
 
 
 def _stamps(packages):
@@ -403,9 +441,18 @@ def footstep_types(game, models, work):
     parts = tf2port.source_parts(game)
     packages = [archive for part in parts for archive in sorted(part.archives)]
     match = ['--match', '*scripts/aisettings*']
-    owners = {row['file_name'] for row in _inventory(packages, *match)} if packages else set()
+    failed = {}
+    owners = {row['file_name'] for row in _inventory(packages, *match, failed=failed)} if packages else set()
     if packages := [p for p in packages if p.name in owners]:
-        _native(['export', *packages, *match, '--out', work])
+        try:
+            _native(['export', *packages, *match, '--out', work])
+        except ValueError:
+            for package in packages:  # in their order: a later one has the newer file
+                try:
+                    _native(['export', package, *match, '--out', work])
+                except ValueError as error:
+                    failed[package] = str(error)
+    tell_unread(failed, 'the search for the steps of these models')
     settings = {}
     loose = [base / 'scripts/aisettings' for part in reversed(parts) for base in part.bases]
     for path in (p for folder in (work, *loose) for p in Path(folder).rglob('*.txt')):  # the last one counts
@@ -693,9 +740,15 @@ def deliver(name, out, *, target, sources=(), sequences=(), models=(), scripts=(
         install = Path(ship).parents[1]
         bank_name = re.sub(r'[^a-z0-9_]+', '_', name.casefold()).strip('_') + '_audio'
         banks = [p for p in (loaded_banks(ship) if banks is None else banks) if p.stem.casefold() != bank_name]
-        inventory = miles_inventory(rut_paths.HOST, [*banks, *supplied])
+        own, unread = {n.casefold() for n in own_banks(ship)} or {p.stem.casefold() for p in banks}, {}
+        inventory = miles_inventory(rut_paths.HOST, [*banks, *supplied], unread)
         present = {event_key(event): (Path(owner).stem, event) for owner, event in inventory}
-        own = {n.casefold() for n in own_banks(ship)} or {p.stem.casefold() for p in banks}
+        # Without the sounds of the game itself, or of the port, every new name would be a guess.
+        if needed := [f'{path}: {cause}' for path, cause in unread.items() if path.stem.casefold() in own or path in set(map(Path, supplied))]:
+            raise ValueError('Sound bank not read: ' + '; '.join(needed))
+        if unread:
+            tell_unread(unread, 'the comparison with the sounds of other mods')
+            report['unread'] = [f'{path}: {cause}' for path, cause in unread.items()]
         game, bank_path = source_install(sources)
         bank = LegacyBank(bank_path) if bank_path else None
         known = {event_key(event): event for event in bank.events} if bank else {}

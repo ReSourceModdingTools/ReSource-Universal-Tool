@@ -65,6 +65,7 @@ def followed(folders, source, target):
 def model_sounds(models, packages):
     """The names of the sounds in the sequences of the models that the packages of the game have, in the order of the packages."""
     from kept_sounds import digest, kept
+    import package_listings
     import port_sounds
     from resource_model.concurrency import ProgramPool
     from resource_model.format_profiles import studio
@@ -73,13 +74,19 @@ def model_sounds(models, packages):
         return []
 
     def listed():
-        rows = {}
-        for row in port_sounds._inventory(packages, '--type', 'mdl_'):
+        rows, unread = {}, {}
+        for row in port_sounds._inventory(packages, '--type', 'mdl_', failed=unread):
             rows.setdefault(row['file_name'], []).append((_model(row['asset_name']), row['guid']))
+        if unread:
+            raise package_listings.Unread(rows, unread)  # so that it is not kept for the next time
         return rows
 
     stamps = port_sounds._stamps(packages)
-    owners = kept('sound-models', [(__file__, '_model')], stamps, listed)
+    failed = {}
+    try:
+        owners = kept('sound-models', [(__file__, '_model')], stamps, listed)
+    except package_listings.Unread as error:
+        owners, failed = error.rows, dict(error.failed)
     form = [digest((port_sounds.HERE / 'sound_events.json').read_bytes()),
             *(studio(field, 7) for field in ('seqdesc_event_stride', 'seqdesc_event_name_size'))]
 
@@ -95,7 +102,11 @@ def model_sounds(models, packages):
                 return {path.relative_to(out).as_posix().casefold(): [text for *_, text in port_sounds.sequence_rows(path.read_bytes()) if text]
                         for path in sorted(out.rglob('*.rseq'))}
 
-        return kept('sound-sequences', [(port_sounds.__file__, 'sequence_rows')], [stamp, guids, *form], read)
+        try:
+            return kept('sound-sequences', [(port_sounds.__file__, 'sequence_rows')], [stamp, guids, *form], read)
+        except (OSError, RuntimeError, ValueError) as error:
+            failed[package] = str(error)
+            return {}
 
     work = [(package, stamp, guids) for package, stamp in zip(packages, stamps)
             if (guids := sorted({guid for name, guid in owners.get(Path(package).name, ()) if name in models}))]
@@ -104,4 +115,5 @@ def model_sounds(models, packages):
         for sequences in pool.map(names, work):
             for name, texts in sequences.items():
                 found.setdefault(name, texts)
+    port_sounds.tell_unread(failed, 'the search for the sounds of the models of the game')
     return [text for texts in found.values() for text in texts]

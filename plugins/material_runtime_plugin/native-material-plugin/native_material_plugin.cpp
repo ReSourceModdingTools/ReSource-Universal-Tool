@@ -9,7 +9,7 @@
 #include "material_catalog.h"
 #include "script_material_sdk.h"
 #include "script_material_values.h"
-#include "material_model_aliases.h"
+#include "material_contracts.h"
 
 #ifdef RESOURCE_ORDINARY_OBSERVER
 #include "ordinary_native_probe.h"
@@ -46,15 +46,7 @@ bool SelectModelAlias(std::uint64_t session, const MaterialKey &key, std::string
             continue;
         const std::pair<std::uint64_t, std::uint64_t> slot{(std::uint64_t(key.entitySerial) << 32) | key.entityIndex,
                                                            key.material};
-        // Re-selecting an already tracked entity/material never grows the map, so it is always allowed.
-        if (const auto existing = selectedModels.find(slot); existing != selectedModels.end())
-        {
-            existing->second = alias.model;
-            return true;
-        }
-        if (selectedModels.size() >= 256)
-            return false;
-        selectedModels.emplace(slot, alias.model);
+        selectedModels.insert_or_assign(slot, alias.model);
         return true;
     }
     return false;
@@ -63,14 +55,6 @@ bool SelectModelAlias(std::uint64_t session, const MaterialKey &key, std::string
 constexpr std::array<unsigned char, 32> AuditedImage{0x40, 0xe5, 0xbc, 0x72, 0x1c, 0xd5, 0x03, 0x41, 0xdf, 0xce, 0x0e,
                                                      0x7d, 0x32, 0x41, 0x9f, 0x21, 0xd7, 0x22, 0xd5, 0x6a, 0xc2, 0xf4,
                                                      0x6f, 0x00, 0xc8, 0x3e, 0x08, 0xf4, 0xc1, 0xd3, 0x95, 0x5f};
-constexpr std::uint64_t DemoMaterial = 0x65738136B567997A;
-constexpr std::uint64_t DemoModel = 0x47EAECE0CADF0168;
-constexpr std::uint64_t DamageArrowMaterial = 0xCEA5F870D56C92AB;
-constexpr std::uint64_t DamageArrowModel = 0x4242FA16986B4E6B;
-constexpr std::uint64_t SonarMaterial = 0x6EAB486DE4E5DC11;
-constexpr std::uint64_t SonarModel = 0xB768D6177368D7DA;
-constexpr std::uint64_t BeaconMaterial = 0x114A60D88D437A8B;
-constexpr std::uint64_t BeaconModel = 0x6851032795557998;
 constexpr std::uintptr_t EntityTableRva = 0x1F33F58;
 constexpr std::uintptr_t EntityListOffset = 0x280050;
 constexpr std::size_t EntitySlotBytes = 32;
@@ -123,7 +107,7 @@ void ObserverEvent(native::Event event, const DrawLease &lease, bool, bool) noex
     const auto index = static_cast<std::size_t>(event);
     if (index < counts.size())
         counts[index].fetch_add(1, std::memory_order_relaxed);
-    if (index < sonarCounts.size() && lease.model == SonarModel)
+    if (index < sonarCounts.size() && lease.model == native::SonarModel)
         sonarCounts[index].fetch_add(1, std::memory_order_relaxed);
     if (index < monitorCounts.size() && lease.model == native::CameraMonitorModel)
         monitorCounts[index].fetch_add(1, std::memory_order_relaxed);
@@ -146,7 +130,7 @@ bool StartObservation()
         return false;
     const auto refresh = [] {
         return (!hasSonarOwners.load(std::memory_order_acquire) ||
-                native::RefreshFastObservationShaderSet(SonarModel)) &&
+                native::RefreshFastObservationShaderSet(native::SonarModel)) &&
                (!hasMonitorOwners.load(std::memory_order_acquire) ||
                 native::RefreshFastObservationShaderSet(native::CameraMonitorModel));
     };
@@ -296,7 +280,7 @@ void PublishOwners()
 #ifdef RESOURCE_ORDINARY_OBSERVER
         hasDrawOwners.store(!owners.empty(), std::memory_order_release);
         hasSonarOwners.store(std::any_of(owners.begin(), owners.end(),
-                                         [](const auto &entry) { return entry.second.identity.model == SonarModel; }),
+                                         [](const auto &entry) { return entry.second.identity.model == native::SonarModel; }),
                              std::memory_order_release);
         hasMonitorOwners.store(
             std::any_of(owners.begin(), owners.end(),
@@ -318,18 +302,8 @@ void PublishOwners()
 void OnScriptWrite(std::uint64_t session, const MaterialKey &key, IClientEntity &entity)
 {
     Publish(session);
-    auto model = key.material == DemoMaterial          ? DemoModel
-                 : key.material == DamageArrowMaterial ? DamageArrowModel
-                 : key.material == SonarMaterial       ? SonarModel
-                 : key.material == BeaconMaterial      ? BeaconModel
-#ifdef RESOURCE_ORDINARY_OBSERVER
-                 : key.material == native::CompassMaterial        ? native::CompassModel
-                 : key.material == native::WedgeMaterial          ? native::WedgeModel
-                 : key.material == native::DefenderChargeMaterial ? native::DefenderChargeModel
-                 : key.material == native::RailgunChargeMaterial  ? native::RailgunChargeModel
-                 : key.material == native::CameraMonitorMaterial  ? native::CameraMonitorModel
-#endif
-                                                                 : 0;
+    const auto *contract = contracts::ByMaterial(key.material);
+    auto model = contract ? contract->model : 0;
     if (const auto alias =
             selectedModels.find({(std::uint64_t(key.entitySerial) << 32) | key.entityIndex, key.material});
         alias != selectedModels.end())
@@ -356,7 +330,7 @@ void OnScriptWrite(std::uint64_t session, const MaterialKey &key, IClientEntity 
                 current->second.identity.model == model && current->second.identity.entityIndex == key.entityIndex &&
                 current->second.identity.entitySerial == key.entitySerial)
                 return;
-            if (lastOwnerGeneration == UINT32_MAX || owners.size() >= 32)
+            if (lastOwnerGeneration == UINT32_MAX)
                 return;
             const host::OwnerIdentity owner{
                 session, ++lastOwnerGeneration, key.entityIndex, key.entitySerial, renderable, model};
@@ -404,7 +378,7 @@ const void *ResolveStockWeapon(std::uintptr_t image, IClientEntity &entity)
 
 std::optional<std::array<float, 3>> ReadAuthoredDefault(std::uint64_t material, Property property)
 {
-    if (material != DemoMaterial || property != Property::Opacity)
+    if (material != native::DemoMaterial || property != Property::Opacity)
         return std::nullopt;
     // The L-STAR VMT omits $alpha. The port compiler seeds global alpha at 1.
     return std::array{1.0f, 0.0f, 0.0f};
@@ -412,7 +386,7 @@ std::optional<std::array<float, 3>> ReadAuthoredDefault(std::uint64_t material, 
 
 std::optional<std::array<float, 3>> ReadEngineValue(const MaterialKey &key, Property property, IClientEntity &entity)
 {
-    if (key.material != DemoMaterial || property != Property::Opacity || !ClientThread())
+    if (key.material != native::DemoMaterial || property != Property::Opacity || !ClientThread())
         return std::nullopt;
     // Stock S3 LSTARHeatFraction resolves the base entity to a weapon before
     // reading its heat phase. The loader admits only the audited game image.
@@ -440,7 +414,7 @@ std::optional<std::array<float, 3>> ReadCatalogEngine(std::string_view id, Prope
         return std::nullopt;
     const auto image = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
     if (catalog::HasProxy(id, "lstarheatfraction"))
-        return ReadEngineValue({DemoMaterial}, property, entity);
+        return ReadEngineValue({native::DemoMaterial}, property, entity);
     if (catalog::HasProxy(id, "weaponchargefraction"))
     {
         constexpr std::uintptr_t WeaponVtableRva = 0x14baf68;
@@ -491,46 +465,27 @@ std::optional<std::array<float, 3>> ReadCatalogEngine(std::string_view id, Prope
     return std::array{zoom(slot.object), 0.0f, 0.0f};
 }
 
-bool IsApprovedModelHeader(const void *address, std::uint64_t model) noexcept
+// A renderable can change its model while its values stay. Values go only to a draw of the model they were set for:
+// the engine's own asset table says which header that model has. A model that is not in the table under this GUID, or
+// whose header belongs to another copy of it, is known by the checksum and name of its contract.
+bool IsModelHeader(const void *address, std::uint64_t model) noexcept
 {
     struct Header
     {
         std::uint32_t magic, version, checksum, nameOffset;
-        char name[64];
+        char name[models::HeaderNameBytes];
     } header{};
     if (!ReadRenderMemory(address, &header, sizeof(header)) || header.magic != 0x54534449 || header.version != 54)
         return false;
-    if (const auto *alias = models::Find(model))
-        return header.checksum == alias->checksum && alias->name.size() < sizeof(header.name) &&
-               std::memcmp(header.name, alias->name.c_str(), alias->name.size() + 1) == 0;
-    constexpr char lstar[] = "mdl/weapons\\lstar\\ptpov_lstar.rmdl";
-    constexpr char arrow[] = "mdl/Weapons/bullets/damage_arrow.rmdl";
-    constexpr char sonar[] = "mdl/gibs/titan_gibs/at_gib_l_arm2_d.rmdl";
-    constexpr char beacon[] = "mdl/beacon/beacon_heat_screen_01_ilm.rmdl";
 #ifdef RESOURCE_ORDINARY_OBSERVER
-    constexpr char defender[] = "mdl/weapons/defender/w_defender.rmdl";
-    constexpr char railgun[] = "mdl/weapons/titan_sniper_rifle/w_titan_sniper_rifle.rmdl";
-    constexpr char monitor[] = "mdl/vehicle/droppod_fireteam/droppod_fireteam_arm.rmdl";
-    if (model == native::DefenderChargeModel)
-        return header.checksum == 0x7e6adfc3 && std::memcmp(header.name, defender, sizeof(defender)) == 0;
-    if (model == native::RailgunChargeModel)
-        return header.checksum == 0xdf857fe1 && std::memcmp(header.name, railgun, sizeof(railgun)) == 0;
-    if (model == native::CameraMonitorModel)
-        return header.checksum == 0xe30d7060 && std::memcmp(header.name, monitor, sizeof(monitor)) == 0;
+    // An mdl_ asset starts with the pointer to its studio header.
+    const void *loaded{};
+    if (ReadRenderMemory(native::LoadedAsset(model), &loaded, sizeof(loaded)) && loaded == address)
+        return true;
 #endif
-    if (model == DemoModel)
-        return header.checksum == 0xC58AB243 && std::memcmp(header.name, lstar, sizeof(lstar)) == 0;
-    if (model == DamageArrowModel)
-        return header.checksum == 0x85018298 && std::memcmp(header.name, arrow, sizeof(arrow)) == 0;
-    if (model == SonarModel)
-        return header.checksum == 0x73D5E83E && std::memcmp(header.name, sonar, sizeof(sonar)) == 0;
-    if (model == BeaconModel
-#ifdef RESOURCE_ORDINARY_OBSERVER
-        || model == native::CompassModel || model == native::WedgeModel
-#endif
-    )
-        return header.checksum == 0xA73CBFA4 && std::memcmp(header.name, beacon, sizeof(beacon)) == 0;
-    return false;
+    const auto *contract = contracts::ByModel(model);
+    return contract && contract->checksum && !contract->name.empty() && header.checksum == contract->checksum &&
+           std::memcmp(header.name, contract->name.c_str(), contract->name.size() + 1) == 0;
 }
 
 bool IsCanonicalRoute(std::string_view route)
@@ -555,38 +510,14 @@ void ClearSession()
     scriptValues.reset();
 }
 
-void StartDemoSession()
+void StartContractSession()
 {
     if (lastSession == UINT64_MAX || !ResourceMaterial_BeginSession(lastSession + 1))
         return;
-    constexpr char route[] = "material/models/weapons/lstar/lstar_heat_charge_sknp.rpak";
-    constexpr char arrow[] = "material/models/hud/damage_arrow_depth_only_sknp.rpak";
-    constexpr char sonar[] = "material/models/titans/titan_destruction/titan_destruction_c_rgdp.rpak";
-    constexpr char beacon[] = "material/models/beacon/heatscreen_heat_glow_rgdp.rpak";
-    if (!ResourceMaterial_AllowMaterial(lastSession, route, DemoMaterial, PropertyMask(Property::Opacity)) ||
-        !ResourceMaterial_AllowMaterial(lastSession, arrow, DamageArrowMaterial,
-                                        PropertyMask(Property::Opacity) | PropertyMask(Property::Tint)) ||
-        !ResourceMaterial_AllowMaterial(lastSession, sonar, SonarMaterial, PropertyMask(Property::Tint)) ||
-        !ResourceMaterial_AllowMaterial(lastSession, beacon, BeaconMaterial,
-                                        PropertyMask(Property::Cooling) | PropertyMask(Property::StartTime))
-#ifdef RESOURCE_ORDINARY_OBSERVER
-        || !ResourceMaterial_AllowMaterial(lastSession, "material/vgui/hud/compass_ticker_rgdu.rpak",
-                                           native::CompassMaterial, PropertyMask(Property::Translation)) ||
-        !ResourceMaterial_AllowMaterial(lastSession, "material/vgui/hud/hud_wedge_fill_rgdu.rpak",
-                                        native::WedgeMaterial, PropertyMask(Property::Scale)) ||
-        !ResourceMaterial_AllowMaterial(lastSession, "material/models/weapons/defender/defender_charge_sknp.rpak",
-                                        native::DefenderChargeMaterial, PropertyMask(Property::Opacity)) ||
-        !ResourceMaterial_AllowMaterial(
-            lastSession, "material/models/weapons_r2/titan_plasma_railgun/titan_sniper_charge_fx_sknp.rpak",
-            native::RailgunChargeMaterial, PropertyMask(Property::Opacity)) ||
-        !ResourceMaterial_AllowMaterial(lastSession, "material/dev/dev_tvmonitor1a_sknp.rpak",
-                                        native::CameraMonitorMaterial, PropertyMask(Property::CameraSlot))
-#endif
-    )
-    {
-        ResourceMaterial_EndSession(lastSession);
-        return;
-    }
+    for (const auto &contract : contracts::All())
+        if (!contract.route.empty() &&
+            !ResourceMaterial_AllowMaterial(lastSession, contract.route.c_str(), contract.material, contract.writeMask))
+            models::Report(contract.route + " takes no script values: its route, material or properties do not fit");
 #ifdef RESOURCE_ORDINARY_OBSERVER
     // Install detours at client VM registration, before the first in-game test.
     // If the immediate context is unavailable, the existing script path retries.
@@ -619,7 +550,7 @@ bool ResolveOrdinaryOwner(const void *renderable, const void *modelHeader, std::
         return false;
     const auto item = currentOwners->find(renderable);
     if (item == currentOwners->end() || item->second.identity.session != session ||
-        item->second.identity.model != expectedModel || !IsApprovedModelHeader(modelHeader, expectedModel))
+        item->second.identity.model != expectedModel || !IsModelHeader(modelHeader, expectedModel))
         return false;
     const auto &owner = item->second;
     struct LiveSlot
@@ -669,7 +600,7 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
         if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
                                 reinterpret_cast<LPCWSTR>(&PluginInstance_OnLoad), &pinned))
             return Reject("ReSource material plugin: failed to pin native bindings.\n");
-        sdk::Host hostCallbacks{ActiveValues, ResolveMaterial, OnScriptWrite, StartDemoSession};
+        sdk::Host hostCallbacks{ActiveValues, ResolveMaterial, OnScriptWrite, StartContractSession};
         hostCallbacks.selectModel = SelectModelAlias;
         hostCallbacks.setCloakLook = [](std::uint32_t entityHandle, bool on) {
             return ClientThread() && native::SetCloakLook(entityHandle, on);

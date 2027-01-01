@@ -477,8 +477,8 @@ def install_voice_classes(project, voices):
 
 
 def curve(expressions, points, domain, limits, label, name_ref=0xFFFFFFFF, offset_db=0):
-    if not isinstance(points, list) or not 1 <= len(points) <= 32:
-        raise ValueError(f"{label} needs 1 to 32 [input, output] points")
+    if not isinstance(points, list) or not 1 <= len(points) <= U8_MAX:  # a curve has its number of points in 1 byte
+        raise ValueError(f"{label} needs 1 to {U8_MAX} [input, output] points")
     inputs, outputs, shapes = [], [], []
     for pair in points:
         if not isinstance(pair, list) or len(pair) not in (2, 3):

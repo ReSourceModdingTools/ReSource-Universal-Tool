@@ -37,6 +37,7 @@ import shutil
 import struct
 import subprocess
 import time
+import traceback
 import urllib.parse
 import zipfile
 import zlib
@@ -48,6 +49,7 @@ import rut_secrets
 import rut_web
 import universal_mod_archives as archives
 import universal_redeploy as redeploy
+from universal_transactions import keeping
 
 PROFILE_FILE = Path(__file__).resolve().parents[1] / 'profiles/service.json'
 SETTINGS_KEY = 'modBrowser'
@@ -717,8 +719,9 @@ def _install_one(game, service, source, ref, options, plugins_too, game_files, a
                     for settings in top.rglob(redeploy.SETTINGS_FILE):
                         (settings.parent / service.profile['record'].format(package=ref.package)).write_text(json.dumps(data, indent=2), encoding='utf-8')
             if plugins and plugins_too:
-                answer = replug.install(game, plugins)
-                done.append((replug.rollback, answer['transaction']))
+                with keeping(True):  # until the package is in
+                    answer = replug.install(game, plugins)
+                done.append((replug.rollback, replug.HISTORY, answer['transaction']))
                 row['plugins'] = [p.name for p in plugins]
             else:
                 row['left_out'] = [p.name for p in plugins]
@@ -733,21 +736,24 @@ def _install_one(game, service, source, ref, options, plugins_too, game_files, a
                     raise Question(f'{row["package"]} replaces files of the game: ' + ', '.join(over), {
                         'option': '--game-files', 'lines': over, 'head': f'{row["package"]} replaces these files of the game:',
                         'ask': 'Replace them?' + UNDO * redeploy.keeps_backups()})
-                answer = redeploy.install(game, mod, replace=True, enable='keep', **more, **options)
+                with keeping(True):
+                    answer = redeploy.install(game, mod, replace=True, enable='keep', **more, **options)
                 if not answer['ok']:
                     raise ValueError('. '.join(e['message'] for e in answer['errors']))
-                done.append((redeploy.rollback, answer['transaction']))
+                done.append((redeploy.rollback, redeploy.BACKUPS, answer['transaction']))
                 row['mods'] += [{'id': m['id'], 'folder': m['folder'], 'state': m['load_state']} for m in answer['mods']]
                 row['warnings'] += answer['warnings']
                 row['conflicts'] += answer['conflicts']
             gone = before - {m['id'] for m in row['mods']}
             if gone:  # mods the new version of the package no longer has
-                done.append((redeploy.rollback, redeploy.uninstall(game, sorted(gone))['transaction']))
+                with keeping(True):
+                    done.append((redeploy.rollback, redeploy.BACKUPS, redeploy.uninstall(game, sorted(gone))['transaction']))
             if row['mods']:
                 have = installed(game, service.profile)
             row['missing'] = [n for n in needs if not _have(have, n, service)]
-        except BaseException:
-            undo(game, done)
+        except BaseException as error:
+            if left := undo(game, done):
+                raise RuntimeError('. '.join([str(error), *left])) from error
             raise
     return row, done
 
@@ -762,12 +768,26 @@ def _have(have, text, service):
 
 
 def undo(game, done):
-    for back, transaction in reversed(done):
-        back(game, transaction)
+    """Undo these changes, the last one first. Gives the causes of those that stay."""
+    left = []
+    for back, _, transaction in reversed(done):
+        try:
+            back(game, transaction)
+        except (ValueError, OSError, RuntimeError) as error:
+            left.append(f'The change {transaction} could not be undone: {error}')
+    return left
+
+
+def _cause(error):
+    """What went wrong, for the answer. A kind of error that is not expected here also goes into the log with its place."""
+    if not isinstance(error, (ValueError, OSError, RuntimeError)):
+        traceback.print_exception(error)
+    return str(error) or type(error).__name__
 
 
 def install(game, service, wanted, *, plugins=False, game_files=False, ask_plugins=False, **options):
-    """Install packages of the site with everything they need, and archives or folders of the user, all or none."""
+    """Install packages of the site with everything they need, and archives or folders of the user. Each is in as a whole or not at all.
+    One that fails stops only those that need it; errors and not_installed name them. A question puts everything back until it is answered."""
     local, refs = [], []
     for text in wanted:
         path = Path(text)
@@ -781,29 +801,65 @@ def install(game, service, wanted, *, plugins=False, game_files=False, ask_plugi
     order = service.order(refs, have) if refs else []
     if refs:
         redeploy._game_closed(game)  # known before a long download
-    rows, done = [], []
+    key_of = lambda ref: ref.package.casefold()  # noqa: E731
+    there = lambda ref: key_of(ref) in have and _number(have[key_of(ref)]) >= _number(ref.version)  # noqa: E731
+    needs = {key_of(ref): {key_of(need) for need in map(service.ref, row['dependencies']) if not there(need)} for ref, row in order}
+    names = {key_of(ref): str(ref) for ref, _ in order}
+    rows, steps, lost = {}, {}, {}  # lost: {package or file: why it is not installed}
+
+    def failed(key, name, error):
+        lost[key] = (name, _cause(error))
+        print(f'Warning: {name} was not installed: {lost[key][1]}', file=sys.stderr, flush=True)
+        while hit := next(((k, n) for k in names if k not in lost for n in needs[k] if n in lost), None):
+            other, need = hit
+            lost[other] = (names[other], f'it needs {names[need]}')
+            rows.pop(other, None)  # 2 packages can need each other, so this one can be in already
+            if left := undo(game, steps.pop(other, [])):
+                lost[other] = (names[other], '. '.join([lost[other][1], *left]))
+            print(f'Warning: {names[other]} was not installed: {lost[other][1]}', file=sys.stderr, flush=True)
+
     with rut_scratch.TemporaryDirectory(prefix='download-', dir=rut_paths.WORKSPACE) as work:
-        jobs = [(service.download(ref, row, work), ref) for ref, row in order] + local  # all are there before the first one goes in
+        jobs = []  # all are there before the first one goes in
+        for ref, row in order:
+            if key_of(ref) not in lost:
+                try:
+                    jobs.append((service.download(ref, row, work), ref))
+                except Exception as error:
+                    failed(key_of(ref), str(ref), error)
+        loaded = list(jobs)
         try:
-            for source, ref in jobs:
-                with rut_job_log.item('install', str(ref or source.name)):
-                    row, steps = _install_one(game, service, source, ref, options, plugins, game_files, ask_plugins)
-                rows.append(row)
-                done += steps
+            for source, ref in jobs + local:
+                key, name = key_of(ref) if ref else str(source), str(ref or source.name)
+                if key in lost:
+                    continue
+                try:
+                    with rut_job_log.item('install', name):
+                        rows[key], steps[key] = _install_one(game, service, source, ref, options, plugins, game_files, ask_plugins)
+                except Exception as error:
+                    if isinstance(getattr(error, 'value', None), dict):
+                        raise
+                    failed(key, name, error)
         except BaseException as exc:
-            undo(game, done)
+            for text in undo(game, [step for done in steps.values() for step in done]):
+                print('Warning: ' + text, file=sys.stderr, flush=True)
             if isinstance(getattr(exc, 'value', None), dict):  # it asked; the answer starts the install again
                 service.waiting.mkdir(parents=True, exist_ok=True)
-                for source, ref in jobs[:len(order)]:
+                for source, ref in loaded:
                     rut_scratch.replace(source, service.waiting / source.name)
             raise
+    for _, store, transaction in (step for done in steps.values() for step in done):
+        try:
+            store.release(game, transaction)
+        except (ValueError, OSError) as error:
+            print(f'Warning: the backup of the change {transaction} stays: {error}', file=sys.stderr, flush=True)
     service.release()
     have = installed(game, service.profile)
-    for row in rows:
+    for row in rows.values():
         row['missing'] = [n for n in row['missing'] if not _have(have, n, service)]
         # A package without mods, such as a list of others, leaves nothing to find again.
-        row['missing'] = [n for n in row['missing'] if service.ref(n).package.casefold() not in {ref.package.casefold() for ref, _ in order}]
-    return {'ok': True, 'installed': rows}
+        row['missing'] = [n for n in row['missing'] if key_of(service.ref(n)) not in rows]
+    errors = [{'message': f'{name} was not installed: {why}'} for name, why in lost.values()]
+    return {'ok': not errors, 'installed': list(rows.values()), **({'errors': errors, 'not_installed': dict(lost.values())} if errors else {})}
 
 
 def updates(game, service, offline=False):

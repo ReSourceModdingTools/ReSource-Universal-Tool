@@ -278,7 +278,7 @@ class EventReader:
                 if low == high:
                     return in_range(low, *limits, "Static expression")
             raise ValueError("A random range or non-curve expression is not editable here.")
-        if not 1 <= count <= 32 or base + 8 + 24 * count > limit:
+        if base + 8 + 24 * count > limit:
             raise ValueError("Expression is not an editable knot curve.")
         knots = list(struct.unpack_from(f"<{count}f", self.data, base + 8))
         segments = [struct.unpack_from("<4fBBH", self.data, base + 8 + 4 * count + 20 * i) for i in range(count)]

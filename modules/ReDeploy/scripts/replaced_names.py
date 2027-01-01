@@ -95,10 +95,16 @@ def _texts(folder):
     return [path for path in redeploy._tree(folder) if path.suffix.casefold() in suffixes]
 
 
-def _in_texts(folder, wanted):
+def _in_texts(folder, wanted, unread=None):
     """(file, line, text as written) of every whole name among wanted, outside comments. wanted: names in lower case."""
     for path in _texts(folder):
-        text, _ = _decoded(path)
+        try:
+            text, _ = _decoded(path)
+        except (OSError, UnicodeError) as error:
+            if unread is None:
+                raise
+            unread[path] = str(error)
+            continue
         if wanted.isdisjoint(BETWEEN_QUOTES.findall(text.casefold())):
             continue
         for start, _, _, name in sound_names.slots(path, text):
@@ -110,19 +116,22 @@ def _made_by_rut(mod, ids):
     return bool(mod['producers']) or mod['id'].casefold() in ids
 
 
-def find(game, added, without=(), listed=None, assets_only=False):
+def find(game, added, without=(), assets_only=False, unread=None, later=None):
     """Every place in another installed mod that names what this install takes away. Reads only.
 
     added: {folder below mods: path of the new version, or None when it is not made yet}. without: folders of mods that are made again
-    next. listed: lists the assets of paks. assets_only: the paks the new version does not have stay installed. A row has mod, id, enabled, made_by_rut, file, line (None in a package), kind, old, new.
+    next; their places go into the list later, when there is one. assets_only: the paks the new version does not have stay installed. unread: a dict that gets {file: cause} of the installed
+    files that cannot be read, and the others are searched; a pak of the new version has to be readable. A row has mod, id, enabled, made_by_rut, file, line (None in a package), kind, old, new.
     """
     import package_listings
     import universal_bundled_mods as bundled
     import universal_tf2port as tf2port
 
-    if listed is None:
-        tools = tf2port.Tools()
-        listed = lambda paks: package_listings.listed(rut_paths.HOST, paks, tools.list, tools.cache) if paks else []  # noqa: E731
+    tools = tf2port.Tools()
+
+    def listed(paks, failed=None):
+        return package_listings.listed(rut_paths.HOST, paks, tools.list, tools.cache, failed) if paks else []
+
     added = {folder.casefold(): path for folder, path in dict(added).items()}
     generated = {redeploy.OVERRIDES['merge']['folder'].casefold(), redeploy.SHARED_AUDIO['folder'].casefold()}
     home = game / redeploy.MODS_DIR
@@ -136,14 +145,14 @@ def find(game, added, without=(), listed=None, assets_only=False):
         return redeploy._loaded_paks(home / mod['folder'], mod['paks'])
 
     def held(mod):
-        return listed(loaded(mod))
+        return listed(loaded(mod), unread)
 
     def stays(mod):
         root = added[mod['folder'].casefold()]
         return [pak for pak in loaded(mod) if root and not (Path(root) / pak.relative_to(home / mod['folder'])).is_file()] if assets_only else []
 
     new = {folder: listed(redeploy._loaded_paks(Path(root), redeploy._paks(game, Path(root), ())[0])) for folder, root in added.items() if root}
-    there = _named(row for rows in new.values() for row in rows) | _named(row for mod in old for row in listed(stays(mod)))
+    there = _named(row for rows in new.values() for row in rows) | _named(row for mod in old for row in listed(stays(mod), unread))
     gone, holders = {}, {}
     for mod in old:
         for row in held(mod):
@@ -175,11 +184,11 @@ def find(game, added, without=(), listed=None, assets_only=False):
     guids = {row['guid']: key for key, row in gone.items()}
     effects = {row['name'] for key, row in gone.items() if key[0] == 'efct'}
     found = []
-    for mod in (mod for mod in others if mod['folder'].casefold() not in leaves):
+    for mod in (mod for mod in others if later is not None or mod['folder'].casefold() not in leaves):
         rows, root = own[mod['folder']], home / mod['folder']
         has = _named(rows)
         about = {'mod': mod['folder'], 'id': mod['id'], 'enabled': mod['load_state'] == 'enabled', 'made_by_rut': _made_by_rut(mod, ids)}
-        for file, line, text in _in_texts(root, texts.keys()):
+        for file, line, text in _in_texts(root, texts.keys(), unread):
             key, form = texts[text.casefold()]
             if key not in has:
                 name = renamed(key)
@@ -194,9 +203,11 @@ def find(game, added, without=(), listed=None, assets_only=False):
                 found.append((key, {**about, 'file': redeploy._short(pak, root), 'line': None, 'kind': key[0], 'old': gone[key]['name'],
                                     'new': renamed(key)}))
     if found:  # the game's own paks are many: only now it matters what they have
-        stock = _named(listed(redeploy.game_paks(game)))
+        stock = _named(listed(redeploy.game_paks(game), unread))
         found = [(key, row) for key, row in found if key not in stock]
-    return [row for _, row in found]
+    if later is not None:
+        later += [row for _, row in found if row['mod'].casefold() in leaves]
+    return [row for _, row in found if row['mod'].casefold() not in leaves]
 
 
 def updated(path, names):

@@ -104,6 +104,19 @@ class Off(Base):
         again = self.change(a='rut again')  # what was put back is still a file of others
         self.assertEqual([Path(n).stem for n in self.kept(again)], ['a'])
 
+    def test_a_caller_that_is_done_leaves_what_the_setting_keeps(self):
+        self.change(b='rut 1')
+        self.put(a='stock')
+        with keeping(True):
+            txn = self.change(a='rut', b='rut 2')
+            STORE.release(self.game, txn.id)
+            self.assertEqual([Path(n).stem for n in self.kept(txn)], ['a', 'b'])
+        STORE.release(self.game, txn.id)
+        self.assertEqual([Path(n).stem for n in self.kept(txn)], ['a'])
+        self.assertEqual((self.row(txn)['can_rollback'], self.row(txn)['can_restore']), (False, True))
+        STORE.restore(self.game, txn.id, closed)
+        self.assertEqual([self.text(n) for n in 'ab'], ['stock', 'rut 2'])
+
     def test_a_restore_does_not_discard_later_work(self):
         self.put(a='stock')
         txn = self.change(a='rut')

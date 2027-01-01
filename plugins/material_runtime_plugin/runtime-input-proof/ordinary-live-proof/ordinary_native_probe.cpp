@@ -2,7 +2,7 @@
 
 #include "ordinary_queue_ownership.h"
 #include "material_contract_packets.h"
-#include "material_model_aliases.h"
+#include "material_contracts.h"
 
 #include <detours.h>
 #include <intrin.h>
@@ -49,82 +49,7 @@ constexpr std::uint32_t FastInstancedCall = 0x40f060;
 constexpr std::uint32_t FastInstancedReturn = FastInstancedCall + 6;
 constexpr std::uint32_t FastIndexedCall = 0x40f3d8;
 constexpr std::uint32_t FastIndexedReturn = FastIndexedCall + 3;
-struct Contract
-{
-    std::uint64_t model;
-    std::uint64_t material;
-    std::uint64_t shaderSet;
-    std::uint64_t pixelAsset;
-    std::uint32_t writeMask;
-    OrdinaryMaterial::Packet packet{};
-    std::uint64_t colorPassGuid{};
-};
-const std::vector<Contract> Contracts = [] {
-    std::vector<Contract> contracts
-    {
-        Contract{DemoModel, DemoMaterial, 0x8220755b9eeb3442, 0xf2d12f821ef749db, PropertyMask(Property::Opacity)},
-            Contract{DamageArrowModel, DamageArrowMaterial, 0xfe6d7af1a102c511, 0x6d933a60d89910a5,
-                     PropertyMask(Property::Opacity) | PropertyMask(Property::Tint)},
-            Contract{SonarModel,
-                     SonarMaterial,
-                     0x932ffd1db4623101,
-                     0x2cd9ce6e25037f1a,
-                     PropertyMask(Property::Tint),
-                     OrdinaryMaterial::Packet::SonarTint,
-                     0x008a1a7951ad53ba},
-            Contract{BeaconModel,
-                     BeaconMaterial,
-                     0x8a6779a8437c5307,
-                     0x93faf6fde5a6490b,
-                     PropertyMask(Property::Cooling) | PropertyMask(Property::StartTime),
-                     OrdinaryMaterial::Packet::BeaconPhase},
-            Contract{CompassModel,
-                     CompassMaterial,
-                     0xcd0f78c8ab2cbf16,
-                     0x1c29702c5ac0107d,
-                     PropertyMask(Property::Translation),
-                     OrdinaryMaterial::Packet::ScriptUV},
-            Contract{WedgeModel,
-                     WedgeMaterial,
-                     0xac5783f6c7d7e39c,
-                     0x50b75587c16e4be8,
-                     PropertyMask(Property::Scale),
-                     OrdinaryMaterial::Packet::ScriptUV},
-            Contract{DefenderChargeModel, DefenderChargeMaterial, 0x168f6f896d50923f, 0xf173e0f54a327848,
-                     PropertyMask(Property::Opacity)},
-            Contract{RailgunChargeModel, RailgunChargeMaterial, 0x3c22413ba462d71b, 0x16a74707bf1b8297,
-                     PropertyMask(Property::Opacity)},
-#ifdef RESOURCE_MONITOR_SOLID_PROBE
-            Contract{CameraMonitorModel,
-                     CameraMonitorMaterial,
-                     0xb3cfc5a4d85da97e,
-                     0x8f22f1778a064051,
-#else
-            Contract{CameraMonitorModel,
-                     CameraMonitorMaterial,
-                     0x4ba9a160bbda5c84,
-                     0x5f866e9a41d3a3df,
-#endif
-                     PropertyMask(Property::CameraSlot),
-                     OrdinaryMaterial::Packet::CameraMonitor},
-    };
-    for (const auto &alias : resource::materials::models::Catalog())
-    {
-        for (const auto &base : contracts)
-        {
-            // 1 contract per material. The model a mod gives it has a name of its own.
-            if (base.material != alias.material)
-                continue;
-            auto copy = base;
-            copy.model = alias.model;
-            copy.shaderSet = alias.shaderSet;
-            copy.pixelAsset = alias.pixel;
-            contracts.push_back(copy);
-            break;
-        }
-    }
-    return contracts;
-}();
+const std::vector<contracts::Contract> &Contracts = contracts::All();
 
 std::size_t ContractIndex(std::uint64_t model) noexcept
 {
@@ -132,6 +57,11 @@ std::size_t ContractIndex(std::uint64_t model) noexcept
         if (Contracts[index].model == model)
             return index;
     return Contracts.size();
+}
+std::uint64_t SonarColorPass() noexcept
+{
+    const auto index = ContractIndex(SonarModel);
+    return index < Contracts.size() ? Contracts[index].colorPassGuid : 0;
 }
 constexpr std::uint32_t StudioReturnA = 0x72b07c;
 constexpr std::uint32_t StudioReturnB = 0x72b114;
@@ -866,7 +796,7 @@ int ObserveSetup(void *self, std::uint64_t count, std::uint64_t options, void *r
                 ReadLiveField(self, 0x38, &pixelAsset, sizeof(pixelAsset)) && pixelAsset)
             {
                 // The stock executor advances the queued command only after this callback returns.
-                if (sonar && (guid == SonarMaterial || guid == Contracts[ContractIndex(SonarModel)].colorPassGuid))
+                if (sonar && (guid == SonarMaterial || guid == SonarColorPass()))
                 {
                     if (!fastDraw->attempted && config.hasSonarOwners())
                         PackFastDraw(*fastDraw, *fastReplay);
@@ -1458,7 +1388,8 @@ bool StartOrdinaryObservation(const Config &offered) noexcept
 
 bool RefreshFastObservationShaderSet(std::uint64_t model) noexcept
 {
-    if (!started.load(std::memory_order_acquire) || (model != SonarModel && model != CameraMonitorModel))
+    if (!started.load(std::memory_order_acquire) || (model != SonarModel && model != CameraMonitorModel) ||
+        ContractIndex(model) == Contracts.size())
         return false;
     const auto lookup = GlobalAt<FindPakAsset>(FindAssetGlobalRva);
     const auto shaderSet = lookup && lookup == CodeAt<FindPakAsset>(FindAssetRva)
@@ -1499,6 +1430,14 @@ MonitorRasterStatus MonitorRasterization() noexcept
         monitorTargetFormat.load(std::memory_order_relaxed),   monitorTextureInputs.load(std::memory_order_relaxed),
         monitorColorWriteMask.load(std::memory_order_relaxed), monitorColorReadback.load(std::memory_order_relaxed),
         monitorMagentaPixels.load(std::memory_order_relaxed),  monitorMagentaBounds.load(std::memory_order_relaxed)};
+}
+
+const void *LoadedAsset(std::uint64_t guid) noexcept
+{
+    if (!started.load(std::memory_order_acquire))
+        return nullptr;
+    const auto lookup = Read<FindPakAsset>(reinterpret_cast<const void *>(imageBase + FindAssetGlobalRva));
+    return lookup == reinterpret_cast<FindPakAsset>(imageBase + FindAssetRva) ? lookup(guid) : nullptr;
 }
 
 bool EnableOrdinaryBinding(std::uint64_t material) noexcept

@@ -48,7 +48,19 @@ def bank_events(native, banks):
     files = sorted(root.glob('*.mbnk')) if root.is_dir() else [root]
     if not files or not all(p.is_file() for p in files):
         raise ValueError('Select a Miles .mbnk file or folder: ' + str(root))
-    return {name for _, name in miles_inventory(native, files)}
+    return {name for _, name in readable_events(native, files)}
+
+
+def readable_events(native, files):
+    """miles_inventory of the banks that can be read; each other one is named. An error when none can be read."""
+    unread = {}
+    rows = miles_inventory(native, files, unread)
+    causes = [f'{bank}: {cause}' for bank, cause in unread.items()]
+    if causes and len(causes) == len(set(files)):
+        raise ValueError('No sound bank could be read: ' + '; '.join(causes))
+    for cause in causes:
+        print('Sound bank not read, so its sounds count as missing: ' + cause, file=sys.stderr)
+    return rows
 
 
 # One native inventory per identical bank selection and native build in this
@@ -62,9 +74,19 @@ def _stamp(path):
     return stat.st_size, stat.st_mtime_ns
 
 
-def miles_inventory(native, files):
-    """(bank file name, exact event name) rows from the native Miles inventory."""
+def miles_inventory(native, files, failed=None):
+    """(bank file name, exact event name) rows from the native Miles inventory.
+
+    failed: a dict that gets {bank: cause} of those that cannot be read, and the rows of the others are returned."""
     files = sorted({Path(p) for p in files})
+    if failed is not None:
+        import package_listings
+        from resource_model.concurrency import ProgramPool
+
+        with ProgramPool(name='list banks') as pool:
+            found, unread = package_listings._found(lambda paths: miles_inventory(native, paths), files, pool, True)
+        failed.update(unread)
+        return tuple(found)
     before = {path: _stamp(path) for path in files}
     try:
         build = _stamp(native)

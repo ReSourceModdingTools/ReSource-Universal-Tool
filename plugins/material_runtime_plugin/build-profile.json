@@ -6,6 +6,7 @@
   "native-material-plugin/native_material_plugin.cpp",
   "native-material-plugin/script_material_sdk.cpp",
   "native-material-plugin/material_catalog.cpp",
+  "native-material-plugin/material_contracts.cpp",
   "../../foundation/plugin_mods.cpp",
   "script-material-bridge/script_material_values.cpp",
   "runtime-input-proof/ordinary-live-proof/ordinary_native_probe.cpp",

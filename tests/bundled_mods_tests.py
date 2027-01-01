@@ -221,6 +221,63 @@ class Catalog(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in (self.game / 'mods').iterdir()), ['Good', 'mods.vdf'])
         self.assertEqual(list(bundled._receipt(self.game)), ['good'])
 
+    def test_what_a_failed_update_leaves_behind_is_named(self):
+        self.add('Older')
+        self.add('Newer')
+        self.write(self.mods / 'older/payload/mods/Older/scripts/part.txt', 'x')
+        bundled.install(self.game, ['newer', 'older'])
+        self.write(self.mods / 'newer/payload/mods/Newer/scripts/part.txt', 'x')  # the part moves from Older to Newer
+        (self.mods / 'older/payload/mods/Older/scripts/part.txt').unlink()
+        value = bundled.install(self.game, ['newer', 'older'], update=True)
+        self.assertTrue(value['ok'])
+        self.write(self.mods / 'newer/payload/mods/Newer/scripts/two.txt', 'x')
+        self.write(self.game / 'mods/Older/scripts/two.txt', 'x')
+        self.add('Older', recipe='recipe.py')
+        self.write(self.mods / 'older/recipe.py', "def build(job):\n    raise ValueError('this one is damaged')\n")
+        names = [{'mod': 'Older', 'id': 'Older', 'file': 'a.txt', 'line': 2, 'old': 'gone_name', 'new': 'new_name', 'made_by_rut': True},
+                 {'mod': 'User', 'id': 'User', 'file': 'a.txt', 'line': 2, 'old': 'user_name', 'new': '', 'made_by_rut': True}]
+        real = redeploy.install
+        with mock.patch.object(redeploy, 'install', lambda *a, **k: {**real(*a, **k), 'replaced_later': names}), \
+                mock.patch.object(redeploy, 'check_effect_names', mock.Mock(side_effect=ValueError('too many effects'))) as check:
+            check.side_effect = [None, ValueError('too many effects')]
+            value = bundled.install(self.game, ['newer', 'older'], update=True)
+        texts = [row['message'] for row in value['errors']]
+        self.assertEqual((value['ok'], [r['id'] for r in value['installed']], len(texts)), (False, ['newer'], 4), texts)
+        self.assertIn('this one is damaged', texts[0])
+        self.assertTrue(texts[1].startswith('Newer and Older: Same file') and texts[1].endswith('scripts/two.txt'), texts)
+        self.assertEqual(texts[2:], ['too many effects', 'Older, a.txt line 2: gone_name becomes new_name'])
+
+    def test_a_plugin_goes_back_when_the_files_of_its_mod_fail(self):
+        plugin, history = self.game / 'plug.dll', replug.HISTORY
+        state = {**bundled._state(self.game), 'plugins': {'plug': {'installed': True, 'sources': ['plug.dll'], 'files': [], 'problem': None}}}
+
+        def put(game, sources):
+            with history.begin(game, 'install', 'plug') as change:
+                change.change('plug.dll', b'new')
+            return {'transaction': change.id}
+
+        def back(game, transaction):
+            return history.rollback(game, transaction, lambda game: None)
+
+        self.add('PlugMod', plugins=['plug'])
+        self.add('Other')
+        fail = mock.patch.object(redeploy, 'install', mock.Mock(side_effect=ValueError('no room')))
+        for keep in (True, False):
+            with self.subTest(keep), keeping(keep), mock.patch.object(bundled, '_state', lambda game: state), \
+                    mock.patch.object(replug, 'install', put), mock.patch.object(replug, 'rollback', back):
+                with history.begin(self.game, 'install', 'plug') as first:  # RUT's own file: without a backup nothing of it would stay
+                    first.change('plug.dll', b'old')
+                with fail:
+                    self.assertRaisesRegex(ValueError, '^no room$', bundled.install, self.game, ['plugmod'], update=True)
+                self.assertEqual(plugin.read_bytes(), b'old')
+                with fail, mock.patch.object(replug, 'rollback', mock.Mock(side_effect=ValueError('it changed'))):
+                    self.assertRaisesRegex(ValueError, 'no room. The plugin plug could not be put back as it was: it changed',
+                                           bundled.install, self.game, ['plugmod'], update=True)
+                plugin.write_bytes(b'old')
+                value = bundled.install(self.game, ['plugmod'], update=True)
+                self.assertEqual(plugin.read_bytes(), b'new')
+                self.assertEqual(history.can_undo(self.game, value['installed'][0]['plugins'][0]), keep)
+
     def test_nothing_goes_on_while_the_game_runs(self):
         self.add('First')
         self.add('Second')

@@ -414,7 +414,11 @@ def movement_of(bank, bank_path, game, rules, own_name):
     ship = game / "audio/ship"
     banks = [path for path in port_sounds.loaded_banks(ship) if path.stem.casefold() != own_name.casefold()]
     own = {name.casefold() for name in port_sounds.own_banks(ship)}
-    present = {event_key(event): Path(owner).stem.casefold() for owner, event in miles_inventory(rut_paths.HOST, banks)}
+    unread = {}
+    present = {event_key(event): Path(owner).stem.casefold() for owner, event in miles_inventory(rut_paths.HOST, banks, unread)}
+    if needed := [f"{path}: {cause}" for path, cause in unread.items() if path.stem.casefold() in own]:
+        raise ValueError("Sound bank of the game not read: " + "; ".join(needed))
+    port_sounds.tell_unread(unread, "the comparison with the sounds of other mods")
     stock = {key for key, owner in present.items() if owner in own}
     wanted, steps, kept = movement_sounds(bank.events, stock, present.keys(), types,
                                           port_sounds.source_tag(bank_path), rule["heard"])

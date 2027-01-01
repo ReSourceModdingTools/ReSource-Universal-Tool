@@ -175,6 +175,8 @@ def rpak_info(path):
         version = struct.unpack_from('<H', head, rpak_header('version', '*'))[0]
     except (KeyError, ValueError):
         return {**info, 'error': 'format profile has no RPak version field'}
+    except struct.error:
+        return {**info, 'error': 'the file ends inside its header'}
     info['version'] = version
     try:
         size = rpak_header('size', version)
@@ -748,12 +750,13 @@ def game_paks(game):
     return out
 
 
-def shared_images(game, added=(), without=()):
+def shared_images(game, added=(), without=(), unread=None):
     """Image names in more than 1 atlas, over the paks enabled mods load and the paks of the game. Reads only.
 
     added: {folder below mods: path} of mods that are about to be installed, in place of the ones there. Only names they share count.
     without: folders of installed mods to leave out, because they are replaced next.
     widgets: interfaces that more than 1 mod brings, of which 1 shows.
+    unread: a dict that gets {pak: cause} of those that are not compared.
     """
     import atlas_names
     import package_listings
@@ -784,13 +787,15 @@ def shared_images(game, added=(), without=()):
     for row in rows:
         if row['type'] == 'ui' and row['package'] in of_mods:
             widgets.setdefault(row['name'], set()).add(row['package'])
-    unreadable += [{'pak': _short(pak, game), 'message': cause} for pak, cause in failed.items()]
     for pak in paks:
         if str(pak.resolve()) in drawn:
             try:
                 found += atlas_names.atlases(pak, rut_paths.HOST)
             except (ValueError, OSError) as exc:
-                unreadable.append({'pak': _short(pak, game), 'message': str(exc)})
+                failed[pak] = str(exc)
+    unreadable += [{'pak': _short(pak, game), 'message': cause} for pak, cause in failed.items()]
+    if unread is not None:
+        unread.update(failed)
     result['atlases'] = len(found)
     for kind, rows in atlas_names.shared(found).items():
         for row in rows:
@@ -856,15 +861,15 @@ def _short(path, game):
     return _rel(path, game) if path.is_relative_to(game) else path.as_posix()
 
 
-def check_images(game, added, without=()):
+def check_images(game, added, without=(), unread=None):
     """Refuse mods that share an image name with the game or with another enabled mod: the game would hang when it closes."""
-    if rows := shared_images(game, added, without)['names']:
+    if rows := shared_images(game, added, without, unread)['names']:
         raise ValueError(
             f'The game would hang when it closes: {len(rows)} images are in more than 1 atlas. First: {rows[0]["name"] or rows[0]["hash"]} in '
             + ' and '.join(rows[0]['paks']) + '. Update or turn off the other mod, or convert the images again.')
 
 
-def check_effect_names(game, added, without=()):
+def check_effect_names(game, added, without=(), unread=None):
     """Refuse mods that together start more particle effects than the game can name: it would stop while it loads a map."""
     import effect_names
 
@@ -873,7 +878,16 @@ def check_effect_names(game, added, without=()):
     mods = {mod['folder']: (game / MODS_DIR / mod['folder'], _loaded_paks(game / MODS_DIR / mod['folder'], mod['paks']))
             for mod in scan(game)['mods'] if mod['load_state'] == 'enabled' and mod['folder'].casefold() not in gone}
     mods.update({folder: (root, _loaded_paks(root, _paks(game, root, ())[0])) for folder, root in added.items()})
-    effect_names.check(game, mods)
+    effect_names.check(game, mods, unread=unread)
+
+
+def _unread_texts(game, unread, own):
+    """A line for each file of another mod, or of the game, that the checks went on without. A file below own, the folders of the mods that
+    are turned on, is an error: the game could not read it either."""
+    texts = {path: f'{_short(Path(path), game)} cannot be read: {cause}' for path, cause in unread.items()}
+    if mine := [text for path, text in texts.items() if any(Path(path).resolve().is_relative_to(Path(root).resolve()) for root in own)]:
+        raise ValueError('; '.join(mine))
+    return [text + '. Its mod was not compared with the others' for text in texts.values()]
 
 
 def _resolve_streams(mods):
@@ -1303,8 +1317,10 @@ def set_enabled(game, ident, enabled, force=False):
     if broken and not enabled and not force and (_rule('engine_slot') or {}).get('on_disable') == 'refuse':
         raise ValueError('Other mods need ' + mod['folder'] + ' and the game would crash without it: ' + '; '.join(broken)
                          + '. Disable those mods first.')
+    unread, own = {}, {folder: game / MODS_DIR / folder for folder in same}
     if enabled and not force:
-        check_effect_names(game, {folder: game / MODS_DIR / folder for folder in same})
+        check_effect_names(game, own, unread=unread)
+    unchecked = _unread_texts(game, unread, own.values())
     _game_closed(game)
     rel = f'{MODS_DIR}/{STATUS_LIST}'
     path = game / rel
@@ -1318,7 +1334,7 @@ def set_enabled(game, ident, enabled, force=False):
         merged, needed = _finish(game, txn, raw, text)
     voices = refresh_voices(game, project)
     warnings = [text + ('; enable one of them too, the game crashes on an empty slot' if enabled else '; it now reads an empty slot and the game crashes on use')
-                for text in broken] + needed
+                for text in broken] + needed + unchecked
     if enabled:
         warnings += _needs_text(mod)
     if not enabled and mod['ownership']['search_path_files']:
@@ -1696,12 +1712,16 @@ def install(game, source, *, folder=None, replace=False, enable=None, dry_run=Fa
     if not plan['ok']:
         plan['errors'] = [{'message': c['message'] + ': ' + c['path']} for c in plan['collisions'] if c['blocking']]
         return plan
+    unread, drawn, later = {}, {}, []  # files the checks went on without; drawn: of which only the images count
     if turned_on:
         added = {mod['folder']: mod['source'] for mod in turned_on}
-        check_images(game, added, without)
-        check_effect_names(game, added, without)
-    names = replaced_names.find(game, {mod['folder']: mod['source'] for mod in plan['mods']}, without, assets_only=assets_only)
-    plan.update(replaced_names=names, updated_mods=[])
+        check_images(game, added, without, drawn)
+        check_effect_names(game, added, without, unread)
+    sources = {mod['folder']: mod['source'] for mod in plan['mods']}
+    names = replaced_names.find(game, sources, without, assets_only=assets_only, unread=unread, later=later if without else None)
+    plan.setdefault('warnings', []).extend(_unread_texts(game, unread, sources.values()) + _unread_texts(game, {
+        pak: cause for pak, cause in drawn.items() if pak not in unread}, ()))
+    plan.update(replaced_names=names, replaced_later=later, updated_mods=[])
     if dry_run:
         plan['collisions'] += [{'kind': 'replaced_name', 'blocking': False, 'path': f'{MODS_DIR}/{row["mod"]}/{row["file"]}', 'message': text}
                                for row in names for text in replaced_names.lines([row])]

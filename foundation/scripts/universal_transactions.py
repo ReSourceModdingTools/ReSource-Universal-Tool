@@ -287,10 +287,7 @@ class Store:
         a full disk here only leaves the loose copies for a later try."""
         loose = [r for r in journal['files'] if r['existed'] and (folder / self.before / r['path']).is_file()]
         if not journal['keep']:
-            ours = self._ours(game, folder.name) if loose else ()
-            for row in loose:
-                if row.get('kept') or not row.get('made') and not row.get('edited') and (row['path'].casefold(), row['sha256_before']) not in ours:
-                    row['original'] = True
+            self._mark_originals(game, folder, loose)
         wanted = [r for r in loose if not r.get('made') and (journal['keep'] or r.get('original'))]
         try:
             self._pack(folder, wanted)
@@ -305,6 +302,36 @@ class Store:
         journal['settled'] = True
         self._write(folder, journal)  # before the loose copies go
         self._drop(folder, packed=False)
+
+    def _mark_originals(self, game, folder, rows):
+        """Mark the old files that stay also without a backup: those that RUT did not write."""
+        ours = self._ours(game, folder.name) if rows else ()
+        for row in rows:
+            if row.get('kept') or not row.get('made') and not row.get('edited') and (row['path'].casefold(), row['sha256_before']) not in ours:
+                row['original'] = True
+
+    def release(self, game, transaction):
+        """For a caller that kept a backup (keeping) to undo its own change, and is done: what stays of it is what the setting says."""
+        if keeps_backups():
+            return
+        folder, journal = self._named(game, transaction)
+        with self._held(folder) as held:
+            if not held:
+                raise ValueError(f'Transaction {transaction} is still running')
+            journal['keep'] = False
+            if not journal.get('settled'):
+                self._settle(Path(game), folder, journal)
+                return
+            rows = [row for row in journal['files'] if row.get('compressed')]
+            self._mark_originals(game, folder, rows)
+            old = [row for row in rows if not row.get('original')]
+            copies = [folder / row['compressed'] for row in old]
+            for row in old:
+                row['dropped'] = True
+                del row['compressed'], row['compressed_size']
+            self._write(folder, journal)  # before the copies go
+            for path in copies:
+                path.unlink(missing_ok=True)
 
     def _pack(self, folder, rows):
         if not rows:

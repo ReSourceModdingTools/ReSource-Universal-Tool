@@ -410,8 +410,11 @@ std::string result(const Run &r, J &d, const char *what)
     }
     if (const V *ok = member(d, "ok"); ok && ok->IsBool() && !ok->GetBool())
     {
-        const V *e = member(d, "errors");
-        return e && e->IsArray() && e->Size() ? text_of(member((*e)[0], "message")) : std::string(what) + " failed";
+        std::string all;
+        if (const V *e = member(d, "errors"); e && e->IsArray())
+            for (const auto &x : e->GetArray())
+                all += (all.empty() ? "" : "\n") + text_of(member(x, "message"));
+        return all.empty() ? std::string(what) + " failed" : all;
     }
     return {};
 }
@@ -694,7 +697,7 @@ void poll(Ui &u, State &s)
             return;
         if (bundling)
         {
-            u.notice = error.empty() ? bundled_notes(d) : error;
+            u.notice = error.empty() ? bundled_notes(d) : bundled_partly(d, error);
             return start_scan(u, s); // also after an error: what was installed before it stays
         }
         if (!error.empty())

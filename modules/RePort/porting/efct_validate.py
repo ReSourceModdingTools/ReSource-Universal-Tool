@@ -121,73 +121,38 @@ def publish(path, data, renew=False):
         Path(name).unlink(missing_ok=True)
 
 
-# Windows CreateProcess rejects command lines longer than 32767 characters.
-COMMAND_LINE_LIMIT = 32767
-
-
-def _native_batches(host, inputs, target, workers):
-    """Split the GUID selection so each native command line fits the OS limit."""
-    base = [str(host), 'efct-report', *map(str, inputs), '--threads', str(workers)]
-    # Room for the longer 'efct-export' verb and its '--out PATH' pair.
-    reserve = len(' efct-export --out ') + 260
-    if target is None:
-        batches = [[]]
-    else:
-        batches, current = [], []
-        for effect in target:
-            pair = ['--guid', hex(effect['guid'])]
-            if current and len(subprocess.list2cmdline(base + current + pair)) + reserve > COMMAND_LINE_LIMIT:
-                batches.append(current)
-                current = []
-            current += pair
-        batches.append(current)
-    for batch in batches:
-        if len(subprocess.list2cmdline(base + batch)) + reserve > COMMAND_LINE_LIMIT:
-            raise ValueError('EFCT package paths alone exceed the Windows command-line limit')
-    return base, batches
-
-
 def _run_native(host, inputs, target, workers, folder):
-    """Run report and export for every GUID batch concurrently; merge the documents."""
+    """The report and the exported records of the wanted effects, each from 1 run of the reader."""
     from concurrent.futures import ThreadPoolExecutor
 
-    base, batches = _native_batches(host, inputs, target, workers)
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    from modules.RePort.porting.research_argv import command
+
+    wanted = [part for effect in target or () for part in ('--guid', hex(effect['guid']))]
     flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 
-    def report(batch):
-        result = subprocess.run(base + batch, capture_output=True, text=True, creationflags=flags)
+    def run(verb, *more):
+        args = [str(host), verb, *map(str, inputs), '--threads', str(workers), *wanted, *more]
+        return subprocess.run(command(args, folder / f'{verb}.argv.json'), capture_output=True, text=True, creationflags=flags)
+
+    def report():
+        result = run('efct-report')
         try:
             return json.loads(result.stdout)
         except ValueError:
             raise ValueError('Native EFCT validation failed: ' + result.stderr[-2000:]) from None
 
-    def export(index, batch):
-        out = folder / f'readback-{index}.json'
-        args = [base[0], 'efct-export', *base[2:], *batch, '--out', str(out)]
-        result = subprocess.run(args, capture_output=True, text=True, creationflags=flags)
+    def export():
+        out = folder / 'readback.json'
+        result = run('efct-export', '--out', str(out))
         if result.returncode or not out.is_file():
             raise ValueError('Native EFCT record readback failed: ' + result.stderr[-2000:])
         return json.loads(out.read_text(encoding='utf-8-sig'))
 
     # Each native process is itself multithreaded; run the two verbs side by side.
     with ThreadPoolExecutor(max_workers=2) as pool:
-        reports = [pool.submit(report, batch) for batch in batches]
-        exports = [pool.submit(export, i, batch) for i, batch in enumerate(batches)]
-        reports = [f.result() for f in reports]
-        exports = [f.result() for f in exports]
-    native = dict(reports[0])
-    for extra in reports[1:]:
-        if extra.get('schema') != native.get('schema'):
-            native['schema'] = None
-        for field in ('total', 'parsed', 'cpuCompatible'):
-            native[field] = native.get(field, 0) + extra.get(field, 0)
-        native['effects'] = native.get('effects', []) + extra.get('effects', [])
-    exported = dict(exports[0])
-    for extra in exports[1:]:
-        if extra.get('schema') != exported.get('schema'):
-            raise ValueError('Native EFCT readback batches disagree on schema')
-        exported['effects'] = exported['effects'] + extra['effects']
-    return native, exported
+        reported, exported = pool.submit(report), pool.submit(export)
+        return reported.result(), exported.result()
 
 
 def validate_batch(packages, host, *, expected_manifest=None, cache=None, renew_cache=False, workers=0):

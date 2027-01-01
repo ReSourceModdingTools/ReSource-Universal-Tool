@@ -332,11 +332,35 @@ class Install(Case):
             redeploy.rollback(self.game, row['id'])
         self.assertEqual(['1.0.0'], [r['version'] for r in self.good('installed', '--offline')['packages']], 'the record went back with the files')
 
-    def test_a_failure_undoes_all_of_it(self):
+    def test_a_failure_stops_only_what_needs_it(self):
         self.site.add('Lib', 'Base', '1.0.0', self.mod('Base'))
         self.site.add('Team', 'Main', '1.0.0', [('Main/mod.vdf', '"Mod"\n{\n\t"name"\t"x"\n}\n')], ['Lib-Base-1.0.0'])
-        self.assertTrue(self.bad('install', 'Team-Main'))
+        self.site.add('Team', 'Gone', '1.0.0', self.mod('Gone'))
+        self.site.fail['/file/Team-Gone-1.0.0'] = [(404, b'')] * 9
+        self.site.add('Team', 'OnGone', '1.0.0', self.mod('OnGone'), ['Team-Gone-1.0.0'])
+        self.site.add('Team', 'Good', '1.0.0', self.mod('Good'))
+        answer = self.run_worker('install', 'Team-Main', 'Team-OnGone', 'Team-Good')
+        self.assertEqual(['Lib-Base-1.0.0', 'Team-Good-1.0.0'], [r['package'] for r in answer['installed']])
+        self.assertEqual({'Team-Main-1.0.0', 'Team-Gone-1.0.0', 'Team-OnGone-1.0.0'}, set(answer['not_installed']))
+        self.assertEqual('it needs Team-Gone-1.0.0', answer['not_installed']['Team-OnGone-1.0.0'])
+        self.assertEqual((False, 3), (answer['ok'], len(answer['errors'])))
+        self.assertEqual(['Base', 'Good'], self.folders())
+
+    def test_packages_that_need_each_other_go_together(self):
+        self.site.add('A', 'One', '1.0.0', [('One/mod.vdf', '"Mod"\n{\n\t"name"\t"x"\n}\n')], ['A-Two-1.0.0'])
+        self.site.add('A', 'Two', '1.0.0', self.mod('Mod.Two'), ['A-One-1.0.0'])
+        answer = self.run_worker('install', 'A-One')
+        self.assertEqual(({'A-One-1.0.0', 'A-Two-1.0.0'}, []), (set(answer['not_installed']), answer['installed']))
         self.assertEqual([], self.folders())
+
+    def test_an_update_that_fails_puts_the_old_version_back_without_backups(self):
+        self.site.add('Team', 'Main', '1.0.0', [*self.mod('Main', '1', 'old.txt'), *self.mod('Other', '1')])
+        self.good('install', 'Team-Main')
+        self.site.add('Team', 'Main', '1.0.1', [*self.mod('Main', '2', 'new.txt'), ('mods/Zbad/mod.vdf', '"Mod"\n{\n\t"name"\t"x"\n}\n')])
+        self.site.changed = 'Fri, 01 Jan 2027 01:00:00 GMT'
+        self.bad('update')
+        self.assertEqual((['Main', 'Other'], True), (self.folders(), (self.game / 'mods/Main/old.txt').is_file()))
+        self.assertFalse((self.game / 'mods/Main/new.txt').exists())
 
     def test_packages_that_need_each_other(self):
         self.site.add('A', 'One', '1.0.0', self.mod('Mod.One'), ['A-Two-1.0.0'])
@@ -435,7 +459,7 @@ class Install(Case):
         self.site.add('Team', 'Skin', '1.0.0', [('mod.vdf', VDF.format('Skin', '1')), ('paks/Win64/a.rpak', 'x')])
         with mock.patch.object(redeploy, 'rpak_info', return_value={'streams': [{'ref': 'mods/My.Skin/paks/Win64/a.starpak'}]}), \
                 mock.patch.object(redeploy, 'install', side_effect=ValueError('stop')) as put, mock.patch.object(redeploy, 'install_plan', return_value={'collisions': []}):
-            self.assertEqual('stop', self.bad('install', 'Team-Skin'))
+            self.assertEqual('Team-Skin-1.0.0 was not installed: stop', self.bad('install', 'Team-Skin'))
         self.assertEqual('My.Skin', put.call_args.kwargs['folder'])
 
 

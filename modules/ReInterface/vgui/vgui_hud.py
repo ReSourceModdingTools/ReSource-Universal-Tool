@@ -23,6 +23,7 @@ import rut_job_log  # noqa: E402
 from pilot_menu.kv import Entry, Scheme, descendants, parse, render  # noqa: E402
 
 TARGET = json.loads(Path(__file__).with_name('target.json').read_text(encoding='utf-8'))
+SCREENS = 'scripts/vgui_screens.txt'  # the list of the screens that stand in the 3D world
 NUMBER = re.compile(r'[-+]?\d+(\.\d+)?')
 
 
@@ -264,3 +265,15 @@ def visible_labels(text):
         node.key for node in descendants(parse(text))
         if node.value is None and (node.get('ControlName') or '') in TARGET['text_controls'] and node.get('visible', '1') != '0' and not node.condition
     ]
+
+
+def world_screen_labels(read, names):
+    """[(screen, layout, [labels that end the game])] of the screens in a list that the same mod brings the layouts of.
+
+    read: gives the text of a file under a search path, names: {name in small letters: its path}."""
+    rows = screens_of(read(names[SCREENS])) if SCREENS in names else {}
+    out = []
+    for name, (_, _, route) in rows.items():
+        if route.casefold() in names and (labels := visible_labels(read(names[route.casefold()]))):
+            out.append((name, route, labels))
+    return out

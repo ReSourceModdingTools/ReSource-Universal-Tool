@@ -28,10 +28,9 @@ import vgui_fonts  # noqa: E402
 import vgui_text  # noqa: E402
 from pilot_menu.kv import parse  # noqa: E402
 from vfont import Face  # noqa: E402
-from vgui_hud import Converter, SourceScheme, known_to, on_this_pc, screens_of  # noqa: E402
+from vgui_hud import SCREENS, Converter, SourceScheme, known_to, on_this_pc, screens_of  # noqa: E402
 
 PAKS = 'paks/Win64'
-SCREENS = 'scripts/vgui_screens.txt'
 DRAW_FAMILY = 'rgdu'  # the materials that the image control of the game draws
 CALLS = 200  # in 1 function of the script: its compiler has 1 table of constants for each function
 TEXT_KEY = re.compile(r'#(\w+)')

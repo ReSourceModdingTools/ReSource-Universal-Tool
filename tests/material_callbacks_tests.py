@@ -39,6 +39,7 @@ class Callbacks(unittest.TestCase):
             self.assertEqual(len(names), len(set(names)))
             self.assertEqual(sorted(names), sorted(re.findall(r'function (VMTCallback_\w+)', text)))
             self.assertNotRegex(strip_comments(text), r'\blocal\b')
+            self.assertNotRegex(text, r'expect \w+\s*<')  # the compiler casts no typed array or table
 
     def test_a_mod_without_scripts(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -138,7 +138,7 @@
       "do": "before",
       "text": [
         "\t// a data knife of Titanfall shows the stages in its materials",
-        "\tSignal( player, \"ResourceDataKnifeStart\", { stages = stageDurations } )"
+        "\tSignal( player, \"ResourceDataKnifeStart\", { stage0 = stageDurations[0], stage1 = stageDurations[1], stage2 = stageDurations[2] } )"
       ]
     },
     {

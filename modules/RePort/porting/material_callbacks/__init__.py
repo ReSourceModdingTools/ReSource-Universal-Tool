@@ -15,7 +15,7 @@ from script_text import active_text
 KEY = 'material_callbacks'  # of resource_requirements.json: what the materials of the mod name
 FOLDER = Path(__file__).parent
 NAMED = re.compile(r'"scriptfuncname"\s+"(\w+)"', re.I)
-DEFINED = re.compile(r'^var function (VMTCallback_\w+)\(', re.M)
+DEFINED = re.compile(r'^function (VMTCallback_\w+)\( \w+ \)', re.M)
 SIDE = 'CLIENT'
 
 

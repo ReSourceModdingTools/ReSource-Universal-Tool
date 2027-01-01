@@ -2,6 +2,7 @@ untyped
 
 // The functions that materials of Titanfall name in their ScriptModify and EntityScript proxies, as Titanfall 1 has them.
 // ScriptModify gives them the local player, EntityScript the thing that is drawn. The game looks each up by its name.
+// Their argument has no type: only such a function can be put into the root table.
 
 global function @INIT@
 
@@ -34,64 +35,72 @@ void function @INIT@()
 	printt( "[ReSource Materials] @COUNT@ material functions ready, from @MOD@" )
 }
 
-// ---- Weapons
+// ---- Weapons. The material can belong to a weapon that the player does not hold, so the one in hand may have no charge at all.
 
-var function VMTCallback_ArcCannonChargeAmount( entity player )
+function VMTCallback_ArcCannonChargeAmount( playerVar )
 {
+	entity player = expect entity( playerVar )
 	entity weapon = player.GetActiveWeapon( eActiveInventorySlot.mainHand )
 	// A ported weapon has the name of its game in front of its own.
-	if ( !IsValid( weapon ) || weapon.GetWeaponClassName().find( "arc_cannon" ) == -1 )
+	if ( !IsValid( weapon ) || !weapon.IsChargeWeapon() || weapon.GetWeaponClassName().find( "arc_cannon" ) == -1 )
 		return 0.0
 	return clamp( weapon.GetWeaponChargeFraction() * ( 1.0 / GetArcCannonChargeFraction( weapon ) ), 0.0, 1.0 )
 }
 
-var function VMTCallback_DefenderCrosshair( entity player )
+function VMTCallback_DefenderCrosshair( playerVar )
 {
+	entity player = expect entity( playerVar )
 	entity weapon = player.GetActiveWeapon( eActiveInventorySlot.mainHand )
-	if ( !IsValid( weapon ) )
+	if ( !IsValid( weapon ) || !weapon.IsChargeWeapon() )
 		return 0
 	return int( 30.0 * weapon.GetWeaponChargeFraction() )
 }
 
-var function VMTCallback_TitanSniperCrosshair( entity player )
+function VMTCallback_TitanSniperCrosshair( playerVar )
 {
+	entity player = expect entity( playerVar )
 	entity weapon = player.GetActiveWeapon( eActiveInventorySlot.mainHand )
-	if ( !IsValid( weapon ) || !weapon.IsReadyToFire() )
+	if ( !IsValid( weapon ) || !weapon.IsChargeWeapon() || !weapon.IsReadyToFire() )
 		return 0
 	return 1 + weapon.GetWeaponChargeLevel()
 }
 
 // ---- The player
 
-var function VMTCallback_DamageFlash( entity player )
+function VMTCallback_DamageFlash( playerVar )
 {
+	entity player = expect entity( playerVar )
 	float frac = GraphCapped( GetHealthFrac( player ), 0.0, 0.75, 2.5, 0.8 )
 	return < frac, frac, 0.0 >
 }
 
-var function VMTCallback_CompassTickerOffset( entity player )
+function VMTCallback_CompassTickerOffset( playerVar )
 {
+	entity player = expect entity( playerVar )
 	vector angles = player.CameraAngles()
 	return < -angles.y / 360.0, 0.0, 0.0 >
 }
 
 // ---- The thing that is drawn
 
-var function VMTCallback_GetCloakFactor( entity ent )
+function VMTCallback_GetCloakFactor( entVar )
 {
+	entity ent = expect entity( entVar )
 	return ent.GetCloakFadeFactor() * 0.8 + 0.2
 }
 
-var function VMTCallback_DamageArrowAlpha( entity ent )
+function VMTCallback_DamageArrowAlpha( entVar )
 {
+	entity ent = expect entity( entVar )
 	if ( !( "arrowData" in ent.s ) )
 		return 1.0
 	float endTime = expect float( ent.s.arrowData.endTime )
 	return GraphCapped( endTime - Time(), 0.0, DAMAGE_ARROW_FADE_TIME, 0.0, 1.0 )
 }
 
-var function VMTCallback_DamageArrowFlash( entity ent )
+function VMTCallback_DamageArrowFlash( entVar )
 {
+	entity ent = expect entity( entVar )
 	if ( !( "arrowData" in ent.s ) )
 		return < 1.0, 0.0, 0.0 >
 	float shown = Time() - expect float( ent.s.arrowData.startTime )
@@ -99,8 +108,9 @@ var function VMTCallback_DamageArrowFlash( entity ent )
 	return < 1.0, flash, flash >
 }
 
-var function VMTCallback_MPEntitySonarFrac( entity ent )
+function VMTCallback_MPEntitySonarFrac( entVar )
 {
+	entity ent = expect entity( entVar )
 	if ( !( "createTime" in ent.s ) )
 		return 0.0
 	float age = Time() - expect float( ent.s.createTime )
@@ -109,8 +119,9 @@ var function VMTCallback_MPEntitySonarFrac( entity ent )
 	return GraphCapped( age, 0.0, duration, most, 0.0 )
 }
 
-var function VMTCallback_MPEntityARAlpha( entity ent )
+function VMTCallback_MPEntityARAlpha( entVar )
 {
+	entity ent = expect entity( entVar )
 	return ShowsWeakpoints( ent ) ? 1.0 : 0.0
 }
 
@@ -152,12 +163,11 @@ void function DataKnife_Follow( entity player )
 	while ( true )
 	{
 		table results = WaitSignal( player, "ResourceDataKnifeStart" )
-		array<float> times = expect array<float>( results.stages )
 		float at = Time()
 		for ( int i = 0; i < KNIFE_STAGES; i++ )
 		{
 			file.stageStartTime[i] = at
-			at += times[i]
+			at += expect float( results[ "stage" + i ] )
 			file.stageEndTime[i] = at
 			file.digit[i] = RandomInt( 10 )
 		}
@@ -271,149 +281,149 @@ int function KnifeDigit( int stage )
 	return ( ( ( step * 214013 + 2531011 ) >> 16 ) & 0x7fff ) % 10
 }
 
-var function VMTCallback_DataKnifeCounterAlpha_Lock( entity player )
+function VMTCallback_DataKnifeCounterAlpha_Lock( player )
 {
 	if ( !file.knifeActive )
 		return 0.5
 	return StageProgress( KNIFE_STAGE_INNER ) <= 1.0 ? 1.0 : 0.0
 }
 
-var function VMTCallback_DataKnifeCounterAlpha_Unlock( entity player )
+function VMTCallback_DataKnifeCounterAlpha_Unlock( player )
 {
 	return file.knifeActive && StageProgress( KNIFE_STAGE_INNER ) > 1.0 ? 1.0 : 0.0
 }
 
-var function VMTCallback_DataKnifeOuterCircleRotation( entity player )
+function VMTCallback_DataKnifeOuterCircleRotation( player )
 {
 	return KnifeRotation( KNIFE_STAGE_OUTER )
 }
 
-var function VMTCallback_DataKnifeOuterCircleBackgroundColor( entity player )
+function VMTCallback_DataKnifeOuterCircleBackgroundColor( player )
 {
 	return < 1.0, 1.0, 1.0 >
 }
 
-var function VMTCallback_DataKnifeOuterCircleColor( entity player )
+function VMTCallback_DataKnifeOuterCircleColor( player )
 {
 	return KnifeCircleColor( KNIFE_STAGE_OUTER )
 }
 
-var function VMTCallback_DataKnifeOuterDigitColor( entity player )
+function VMTCallback_DataKnifeOuterDigitColor( player )
 {
 	return KnifeDigitColor( KNIFE_STAGE_OUTER )
 }
 
-var function VMTCallback_DataKnifeOuterCircleAlpha( entity player )
+function VMTCallback_DataKnifeOuterCircleAlpha( player )
 {
 	return KnifeCircleAlpha( KNIFE_STAGE_OUTER )
 }
 
-var function VMTCallback_DataKnifeOuterCircleAlpha_Lock( entity player )
+function VMTCallback_DataKnifeOuterCircleAlpha_Lock( player )
 {
 	return KnifeCircleAlphaLock( KNIFE_STAGE_OUTER )
 }
 
-var function VMTCallback_DataKnifeOuterCircleAlpha_Unlock( entity player )
+function VMTCallback_DataKnifeOuterCircleAlpha_Unlock( player )
 {
 	return KnifeCircleAlphaUnlock( KNIFE_STAGE_OUTER )
 }
 
-var function VMTCallback_ProgressionOuterBar( entity player )
+function VMTCallback_ProgressionOuterBar( player )
 {
 	return KnifeProgression( KNIFE_STAGE_OUTER ) * KNIFE_MAX_PROGRESS_BAR
 }
 
-var function VMTCallback_DataKnifeMidCircleRotation( entity player )
+function VMTCallback_DataKnifeMidCircleRotation( player )
 {
 	return KnifeRotation( KNIFE_STAGE_MID )
 }
 
-var function VMTCallback_DataKnifeMidCircleBackgroundColor( entity player )
+function VMTCallback_DataKnifeMidCircleBackgroundColor( player )
 {
 	return < 1.0, 1.0, 1.0 >
 }
 
-var function VMTCallback_DataKnifeMidCircleColor( entity player )
+function VMTCallback_DataKnifeMidCircleColor( player )
 {
 	return KnifeCircleColor( KNIFE_STAGE_MID )
 }
 
-var function VMTCallback_DataKnifeMidDigitColor( entity player )
+function VMTCallback_DataKnifeMidDigitColor( player )
 {
 	return KnifeDigitColor( KNIFE_STAGE_MID )
 }
 
-var function VMTCallback_DataKnifeMidCircleAlpha( entity player )
+function VMTCallback_DataKnifeMidCircleAlpha( player )
 {
 	return KnifeCircleAlpha( KNIFE_STAGE_MID )
 }
 
-var function VMTCallback_DataKnifeMidCircleAlpha_Lock( entity player )
+function VMTCallback_DataKnifeMidCircleAlpha_Lock( player )
 {
 	return KnifeCircleAlphaLock( KNIFE_STAGE_MID )
 }
 
-var function VMTCallback_DataKnifeMidCircleAlpha_Unlock( entity player )
+function VMTCallback_DataKnifeMidCircleAlpha_Unlock( player )
 {
 	return KnifeCircleAlphaUnlock( KNIFE_STAGE_MID )
 }
 
-var function VMTCallback_ProgressionMidBar( entity player )
+function VMTCallback_ProgressionMidBar( player )
 {
 	return KnifeProgression( KNIFE_STAGE_MID ) * KNIFE_MAX_PROGRESS_BAR
 }
 
-var function VMTCallback_DataKnifeInnerCircleRotation( entity player )
+function VMTCallback_DataKnifeInnerCircleRotation( player )
 {
 	return KnifeRotation( KNIFE_STAGE_INNER )
 }
 
-var function VMTCallback_DataKnifeInnerCircleBackgroundColor( entity player )
+function VMTCallback_DataKnifeInnerCircleBackgroundColor( player )
 {
 	return < 1.0, 1.0, 1.0 >
 }
 
-var function VMTCallback_DataKnifeInnerCircleColor( entity player )
+function VMTCallback_DataKnifeInnerCircleColor( player )
 {
 	return KnifeCircleColor( KNIFE_STAGE_INNER )
 }
 
-var function VMTCallback_DataKnifeInnerDigitColor( entity player )
+function VMTCallback_DataKnifeInnerDigitColor( player )
 {
 	return KnifeDigitColor( KNIFE_STAGE_INNER )
 }
 
-var function VMTCallback_DataKnifeInnerCircleAlpha( entity player )
+function VMTCallback_DataKnifeInnerCircleAlpha( player )
 {
 	return KnifeCircleAlpha( KNIFE_STAGE_INNER )
 }
 
-var function VMTCallback_DataKnifeInnerCircleAlpha_Lock( entity player )
+function VMTCallback_DataKnifeInnerCircleAlpha_Lock( player )
 {
 	return KnifeCircleAlphaLock( KNIFE_STAGE_INNER )
 }
 
-var function VMTCallback_DataKnifeInnerCircleAlpha_Unlock( entity player )
+function VMTCallback_DataKnifeInnerCircleAlpha_Unlock( player )
 {
 	return KnifeCircleAlphaUnlock( KNIFE_STAGE_INNER )
 }
 
-var function VMTCallback_ProgressionInnerBar( entity player )
+function VMTCallback_ProgressionInnerBar( player )
 {
 	return KnifeProgression( KNIFE_STAGE_INNER ) * KNIFE_MAX_PROGRESS_BAR
 }
 
-var function VMTCallback_DataKnifeDigit1( entity player )
+function VMTCallback_DataKnifeDigit1( player )
 {
 	return KnifeDigit( KNIFE_STAGE_INNER )
 }
 
-var function VMTCallback_DataKnifeDigit10( entity player )
+function VMTCallback_DataKnifeDigit10( player )
 {
 	return KnifeDigit( KNIFE_STAGE_MID )
 }
 
-var function VMTCallback_DataKnifeDigit100( entity player )
+function VMTCallback_DataKnifeDigit100( player )
 {
 	return KnifeDigit( KNIFE_STAGE_OUTER )
 }

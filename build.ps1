@@ -287,8 +287,7 @@ try {
 if ($BuildModules) {
     # rewire compile host plugin (Detours from the SDK named by RUT_SDK_ROOT)
     if ($env:RUT_SDK_ROOT) {
-        & cmd.exe /d /c (Join-Path $projectDirectory 'plugins/squirrel_compile/build.cmd')
-        if ($LASTEXITCODE -ne 0) { throw 'rewire compile host build failed.' }
+        & (Join-Path $projectDirectory 'plugins/build_plugin.ps1') -Plugin squirrel_compile -SdkRoot $env:RUT_SDK_ROOT | Out-Host
         # console filter plugin (SDK libraries)
         & (Join-Path $projectDirectory 'plugins/console_filter/build.ps1') -SdkRoot $env:RUT_SDK_ROOT | Out-Host
         # NPC Intellect plugin (Detours from the SDK), then its game-free tests; a FAIL line stops the build

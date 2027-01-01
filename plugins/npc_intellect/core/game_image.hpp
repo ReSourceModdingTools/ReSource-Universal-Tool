@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -54,6 +55,7 @@ struct Detour
 {
     void** original = nullptr; // in: the function, out: how to call it past the detour
     void* replacement = nullptr;
+    std::string site; // its name in bindings.json
 };
 
 // All in 1 transaction: either every detour is changed or none.

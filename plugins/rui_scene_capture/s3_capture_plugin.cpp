@@ -1,5 +1,6 @@
 
 #include "scene_share.hpp"
+#include "foundation/plugin_output.hpp"
 #include <bcrypt.h>
 #include <shellapi.h>
 #include <array>
@@ -58,7 +59,10 @@ bool matching_image()
         return false;
     const auto *name = std::wcsrchr(path, L'\\');
     if (!name || _wcsicmp(name + 1, L"r5apex.exe") != 0)
+    {
+        plugin_output::log("Nothing to do: this program is not the game's client");
         return false;
+    }
     FILE *file = nullptr;
     if (_wfopen_s(&file, path, L"rb") != 0 || !file)
         return false;
@@ -82,12 +86,18 @@ bool matching_image()
         BCryptCloseAlgorithmProvider(algorithm, 0);
     fclose(file);
     if (!good)
+    {
+        plugin_output::warn("Not started: the game's file could not be read to check its version");
         return false;
+    }
     constexpr char hex[] = "0123456789abcdef";
-    for (unsigned i = 0; i < digest.size(); ++i)
-        if (expectedHash[i * 2] != hex[digest[i] >> 4] || expectedHash[i * 2 + 1] != hex[digest[i] & 15])
-            return false;
-    return true;
+    std::string found;
+    for (const auto byte : digest)
+        found += {hex[byte >> 4], hex[byte & 15]};
+    if (found != expectedHash)
+        plugin_output::warn("Not started: another build of the game. SHA-256 expected %s, found %s", expectedHash,
+                            found.c_str());
+    return found == expectedHash;
 }
 
 void draw(std::uint16_t group, std::uint8_t buffer)
@@ -147,6 +157,9 @@ DWORD WINAPI install_when_ready(void *)
                                                       reinterpret_cast<void *>(drawOriginal)) ==
                     reinterpret_cast<void *>(drawOriginal);
         ReleaseSRWLockExclusive(&captureLock);
+        static plugin_output::Counter placed("draw_hook_placed");
+        if (installed && placed.hit()) // again when something put the game's own function back
+            plugin_output::hook_set("draw dispatch", reinterpret_cast<const void *>(module + drawDispatch));
     }
     return 0;
 }
@@ -154,17 +167,29 @@ DWORD WINAPI install_when_ready(void *)
 
 extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const char *)
 {
-    if (!developer_session() || !matching_image() || initialization)
+    plugin_output::start("ResourceRuiCapture");
+    if (!developer_session())
+    {
+        plugin_output::log("Not needed: the game runs without -offline, and without -dev with -developer");
+        return false;
+    }
+    if (!matching_image() || initialization)
         return false;
     module = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
     drawOriginal = reinterpret_cast<Draw>(module + drawEntry);
     HMODULE self = nullptr;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
                             reinterpret_cast<LPCWSTR>(&PluginInstance_OnLoad), &self))
+    {
+        plugin_output::warn("Not started: the plugin could not keep itself loaded");
         return false;
+    }
     stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     if (!stop)
+    {
+        plugin_output::warn("Not started: no event object, Windows error %lu", GetLastError());
         return false;
+    }
     try
     {
         capture = std::make_unique<resource::rui_scene::Capture>();
@@ -173,11 +198,16 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
     {
         CloseHandle(stop);
         stop = nullptr;
+        plugin_output::warn("Not started: the shared memory for ReInterface could not be made");
         return false;
     }
     initialization = CreateThread(nullptr, 0, install_when_ready, nullptr, 0, nullptr);
     if (initialization)
+    {
+        plugin_output::log("Waiting for the renderer, then the 3D scene is shared with ReInterface");
         return true;
+    }
+    plugin_output::warn("Not started: no thread, Windows error %lu", GetLastError());
     capture.reset();
     CloseHandle(stop);
     stop = nullptr;
@@ -199,5 +229,6 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnUnload()
                                           reinterpret_cast<void *>(drawOriginal), reinterpret_cast<void *>(&draw));
     capture.reset();
     ReleaseSRWLockExclusive(&captureLock);
+    plugin_output::stop();
     return true;
 }

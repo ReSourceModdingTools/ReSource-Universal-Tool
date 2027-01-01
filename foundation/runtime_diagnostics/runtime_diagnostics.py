@@ -170,7 +170,7 @@ def build_component(name, sdk, compiler, env, out):
     src = rut_paths.folder(folder)
     obj = out / name
     obj.mkdir(exist_ok=True)
-    files = [src / source]
+    files = [src / source, rut_paths.ROOT / 'foundation/plugin_output.cpp']
     libs = ['kernel32.lib', 'user32.lib', 'psapi.lib']
     flags = []
     if name == 'graphics':

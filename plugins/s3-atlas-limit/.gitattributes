@@ -1,7 +1,7 @@
 # Not runtime content: excluded from the release zip (see /.gitattributes).
 /atlas_limit.cpp export-ignore
 /profile.inl export-ignore
-/build.ps1 export-ignore
+/build-profile.json export-ignore
 /generate_profile.py export-ignore
 /test_plugin.py export-ignore
 /native-evidence.json export-ignore

@@ -20,6 +20,7 @@
 #include "rsgd_screens.hpp"
 #include "rsgd_compare.hpp"
 #include "engine_profile.hpp"
+#include "../../foundation/plugin_output.hpp"
 #include "../../foundation/runtime_diagnostics/sources/RSCPUD/rscpud_panel.hpp"
 using Microsoft::WRL::ComPtr;
 namespace fs = std::filesystem;
@@ -117,9 +118,10 @@ struct WatchdogScope
             suppress(false);
     }
 };
-void Log(const std::string &s)
+void Log(const std::string &s, plugin_output::Level level = plugin_output::Level::log)
 {
     status = s;
+    plugin_output::say(level, s);
     std::ofstream(output / "status.txt", std::ios::app) << s << '\n';
 }
 void Save()
@@ -640,7 +642,7 @@ HRESULT STDMETHODCALLTYPE Present(IDXGISwapChain *s, UINT interval, UINT flags)
         }
         catch (const std::exception &e)
         {
-            Log(std::string("Screenshots: ") + e.what());
+            Log(std::string("Screenshots: ") + e.what(), plugin_output::Level::warn);
         }
         internal = false;
         Overlay();
@@ -664,7 +666,7 @@ HRESULT STDMETHODCALLTYPE Present(IDXGISwapChain *s, UINT interval, UINT flags)
     {
         internal = false;
         sampling = false;
-        Log("Present diagnostics exception: partial capture retained");
+        Log("Present diagnostics exception: partial capture retained", plugin_output::Level::warn);
         if (active)
         {
             try
@@ -683,6 +685,35 @@ template <class T> bool Attach(T &original, T hook)
 {
     return DetourAttach(reinterpret_cast<PVOID *>(&original), reinterpret_cast<PVOID>(hook)) == NO_ERROR;
 }
+// What this plugin hooks in the D3D11 runtime: where the original is kept, and the replacement.
+#define HOOKS(ROW) \
+    ROW(originalPresent, Present) \
+    ROW(originalDI, DI) \
+    ROW(originalD, D) \
+    ROW(originalDII, DII) \
+    ROW(originalDIN, DIN) \
+    ROW(originalAuto, Auto) \
+    ROW(originalIndexedIndirect, IndexedIndirect) \
+    ROW(originalIndirect, Indirect) \
+    ROW(originalDispatch, Dispatch) \
+    ROW(originalDispatchIndirect, DispatchIndirect) \
+    ROW(originalUpdate, Update) \
+    ROW(originalUnmap, Unmap) \
+    ROW(originalCopy, Copy) \
+    ROW(originalRegion, Region) \
+    ROW(originalClearRT, ClearRT) \
+    ROW(originalClearDS, ClearDS) \
+    ROW(originalClearUI, ClearUI) \
+    ROW(originalClearUF, ClearUF) \
+    ROW(originalExec, Exec) \
+    ROW(originalResolve, Resolve) \
+    ROW(originalLayout, Layout) \
+    ROW(originalVS, VS) \
+    ROW(originalPS, PS) \
+    ROW(originalGS, GS) \
+    ROW(originalHS, HS) \
+    ROW(originalDS, DS) \
+    ROW(originalCS, CS)
 DWORD WINAPI Start(void *)
 {
     try
@@ -698,12 +729,14 @@ DWORD WINAPI Start(void *)
         auto cpuPath = fs::path(dll).parent_path() / "RSGD/RSCPUD.dll";
         if (fs::exists(cpuPath))
             cpu = LoadLibraryW(cpuPath.c_str());
+        if (!cpu)
+            plugin_output::warn("No CPU captures: RSGD/RSCPUD.dll beside this plugin is missing or cannot be loaded");
         Log("Waiting for the game D3D11 runtime; software bootstrap only");
         for (unsigned i = 0; i < 1200 && !GetModuleHandleW(L"d3d11.dll"); ++i)
             Sleep(100);
         if (!GetModuleHandleW(L"d3d11.dll"))
         {
-            Log("Game D3D11 runtime unavailable; no graphics hooks installed");
+            Log("Game D3D11 runtime unavailable; no graphics hooks installed", plugin_output::Level::warn);
             return 0;
         }
         WNDCLASSW wc{};
@@ -728,7 +761,7 @@ DWORD WINAPI Start(void *)
         if (FAILED(hr))
         {
             DestroyWindow(hidden);
-            Log("D3D11 bootstrap failed: " + std::to_string(hr));
+            Log("D3D11 bootstrap failed: " + std::to_string(hr), plugin_output::Level::warn);
             return 0;
         }
         auto v = *reinterpret_cast<void ***>(ic.Get());
@@ -763,6 +796,9 @@ DWORD WINAPI Start(void *)
         originalHS = reinterpret_cast<decltype(originalHS)>(dv[16]);
         originalDS = reinterpret_cast<decltype(originalDS)>(dv[17]);
         originalCS = reinterpret_cast<decltype(originalCS)>(dv[18]);
+#define PLACE(VAR, FN) {#FN, reinterpret_cast<const void *>(VAR)},
+        const std::pair<const char *, const void *> places[] = {HOOKS(PLACE)};
+#undef PLACE
         bool ok = DetourTransactionBegin() == NO_ERROR;
         ok = ok && DetourUpdateThread(GetCurrentThread()) == NO_ERROR;
         std::vector<HANDLE> threads;
@@ -791,34 +827,8 @@ DWORD WINAPI Start(void *)
         }
         else
             ok = false;
-#define HOOK(VAR, FN) ok = ok && Attach(VAR, FN)
-        HOOK(originalPresent, Present);
-        HOOK(originalDI, DI);
-        HOOK(originalD, D);
-        HOOK(originalDII, DII);
-        HOOK(originalDIN, DIN);
-        HOOK(originalAuto, Auto);
-        HOOK(originalIndexedIndirect, IndexedIndirect);
-        HOOK(originalIndirect, Indirect);
-        HOOK(originalDispatch, Dispatch);
-        HOOK(originalDispatchIndirect, DispatchIndirect);
-        HOOK(originalUpdate, Update);
-        HOOK(originalUnmap, Unmap);
-        HOOK(originalCopy, Copy);
-        HOOK(originalRegion, Region);
-        HOOK(originalClearRT, ClearRT);
-        HOOK(originalClearDS, ClearDS);
-        HOOK(originalClearUI, ClearUI);
-        HOOK(originalClearUF, ClearUF);
-        HOOK(originalExec, Exec);
-        HOOK(originalResolve, Resolve);
-        HOOK(originalLayout, Layout);
-        HOOK(originalVS, VS);
-        HOOK(originalPS, PS);
-        HOOK(originalGS, GS);
-        HOOK(originalHS, HS);
-        HOOK(originalDS, DS);
-        HOOK(originalCS, CS);
+#define HOOK(VAR, FN) ok = ok && Attach(VAR, FN);
+        HOOKS(HOOK)
 #undef HOOK
         if (ok)
             ok = DetourTransactionCommit() == NO_ERROR;
@@ -830,11 +840,19 @@ DWORD WINAPI Start(void *)
         dev.Reset();
         sc.Reset();
         DestroyWindow(hidden);
-        Log(ok ? "Hooks installed; waiting for game Present" : "Hook transaction failed");
+        for (const auto &[name, at] : places)
+            if (ok)
+                plugin_output::hook_set(name, at);
+            else
+                plugin_output::hook_failed(name, at, "Detours could not set all hooks, so none is");
+        if (ok)
+            Log("Hooks installed; waiting for game Present");
+        else
+            Log("Hook transaction failed", plugin_output::Level::warn);
     }
     catch (...)
     {
-        Log("RSGD startup failed");
+        Log("RSGD startup failed", plugin_output::Level::warn);
     }
     return 0;
 }
@@ -842,12 +860,20 @@ bool Begin()
 {
     if (started.exchange(true))
         return true;
+    plugin_output::start("ReSourceGraphicsDebug");
+    plugin_output::value("frames", [] { return std::to_string(frame); });
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
                             reinterpret_cast<LPCWSTR>(&Begin), &self))
+    {
+        plugin_output::warn("Not started: the plugin could not keep itself loaded");
         return false;
+    }
     HANDLE h = CreateThread(nullptr, 0, Start, nullptr, 0, nullptr);
     if (!h)
+    {
+        plugin_output::warn("Not started: no thread, Windows error %lu", GetLastError());
         return false;
+    }
     CloseHandle(h);
     return true;
 }

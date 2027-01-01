@@ -3,6 +3,10 @@
  "name": "ResourceNpcFacing",
  "standard": "c++20",
  "sources": [
-  "npc_facing.cpp"
+  "npc_facing.cpp",
+  "../../foundation/plugin_output.cpp"
+ ],
+ "includes": [
+  "../.."
  ]
 }

@@ -21,6 +21,8 @@
 #include <string>
 #include <vector>
 
+#include "foundation/plugin_output.hpp"
+
 namespace
 {
 using Bytes = std::vector<unsigned char>;
@@ -29,22 +31,39 @@ struct Site
 {
     std::uintptr_t offset = 0, settings = 0, classPlace = 0, texts = 0, isTitan = 0;
     Bytes before, after, loadWeapon; // loadWeapon: mov rdx, REGISTER
+    std::string name;
 };
 struct Change
 {
     std::uintptr_t offset = 0;
     Bytes before, after;
+    std::string name;
 };
 std::vector<Site> sites;
 std::vector<Change> changes;
 std::string titanClass;
 std::filesystem::path gameRoot;
 std::uintptr_t image = 0;
+std::string profileRow; // the last one read, for the message when it is wrong
 unsigned char *stubs = nullptr;
 
-void line(const std::string &message)
+void writeLog(const std::string &message)
 {
     std::ofstream(gameRoot / "platform/ResourceTitanWeaponUse.log", std::ios::app) << message << '\n';
+}
+void line(const std::string &message)
+{
+    writeLog(message);
+    plugin_output::say(plugin_output::Level::log, message);
+}
+void fail(const std::string &message)
+{
+    writeLog(message);
+    plugin_output::say(plugin_output::Level::warn, message);
+}
+const void *placeOf(std::uintptr_t offset)
+{
+    return reinterpret_cast<const void *>(image + offset);
 }
 std::string trim(const std::string &value)
 {
@@ -67,7 +86,7 @@ std::vector<std::string> fieldsOf(const std::string &row)
         fields.push_back(trim(field));
     return fields;
 }
-bool loadChange(const std::string &row)
+bool loadChange(const std::string &name, const std::string &row)
 {
     const auto fields = fieldsOf(row);
     if (fields.size() != 3)
@@ -75,10 +94,11 @@ bool loadChange(const std::string &row)
     Change change{std::stoull(fields[0], nullptr, 0), bytesOf(fields[1]), bytesOf(fields[2])};
     if (change.before.empty() || change.before.size() != change.after.size())
         return false;
+    change.name = name;
     changes.push_back(std::move(change));
     return true;
 }
-bool loadSite(const std::string &row)
+bool loadSite(const std::string &name, const std::string &row)
 {
     // The registers a function keeps over a call; only one of them can hold the weapon here.
     static const std::map<std::string, Bytes> registers{
@@ -100,6 +120,7 @@ bool loadSite(const std::string &row)
     site.settings = std::stoull(fields[3], nullptr, 0);
     site.classPlace = std::stoull(fields[4], nullptr, 0);
     site.texts = std::stoull(fields[5], nullptr, 0);
+    site.name = name;
     sites.push_back(std::move(site));
     return true;
 }
@@ -111,6 +132,7 @@ bool loadProfile(const std::filesystem::path &path)
         for (std::string row; std::getline(input, row);)
         {
             row = trim(row);
+            profileRow = row;
             if (row.empty() || row[0] == '#')
                 continue;
             const auto split = row.find('=');
@@ -122,10 +144,10 @@ bool loadProfile(const std::filesystem::path &path)
                 titanClass = value;
             else if (fieldsOf(value).size() == 3)
             {
-                if (!loadChange(value))
+                if (!loadChange(name, value))
                     return false;
             }
-            else if (!loadSite(value))
+            else if (!loadSite(name, value))
                 return false;
         }
     }
@@ -138,14 +160,22 @@ bool loadProfile(const std::filesystem::path &path)
 // Takes the place of owner->IsTitan(). True refuses the attack.
 bool refuses(void *owner, const unsigned char *weapon, const Site *site)
 {
+    static plugin_output::Counter asked("titan_attacks_asked"), refused("titan_attacks_refused");
     const auto table = *reinterpret_cast<const std::uintptr_t *>(owner);
     if (!(*reinterpret_cast<bool (**)(void *)>(table + site->isTitan))(owner))
         return false;
+    asked.hit();
     const auto *settings = *reinterpret_cast<const unsigned char *const *>(weapon + site->settings);
     if (!settings)
         return true;
     const auto place = *reinterpret_cast<const std::uint16_t *>(settings + site->classPlace);
-    return _stricmp(reinterpret_cast<const char *>(settings + site->texts + place), titanClass.c_str()) != 0;
+    const auto *weaponClass = reinterpret_cast<const char *>(settings + site->texts + place);
+    if (_stricmp(weaponClass, titanClass.c_str()) == 0)
+        return false;
+    if (refused.hit())
+        plugin_output::log("A Titan's attack was refused at %s: its weapon has the class \"%s\", %llu so far",
+                           site->name.c_str(), weaponClass, static_cast<unsigned long long>(refused.count()));
+    return true;
 }
 bool holds(std::uintptr_t offset, const Bytes &expected)
 {
@@ -250,29 +280,38 @@ std::filesystem::path modulePath(HMODULE module)
 
 extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const char *)
 {
+    plugin_output::start("ResourceTitanWeaponUse");
     const auto program = modulePath(nullptr);
     gameRoot = program.parent_path();
     if (_wcsicmp(program.filename().c_str(), L"r5apex.exe") != 0)
+    {
+        plugin_output::log("Nothing to do: this program is not the game's client");
         return true;
+    }
     HMODULE self = nullptr;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                        reinterpret_cast<LPCWSTR>(&loadProfile), &self);
     sites.clear();
     changes.clear();
-    if (!loadProfile(gameRoot / "platform" / modulePath(self).filename().replace_extension(L".profile")))
+    profileRow.clear();
+    const auto profile = gameRoot / "platform" / modulePath(self).filename().replace_extension(L".profile");
+    if (!loadProfile(profile))
     {
-        line("Missing or invalid profile; nothing changed");
+        fail(std::filesystem::exists(profile)
+                 ? "The profile platform/" + profile.filename().string() + " is not valid, last row read: \"" +
+                       profileRow + "\"; nothing changed"
+                 : "The profile platform/" + profile.filename().string() + " is missing; nothing changed");
         return false;
     }
     image = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
     bool known = true;
     for (const auto &site : sites)
-        known = known && holds(site.offset, site.before);
+        known = plugin_output::matches(site.name, placeOf(site.offset), site.before) && known;
     for (const auto &change : changes)
-        known = known && holds(change.offset, change.before);
+        known = plugin_output::matches(change.name, placeOf(change.offset), change.before) && known;
     if (!known)
     {
-        line("This build of the game is not the one of the profile; nothing changed");
+        fail("This build of the game is not the one of the profile; nothing changed");
         return false;
     }
     bool done = makeStubs();
@@ -283,14 +322,20 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
     if (!done)
     {
         restore();
-        line("The game code could not be changed");
+        fail("The game code could not be changed");
         return false;
     }
+    for (const auto &site : sites)
+        plugin_output::hook_set(site.name, placeOf(site.offset), "patch");
+    for (const auto &change : changes)
+        plugin_output::hook_set(change.name, placeOf(change.offset), "patch");
+    plugin_output::value("titan_class", titanClass);
     line("Titans can use their own weapons; " + std::to_string(changes.size()) + " other places changed");
     return true;
 }
 extern "C" __declspec(dllexport) bool PluginInstance_OnUnload()
 {
     restore();
+    plugin_output::stop();
     return true;
 }

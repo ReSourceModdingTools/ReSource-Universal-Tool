@@ -1,0 +1,60 @@
+{
+ "format": "resource-plugin-build-v1",
+ "name": "LinkedPatrolNavigation",
+ "standard": "c++20",
+ "sources": [
+  "src/plugin.cpp",
+  "../../foundation/plugin_output.cpp"
+ ],
+ "defines": [
+  "NDEBUG",
+  "WIN32",
+  "_WINDOWS",
+  "COMPILER_MSVC",
+  "_CRT_SECURE_NO_WARNINGS",
+  "FMT_UNICODE=0",
+  "SPDLOG_COMPILED_LIB",
+  "SPDLOG_NO_EXCEPTIONS",
+  "CURL_STATICLIB",
+  "BOOST_ALL_NO_LIB",
+  "RAPIDJSON_SSE2",
+  "PLATFORM_64BITS",
+  "_CERT",
+  "_RETAIL",
+  "ThreadInterlockedExchangeAdd64=_InterlockedExchangeAdd64",
+  "SERVER_DLL",
+  "_DLL_EXT=\\\".dll\\\""
+ ],
+ "includes": [
+  "../.."
+ ],
+ "sdkIncludes": [
+  "src",
+  "src/public",
+  "src/thirdparty",
+  "src/thirdparty/boost",
+  "src/thirdparty/imgui",
+  "src/thirdparty/recast",
+  "src/thirdparty/detours/include"
+ ],
+ "sdkForceIncludes": [
+  "src/core/stdafx.h"
+ ],
+ "sdkLibraries": [
+  "lib/tier1/Release/tier1.lib",
+  "lib/tier0/Release/tier0.lib",
+  "lib/mathlib/Release/mathlib.lib",
+  "lib/libspdlog/Release/libspdlog.lib",
+  "lib/libdetour/Release/libdetour.lib",
+  "lib/navsharedcommon/Release/navsharedcommon.lib",
+  "lib/libdetours/Release/libdetours.lib"
+ ],
+ "libraries": [
+  "kernel32.lib",
+  "user32.lib",
+  "advapi32.lib",
+  "bcrypt.lib",
+  "ws2_32.lib",
+  "rpcrt4.lib"
+ ]
+}

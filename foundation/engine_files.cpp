@@ -17,6 +17,7 @@
 #include <sstream>
 #include <stdexcept>
 #include "plugin_mods.hpp"
+#include "plugin_output.hpp"
 
 namespace engine_files
 {
@@ -33,7 +34,9 @@ fs::path logPath, game;
 std::mutex logMutex;
 ULONGLONG started = 0;
 }
-void log(const std::string &message) noexcept
+namespace
+{
+void writeLog(const std::string &message) noexcept
 {
     try
     {
@@ -44,8 +47,14 @@ void log(const std::string &message) noexcept
     }
     catch (...)
     {
-        OutputDebugStringA((pluginName + ": the log could not be written\n").c_str());
+        plugin_output::warn("The log file could not be written");
     }
+}
+} // namespace
+void log(const std::string &message) noexcept
+{
+    writeLog(message);
+    plugin_output::report(message);
 }
 std::string hex(std::uint64_t value)
 {
@@ -89,8 +98,11 @@ void served(Route route, const std::string &name, const std::string &detail)
 {
     ++routes[route].served;
     const std::lock_guard lock(notedMutex);
-    if (noted.emplace(route, name).second)
-        log(std::string("OK ") + routes[route].name + " \"" + name + "\" " + detail);
+    if (!noted.emplace(route, name).second)
+        return;
+    const auto line = std::string("OK ") + routes[route].name + " \"" + name + "\" " + detail;
+    writeLog(line);
+    plugin_output::say(plugin_output::Level::detail, line);
 }
 void failed(Route route, const std::string &name, const std::string &why)
 {
@@ -543,9 +555,24 @@ void install(Route route, std::initializer_list<Hook> hooks)
     for (const auto &hook : hooks)
         if (!at.contains(hook.pattern))
             missing += std::string(missing.empty() ? "" : ", ") + hook.pattern;
+    const auto reportHooks = [&](const std::string &reason) {
+        for (const auto &hook : hooks)
+        {
+            const auto found = at.find(hook.pattern);
+            const auto *place = found == at.end() ? nullptr : reinterpret_cast<const void *>(found->second);
+            if (reason.empty())
+                plugin_output::hook_set(hook.pattern, place);
+            else
+                plugin_output::hook_failed(hook.pattern, place,
+                                           place ? reason : "its byte pattern is not in this game exactly once");
+        }
+    };
     if (!missing.empty())
+    {
+        reportHooks("another hook of the route \"" + std::string(routes[route].name) + "\" was not found");
         return log(std::string("FAIL route ") + routes[route].name + " is NOT INSTALLED: not found in this game: " +
                    missing + ". Not served: " + routes[route].covers);
+    }
     LONG error = DetourTransactionBegin();
     if (error == NO_ERROR)
         error = DetourUpdateThread(GetCurrentThread());
@@ -561,18 +588,26 @@ void install(Route route, std::initializer_list<Hook> hooks)
     else
         DetourTransactionAbort();
     if (error != NO_ERROR)
+    {
+        reportHooks("Detours error " + std::to_string(error));
         return log(std::string("FAIL route ") + routes[route].name + " is NOT INSTALLED: hook error " +
                    std::to_string(error) + ". Not served: " + routes[route].covers);
+    }
+    reportHooks({});
     routes[route].installed = true;
     log(std::string("route ") + routes[route].name + " installed: " + routes[route].covers);
 }
 
 bool begin(const char *plugin, unsigned contract, const std::vector<mod_packages::Pattern> &more)
 {
+    plugin_output::start(plugin);
     std::wstring executableName(32768, L'\0'); // the longest path Windows has
     const auto length = GetModuleFileNameW(nullptr, executableName.data(), DWORD(executableName.size()));
     if (!length || length == executableName.size())
+    {
+        plugin_output::warn("Not started: Windows does not tell the path of the game");
         return false;
+    }
     executableName.resize(length);
     const fs::path executable(executableName);
     game = executable.parent_path();
@@ -600,6 +635,15 @@ bool begin(const char *plugin, unsigned contract, const std::vector<mod_packages
         for (const auto &pattern : *list)
             if (const auto found = code.find(pattern.bytes))
                 at[pattern.name] = image + *found;
+            else
+                plugin_output::detail("Not in this game exactly once: %s", std::string(pattern.name).c_str());
+    for (const auto &route : routes)
+        plugin_output::value(std::string("route.") + route.name, [&route] {
+            return !route.wanted      ? std::string("not used")
+                   : !route.installed ? std::string("not installed")
+                                      : std::to_string(route.served) + " served, " + std::to_string(route.failed) +
+                                            " failed";
+        });
     return true;
 }
 std::vector<fs::path> enabledMods()
@@ -640,5 +684,6 @@ void stop()
 {
     stopping = true;
     summary("at unload");
+    plugin_output::stop();
 }
 }

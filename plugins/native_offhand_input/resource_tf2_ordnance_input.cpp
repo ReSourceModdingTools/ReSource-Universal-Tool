@@ -1,6 +1,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include "foundation/plugin_mods.hpp"
+#include "foundation/plugin_output.hpp"
 #include <windows.h>
 #include <detours.h>
 #include <cstdint>
@@ -38,6 +39,7 @@ struct Profile
     std::size_t heldButtonCount = 0;
 } profile;
 std::set<std::string> weaponClasses;
+std::string profileProblem;
 
 std::string trim(const std::string &value)
 {
@@ -50,7 +52,10 @@ bool loadProfile(const std::filesystem::path &path)
 {
     std::ifstream input(path);
     if (!input)
+    {
+        profileProblem = "the file is missing";
         return false;
+    }
     std::map<std::string, std::string> values;
     for (std::string row; std::getline(input, row);)
     {
@@ -59,21 +64,27 @@ bool loadProfile(const std::filesystem::path &path)
             continue;
         const auto split = row.find('=');
         if (split == std::string::npos)
+        {
+            profileProblem = "this row has no = sign: " + row;
             return false;
+        }
         values[trim(row.substr(0, split))] = trim(row.substr(split + 1));
     }
     try
     {
         auto number = [&](const char *key) {
+            profileProblem = std::string("no valid value for ") + key;
             return static_cast<std::uintptr_t>(std::stoull(values.at(key), nullptr, 0));
         };
         auto bytes = [&](const char *key) {
+            profileProblem = std::string("no valid value for ") + key;
             std::vector<unsigned char> result;
             std::istringstream stream(values.at(key));
             for (std::string token; stream >> token;)
                 result.push_back(static_cast<unsigned char>(std::stoul(token, nullptr, 16)));
             return result;
         };
+        profileProblem = "no value for weapon_mods";
         std::istringstream mods(values.at("weapon_mods"));
         for (std::string id; mods >> id;)
             profile.weaponMods.insert(modfiles::lower(id));
@@ -95,6 +106,7 @@ bool loadProfile(const std::filesystem::path &path)
     {
         return false;
     }
+    profileProblem = "a list is empty or a size is 0";
     return !profile.weaponMods.empty() && !profile.verifyKeyDispatch.empty() && !profile.verifyClassNameGetter.empty() &&
            profile.weaponClassNameBytes > 1 && profile.heldButtonCount > 0 && profile.entityStride > 0;
 }
@@ -112,9 +124,20 @@ bool readBytes(std::uintptr_t address, void *out, std::size_t size)
     return ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void *>(address), out, size, &copied) &&
            copied == size;
 }
-void line(const char *message)
+void writeLog(const std::string &message)
 {
     std::ofstream(gameRoot / "platform/ResourceTitanfallOrdnanceInput.log", std::ios::app) << message << '\n';
+}
+void line(const std::string &message)
+{
+    writeLog(message);
+    plugin_output::report(message);
+}
+bool fail(const std::string &message)
+{
+    writeLog(message);
+    plugin_output::say(plugin_output::Level::warn, message);
+    return false;
 }
 std::uintptr_t resolve(std::uint32_t handle)
 {
@@ -185,26 +208,33 @@ bool dispatch(const KeyEvent &event)
         if (_stricmp(event.command, "weaponSelectOrdnance") == 0 && isPorted(localPlayer(), profile.offhand0Handle))
         {
             held[event.button] = true;
+            static plugin_output::Counter thrown("ordnance_presses");
+            if (thrown.hit())
+                plugin_output::log("The ordnance key throws ported ordnance, %llu presses so far",
+                                   static_cast<unsigned long long>(thrown.count()));
             return consumed[event.button] = send(event, "+offhand0");
         }
         if (_stricmp(event.command, "weaponSelectPrimary2") == 0 && hasThirdWeapon())
         {
             thirdHeld[event.button] = true;
+            static plugin_output::Counter drawn("third_weapon_presses");
+            if (drawn.hit())
+                plugin_output::log("The second weapon key draws the third weapon, %llu presses so far",
+                                   static_cast<unsigned long long>(drawn.count()));
             return send(event, "weaponSelectOrdnance");
         }
     }
     return originalDispatch(event);
 }
-bool matches(std::uintptr_t rva, const std::vector<unsigned char> &expected)
-{
-    std::vector<unsigned char> actual(expected.size());
-    return readBytes(image + rva, actual.data(), actual.size()) && actual == expected;
-}
 bool supportedImage()
 {
     // Fail closed on another game build before touching executable code.
-    return matches(profile.keyDispatch, profile.verifyKeyDispatch) &&
-           matches(profile.classNameGetter, profile.verifyClassNameGetter);
+    const auto at = [](std::uintptr_t rva) { return reinterpret_cast<const void *>(image + rva); };
+    const bool keys =
+        plugin_output::matches("key_dispatch", at(profile.keyDispatch), profile.verifyKeyDispatch, "hook");
+    return plugin_output::matches("class_name_getter", at(profile.classNameGetter), profile.verifyClassNameGetter,
+                                  "address") &&
+           keys;
 }
 std::filesystem::path modulePath()
 {
@@ -219,20 +249,24 @@ std::filesystem::path modulePath()
 
 extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const char *)
 {
+    plugin_output::start("ResourceTitanfallOrdnanceInput");
     std::wstring file(32768, L'\0');
     file.resize(GetModuleFileNameW(nullptr, file.data(), static_cast<DWORD>(file.size())));
     if (file.empty())
-        return false;
-    gameRoot = std::filesystem::path(file).parent_path();
-    if (_wcsicmp(std::filesystem::path(file).filename().c_str(), L"r5apex.exe") != 0)
-        return true;
-    const auto self = modulePath();
-    if (!loadProfile(gameRoot / "platform" / self.filename().replace_extension(L".profile")))
     {
-        line("Missing or invalid native input profile; no hook installed");
+        plugin_output::warn("Not started: Windows does not tell the path of the game");
         return false;
     }
-    for (const auto &mod : modfiles::findRoots(gameRoot, {}, [](const std::string &text) { line(text.c_str()); }))
+    gameRoot = std::filesystem::path(file).parent_path();
+    if (_wcsicmp(std::filesystem::path(file).filename().c_str(), L"r5apex.exe") != 0)
+    {
+        plugin_output::log("Nothing to do: this program is not the game's client");
+        return true;
+    }
+    const auto self = modulePath();
+    if (!loadProfile(gameRoot / "platform" / self.filename().replace_extension(L".profile")))
+        return fail("Missing or invalid native input profile; no hook installed: " + profileProblem);
+    for (const auto &mod : modfiles::findRoots(gameRoot, {}, [](const std::string &text) { line(text); }))
     {
         if (!mod.mod || !profile.weaponMods.contains(modfiles::lower(mod.id)))
             continue;
@@ -241,6 +275,8 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
             if (entry.is_regular_file() && entry.path().extension() == ".txt")
                 weaponClasses.insert(modfiles::lower(modfiles::text(entry.path().stem())));
     }
+    plugin_output::value("weapon_mods", std::to_string(profile.weaponMods.size()));
+    plugin_output::value("weapon_classes", std::to_string(weaponClasses.size()));
     if (weaponClasses.empty())
     {
         line("No enabled mod of the profile has weapon configs; no hook installed");
@@ -250,32 +286,37 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
     consumed = thirdHeld = held;
     image = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
     if (!supportedImage())
-    {
-        line("Unsupported native input profile; no hook installed");
-        return false;
-    }
+        return fail("Unsupported native input profile; no hook installed");
     originalDispatch = reinterpret_cast<Dispatch>(image + profile.keyDispatch);
-    if (DetourTransactionBegin() != NO_ERROR)
-        return false;
-    DetourUpdateThread(GetCurrentThread());
-    if (DetourAttach(reinterpret_cast<PVOID *>(&originalDispatch), dispatch) != NO_ERROR)
+    const auto *const place = reinterpret_cast<const void *>(originalDispatch);
+    LONG error = DetourTransactionBegin();
+    if (error == NO_ERROR)
     {
-        DetourTransactionAbort();
+        DetourUpdateThread(GetCurrentThread());
+        error = DetourAttach(reinterpret_cast<PVOID *>(&originalDispatch), dispatch);
+        if (error == NO_ERROR)
+            error = DetourTransactionCommit();
+        else
+            DetourTransactionAbort();
+    }
+    if (error != NO_ERROR)
+    {
         originalDispatch = nullptr; // no hook: OnUnload must not detach or replay releases
-        return false;
+        plugin_output::hook_failed("key_dispatch", place, "Detours error " + std::to_string(error));
+        return fail("The keys of the game could not be hooked");
     }
-    if (DetourTransactionCommit() != NO_ERROR)
-    {
-        originalDispatch = nullptr;
-        return false;
-    }
-    line("The ordnance key throws ported ordnance; bindings unchanged");
+    plugin_output::hook_set("key_dispatch", place);
+    line("The ordnance key throws ported ordnance of " + std::to_string(weaponClasses.size()) +
+         " weapon classes; bindings unchanged");
     return true;
 }
 extern "C" __declspec(dllexport) bool PluginInstance_OnUnload()
 {
     if (!originalDispatch)
+    {
+        plugin_output::stop();
         return true;
+    }
     for (std::size_t button = 0; button < held.size(); ++button)
         if (held[button])
         {
@@ -283,6 +324,7 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnUnload()
             originalDispatch(release);
             held[button] = false;
         }
+    plugin_output::stop();
     if (DetourTransactionBegin() != NO_ERROR)
         return false;
     DetourUpdateThread(GetCurrentThread());

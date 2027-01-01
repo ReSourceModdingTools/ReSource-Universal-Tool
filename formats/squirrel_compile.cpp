@@ -571,7 +571,7 @@ CompileResult compile(const CompileRequest &request, const std::atomic_bool &can
     std::error_code ec;
     if (!fs::is_regular_file(plugin, ec))
     {
-        result.failure = "Compile host plugin missing; build plugins/squirrel_compile/build.cmd";
+        result.failure = "Compile host plugin missing; run plugins/build_plugin.ps1 -Plugin squirrel_compile";
         return result;
     }
     if (!fs::is_regular_file(l->listing, ec))

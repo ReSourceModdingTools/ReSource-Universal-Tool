@@ -1,0 +1,16 @@
+{
+ "format": "resource-plugin-build-v1",
+ "name": "ResourcePakFileProbe",
+ "standard": "c++20",
+ "sources": [
+  "pak_file_probe.cpp",
+  "../../formats/guid.cpp",
+  "../../foundation/plugin_output.cpp"
+ ],
+ "defines": [
+  "_CRT_SECURE_NO_WARNINGS"
+ ],
+ "includes": [
+  "../.."
+ ]
+}

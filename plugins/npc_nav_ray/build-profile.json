@@ -3,7 +3,8 @@
  "name": "ResourceNpcNavRay",
  "standard": "c++20",
  "sources": [
-  "npc_nav_ray.cpp"
+  "npc_nav_ray.cpp",
+  "../../foundation/plugin_output.cpp"
  ],
  "tests": [
   {
@@ -12,5 +13,8 @@
     "tests.cpp"
    ]
   }
+ ],
+ "includes": [
+  "../.."
  ]
 }

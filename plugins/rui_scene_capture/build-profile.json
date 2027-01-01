@@ -1,0 +1,15 @@
+{
+ "format": "resource-plugin-build-v1",
+ "name": "ResourceRuiCapture",
+ "standard": "c++17",
+ "sources": [
+  "s3_capture_plugin.cpp",
+  "../../foundation/plugin_output.cpp"
+ ],
+ "includes": [
+  "../.."
+ ],
+ "libraries": [
+  "advapi32.lib"
+ ]
+}

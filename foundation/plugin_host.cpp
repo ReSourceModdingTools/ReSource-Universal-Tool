@@ -1,60 +1,23 @@
-// NPC Intellect: loading and unloading. The features are listed in the table below; each has its own file.
-#include "plugin.hpp"
+// Loading and unloading of a plugin with the features of features.hpp; each has its own file.
+#include "plugin_host.hpp"
 
-#include <atomic>
-#include <cstdio>
 #include <cstring>
-#include <string>
 #include <vector>
 
-bool npc_intellect_load();
-void npc_intellect_unload();
+// Names the plugin and lists its features. Another plugin that uses this file names its own list.
+#ifndef PLUGIN_FEATURES
+#define PLUGIN_FEATURES "features.hpp"
+#endif
+#include PLUGIN_FEATURES
 
 namespace
 {
-constexpr char kName[] = "NPC Intellect";
-
-struct Feature
-{
-    const char* name;
-    bool (*load)();
-    void (*unload)();
-};
-
-// Loaded in this order and unloaded in reverse. A feature whose load returns false stops the whole plugin.
-constexpr Feature kFeatures[] = {
-    {"NPC behavior", npc_intellect_load, npc_intellect_unload},
-};
+using plugin::Feature;
 
 plugin::Host g_host;
 bool g_active = false;
 std::vector<const Feature*> g_loaded;
 std::vector<plugin::Operation> g_callbacks;
-
-void message(int type, const char* logger, const char* format, va_list args)
-{
-    if (!g_host.plugins)
-        return;
-    va_list measure;
-    va_copy(measure, args);
-    const int size = std::vsnprintf(nullptr, 0, format, measure);
-    va_end(measure);
-    if (size < 0)
-        return;
-    std::string text(static_cast<std::size_t>(size) + 1, '\0');
-    std::vsnprintf(text.data(), text.size(), format, args);
-    text.pop_back();
-
-    constexpr int notify = 2;  // LogLevel_t::LEVEL_NOTIFY
-    constexpr int common = 12; // eDLL_T::COMMON
-    const auto send = [&](const char* line, ...) {
-        va_list values;
-        va_start(values, line);
-        g_host.plugins->CoreMsgV(type, notify, common, logger, line, values, 0, nullptr);
-        va_end(values);
-    };
-    send("[%s] %s\n", kName, text.c_str());
-}
 
 void unload_all()
 {
@@ -63,6 +26,7 @@ void unload_all()
     {
         row->command = plugin::Command::remove;
         g_host.plugins->RunOperation(&*row);
+        plugin_output::hook_removed(row->name);
     }
     g_callbacks.clear();
     for (auto row = g_loaded.rbegin(); row != g_loaded.rend(); ++row)
@@ -102,47 +66,6 @@ bool active()
     return g_active;
 }
 
-void log(const char* format, ...)
-{
-    va_list args;
-    va_start(args, format);
-    message(0, "sdk", format, args);
-    va_end(args);
-}
-
-namespace
-{
-std::atomic<void (*)(const char*)> g_warning_reader{nullptr};
-} // namespace
-
-void warnings_to(void (*reader)(const char* text))
-{
-    g_warning_reader = reader;
-}
-
-void warn(const char* format, ...)
-{
-    va_list args;
-    va_start(args, format);
-    if (const auto reader = g_warning_reader.load())
-    {
-        va_list again;
-        va_copy(again, args);
-        const int size = std::vsnprintf(nullptr, 0, format, again);
-        va_end(again);
-        if (size > 0)
-        {
-            std::string text(static_cast<std::size_t>(size), ' ');
-            va_copy(again, args);
-            std::vsnprintf(text.data(), text.size() + 1, format, again);
-            va_end(again);
-            reader(text.c_str());
-        }
-    }
-    message(2, "sdk(warning)", format, args);
-    va_end(args);
-}
-
 void* interface_of(const char* version)
 {
     void* const found = g_host.factory->GetFactory(version);
@@ -156,6 +79,7 @@ void add_callback_address(Callback callback, const char* name, void* function)
     Operation row{Command::install, callback, name, function};
     g_host.plugins->RunOperation(&row);
     g_callbacks.push_back(row);
+    hook_set(name, function, "callback");
 }
 
 void keep_loaded()
@@ -170,9 +94,14 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char* /*self_m
 {
     if (g_active)
         return false;
+    plugin_output::start(kName);
     g_host = {};
     if (!find_host(sdk_module))
+    {
+        plugin::warn("Not loaded: %s does not offer VFactorySystem002 with VPluginSystem002",
+                     sdk_module ? sdk_module : "no SDK, which");
         return false;
+    }
     g_active = true;
     for (const Feature& feature : kFeatures)
     {
@@ -184,7 +113,7 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char* /*self_m
         }
         g_loaded.push_back(&feature);
     }
-    plugin::log("Loaded");
+    plugin::log("Loaded, %zu features", g_loaded.size());
     return true;
 }
 
@@ -193,5 +122,6 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnUnload()
     if (!g_active)
         return false;
     unload_all();
+    plugin_output::stop();
     return true;
 }

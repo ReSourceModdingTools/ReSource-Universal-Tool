@@ -1,0 +1,29 @@
+{
+ "format": "resource-plugin-build-v1",
+ "name": "resource_s3_atlas_limit",
+ "standard": "c++20",
+ "sources": [
+  "atlas_limit.cpp",
+  "../../foundation/plugin_output.cpp"
+ ],
+ "includes": [
+  "../.."
+ ],
+ "compileOptions": [
+  "/guard:cf"
+ ],
+ "linkOptions": [
+  "/DYNAMICBASE",
+  "/NXCOMPAT",
+  "/GUARD:CF"
+ ],
+ "libraries": [
+  "advapi32.lib"
+ ],
+ "sdkIncludes": [
+  "src/thirdparty/detours/include"
+ ],
+ "sdkLibraries": [
+  "lib/libdetours/Release/libdetours.lib"
+ ]
+}

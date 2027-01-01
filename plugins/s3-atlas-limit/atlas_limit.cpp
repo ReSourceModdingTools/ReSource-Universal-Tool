@@ -14,6 +14,7 @@
 #include <stdexcept>
 #include "detours.h"
 #include "../engine_capacity/native_patch.hpp"
+#include "foundation/plugin_output.hpp"
 #pragma comment(lib, "bcrypt.lib")
 namespace
 {
@@ -92,7 +93,12 @@ bool matches(std::uintptr_t address, const char *text)
 void report(std::string message)
 {
     status = std::move(message);
-    OutputDebugStringA(("ReSource Atlas Limit: " + status + "\n").c_str());
+    plugin_output::log("%s", status.c_str());
+}
+void fail(std::string message)
+{
+    status = std::move(message);
+    plugin_output::warn("%s", status.c_str());
 }
 std::string fileHash(const wchar_t *path)
 {
@@ -155,12 +161,23 @@ std::string fileHash(const wchar_t *path)
     }
     return out;
 }
+std::string siteName(std::uint32_t rva)
+{
+    char text[32];
+    std::snprintf(text, sizeof text, "site_%x", rva);
+    return text;
+}
 void validateSites(std::uintptr_t base)
 {
+    bool known = true;
+    const auto check = [&](std::uint32_t rva, const char *before) {
+        known = plugin_output::matches(siteName(rva), reinterpret_cast<const void *>(base + rva), unhex(before)) && known;
+    };
     for (auto &patch : kPatches)
-        need(matches(base + patch.rva, patch.before), "Native instruction mismatch; no changes applied");
+        check(patch.rva, patch.before);
     for (auto &site : kImageSites)
-        need(matches(base + site.rva, site.before), "Native instruction mismatch; no changes applied");
+        check(site.rva, site.before);
+    need(known, "Native instruction mismatch; no changes applied");
 }
 // The game code addresses the image table as image base + 32-bit displacement. The new table lies within reach of that
 // operand, so every instruction keeps its length and registers and only its displacement changes.
@@ -265,7 +282,10 @@ void installEmptyRegistry(std::uintptr_t base, Storage &memory)
         FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void *>(patch.address), patch.after.size());
     // Keep these allocations alive until process exit, including when SDK unloads its plugin handle.
     if (!restored)
-        OutputDebugStringA("ReSource Atlas Limit: page protection restoration failed; restart required.\n");
+        plugin_output::warn("Page protection restoration failed; restart required");
+    for (auto &patch : patches)
+        plugin_output::hook_set(siteName(std::uint32_t(patch.address - base)),
+                                reinterpret_cast<const void *>(patch.address), "patch");
 }
 void afterUiInit()
 {
@@ -280,7 +300,7 @@ void afterUiInit()
     }
     catch (const std::exception &e)
     {
-        report(e.what());
+        fail(e.what());
     }
 }
 bool pinSelf()
@@ -299,7 +319,10 @@ bool installForHost()
     wchar_t path[32768];
     auto length = GetModuleFileNameW(module, path, 32768);
     need(length && length < 32768, "Cannot determine host executable path");
-    need(fileHash(path) == kHostHash, "Unsupported executable SHA-256; no changes applied");
+    const auto found = fileHash(path);
+    need(found == kHostHash,
+         (std::string("Unsupported executable; no changes applied. SHA-256 expected ") + kHostHash + ", found " + found)
+             .c_str());
     validateSites(host);
     need(matches(host + kInit, kInitPrologue),
          "UI initialization entry is already modified; refusing to chain an unknown hook");
@@ -329,6 +352,7 @@ bool installForHost()
     code = DetourTransactionCommit();
     need(code == NO_ERROR, "Cannot commit UI initialization callback");
     armed = true;
+    plugin_output::hook_set("UI initialization", reinterpret_cast<const void *>(host + kInit));
     report("Armed: waiting for native UI initialization before the first atlas loads");
     return true;
 }
@@ -337,12 +361,17 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
 {
     try
     {
+        plugin_output::start("ResourceAtlasLimit");
+        plugin_output::value("images_in_use", [] {
+            return installed ? std::to_string(reinterpret_cast<const Registry *>(host + kState)->count) : "0";
+        });
+        plugin_output::value("image_limit", [] { return std::to_string(installed ? kUsable : 8192u); });
         need(sdk && _stricmp(sdk, "gamesdk.dll") == 0, "Client gamesdk.dll plugin required");
         return installForHost();
     }
     catch (const std::exception &e)
     {
-        report(e.what());
+        fail(e.what());
         return false;
     }
 }
@@ -482,7 +511,7 @@ extern "C" __declspec(dllexport) bool ReSourceAtlas_SelfTest()
         memory.clear();
         if (fake)
             VirtualFree(fake, 0, MEM_RELEASE);
-        report(e.what());
+        fail(e.what());
         return false;
     }
 }

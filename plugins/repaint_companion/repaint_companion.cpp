@@ -10,7 +10,6 @@
 #include <windows.h>
 #include <detours.h>
 #include <atomic>
-#include <cstdarg>
 #include <cstring>
 #include <fstream>
 #include <map>
@@ -21,7 +20,8 @@
 #include "camo_list.hpp"
 #include "foundation/guid.hpp"
 #include "foundation/plugin_mods.hpp"
-#include "plugins/npc_intellect/plugin.hpp"
+#include "foundation/plugin_host.hpp"
+#include "foundation/plugin_output.hpp"
 
 namespace
 {
@@ -79,26 +79,17 @@ void log(const std::string &message) noexcept
         static std::ofstream out(logPath, std::ios::trunc);
         out << "ms=" << GetTickCount64() - started << ' ' << message << '\n';
         out.flush();
+        plugin_output::report(message);
     }
     catch (...)
     {
-        OutputDebugStringA("RePaintCompanion: the log could not be written\n");
+        plugin_output::warn("The log file could not be written");
     }
 }
-void consoleWarning(const char *format, ...)
-{
-    constexpr int warning = 2, notify = 2, common = 12; // LogType_t, LogLevel_t::LEVEL_NOTIFY, eDLL_T::COMMON
-    va_list values;
-    va_start(values, format);
-    pluginSystem->CoreMsgV(warning, notify, common, "sdk(warning)", format, values, 0, nullptr);
-    va_end(values);
-}
-// For what a player has to know: also in the game's console.
+// For what a player has to know.
 void warn(const std::string &message) noexcept
 {
     log(message);
-    if (pluginSystem)
-        consoleWarning("[RePaintCompanion] %s\n", message.c_str());
 }
 
 // ---- Engine memory ----
@@ -251,7 +242,7 @@ void bindEmptyCamo()
     if (std::memcmp(address, nothing, 2) == 0)
         return;
     DWORD before = 0;
-    if (std::memcmp(address, jump, 2) != 0 || !VirtualProtect(address, 2, PAGE_EXECUTE_READWRITE, &before))
+    if (!plugin_output::matches("model draw without camo", address, {jump[0], jump[1]}) || !VirtualProtect(address, 2, PAGE_EXECUTE_READWRITE, &before))
         return warn("FAIL a model without a camo can show the camo of the model drawn before it: the draw code could "
                     "not be changed");
     std::uint16_t code = 0;
@@ -259,6 +250,7 @@ void bindEmptyCamo()
     InterlockedExchange16(reinterpret_cast<volatile SHORT *>(address), SHORT(code));
     VirtualProtect(address, 2, before, &before);
     FlushInstructionCache(GetCurrentProcess(), address, 2);
+    plugin_output::hook_set("model draw without camo", address, "patch");
     log("models without a camo are drawn without a pattern");
 }
 
@@ -307,6 +299,9 @@ void refresh(bool fresh, const std::string &when)
         if (*client)
             bindEmptyCamo();
     }
+    plugin_output::value("camos", std::to_string(current.entries.size()));
+    plugin_output::value("camo_limit", std::to_string(room));
+    plugin_output::value("camo_lists", std::to_string(lists.size()));
     std::string text = when + (same ? ": unchanged, " : ": ") + std::to_string(current.entries.size()) + " of " +
                        std::to_string(room) + " camos, " + std::to_string(game.size()) + " of the game";
     for (const auto &list : lists)
@@ -483,6 +478,8 @@ void listen(plugin::Command command)
     {
         plugin::Operation operation{command, row.callback, row.name, reinterpret_cast<void *>(row.function)};
         pluginSystem->RunOperation(&operation);
+        if (command == plugin::Command::install)
+            plugin_output::hook_set(row.name, reinterpret_cast<const void *>(row.function), "callback");
     }
 }
 
@@ -505,10 +502,14 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
 {
     try
     {
+        plugin_output::start("RePaintCompanion");
         std::wstring name(32768, L'\0'); // the longest path Windows has
         const auto length = GetModuleFileNameW(nullptr, name.data(), DWORD(name.size()));
         if (!length || length == name.size())
+        {
+            plugin_output::warn("Not started: Windows does not tell the path of the game");
             return false;
+        }
         name.resize(length);
         const fs::path executable(name);
         logPath = executable.parent_path() / "platform" / "ResourceRePaintCompanion.log";
@@ -526,7 +527,11 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
             if (const auto found = code.find(pattern.bytes))
                 at[pattern.name] = image + *found;
             else
+            {
                 unknown += std::string(unknown.empty() ? "" : ", ") + pattern.name;
+                plugin_output::hook_failed(pattern.name, nullptr, "its byte pattern is not in this game exactly once",
+                                           "address");
+            }
         if (!unknown.empty())
         {
             warn("FAIL not started, the game is unchanged: not found in this game: " + unknown);
@@ -570,9 +575,14 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
         }
         if (error != NO_ERROR)
         {
+            for (const auto &hook : hooks)
+                plugin_output::hook_failed(hook.pattern, reinterpret_cast<const void *>(at.at(hook.pattern)),
+                                           "Detours error " + std::to_string(error) + ", so no hook is set");
             warn("FAIL not started, the game is unchanged: hook error " + std::to_string(error));
             return false;
         }
+        for (const auto &hook : hooks)
+            plugin_output::hook_set(hook.pattern, reinterpret_cast<const void *>(at.at(hook.pattern)));
         listen(plugin::Command::install);
         log("started");
         return true;
@@ -591,5 +601,6 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnUnload()
     if (pluginSystem)
         listen(plugin::Command::remove);
     log("unloaded");
+    plugin_output::stop();
     return true;
 }

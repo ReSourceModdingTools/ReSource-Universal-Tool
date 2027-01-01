@@ -1,0 +1,22 @@
+{
+ "format": "resource-plugin-build-v1",
+ "name": "ResourceSquirrelCompile",
+ "standard": "c++20",
+ "sources": [
+  "squirrel_compile_host.cpp",
+  "../../foundation/plugin_output.cpp"
+ ],
+ "defines": [
+  "_CRT_SECURE_NO_WARNINGS"
+ ],
+ "libraries": [
+  "user32.lib",
+  "advapi32.lib"
+ ],
+ "sdkIncludes": [
+  "src/thirdparty/detours/include"
+ ],
+ "sdkLibraries": [
+  "lib/libdetours/Release/libdetours.lib"
+ ]
+}

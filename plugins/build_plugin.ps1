@@ -82,6 +82,7 @@ try {
     $env:INCLUDE = "$MsvcRoot\include;$include\ucrt;$include\shared;$include\um;$include\winrt"
     $env:LIB = "$MsvcRoot\lib\x64;$lib\ucrt\x64;$lib\um\x64"
     $shared = @($buildProfile.defines | Where-Object { $_ } | ForEach-Object { "/D$_" })
+    $shared += @($buildProfile.compileOptions | Where-Object { $_ })
     $shared += & $under $folder $buildProfile.includes | ForEach-Object { "/I$_" }
     if ($Tests) {
         # A test needs no SDK. The program gets its "fixture", a small DLL, or an empty "folder".

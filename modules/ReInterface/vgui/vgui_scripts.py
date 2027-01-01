@@ -237,6 +237,15 @@ class Translator:
                     self.calls[f'Hud_{name}'] += 1
                     self.counts.setdefault(f'Hud_{name}', set()).add(self.values_ahead() + 1)
                     code = f'SourceUI_Hud_{name}( {", ".join([code, *self.arguments()])} )'
+                elif self.word == '(' and name in self.data.get('element_functions', ()):
+                    self.used.add((self.root_functions[name], name))
+                    code = f'{self.function_name(self.root_functions[name], name)}( {", ".join([code, *self.arguments()])} )'
+                elif name in self.data.get('element_fields', ()):
+                    if self.word in ('=', '<-'):
+                        code += f'.s{slot(name)}'
+                        self.tokens[self.at] = (self.tokens[self.at][0], '<-', *self.tokens[self.at][2:])
+                    else:
+                        code = f'SourceUI_Held( {code}, "{name}" )'
                 elif self.word == '(' and name == 'find':  # "not found" is null in the source and -1 in Season 3
                     code = f'SourceUI_Find( {", ".join([code, *self.arguments()])} )'
                 elif self.word == '(' and name == 'bindenv':
@@ -707,6 +716,27 @@ def units_of(read, first, data):
     for route in (*data['before'], first, *data.get('also_files', ())):
         add(route, route not in data.get('also_files', ()))
     return out, missing
+
+
+def class_members(text, name):
+    """(fields, {function: (values, body)}) that a script file gives to a class of the engine."""
+    text = re.sub(r'//[^\n]*|/\*.*?\*/', '', text, flags=re.S)
+    fields = dict.fromkeys(re.findall(rf'\b{name}\.(\w+)\s*<-', text))
+    parts = re.split(rf'\bfunction\s+{name}::(\w+)\s*\(([^)]*)\)', text)
+    return fields, {n: (v.strip(), re.split(rf'\n{name}\.', body)[0]) for n, v, body in zip(parts[1::3], parts[2::3], parts[3::3])}
+
+
+def element_additions(units, read, element, there):
+    """What the source adds to the class of its elements and Season 3 has not (there): a field is kept in the table of the element, and
+    a function becomes one that gets the element as its first value. Adds the functions as a file of their own, and gives their names."""
+    fields, functions = class_members(read(element['file']), element['name'])
+    functions = {n: row for n, row in functions.items() if n not in there}
+    taken = {n for unit in units for n in unit.functions} & set(functions)
+    if taken:
+        raise ScriptError(f'the source also has functions without an element of the name {", ".join(sorted(taken))}')
+    text = '\n'.join(f'function {n}( {", ".join(filter(None, ("self", values)))} )\n' + re.sub(r'\bthis\b', 'self', body).strip() for n, (values, body) in functions.items())
+    units.append(Unit(element['file'], text + '\n', True))
+    return {'element_functions': list(functions), 'element_fields': [n for n in fields if n not in there]}
 
 
 def natives_of(path, bindings, there):

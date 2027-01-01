@@ -17,7 +17,11 @@ MOD = ROOT / 'modules/ReDeploy/bundled/tf1-menus'
 SCHEME = '''Scheme
 {
 	Colors { "Blue" "0 0 255 255" }
-	BaseSettings { HybridButton.Style 1 RowButton.Style 1 }
+	BaseSettings
+	{
+		HybridButton.Style 1 RowButton.Style 1 HybridButton.TextInsetX 2 HybridButton.TextColor "1 2 3 255" HybridButton.FocusColor "4 5 6 255"
+		HybridButton.DisabledColor "7 8 9 255" HybridButton.SelectedColor "4 5 6 255" HybridButton.LockedColor "7 8 9 255"
+	}
 	Fonts { Default { "1" { "name" "My Font" "tall" "10" } } }
 }'''
 MENU = '''"any.menu"
@@ -36,7 +40,7 @@ MENU = '''"any.menu"
 	}
 }'''
 KEYS = {'controlname', 'frame', 'imagepanel', 'basemodhybridbutton', 'cplayerlist', 'xpos', 'ypos', 'wide', 'tall', 'visible', 'labeltext', 'image', 'style',
-        'teamrelationshipfilter', 'listentrysettings', '%s.style'}
+        'teamrelationshipfilter', 'listentrysettings', '%s.style', 'textinsetx', '%s.textcolor', '%s.focuscolor', '%s.disabledcolor', '%s.selectedcolor', '%s.lockedcolor'}
 CONSTS = 'const SIZE = 4\n'
 ROOT_SCRIPT = '''
 IncludeScript( "_consts" )
@@ -75,6 +79,18 @@ function One( menu )
 	if ( parts.find( 2 ) != null )
 		return true
 	ClientCommand( "GoAway" )
+	menu.page = 1
+	menu.Turn( menu.page )
+}
+'''
+ELEMENTS = '''
+CClientHudElement.page <- null
+function CClientHudElement::Turn( by )
+{
+	this.page = this.page + by // the next one
+}
+function CClientHudElement::GetType()
+{
 }
 '''
 
@@ -82,7 +98,7 @@ function One( menu )
 class Files:
     def __init__(self, **extra):
         self.texts = {'scripts/vscripts/_consts.nut': CONSTS, 'scripts/vscripts/root.nut': ROOT_SCRIPT, 'scripts/vscripts/ui/one.nut': ONE,
-                      'resource/any.menu': MENU, 'materials/vgui/white.vmt': '"Basic" { "$vertexcolor" 1 }', **extra}
+                      'scripts/vscripts/class/cclientscripthudelement.nut': ELEMENTS, 'resource/any.menu': MENU, 'materials/vgui/white.vmt': '"Basic" { "$vertexcolor" 1 }', **extra}
         self.names = dict.fromkeys(self.texts, 1)
 
     def text(self, route):
@@ -101,6 +117,14 @@ class Layouts(unittest.TestCase):
     def test_measures_grow_to_the_height_of_the_game(self):
         self.assertRegex(self.text, r'"Go"\s*\{[^}]*"xpos" "9"')
         self.assertIn('"#OLD_GO"', self.text)
+
+    def test_the_text_of_a_button_is_a_label_in_each_of_its_states(self):
+        scheme = self.made.scheme_with('"s"\n{\n\tBaseSettings\n\t{\n\t}\n\tButtonChildGroups\n\t{\n\t}\n}\n')
+        for state in ('Normal', 'Focused', 'Disabled', 'Selected', 'Locked'):
+            found = re.search(rf'"Go"\s*\{{[^}}]*"childGroup{state}" "(\w+)"', self.text)
+            self.assertTrue(found, state)
+            self.assertRegex(scheme, rf'"{found[1]}"\s*\{{\s*"ButtonText{state}"\s*\{{[^}}]*"labelText" "#OLD_GO"')
+        self.assertRegex(scheme, r'"ButtonTextNormal"\s*\{[^}]*"xpos" "4"[^}]*"fgcolor_override" "1 2 3 255"')
 
     def test_the_list_of_players_is_the_one_of_the_game_with_rows_that_are_buttons(self):
         self.assertIn('"CPlayerList"', self.text)
@@ -156,13 +180,20 @@ class Scripts(unittest.TestCase):
         self.assertIn('GoAway', counted['leaves']['commands'])
         self.assertIn('OldEngineFunction', ' '.join(sum(map(list, problems.values()), [])))
 
+    def test_what_the_source_adds_to_its_elements_comes_along(self):
+        _, texts, _ = self.port(Files())
+        self.assertIn('menu.s.page <- 1', texts['oldmenus_one.nut'].replace('l_menu', 'menu'))
+        self.assertRegex(texts['oldmenus_one.nut'], r'OldMenu_Turn\( \w+, OldUI_Held\( \w+, "page" \) \)')
+        self.assertRegex(texts['oldmenus_cclientscripthudelement.nut'], r'(\w+)\.s\.page <- OldUI_Held\( \1, "page" \) \+ \w+')
+        self.assertNotIn('OldMenu_GetType', ''.join(texts.values()))  # Season 3 has it
+
     def test_every_script_is_listed_and_every_function_is_made_once(self):
         _, texts, _ = self.port(Files())
         self.assertEqual({f'{n}' for n in re.findall(r'ui/(\S+)', texts['scripts.rson'])}, {n for n in texts if n.endswith('.nut')})
         names = [n for text in texts.values() for n in re.findall(r'^(?:[\w<> ]+ )?function (\w+)\(', text, re.M)]
         self.assertEqual(len(names), len(set(names)))
         for name, text in texts.items():
-            self.assertIsNone(re.search(r'~(KEYS|SETTING|MOD|TITLE|HOST)|[sS]ourceUI', text), name)
+            self.assertIsNone(re.search(r'~(KEYS|SETTING|MOD|TITLE|HOST|BUTTON_TEXTS)|[sS]ourceUI', text), name)
 
     def test_a_script_that_cannot_be_read_is_named_and_the_rest_goes_on(self):
         files = Files(**{'scripts/vscripts/ui/one.nut': 'function One( {{{'})

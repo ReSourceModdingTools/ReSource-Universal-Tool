@@ -5,6 +5,7 @@ The layouts stay layouts. Their measures are of a lower screen, so they are mult
 and the rest is made without it. Nothing in here knows a menu: which ones there are is read from the source.
 """
 
+import hashlib
 import json
 import posixpath
 import re
@@ -47,6 +48,7 @@ class MenuConverter(Converter):
         self.found, self.open, self.made = [], [], {}
         self.pressed, self.buttons = [], {}  # buttons: {menu: [(path, name, classes, whether the layout itself says what it does)]}
         self.styles, self.groups, self.faces, self.texts = {}, {}, {}, set()
+        self.drawn = {}  # {style: what the text of a button with it needs: colors, distances from the edges, and whether it is in capitals}
         self.looks = {}  # {own name of a typeface: its name in the source, and its glow, outline and shadow}
         block = {n.key.casefold(): n for n in on_this_pc(parse(scheme_text))[0].children if n.value is None}
         self.settings = {n.key.casefold(): n.value for n in block['basesettings'].children if n.value is not None}
@@ -100,7 +102,7 @@ class MenuConverter(Converter):
             self.result.problem(f'The scheme has no button style {name}. The standard one is used', where)
         out = {}
         for key, value in rows.items():
-            if not self.known(f'%s.{key}'):
+            if not self.known(f'%s.{key}') and not self.known(key):  # the game reads some as "%s.%s"
                 continue
             if key == 'style':
                 value = MENUS['styles'].get(value, value)
@@ -112,8 +114,36 @@ class MenuConverter(Converter):
                 continue
             out[key] = value
         face, tall = self.face(font or rows.get('font', 'Default'), where)
-        self.styles[own] = {'style': '0', **out, 'ruifont': face, 'ruifontheight': str(tall)}
+        self.styles[own] = self.drawn[own] = {'style': '0', **out, 'ruifont': face, 'ruifontheight': str(tall)}
         return own
+
+    def button_texts(self, out, style):
+        """Add a label with the text of a button to each of its states, at the place where the source draws it."""
+        look, at = self.drawn[style], {n.key.casefold(): n for n in out.children if n.value is not None}
+        value = lambda key, standard='': at[key].value if key in at else standard
+        inset, down = (int(float(look.get(key, 0))) for key in ('textinsetx', 'textinsety'))
+        side = next((s for s in ('west', 'east') if s in value('textalignment', 'west').casefold()), 'center')
+        own = {key: value(key) for key in ('wide', 'tall')}
+        for key, less in (('wide', inset if side != 'center' else 0), ('tall', down)):
+            if own[key].lstrip('-').isdigit():
+                own[key] = str(max(1, int(own[key]) - less))
+        rows = {'ControlName': 'Label', 'xpos': str(inset if side == 'west' else 0), 'ypos': str(down), **{k: v for k, v in own.items() if v}, 'visible': '1',
+                'labelText': value('labeltext'), 'textAlignment': {'west': 'north-west', 'east': 'north-east', 'center': 'north'}[side],
+                'allCaps': look.get('allcaps', '0'), 'font': look['ruifont'], 'fontHeight': look['ruifontheight'], 'MouseInputEnabled': '0'}
+        states = {key: self.groups.get(value(key), []) for key in MENUS['child_group_keys']}
+        depth = [int(float(z)) for nodes in states.values() for n in nodes if NUMBER.match(z := n.get('zpos', '0'))]
+        for key, state in MENUS['button_texts'].items():
+            color = look.get(state['color'])
+            if color is None or ('over' in state and all(look.get(other, color) == color for other in state['over'])):
+                continue
+            label = {**rows, 'zpos': str(max(depth, default=0) + state['above']), 'fgcolor_override': color}
+            nodes = [*states[key.casefold()], Entry(state['name'], None, [Entry(*row) for row in label.items()])]
+            name = f'{self.prefix}_{hashlib.sha256(render(nodes).encode()).hexdigest()[:16]}'  # the same content is the same group
+            self.groups[name] = nodes
+            if key.casefold() in at:
+                at[key.casefold()].value = name
+            else:
+                out.children.append(Entry(key, name))
 
     def group(self, name, where):
         """The pictures and labels that a button shows in 1 of its states."""
@@ -217,7 +247,9 @@ class MenuConverter(Converter):
             return out
         font = node.get('font')
         if buttons:
-            out.children.append(Entry('style', self.style(node.get('style') or MENUS['default_style'], font, where)))
+            style = self.style(node.get('style') or MENUS['default_style'], font, where)
+            self.button_texts(out, style)
+            out.children.append(Entry('style', style))
         elif control in MENUS['text_controls']:
             face, tall = self.face(font or 'Default', where)
             out.children += [Entry('font', face), Entry('fontHeight', str(tall))]
@@ -271,7 +303,8 @@ class MenuConverter(Converter):
     def scheme_with(self, stock):
         """The scheme of the game with the button styles and groups of these menus added. Nothing of it is changed."""
         styles = [Entry(f'{style}.{key}', value) for style, rows in self.styles.items() for key, value in rows.items()]
-        groups = [Entry(name, None, nodes) for name, nodes in self.groups.items()]
+        asked = {n.casefold() for text in self.result.layouts.values() for n in re.findall(r'(?i)"childgroup\w+"\s+"([^"]+)"', text)}
+        groups = [Entry(name, None, nodes) for name, nodes in self.groups.items() if name.casefold() in asked]
         return add_to_block(add_to_block(stock, 'BaseSettings', styles), 'ButtonChildGroups', groups)
 
 

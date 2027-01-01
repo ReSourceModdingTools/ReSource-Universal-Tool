@@ -12,6 +12,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_job_log  # noqa: E402
+import rut_paths  # noqa: E402
 
 from rui_adapter import write_adapter
 from rui_atlas_port import build_atlas_recipe, compact_atlas_recipes, consolidate_atlas_recipes
@@ -60,7 +61,7 @@ def private_name(prefix, widget, guid, digest):
 
 @lru_cache(maxsize=1)  # every mod of a job asks the same package
 def _widgets(source, state):
-    with open_native_package(source, HOME / 'build/resource_universal.exe') as (package, _):
+    with open_native_package(source, rut_paths.HOST) as (package, _):
         digest = hashlib.sha256(package.data).hexdigest()
         return digest, {widget: f'0x{guid:016X}' for guid, widget in native_catalog(package).items()}
 
@@ -124,13 +125,28 @@ def pack_pictures(pictures, output, name):
         sheet += bytes(side * edge * 4)
     header = struct.pack('<4s7I44x2I4s20x5I', b'DDS ', 124, 0x100F, len(sheet) // (side * 4), side, side * 4, 0, 1, 32, 4, b'DX10', 0x1000, 0, 0, 0, 0)
     header += struct.pack('<5I', 29, 3, 0, 1, 0)  # RGBA8 sRGB, 2D
+    return [output / 'paks/Win64' / pak for pak in pack_atlases([_sheet_recipe(header + sheet, images, output, name)], output, name)]
+
+
+def _sheet_recipe(sheet, images, output, name):
+    """The UIMG recipe of 1 DDS with these images."""
     output, atlas = Path(output), Path(f'texture/atlases/{name}')
     (output / atlas).parent.mkdir(parents=True, exist_ok=True)
-    (output / atlas.with_suffix('.dds')).write_bytes(header + sheet)
+    (output / atlas.with_suffix('.dds')).write_bytes(sheet)
     entry = dict(_type='uimg', _path=f'ui_image/atlases/{name}.rpak', atlas=f'{atlas.as_posix()}.rpak', unkCount=0, images=images)
     recipe = output / f'{name}_pictures.json'
     recipe.write_text(json.dumps(dict(name=name, version=8, keepDevOnly=True, assetsDir=str(output), files=[entry])), encoding='utf-8')
-    return [output / 'paks/Win64' / pak for pak in pack_atlases([recipe], output, name)]
+    return recipe
+
+
+@rut_job_log.tracked('atlas pack', name=2, note=lambda r, *a, **k: f'{len(r)} packages')
+def pack_sheets(sheets, output, name):
+    """The paks with these pictures, {image name: DDS}, each with its own sheet, so that it can also repeat."""
+    recipes = []
+    for at, (path, sheet) in enumerate(sheets.items()):
+        height, width = struct.unpack_from('<2I', sheet, 12)
+        recipes.append(_sheet_recipe(sheet, [dict(path=path, posX=0, posY=0, width=width, height=height)], output, f'{name}_{at}'))
+    return [Path(output) / 'paks/Win64' / pak for pak in pack_atlases(recipes, Path(output), name)]
 
 
 def pack_atlases(recipes, output, name):
@@ -223,7 +239,7 @@ def convert_universal(
         raise ValueError('Choose a new conversion output folder.')
     if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,30}', name):
         raise ValueError('Choose an identifier prefix of at most 31 characters.')
-    decoder = HOME / 'build/resource_universal.exe'
+    decoder = rut_paths.HOST
     catalog = {row['name']: row for row in list_native_widgets(source, decoder)}
     selected = list(catalog) if all_widgets else list(dict.fromkeys(assets))
     if not selected or set(selected) - catalog.keys():

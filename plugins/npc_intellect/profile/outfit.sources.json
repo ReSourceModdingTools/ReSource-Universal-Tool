@@ -1,0 +1,39 @@
+{
+ "_doc": "The source models whose private names outfit.json has. name_audit.py --written write puts the names in.",
+ "file": "outfit.json",
+ "models": {
+  "tf2": [
+   "models/robots/aerial_unmanned_worker/aerial_unmanned_worker.mdl",
+   "models/robots/drone_air_attack/drone_air_attack_plasma.mdl",
+   "models/robots/drone_air_attack/drone_air_attack_rockets.mdl",
+   "models/robots/drone_frag/drone_frag.mdl",
+   "models/humans/grunts/grunt_specialist.mdl",
+   "models/humans/grunts/imc_grunt_lmg.mdl",
+   "models/humans/grunts/imc_grunt_rifle.mdl",
+   "models/humans/grunts/imc_grunt_shield_captain.mdl",
+   "models/humans/grunts/imc_grunt_shotgun.mdl",
+   "models/humans/grunts/imc_grunt_smg.mdl",
+   "models/robots/spectre/imc_spectre.mdl",
+   "models/robots/marvin/marvin.mdl",
+   "models/robotics_r2/heavy_turret/mega_turret.mdl",
+   "models/humans/grunts/mlt_grunt_lmg.mdl",
+   "models/humans/grunts/mlt_grunt_rifle.mdl",
+   "models/humans/grunts/mlt_grunt_shotgun.mdl",
+   "models/humans/grunts/mlt_grunt_smg.mdl",
+   "models/robots/stalker/robot_stalker.mdl",
+   "models/robots/spectre/spectre_corporate.mdl",
+   "models/robots/super_spectre/super_spectre_v1.mdl",
+   "models/robots/turret_heavy/turret_heavy.mdl",
+   "models/robots/turret_heavy/turret_heavy_large.mdl",
+   "models/robots/turret_hitscan/turret_hitscan.mdl",
+   "models/turrets/turret_imc_lrg.mdl",
+   "models/robots/turret_plasma/turret_plasma.mdl",
+   "models/robots/turret_rocket/turret_rocket.mdl"
+  ],
+  "tf1-npcs": [
+   "models/humans/mcor_grunt/anti_titan/mcor_grunt_anti_titan.mdl",
+   "models/humans/mcor_grunt/battle_rifle/mcor_grunt_battle_rifle.mdl",
+   "models/humans/mcor_grunt/captain/mcor_grunt_captain.mdl"
+  ]
+ }
+}

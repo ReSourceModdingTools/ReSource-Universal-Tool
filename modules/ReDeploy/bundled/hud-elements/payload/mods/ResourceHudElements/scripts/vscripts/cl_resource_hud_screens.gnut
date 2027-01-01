@@ -14,6 +14,7 @@ global function ResourceHudScreen_Leave
 global function ResourceHudScreen_Clear
 global function ResourceHudScreen_Follow
 global function ResourceHudScreen_Surface
+global function ResourceHudScreen_PointAt
 global function ResourceHudScreen_Alpha
 
 global struct ResourceHudScreen
@@ -258,6 +259,32 @@ vector function Warped( ResourceHudInstance instance, float across, float down )
 	float x = cos( aside ) * sin( above ) * warp[1] * open.x / ( depth * tan( warp[0] * DEG_TO_RAD ) )
 	float y = cos( above ) * warp[3] * open.y / ( depth * tan( warp[2] * DEG_TO_RAD ) )
 	return <( x + 1.0 ) * 0.5, ( y + 1.0 ) * 0.5, 0>
+}
+
+// Where a place in the world is seen through the screen: <across, down, 1> in the units of the layout, also beside the screen, or <0, 0, 0>
+// for a place behind the player.
+vector function ResourceHudScreen_PointAt( ResourceHudInstance instance, vector place )
+{
+	const int STEPS = 4      // each one goes on from the flat surface at the last point, so that the curve is followed
+	entity player = GetLocalViewPlayer()
+	vector away = place - player.CameraPosition()
+	vector angles = player.CameraAngles()
+	vector way = <DotProduct( away, AnglesToForward( angles ) ), DotProduct( away, AnglesToRight( angles ) ) * -1.0, DotProduct( away, AnglesToUp( angles ) )>
+	float across = 0.5
+	float down = 0.5
+	for ( int i = 0; i < STEPS; i++ )
+	{
+		array<vector> surface = ResourceHudScreen_Surface( instance, across, down )
+		vector normal = CrossProduct( surface[1], surface[2] )
+		float toward = DotProduct( way, normal )
+		float reach = toward != 0.0 ? DotProduct( surface[0], normal ) / toward : 0.0
+		if ( reach <= 0.0 )
+			return <0, 0, 0>
+		vector at = way * reach - surface[0]
+		across = clamp( DotProduct( at, surface[1] ) / LengthSqr( surface[1] ), -1.0, 2.0 )
+		down = clamp( DotProduct( at, surface[2] ) / LengthSqr( surface[2] ), -1.0, 2.0 )
+	}
+	return <across * instance.screen.wide, down * instance.screen.tall, 1>
 }
 
 // The flat surface that touches the curve in the middle of a part: [corner, right, down] of the whole layout.

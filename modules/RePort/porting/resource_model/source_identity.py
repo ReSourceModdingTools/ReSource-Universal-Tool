@@ -1,8 +1,9 @@
-"""What a model file is made from, for its name.
+"""What a model, material or texture file is made from, for its name.
 
 Scripts name ported models and animations, so their names are made from the file of the source game and never from what RUT makes of
 it. A file that a step of RUT changed before the port (other animation models, labels, looks) is recorded beside the models folder:
-the files of the source game and the options that went in. The names then stay when that step writes other bytes in a later RUT.
+the files of the source game and the options that went in.
+Materials and textures that RUT writes for a port (looks, other names) are recorded the same way, in the folder that holds `materials`. The names then stay when that step writes other bytes in a later RUT.
 """
 
 import hashlib
@@ -25,6 +26,17 @@ def _place(root, path):
 def _read(root):
     path = Path(root) / FILE
     return json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
+
+
+def identities(root):
+    """Lookup for many files below 1 folder: (path, SHA-256 of the file) -> source_identity."""
+    rows = _read(root)
+
+    def identity(path, sha256):
+        row = rows.get(_place(root, path))
+        return row['identity'] if row and row['sha256'] == sha256 else sha256
+
+    return identity
 
 
 def source_identity(path, sha256=None):
@@ -56,9 +68,20 @@ def _write(root, rows):
 
 def record(path, *made_from):
     """Say what the file, as it is now, was made from: text, bytes or JSON values."""
+    record_all(root_of(path), {path: made_from})
+
+
+def record_all(root, made_from):
+    """The same for many files below 1 folder: {path: what it was made from}."""
     from private_names import digest
 
-    root = root_of(path)
-    rows = _read(root)
-    rows[_place(root, path)] = {'sha256': hashlib.sha256(Path(path).read_bytes()).hexdigest(), 'identity': digest(*made_from)}
-    _write(root, rows)
+    if made_from:
+        _write(root, _read(root) | {
+            _place(root, path): {'sha256': hashlib.sha256(Path(path).read_bytes()).hexdigest(), 'identity': digest(*parts)}
+            for path, parts in made_from.items()})
+
+
+def take_over(root, other):
+    """The records of another folder whose files were copied into this one."""
+    if rows := _read(other):
+        _write(root, _read(root) | rows)

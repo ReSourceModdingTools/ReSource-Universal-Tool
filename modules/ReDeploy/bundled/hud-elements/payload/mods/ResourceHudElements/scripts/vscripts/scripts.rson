@@ -6,4 +6,6 @@ Scripts:
     cl_resource_hud_values.gnut
     cl_resource_hud_sets.gnut
     cl_resource_hud_game_parts.gnut
+    cl_resource_hud_minimap.gnut
+    cl_resource_hud_minimap_widgets.gnut
 ]

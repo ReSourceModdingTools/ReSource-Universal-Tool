@@ -1,0 +1,141 @@
+// The map of the game with all that is on it, in the place of any element: ResourceHud_Feed( part, "drawing", "minimap" )
+// The map is as wide as the element, and the element shows the middle of it. It has its own RUIs, so the map of the game can be there too.
+untyped
+
+global function ResourceHudMinimap_Init
+global function ResourceHudMinimap_AddWidget
+
+struct Map
+{
+	var surface
+	vector size
+	int order
+	entity viewer
+	asset picture
+	var base = null
+	var you = null
+	table<entity, var> others
+}
+
+struct
+{
+	table<string, asset> widgets   // {widget of the game: the same one in the middle of its surface}
+	array<entity> things           // all that the server wants on a map
+	table<int, Map> maps
+} file
+
+void function ResourceHudMinimap_Init()
+{
+	ResourceHudMinimapWidgets_Init()
+	AddCallback_MinimapEntSpawned( AddThing )
+	ResourceHud_AddDrawing( "minimap", MakeMap, StepMap, DropMap )
+}
+
+void function ResourceHudMinimap_AddWidget( asset widget, asset filled )
+{
+	file.widgets[string( widget )] <- filled
+}
+
+void function AddThing( entity thing )
+{
+	if ( !file.things.contains( thing ) )
+		file.things.append( thing )
+}
+
+var function MakeWidget( Map map, asset widget, int order )
+{
+	var rui = RuiCreate( file.widgets[string( widget )], map.surface, RUI_DRAW_COCKPIT, map.order + order )
+	// The map of these widgets is this many units wide.
+	RuiSetResolution( rui, RESOURCE_MINIMAP_UNITS, RESOURCE_MINIMAP_UNITS * map.size.y / map.size.x )
+	return rui
+}
+
+void function MakeMap( int element, var surface, vector size, int order )
+{
+	Map map
+	map.surface = surface
+	map.size = size
+	map.order = order
+	file.maps[element] <- map
+	StepMap( element )
+	ResourceHud_Log( 1, "the map has " + map.others.len() + " of " + file.things.len() + " things on it" )
+}
+
+void function StepMap( int element )
+{
+	Map map = file.maps[element]
+	entity viewer = GetLocalViewPlayer()
+	if ( !( string( ResourceGameMinimap_BaseWidget() ) in file.widgets ) )
+		throw "there is no copy of the widgets of the map"
+	asset picture = ResourceGameMinimap_Picture()
+	if ( viewer != map.viewer || picture != map.picture )
+	{
+		Empty( map )
+		map.viewer = viewer
+		map.picture = picture
+		map.base = MakeWidget( map, ResourceGameMinimap_BaseWidget(), 0 )
+		ResourceGameMinimap_StartBase( map.base, viewer )
+		map.you = MakeWidget( map, ResourceGameMinimap_YouWidget(), 2 )
+		ResourceGameMinimap_StartYou( map.you, viewer )
+	}
+
+	for ( int i = file.things.len() - 1; i >= 0; i-- )
+	{
+		if ( !IsValid( file.things[i] ) )
+			file.things.remove( i )
+	}
+	array<entity> gone
+	foreach ( entity thing, var rui in map.others )
+	{
+		if ( !IsValid( thing ) || !ResourceGameMinimap_Has( thing, viewer ) )
+			gone.append( thing )
+	}
+	foreach ( entity thing in gone )
+	{
+		Remove( map.others[thing] )
+		delete map.others[thing]
+	}
+	foreach ( entity thing in file.things )
+	{
+		if ( thing in map.others || thing == viewer || !ResourceGameMinimap_Has( thing, viewer ) )
+			continue
+		asset widget = ResourceGameMinimap_WidgetOf( thing )
+		// A widget that another mod made, or one that is not made for the corner of the screen.
+		if ( !( string( widget ) in file.widgets ) )
+		{
+			file.things.removebyvalue( thing )
+			printt( "[HUD] The map leaves out " + string( thing ) + ": there is no copy of " + string( widget ) )
+			break
+		}
+		var rui = MakeWidget( map, widget, 1 )
+		map.others[thing] <- rui
+		ResourceGameMinimap_StartThing( rui, thing, viewer )
+	}
+}
+
+void function Remove( var rui )
+{
+	if ( rui == null )
+		return
+	ResourceGameMinimap_Forget( rui )
+	RuiDestroyIfAlive( rui )
+}
+
+void function Empty( Map map )
+{
+	Remove( map.base )
+	Remove( map.you )
+	map.base = null
+	map.you = null
+	foreach ( entity thing, var rui in map.others )
+		Remove( rui )
+	map.others.clear()
+}
+
+void function DropMap( int element )
+{
+	if ( !( element in file.maps ) )
+		return
+	Empty( file.maps[element] )
+	delete file.maps[element]
+}

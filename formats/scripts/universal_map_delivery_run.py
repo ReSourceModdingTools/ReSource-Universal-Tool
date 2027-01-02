@@ -22,6 +22,7 @@ import subprocess
 import time
 import uuid
 
+import rut_processes
 import universal_pipeline as pipeline
 import universal_project as graph
 import universal_cleanup
@@ -764,40 +765,17 @@ class GameRunning(ValueError):
 def _game_closed(game_root):
     if os.name != 'nt':
         raise ValueError('Automatic selected-mod installation currently supports Windows only')
-    # Named process enumeration needs neither WMI/CIM nor command-line access. Each program found gives the path it was
-    # started from: the same game in another folder is no reason to wait. One whose path Windows does not tell counts as
-    # running here, and a query that fails stops the change.
-    script = """$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; try {
-      foreach($name in $env:RUT_GAME_PROCESSES.Split('|',[StringSplitOptions]::RemoveEmptyEntries)) {
-        foreach($process in @([Diagnostics.Process]::GetProcessesByName($name))) {
-          $path='?'
-          try { $path=$process.MainModule.FileName } catch { }
-          $gone=$false
-          try { $gone=$process.HasExited } catch { }
-          if(-not $gone){[Console]::WriteLine('at '+$path)}
-          $process.Dispose()
-        }
-      }
-      [Console]::WriteLine('done')
-    } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 2 }"""
+    # Each program found gives the path it was started from: the same game in another folder is no reason to wait. One
+    # whose path Windows does not tell counts as running here, and a list that fails stops the change.
     # The game executables are the ones installed in the game root that owns the mods folder.
-    names = '|'.join(exe.stem for exe in Path(game_root).glob('*.exe'))
+    names = [exe.name for exe in Path(game_root).glob('*.exe')]
     if not names:
         raise ValueError('No game executable found in ' + str(game_root))
-    result = subprocess.run(
-        ['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', script],
-        env={**os.environ, 'RUT_GAME_PROCESSES': names},
-        capture_output=True,
-        timeout=15,
-        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
-    )
-    lines = result.stdout.decode('utf-8-sig', errors='replace').split('\n')
-    lines = [line.strip() for line in lines if line.strip()]
-    if result.returncode or lines[-1:] != ['done'] or not all(line.startswith('at ') for line in lines[:-1]):
-        raise RuntimeError(
-            'Could not establish whether the game is closed: ' + result.stderr.decode(errors='replace').strip()[:300]
-        )
-    if any(_started_in(line[3:], game_root) for line in lines[:-1]):
+    try:
+        programs = rut_processes.running(names)
+    except OSError as error:
+        raise RuntimeError(f'Could not establish whether the game is closed: {error}') from error
+    if any(path is None or _started_in(path, game_root) for _, path in programs):
         raise GameRunning('Close the game before installing the selected mod; package remains ready')
 
 
@@ -830,6 +808,14 @@ def install_existing(source, destination, map_name, cancel):
     return _replace_installed(source, destination, files, fresh, cancel)
 
 
+def _fitted_files(root):
+    """The files ReDeploy put into an installed mod to fit it to the scripts of its game. It makes them anew after an install."""
+    import universal_mod_rebase as rebase
+    from universal_redeploy import OVERRIDES_DIR
+
+    return {rebase.BASES, *(f'{OVERRIDES_DIR}/{route}' for route in rebase.read_bases(root))}
+
+
 def _owned_files(root, map_name, complete=True):
     """Owned file rows of a ReSource map mod; any unowned or unsafe entry stops automatic changes.
 
@@ -858,7 +844,7 @@ def _owned_files(root, map_name, complete=True):
             else:
                 raise ValueError('Installed mod contains a nonregular entry')
     owned = {PurePosixPath(name.replace('\\', '/')).as_posix() for name in files} | {'ReSourceMapMod.json'}
-    if foreign := sorted(actual - owned):
+    if foreign := sorted(actual - owned - _fitted_files(root)):
         raise ValueError(
             f'The mod folder {root} holds files that RUT did not make, so it was not replaced. '
             'Move them out of it: ' + ', '.join(foreign)
@@ -870,14 +856,14 @@ def _owned_files(root, map_name, complete=True):
 
 def _each_file(files, work):
     """Run work(name, row) for independent owned files concurrently; first failure wins."""
-    from concurrent.futures import ThreadPoolExecutor, FIRST_EXCEPTION, wait
-    from universal_resources import cpu_count
+    from concurrent.futures import FIRST_EXCEPTION, wait
+    from universal_resources import file_threads
 
     if len(files) < 2:
         for name, row in files.items():
             work(name, row)
         return
-    with ThreadPoolExecutor(min(len(files), cpu_count())) as pool:
+    with file_threads() as pool:
         futures = [pool.submit(work, name, row) for name, row in files.items()]
         done, pending = wait(futures, return_when=FIRST_EXCEPTION)
         for future in pending:
@@ -922,12 +908,32 @@ def adopt_in_place(package, map_name, cancel):
         raise ValueError('A map mod is installed in place only directly inside the game mods folder')
     _game_closed(package.parent.parent)
     _verify_owned(package, _owned_files(package, map_name), cancel)
+    _name_own_folder(package, package.name)
     return dict(
         installed=str(package),
         game_was_closed=True,
         installed_in_place=True,
         registration=register_mod(package),
     )
+
+
+def _name_own_folder(root, folder):
+    """The engine looks for the level settings of a mod in mods/<folder of the mod>/ inside that mod: give this part of the
+    package the name of the folder it is installed in. Without it the map loads and its own models and materials do not."""
+    manifest = root / 'ReSourceMapMod.json'
+    value = pipeline.read(manifest)
+    moved = set()
+    for row in value['files']:
+        parts = PurePosixPath(row['path'].replace('\\', '/')).parts
+        if len(parts) > 2 and parts[0].lower() == 'mods' and parts[1] != folder:
+            moved.add(parts[1])
+            row['path'] = PurePosixPath(parts[0], folder, *parts[2:]).as_posix()
+    if not moved:
+        return
+    if len(moved) > 1:
+        raise ValueError('The map mod holds level settings for more than 1 mod folder: ' + ', '.join(sorted(moved)))
+    (root / 'mods' / moved.pop()).rename(root / 'mods' / folder)
+    manifest.write_text(json.dumps(value, ensure_ascii=False, separators=(',', ':')), encoding='utf-8', newline='')
 
 
 def _replace_installed(source, destination, files, fresh, cancel):
@@ -944,6 +950,7 @@ def _replace_installed(source, destination, files, fresh, cancel):
 
         _each_file(files, install)
         shutil.copyfile(source / 'ReSourceMapMod.json', staging / 'ReSourceMapMod.json')
+        _name_own_folder(staging, destination.name)
         _game_closed(destination.parent.parent)
         if fresh:
             staging.rename(destination)
@@ -1004,6 +1011,24 @@ def register_mod(destination):
     return dict(id=identity, list=str(listing), added=True)
 
 
+def refresh_generated(game):
+    """Make the mods anew that ReDeploy generates from all installed ones: the map names, the joined game files and the sounds.
+
+    The map itself is installed by then, so a failure is told and leaves it in place.
+    """
+    import universal_redeploy as redeploy
+
+    try:
+        done = redeploy.merge(game)
+    except Exception as error:
+        message = f'The map is installed, but what the mods of this game share could not be made anew: {error}'
+        print(message, file=sys.stderr)
+        return dict(ok=False, warnings=[message])
+    for warning in done['warnings']:
+        print(warning, file=sys.stderr)
+    return dict(ok=True, changed=done['changed'], maps=done.get('map_names', []), warnings=done['warnings'])
+
+
 def install_published(package, destination, output=None):
     """Direct publication adoption: never resolve conversion ancestry or caches."""
     source = pipeline.path(package)
@@ -1039,6 +1064,7 @@ def install_published(package, destination, output=None):
         result = adopt_in_place(source, name, cancel)
     else:
         result = install_existing(source, destination, name, cancel)
+    result['generated'] = refresh_generated(destination.parent.parent)
     report = dict(
         schema='resource-map-install-receipt-v1',
         map=name,

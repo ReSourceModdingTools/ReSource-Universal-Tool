@@ -1,6 +1,7 @@
 #pragma once
 // Our Alpha preview builder selector, adapted only at its data boundary.
 #include "foundation/core.hpp"
+#include "foundation/map_parallel.hpp"
 #include "formats/model_preview.hpp"
 #include "formats/loose_preview.hpp"
 #include <imgui.h>
@@ -231,8 +232,8 @@ struct PreviewBuilder
     std::vector<uint64_t> missing, linkedRigs;
     uint64_t missingRoot = 0, missingGeneration = 0, linkedModel = 0, linkedGeneration = 0;
     std::string looseModel, looseRig, looseAnimations, looseRoot, looseHands, looseOutput, status;
-    std::future<LooseRelated> related;
-    std::future<std::string> check;
+    rsr::map::Task<LooseRelated> related;
+    rsr::map::Task<std::string> check;
     // Model, rig (automatic from model links) and hands choices for loaded RPAKs. Returns true when any changed.
     bool DrawLoadedChoices(const PreviewInventory &inventory)
     {

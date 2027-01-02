@@ -23,7 +23,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).res
 
 import rut_job_log
 
-from foundation.runtime_diagnostics import live_check, live_cli, live_console, live_expect, live_fields, live_game, live_hang, live_hold, live_log, live_look, live_notice, live_stack, live_state, live_steps, runtime_diagnostics
+from foundation.runtime_diagnostics import live_check, live_cli, live_console, live_expect, live_fields, live_files, live_game, live_hang, live_hold, live_log, live_look, live_notice, live_stack, live_state, live_steps, runtime_diagnostics
 
 STARTED = 7
 FOLDER = live_log.FOLDER
@@ -542,6 +542,11 @@ class Watching(Folder):
         self.assertEqual(self.told('--tag', '[HEAT]', begin=more)[0], ['Level mp_x loads', 'The level can be played', '[heat] value=1'])
         self.assertIn('noise', self.told('--all', begin=([message('noise')],))[0])
 
+    def test_a_problem_that_a_plugin_reports_is_told_once(self):
+        line = '[Any Plugin] warning file=a problem="FAIL left out 3 files: b"'
+        rows, _ = self.watch(begin=[[message(line)], [message(line), message('[Any Plugin] part name=c state=running')], []])
+        self.assertEqual([row['notice'] for row in rows if 'notice' in row], ['Plugin Any Plugin reports: FAIL left out 3 files: b'])
+
     def test_a_mod_without_a_start_function_is_told_once(self):
         row = message(
             "Mod 'My (new) Mod'(\"My.Mod\") has precompiled scripts, but entry point \"UICodeCallback_My_Mod_ModInit()\" was not found!",
@@ -830,6 +835,44 @@ class SwitchedBack(unittest.TestCase):
             text = ' '.join(listed.read_text('utf-8').split())
             for line in ('"Mod.One" "1"', '"Mod.Two" "0"', '"Mod.New" "1"'):
                 self.assertIn(line, text)
+
+
+    def test_a_pack_is_switched_by_its_id_and_by_its_folder(self):
+        with tempfile.TemporaryDirectory() as folder:
+            game = Path(folder)
+            for place, name in (('PackFolder', 'Some.Pack'), ('PackFolder/mods/One', 'Part.One'), ('PackFolder/mods/Two', 'Part.Two')):
+                (game / 'mods' / place).mkdir(parents=True, exist_ok=True)
+                (game / 'mods' / place / 'mod.vdf').write_text(
+                    f'"Mod" {{ "id" "{name}" "name" "{name}" "author" "Test" "version" "1.0.0" "description" "A test" }}', encoding='utf-8')
+            row = dict(id='Some.Pack', label='Some', parts=[dict(id='Part.One', folder='One'), dict(id='Part.Two', folder='Two')], left_out=[], notes=[])
+            with mock.patch('universal_mod_packs.composed', return_value={'PackFolder': row}):
+                from universal_mod_packs import with_parts
+
+                for name in ('some.pack', 'PackFolder'):
+                    self.assertEqual(with_parts(game, [name, 'Other']), ['Part.One', 'Part.Two', 'Other'])
+
+
+class OwnFiles(unittest.TestCase):
+    """A file that 2 game folders share by a hard link is only changed in the one that is written to."""
+
+    def test_writes_and_additions_stay_in_their_folder(self):
+        with tempfile.TemporaryDirectory() as folder:
+            other, mine = Path(folder, 'other'), Path(folder, 'mine')
+            for change in (lambda: live_files.write(mine, 'new'), lambda: live_files.append(mine, 'new')):
+                other.write_bytes(b'old')
+                mine.unlink(missing_ok=True)
+                os.link(other, mine)
+                change()
+                change()
+                self.assertEqual(other.read_bytes(), b'old')
+                self.assertIn(mine.read_bytes(), (b'new', b'oldnewnew'))
+            self.assertEqual(sorted(p.name for p in Path(folder).iterdir()), ['mine', 'other'])
+
+    def test_no_writer_of_the_live_tool_goes_around_it(self):
+        allowed = {'live_files.py', 'runtime_diagnostics.py', 'live_console.py', 'live_steps.py', 'live_other.py'}  # new names, or a file of the caller
+        for path in sorted(Path(live_game.__file__).parent.glob('live_*.py')):
+            if path.name not in allowed:
+                self.assertNotRegex(path.read_text('utf-8'), r"\.write_(text|bytes)\(", path.name)
 
 
 class EnumCheck(unittest.TestCase):

@@ -609,6 +609,21 @@ void test_kept_assets()
     require(!baked_cache::load_assets(ticket, document, taken, nullptr, why) && !why.empty(),
             "Damaged kept assets were taken back");
 }
+// Every user of a game's packages gets every reader, the one for a game without an optional STARPAK too.
+void test_stream_readers()
+{
+    Package p;
+    p.path = fs::temp_directory_path() / "rut-no-such-game" / "paks" / "Win64" / "common.rpak";
+    p.optional_streaming_paths = {"paks/Win64/rut_absent.opt.starpak"};
+    Asset streamed, plain;
+    streamed.optional_streaming_offset = 4096;
+    plain.optional_streaming_offset = UINT64_MAX;
+    MapAssetIsolationOptions o;
+    read_streams_of(std::span<const Package>(&p, 1), o);
+    require(o.read_stream && o.read_stream_into && o.optional_absent, "A reader of streamed data is not set");
+    require(o.optional_absent(0, streamed), "An optional STARPAK the game does not have counts as there");
+    require(!o.optional_absent(0, plain), "An asset without optional data counts as incomplete");
+}
 void test_map_asset_isolation()
 {
     auto p = texture();
@@ -656,6 +671,7 @@ void test_map_asset_isolation()
     o.roots[0].guid = p.assets[0].guid;
     o.cancel = &cancelled;
     require(!isolate_map_assets(std::span<const Package>(&p, 1), o, result, error), "Cancelled isolation accepted");
+    test_stream_readers();
     test_private_names();
     test_dropped_assets();
     test_event_assets();

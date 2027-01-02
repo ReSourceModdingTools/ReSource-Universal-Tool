@@ -1,0 +1,13 @@
+{
+  "packages": ["paks/Win64"],
+  "step": 256,
+  "per_prop": 4,
+  "per_request": 2048,
+  "allowed": {"distance": 0.15, "normal": 0.995},
+  "bodies": [
+    {"name": "standing", "radius": 16, "height": 72, "mask": "0x0201400B"},
+    {"name": "crouching", "radius": 16, "height": 47, "mask": "0x0201400B"},
+    {"name": "npc", "radius": 16, "height": 72, "mask": "0x0202400B"},
+    {"name": "titan", "radius": 60, "height": 235, "mask": "0x0220400B"}
+  ]
+}

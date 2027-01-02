@@ -13,7 +13,7 @@ struct EmbeddedEditor
         DWORD id;
         std::string error;
     };
-    std::future<LaunchResult> starting;
+    rsr::map::Task<LaunchResult> starting;
     bool attempted = false;
     bool closePosted = false;
     bool usesTk = false;
@@ -100,7 +100,7 @@ struct EmbeddedEditor
         try
         {
             starting =
-                std::async(std::launch::async, [label = name, path = executablePath, args = arguments, host = surface] {
+                rsr::map::map_async([label = name, path = executablePath, args = arguments, host = surface] {
                     EmbeddedEditor child(label, path, args);
                     child.surface = host;
                     child.spawn();
@@ -183,7 +183,8 @@ struct EmbeddedEditor
 
 EmbeddedEditor &map_editor()
 {
-    static EmbeddedEditor editor{"Map Editor", "build/resource_universal.exe", L"map-editor"};
+    // The program this one runs from, whatever its name: another build beside it is another version.
+    static EmbeddedEditor editor{"Map Editor", executable(), L"map-editor"};
     return editor;
 }
 

@@ -39,13 +39,13 @@ struct Install
     std::string source, error;
     std::deque<std::string> queue; // further dropped folders and mods of an archive, installed one after another
     J plan;
-    std::future<Run> job;
+    rsr::map::Task<Run> job;
 };
 /* A cancellable worker run: `owner` holds its job object and its output while it runs. */
 struct Task
 {
     std::shared_ptr<State> owner = std::make_shared<State>();
-    std::future<Run> job;
+    rsr::map::Task<Run> job;
     fs::path work; // removed once the run has ended, for a run that was given up
     void stop()
     {
@@ -126,13 +126,14 @@ struct Ui
     Offer offer;
     std::set<std::string> needing, localContent; // installed folders with a TF|2 content list, and made from one
     std::vector<std::unique_ptr<Task>> leaving; // given up, still ending
-    std::vector<std::future<void>> sweeps;      // working folders being removed
+    std::vector<rsr::map::Task<void>> sweeps;      // working folders being removed
     bool scanAgain = false;                     // scan once the running one is through
+    bool otherGame = false;                     // another game was chosen; what is shown is still of the one before
     std::string profError;
     J scan, hist;
     bool hasScan = false, hasHist = false;
     std::string scanError, histError, notice;
-    std::future<Run> scanJob, histJob, cmdJob;
+    rsr::map::Task<Run> scanJob, histJob, cmdJob;
     std::function<void(const std::vector<std::string> &)> cmdAgain; // starts the command of cmdJob again with more arguments
     std::string cmdText;
     std::string deleting; // the change whose backup is deleted at the next click
@@ -158,7 +159,11 @@ struct Ui
     Install install;
     bool installing = false; // cmdJob is the install of install.source
     Running running = Running::Unknown;
-    std::future<bool> runJob;
+    rsr::map::Task<bool> runJob;
+    rsr::map::Task<Run> renewJob;     // puts the mods onto the scripts the game has now, see renew
+    std::set<std::string> renewed; // games it was done for in this run of RUT
+    std::string renewedOlder;      // the files of older scripts that the last scan named
+    double nextRenew = 0;
     double nextRunCheck = 0;
     bool bayWas = false, revealBay = false;
     float bayScroll = 0;       // deck scroll before the bay opened
@@ -169,7 +174,7 @@ struct Ui
     std::string bundlesError, bundling; // bundling: name of the bundled mod cmdJob installs or removes
     std::chrono::steady_clock::time_point bundleStart{};
     unsigned long long bundlesFor = 0;  // scan the list was asked for
-    std::future<Run> bundlesJob;
+    rsr::map::Task<Run> bundlesJob;
     std::shared_ptr<State> bundleOwner; // output of the running install
     unsigned long long scanRev = 0, rowsRev = ~0ull;
     std::string rowsFor;
@@ -384,6 +389,7 @@ bool contains(const V *a, const std::string &s)
 }
 
 // ---------------------------------------------------------------- worker
+/* The game chosen in RUT; u.game is only the practice folder of a lesson or a capture. */
 std::string game_arg(Ui &u, State &s)
 {
     return !u.game.empty() ? u.game : skit::game_root(s);
@@ -433,20 +439,20 @@ void start_scan(Ui &u, State &s, bool verify = false)
     std::vector<std::string> a{"redeploy", "scan", "--files"};
     if (u.verify)
         a.push_back("--verify");
-    u.scanJob = std::async(std::launch::async, [python = s.python, a = with_game(u, s, a)] { return run(python, a); });
+    u.scanJob = rsr::map::map_async([python = s.python, a = with_game(u, s, a)] { return run(python, a); });
     if (!u.histJob.valid())
-        u.histJob = std::async(std::launch::async, [python = s.python, a = with_game(u, s, {"redeploy", "history"})] {
+        u.histJob = rsr::map::map_async([python = s.python, a = with_game(u, s, {"redeploy", "history"})] {
             return run(python, a);
         });
 }
 bool busy(const Ui &u)
 {
-    return u.cmdJob.valid() || replug::busy(replug::view());
+    return u.cmdJob.valid() || u.renewJob.valid() || replug::busy(replug::view());
 }
 /* Nothing can be changed now: a change is being written or the game runs. */
 bool locked(const Ui &u)
 {
-    return busy(u) || u.running == Running::Yes || replug::view().running == replug::Running::Yes;
+    return busy(u) || u.otherGame || u.running == Running::Yes || replug::view().running == replug::Running::Yes;
 }
 /* A folder that cannot be a game folder: unset, missing, or with neither a mods folder nor a program in it. */
 bool no_game_folder(const std::string &path)
@@ -473,7 +479,7 @@ void start_cmd(Ui &u, State &s, std::vector<std::string> a, std::string label)
     };
     u.cmdText = std::move(label);
     u.notice.clear();
-    u.cmdJob = std::async(std::launch::async, [python = s.python, a = with_game(u, s, std::move(a))] {
+    u.cmdJob = rsr::map::map_async([python = s.python, a = with_game(u, s, std::move(a))] {
         return run(python, a);
     });
 }
@@ -504,7 +510,7 @@ void start_plan(Ui &u, State &s)
         a.push_back("--replace");
     if (!in.enable)
         a.push_back("--no-enable");
-    in.job = std::async(std::launch::async, [python = s.python, a = with_game(u, s, std::move(a))] { return run(python, a); });
+    in.job = rsr::map::map_async([python = s.python, a = with_game(u, s, std::move(a))] { return run(python, a); });
 }
 void queue_install(Ui &u, State &s, const std::string &source)
 {
@@ -522,6 +528,7 @@ void queue_install(Ui &u, State &s, const std::string &source)
     start_plan(u, s);
 }
 void offer_leave(Ui &u);
+bool offer_places_more(const Ui &u, size_t after = 0);
 /* Closes the shown plan and opens the next dropped folder, if there is one. */
 void next_install(Ui &u, State &s)
 {
@@ -550,6 +557,8 @@ void start_install(Ui &u, State &s)
         a.push_back("--replace");
     if (!in.enable)
         a.push_back("--no-enable");
+    if (!in.queue.empty() || offer_places_more(u))
+        a.push_back("--merge-later");
     u.installing = true;
     start_cmd(u, s, std::move(a),
               fmt(txt("running"), {{"action", label_of("historyActions", "install")},
@@ -611,6 +620,15 @@ void poll_plan(Ui &u, State &s)
     if (in.hasPlan && in.error.empty())
         offer_from_plan(u, s);
 }
+/* Whether a program of this game folder runs. */
+bool game_runs(const fs::path &root)
+{
+    std::error_code ec;
+    for (fs::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec))
+        if (lower(path_text(it->path().extension(), false)) == ".exe" && !game::running_games(it->path()).empty())
+            return true;
+    return false;
+}
 /* The game can start or close at any time; the worker checks again before each change. */
 void poll_running(Ui &u)
 {
@@ -619,13 +637,7 @@ void poll_running(Ui &u)
     if (!u.hasScan || u.runJob.valid() || ImGui::GetTime() < u.nextRunCheck)
         return;
     u.nextRunCheck = ImGui::GetTime() + 2;
-    u.runJob = std::async(std::launch::async, [root = fs::u8path(text_of(member(u.scan, "game")))] {
-        std::error_code ec;
-        for (fs::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec))
-            if (lower(path_text(it->path().extension(), false)) == ".exe" && !game::running_games(it->path()).empty())
-                return true;
-        return false;
-    });
+    u.runJob = rsr::map::map_async([root = fs::u8path(text_of(member(u.scan, "game")))] { return game_runs(root); });
 }
 void poll(Ui &u, State &s)
 {
@@ -655,6 +667,8 @@ void poll(Ui &u, State &s)
             u.noFolder = false;
             ++u.scanRev;
             mark_content(u);
+            if (auto older = join(member(u.scan, "older_scripts"), "\n"); older != std::exchange(u.renewedOlder, older) && !older.empty())
+                u.renewed.erase(game_arg(u, s)); // the game was updated since RUT started
             const V *m = mods(u);
             if (m && m->Size() && !find_mod(u, u.selected))
                 u.selected = text_of(member((*m)[0], "folder"));
@@ -845,21 +859,13 @@ std::pair<std::string, std::string> owner(const V &mod, const V &file, const std
 }
 
 // ---------------------------------------------------------------- page state
-void set_game(Ui &u, State &s, const std::string &g)
-{
-    offer_leave(u); // made for the other game folder
-    u.game = g;
-    s.values["redeploy/game"] = g;
-    u.hasScan = u.hasHist = u.hasBundles = false;
-    u.running = Running::Unknown;
-    start_scan(u, s);
-    if (u.install.open)
-        start_plan(u, s);
-}
 void browse_game(Ui &u, State &s)
 {
     if (auto g = pick(true); !g.empty())
-        set_game(u, s, g);
+    {
+        u.game.clear();
+        rsr::universal_save_game_install(g); // for all of RUT
+    }
 }
 void install_plugins(State &s, std::vector<std::string> files)
 {
@@ -1265,19 +1271,91 @@ void keep_page_tab(const Ui &u, State &s)
     if (!ui::tutorial::running() && u.plugins != (it != s.values.end() && it->second == "plugins"))
         s.values[kPageTab] = u.plugins ? "plugins" : "mods";
 }
+constexpr int kGameRuns = -1000; // no exit code of the worker: the game runs, so nothing was started
+void restore_game(Ui &u, State &s)
+{
+    if (u.restored)
+        return;
+    u.restored = true;
+    for (const char *own : {"redeploy/game", "replug/game"}) // from before there was 1 choice for all of RUT
+        if (auto it = s.values.find(own); it != s.values.end())
+        {
+            rsr::universal_keep_game_folder(it->second);
+            s.values.erase(it);
+        }
+    if (auto it = s.values.find(kPageTab); it != s.values.end() && it->second == "plugins")
+        u.plugins = true;
+}
+/* An update of the game gives it other scripts than its mods were put onto. Once for each game in a run of RUT, on every page,
+   the worker looks for that and puts the mods onto the new ones. It also merges what installs with --merge-later left. A game
+   that runs is asked again later. */
+void renew(State &s)
+{
+    auto &u = view();
+    if (u.capture)
+        return;
+    restore_game(u, s);
+    if (ready(u.renewJob))
+    {
+        const Run r = u.renewJob.get();
+        if (r.code == kGameRuns)
+        {
+            u.renewed.clear(); // asked again below; a game that was done before has nothing left to do
+            return;
+        }
+        J d;
+        load_profile(u);
+        const auto error = result(r, d, "merge");
+        s.log += std::exchange(u.lost, {});
+        const V *changed = error.empty() ? member(d, "changed") : nullptr;
+        if (!error.empty())
+            u.notice = error;
+        else if (changed && changed->IsBool() && changed->GetBool())
+        {
+            u.notice = txt("modsRenewed");
+            if (const auto more = join(member(d, "warnings"), " "); !more.empty())
+                u.notice += " " + more;
+            if (u.started)
+                u.scanAgain = true;
+        }
+        if (!error.empty() || (changed && changed->IsBool() && changed->GetBool()))
+            s.log += "ReDeploy: " + u.notice + "\n";
+    }
+    const auto game = game_arg(u, s);
+    if (game.empty() || u.renewed.contains(game) || busy(u) || u.scanJob.valid() || u.install.open || u.offer.step == Step::Placing ||
+        ImGui::GetTime() < u.nextRenew) // mods that still come are merged with the others
+        return;
+    u.nextRenew = ImGui::GetTime() + 10;
+    if (no_game_folder(game))
+        return;
+    u.renewed.insert(game);
+    u.renewJob = rsr::map::map_async([python = s.python, root = fs::u8path(game), a = with_game(u, s, {"redeploy", "merge", "--when-older"})] {
+        if (!game_runs(root))
+            return run(python, a);
+        Run r;
+        r.code = kGameRuns;
+        return r;
+    });
+}
+/* Shows the game that is chosen now. What runs for the one before ends first. */
+void follow_game(Ui &u, State &s)
+{
+    u.otherGame = !u.capture && u.started && !tutorial_folder().pending && game_arg(u, s) != replug::view().folder;
+    if (!u.otherGame || busy(u) || u.scanJob.valid() || u.histJob.valid())
+        return;
+    u.otherGame = false;
+    offer_leave(u); // made for the other game
+    u.hasScan = u.hasHist = u.hasBundles = false;
+    u.running = Running::Unknown;
+    u.notice.clear();
+    start_scan(u, s);
+    if (u.install.open)
+        start_plan(u, s);
+}
 void draw(State &s)
 {
     auto &u = view();
-    if (!u.restored)
-    {
-        u.restored = true;
-        if (auto it = s.values.find("redeploy/game"); it != s.values.end())
-            u.game = it->second;
-        else if (auto old = s.values.find("replug/game"); old != s.values.end())
-            u.game = old->second;
-        if (auto it = s.values.find(kPageTab); it != s.values.end() && it->second == "plugins")
-            u.plugins = true;
-    }
+    restore_game(u, s);
     if (!u.started)
     {
         u.started = true;
@@ -1285,6 +1363,7 @@ void draw(State &s)
     }
     poll(u, s);
     tutorial_hooks(u, s);
+    follow_game(u, s);
     take_drops(u, s);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
@@ -1350,7 +1429,7 @@ void capture_sample(State &s)
                 u.bundleStart = std::chrono::steady_clock::now() - std::chrono::seconds(192);
                 u.bundleOwner = std::make_shared<State>();
                 u.bundleOwner->log = "bundled-progress 1 1 430 254\nConverting 70 models from Titanfall 2\n";
-                u.cmdJob = std::async(std::launch::deferred, [] { return Run{}; });
+                u.cmdJob = rsr::map::Task<Run>(std::async(std::launch::deferred, [] { return Run{}; }), {});
             }
     }
     if (const auto n = GetEnvironmentVariableW(L"RUT_REDEPLOY_CAPTURE_SOURCE", input.data(), DWORD(input.size()));

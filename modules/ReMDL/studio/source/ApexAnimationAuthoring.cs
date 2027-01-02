@@ -12,7 +12,7 @@ static partial class StudioCompiler
             EmitApexAnimationSources(name, source, rigOnly, jobs: jobs));
     }
 
-    // jobs <= 0 lets the runtime choose the clip-encoding parallelism.
+    // jobs 1: 1 thread.
     private static IReadOnlyDictionary<string, byte[]> EmitApexAnimationSources(string name, StudioAsset source,
         bool rigOnly, bool emitRig = true, int jobs = -1)
     {
@@ -57,8 +57,7 @@ static partial class StudioCompiler
             var encoded = new byte[asset.Clips.Length][];
             var boxes = SequenceBoneBoxes(source.Bones, source.Corners);
             var errors = new ExceptionDispatchInfo?[asset.Clips.Length];
-            Parallel.For(0, asset.Clips.Length, new ParallelOptions { MaxDegreeOfParallelism = jobs > 0 ? jobs : -1 },
-                i =>
+            SharedCores.For(asset.Clips.Length, i =>
                 {
                     try
                     {

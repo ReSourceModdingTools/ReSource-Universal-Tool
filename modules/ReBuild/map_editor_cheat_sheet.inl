@@ -13,7 +13,7 @@ namespace sheet = rsr::map::cheat_sheet;
 struct Reference
 {
     std::filesystem::path game;
-    std::future<std::vector<sheet::Page>> job;
+    rsr::map::Task<std::vector<sheet::Page>> job;
     std::vector<sheet::Page> pages;
     std::string error;
     bool asked{};
@@ -48,7 +48,7 @@ void update(Reference &r, bool opened)
         return;
     r.asked = true;
     r.game = game;
-    r.job = std::async(std::launch::async, [game = std::move(game)] { return sheet::reference_pages(game); });
+    r.job = rsr::map::map_async([game = std::move(game)] { return sheet::reference_pages(game); });
 }
 void look_for(Reference &r, const std::string &find)
 {

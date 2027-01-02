@@ -88,8 +88,6 @@ AudioClip mix_audio_clips(std::span<const AudioMixPart> parts, std::uint32_t rat
             out.samples[tile * channels + i] =
                 static_cast<std::int16_t>(std::clamp(std::lround(accum[i]), -32768l, 32767l));
     }
-    out.warnings.push_back(
-        "Preview mix uses explicit source timing/gain and deterministic linear resampling; game DSP/controller graphs are not recreated.");
     return out;
 }
 }

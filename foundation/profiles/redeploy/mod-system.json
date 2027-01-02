@@ -42,6 +42,9 @@
   "paks": {
     "_doc": "engine/cmodel_bsp.cpp; level_settings_dir is looked up in the mod folder and in <mods>/<folder>/ inside it (foundation/map_pak_lists.hpp); pak header fields come from formats/profiles/formats/rpak-container.json.",
     "dir": "paks",
+    "platform": "Win64",
+    "game_roots": ["", "platform"],
+    "settings_types": ["stgs"],
     "suffix": ".rpak",
     "magic": "RPak",
     "preload_list": "preload.rson",

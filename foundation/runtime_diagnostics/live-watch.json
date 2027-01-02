@@ -1,0 +1,325 @@
+{
+  "format": "resource-live-test-data-v1",
+  "watch": {
+    "npc with an enemy": {
+      "each": "GetNPCArray()",
+      "as": "npc",
+      "who": "{class} {index} at {origin}",
+      "threads": true,
+      "facts": {
+        "class": "npc.GetAISettingsName()",
+        "origin": "npc.GetOrigin()",
+        "angles": "npc.GetAngles()",
+        "animation": "npc.GetCurrentSequenceName()",
+        "animation is over": "npc.IsSequenceFinished()",
+        "played by script": "npc.Anim_IsActive()",
+        "state": "npc.GetNPCState()",
+        "schedule": "npc.GetCurScheduleName()",
+        "behavior": "npc.Dev_GetAISettingByKeyField( \"behaviorSelector\" )",
+        "team": "npc.GetTeam()",
+        "health": "npc.GetHealth()",
+        "enemy": "IsValid( npc.GetEnemy() ) ? npc.GetEnemy().GetClassName() + \" \" + npc.GetEnemy().GetEntIndex() + \", \" + int( Distance( npc.GetOrigin(), npc.GetEnemy().GetOrigin() ) ) + \" units away\" : \"none\"",
+        "sees its enemy": "IsValid( npc.GetEnemy() ) && npc.CanSee( npc.GetEnemy() )",
+        "no target (NoTarget)": "npc.GetNoTarget()",
+        "frozen": "npc.IsFrozen()",
+        "can be interrupted": "npc.IsInterruptable()",
+        "boss player": "IsValid( npc.GetBossPlayer() ) ? string( npc.GetBossPlayer() ) : \"none\"",
+        "weapon": "IsValid( npc.GetActiveWeapon( 0 ) ) ? npc.GetActiveWeapon( 0 ).GetWeaponClassName() + \", clip \" + npc.GetActiveWeapon( 0 ).GetWeaponPrimaryClipCount() : \"none\"",
+        "parent": "IsValid( npc.GetParent() ) ? string( npc.GetParent() ) : \"\"",
+        "stance": "IsValid( npc.GetTitanSoul() ) ? string( npc.GetTitanSoul().GetStance() ) : \"\""
+      },
+      "about": "A living NPC that has a living enemy does something: it moves, turns, fires, or its animation or state changes",
+      "every": 1.0,
+      "when": "IsAlive( npc ) && IsValid( npc.GetEnemy() ) && IsAlive( npc.GetEnemy() )",
+      "kind": [
+        "npc.GetClassName()",
+        "npc.GetNPCState()",
+        "npc.CanSee( npc.GetEnemy() ) ? \"sees it\" : \"does not see it\"",
+        "npc.GetAISettingsName()"
+      ],
+      "acts": {
+        "place": "npc.GetOrigin()",
+        "angles": "npc.GetAngles()",
+        "animation": "npc.GetCurrentSequenceName()",
+        "state": "npc.GetNPCState()",
+        "weapon": "IsValid( npc.GetActiveWeapon( 0 ) ) ? npc.GetActiveWeapon( 0 ).GetWeaponClassName() + npc.GetActiveWeapon( 0 ).GetWeaponPrimaryClipCount() + npc.GetActiveWeapon( 0 ).GetNextAttackAllowedTime() : \"\""
+      },
+      "lasts": "npc.GetSequenceDuration( npc.GetCurrentSequenceName() )",
+      "short": "it had an enemy and did nothing",
+      "say": "it has an enemy and neither moves, turns, fires nor changes its animation or state"
+    },
+    "npc after its scripted animation": {
+      "each": "GetNPCArray()",
+      "as": "npc",
+      "who": "{class} {index} at {origin}",
+      "threads": true,
+      "facts": {
+        "class": "npc.GetAISettingsName()",
+        "origin": "npc.GetOrigin()",
+        "angles": "npc.GetAngles()",
+        "animation": "npc.GetCurrentSequenceName()",
+        "animation is over": "npc.IsSequenceFinished()",
+        "played by script": "npc.Anim_IsActive()",
+        "state": "npc.GetNPCState()",
+        "schedule": "npc.GetCurScheduleName()",
+        "behavior": "npc.Dev_GetAISettingByKeyField( \"behaviorSelector\" )",
+        "team": "npc.GetTeam()",
+        "health": "npc.GetHealth()",
+        "enemy": "IsValid( npc.GetEnemy() ) ? npc.GetEnemy().GetClassName() + \" \" + npc.GetEnemy().GetEntIndex() + \", \" + int( Distance( npc.GetOrigin(), npc.GetEnemy().GetOrigin() ) ) + \" units away\" : \"none\"",
+        "sees its enemy": "IsValid( npc.GetEnemy() ) && npc.CanSee( npc.GetEnemy() )",
+        "no target (NoTarget)": "npc.GetNoTarget()",
+        "frozen": "npc.IsFrozen()",
+        "can be interrupted": "npc.IsInterruptable()",
+        "boss player": "IsValid( npc.GetBossPlayer() ) ? string( npc.GetBossPlayer() ) : \"none\"",
+        "weapon": "IsValid( npc.GetActiveWeapon( 0 ) ) ? npc.GetActiveWeapon( 0 ).GetWeaponClassName() + \", clip \" + npc.GetActiveWeapon( 0 ).GetWeaponPrimaryClipCount() : \"none\"",
+        "parent": "IsValid( npc.GetParent() ) ? string( npc.GetParent() ) : \"\"",
+        "stance": "IsValid( npc.GetTitanSoul() ) ? string( npc.GetTitanSoul().GetStance() ) : \"\""
+      },
+      "about": "When an animation played by script is over, something follows it",
+      "every": 1.0,
+      "when": "IsAlive( npc ) && npc.GetNPCState() == \"script\" && npc.IsSequenceFinished()",
+      "kind": [
+        "npc.GetClassName()",
+        "npc.GetCurrentSequenceName()"
+      ],
+      "acts": {
+        "place": "npc.GetOrigin()",
+        "animation": "npc.GetCurrentSequenceName()"
+      },
+      "short": "nothing followed its scripted animation",
+      "say": "its scripted animation is over and nothing follows it"
+    },
+    "npc nobody may attack": {
+      "each": "GetNPCArray()",
+      "as": "npc",
+      "who": "{class} {index} at {origin}",
+      "threads": true,
+      "facts": {
+        "class": "npc.GetAISettingsName()",
+        "origin": "npc.GetOrigin()",
+        "angles": "npc.GetAngles()",
+        "animation": "npc.GetCurrentSequenceName()",
+        "animation is over": "npc.IsSequenceFinished()",
+        "played by script": "npc.Anim_IsActive()",
+        "state": "npc.GetNPCState()",
+        "schedule": "npc.GetCurScheduleName()",
+        "behavior": "npc.Dev_GetAISettingByKeyField( \"behaviorSelector\" )",
+        "team": "npc.GetTeam()",
+        "health": "npc.GetHealth()",
+        "enemy": "IsValid( npc.GetEnemy() ) ? npc.GetEnemy().GetClassName() + \" \" + npc.GetEnemy().GetEntIndex() + \", \" + int( Distance( npc.GetOrigin(), npc.GetEnemy().GetOrigin() ) ) + \" units away\" : \"none\"",
+        "sees its enemy": "IsValid( npc.GetEnemy() ) && npc.CanSee( npc.GetEnemy() )",
+        "no target (NoTarget)": "npc.GetNoTarget()",
+        "frozen": "npc.IsFrozen()",
+        "can be interrupted": "npc.IsInterruptable()",
+        "boss player": "IsValid( npc.GetBossPlayer() ) ? string( npc.GetBossPlayer() ) : \"none\"",
+        "weapon": "IsValid( npc.GetActiveWeapon( 0 ) ) ? npc.GetActiveWeapon( 0 ).GetWeaponClassName() + \", clip \" + npc.GetActiveWeapon( 0 ).GetWeaponPrimaryClipCount() : \"none\"",
+        "parent": "IsValid( npc.GetParent() ) ? string( npc.GetParent() ) : \"\"",
+        "stance": "IsValid( npc.GetTitanSoul() ) ? string( npc.GetTitanSoul().GetStance() ) : \"\""
+      },
+      "about": "NoTarget, which scripts set for the time of a spawn, goes off again",
+      "every": 1.0,
+      "when": "IsAlive( npc ) && npc.GetNoTarget()",
+      "kind": [
+        "npc.GetClassName()",
+        "npc.GetAISettingsName()"
+      ],
+      "short": "it was no target for others",
+      "say": "it is no target for others (NoTarget is on)"
+    },
+    "npc frozen": {
+      "each": "GetNPCArray()",
+      "as": "npc",
+      "who": "{class} {index} at {origin}",
+      "threads": true,
+      "facts": {
+        "class": "npc.GetAISettingsName()",
+        "origin": "npc.GetOrigin()",
+        "angles": "npc.GetAngles()",
+        "animation": "npc.GetCurrentSequenceName()",
+        "animation is over": "npc.IsSequenceFinished()",
+        "played by script": "npc.Anim_IsActive()",
+        "state": "npc.GetNPCState()",
+        "schedule": "npc.GetCurScheduleName()",
+        "behavior": "npc.Dev_GetAISettingByKeyField( \"behaviorSelector\" )",
+        "team": "npc.GetTeam()",
+        "health": "npc.GetHealth()",
+        "enemy": "IsValid( npc.GetEnemy() ) ? npc.GetEnemy().GetClassName() + \" \" + npc.GetEnemy().GetEntIndex() + \", \" + int( Distance( npc.GetOrigin(), npc.GetEnemy().GetOrigin() ) ) + \" units away\" : \"none\"",
+        "sees its enemy": "IsValid( npc.GetEnemy() ) && npc.CanSee( npc.GetEnemy() )",
+        "no target (NoTarget)": "npc.GetNoTarget()",
+        "frozen": "npc.IsFrozen()",
+        "can be interrupted": "npc.IsInterruptable()",
+        "boss player": "IsValid( npc.GetBossPlayer() ) ? string( npc.GetBossPlayer() ) : \"none\"",
+        "weapon": "IsValid( npc.GetActiveWeapon( 0 ) ) ? npc.GetActiveWeapon( 0 ).GetWeaponClassName() + \", clip \" + npc.GetActiveWeapon( 0 ).GetWeaponPrimaryClipCount() : \"none\"",
+        "parent": "IsValid( npc.GetParent() ) ? string( npc.GetParent() ) : \"\"",
+        "stance": "IsValid( npc.GetTitanSoul() ) ? string( npc.GetTitanSoul().GetStance() ) : \"\""
+      },
+      "about": "Freeze, which scripts set for a time, goes off again",
+      "every": 1.0,
+      "when": "IsAlive( npc ) && npc.IsFrozen()",
+      "kind": [
+        "npc.GetClassName()",
+        "npc.GetAISettingsName()"
+      ],
+      "short": "it was frozen",
+      "say": "it is frozen"
+    },
+    "npc without a weapon": {
+      "each": "GetNPCArray()",
+      "as": "npc",
+      "who": "{class} {index} at {origin}",
+      "threads": true,
+      "facts": {
+        "class": "npc.GetAISettingsName()",
+        "origin": "npc.GetOrigin()",
+        "angles": "npc.GetAngles()",
+        "animation": "npc.GetCurrentSequenceName()",
+        "animation is over": "npc.IsSequenceFinished()",
+        "played by script": "npc.Anim_IsActive()",
+        "state": "npc.GetNPCState()",
+        "schedule": "npc.GetCurScheduleName()",
+        "behavior": "npc.Dev_GetAISettingByKeyField( \"behaviorSelector\" )",
+        "team": "npc.GetTeam()",
+        "health": "npc.GetHealth()",
+        "enemy": "IsValid( npc.GetEnemy() ) ? npc.GetEnemy().GetClassName() + \" \" + npc.GetEnemy().GetEntIndex() + \", \" + int( Distance( npc.GetOrigin(), npc.GetEnemy().GetOrigin() ) ) + \" units away\" : \"none\"",
+        "sees its enemy": "IsValid( npc.GetEnemy() ) && npc.CanSee( npc.GetEnemy() )",
+        "no target (NoTarget)": "npc.GetNoTarget()",
+        "frozen": "npc.IsFrozen()",
+        "can be interrupted": "npc.IsInterruptable()",
+        "boss player": "IsValid( npc.GetBossPlayer() ) ? string( npc.GetBossPlayer() ) : \"none\"",
+        "weapon": "IsValid( npc.GetActiveWeapon( 0 ) ) ? npc.GetActiveWeapon( 0 ).GetWeaponClassName() + \", clip \" + npc.GetActiveWeapon( 0 ).GetWeaponPrimaryClipCount() : \"none\"",
+        "parent": "IsValid( npc.GetParent() ) ? string( npc.GetParent() ) : \"\"",
+        "stance": "IsValid( npc.GetTitanSoul() ) ? string( npc.GetTitanSoul().GetStance() ) : \"\""
+      },
+      "about": "An NPC whose AI settings name a weapon has one",
+      "every": 1.0,
+      "when": "IsAlive( npc ) && string( npc.Dev_GetAISettingByKeyField( \"defaultWeapon\" ) ) != \"\" && !IsValid( npc.GetActiveWeapon( 0 ) )",
+      "kind": [
+        "npc.GetClassName()",
+        "npc.GetAISettingsName()"
+      ],
+      "short": "it had no weapon in its hands",
+      "say": "its AI settings name a weapon and it has none in its hands"
+    },
+    "titan of a player without an owner": {
+      "each": "GetNPCArrayByClass( \"npc_titan\" )",
+      "as": "npc",
+      "who": "{class} {index} at {origin}",
+      "threads": true,
+      "facts": {
+        "class": "npc.GetAISettingsName()",
+        "origin": "npc.GetOrigin()",
+        "angles": "npc.GetAngles()",
+        "animation": "npc.GetCurrentSequenceName()",
+        "animation is over": "npc.IsSequenceFinished()",
+        "played by script": "npc.Anim_IsActive()",
+        "state": "npc.GetNPCState()",
+        "schedule": "npc.GetCurScheduleName()",
+        "behavior": "npc.Dev_GetAISettingByKeyField( \"behaviorSelector\" )",
+        "team": "npc.GetTeam()",
+        "health": "npc.GetHealth()",
+        "enemy": "IsValid( npc.GetEnemy() ) ? npc.GetEnemy().GetClassName() + \" \" + npc.GetEnemy().GetEntIndex() + \", \" + int( Distance( npc.GetOrigin(), npc.GetEnemy().GetOrigin() ) ) + \" units away\" : \"none\"",
+        "sees its enemy": "IsValid( npc.GetEnemy() ) && npc.CanSee( npc.GetEnemy() )",
+        "no target (NoTarget)": "npc.GetNoTarget()",
+        "frozen": "npc.IsFrozen()",
+        "can be interrupted": "npc.IsInterruptable()",
+        "boss player": "IsValid( npc.GetBossPlayer() ) ? string( npc.GetBossPlayer() ) : \"none\"",
+        "weapon": "IsValid( npc.GetActiveWeapon( 0 ) ) ? npc.GetActiveWeapon( 0 ).GetWeaponClassName() + \", clip \" + npc.GetActiveWeapon( 0 ).GetWeaponPrimaryClipCount() : \"none\"",
+        "parent": "IsValid( npc.GetParent() ) ? string( npc.GetParent() ) : \"\"",
+        "stance": "IsValid( npc.GetTitanSoul() ) ? string( npc.GetTitanSoul().GetStance() ) : \"\""
+      },
+      "about": "The Titan a player has called knows its player",
+      "every": 1.0,
+      "when": "IsAlive( npc ) && !IsValid( npc.GetBossPlayer() ) && (bool function() : ( npc ) { foreach ( player in GetPlayerArray() ) if ( player.GetPetTitan() == npc ) return true; return false })()",
+      "kind": [
+        "npc.GetClassName()",
+        "npc.GetAISettingsName()"
+      ],
+      "short": "it did not know its player",
+      "say": "it is the Titan of a player and has no boss player, without whom its script does not think"
+    }
+  },
+  "scenarios": {
+    "titan-call": {
+      "about": "A player calls a Titan: it drops, lands, stands up, thinks for itself and fires at the enemy it sees",
+      "every": 0.1,
+      "each": "GetNPCArrayByClass( \"npc_titan\" )",
+      "as": "titan",
+      "who": "Titan {class} {index}",
+      "threads": true,
+      "starts": "titan.e.isHotDropping && (bool function() : ( titan ) { foreach ( player in GetPlayerArray() ) if ( player.GetPetTitan() == titan ) return true; return false })()",
+      "kind": [
+        "titan.GetAISettingsName()"
+      ],
+      "steps": [
+        {
+          "name": "lands",
+          "until": "!titan.e.isHotDropping",
+          "then": [
+            {
+              "do": "script",
+              "code": "entity player = GetPlayerArray()[ 0 ]\nentity titan = player.GetPetTitan()\nforeach ( kind in split( \"$kinds\", \" \" ) )\n{\n\tif ( !ModelIsPrecached( Dev_GetAISettingAssetByKeyField_Global( kind, \"DefaultModelName\" ) ) )\n\t\tcontinue\n\tfor ( int i = 0; i < $enemies; i++ )\n\t\tDispatchSpawn( CreateNPCFromAISettings( kind, 99, titan.GetOrigin() + titan.GetForwardVector() * ( 900 + i * 150 ) + < 0, 0, 40 >, < 0, 0, 0 > ) )\n\treturn kind\n}\nreturn \"no enemy: none of the kinds $kinds has its model in this level\""
+            }
+          ]
+        },
+        {
+          "name": "stands up",
+          "when": "IsValid( titan.GetTitanSoul() )",
+          "until": "titan.GetTitanSoul().GetStance() > STANCE_KNEELING"
+        },
+        {
+          "name": "thinks for itself",
+          "until": "!titan.GetNoTarget() && titan.GetNPCState() != \"script\" && IsValid( titan.GetBossPlayer() )"
+        },
+        {
+          "name": "fires at the enemy it sees",
+          "when": "IsValid( titan.GetEnemy() ) && titan.CanSee( titan.GetEnemy() ) && IsValid( titan.GetActiveWeapon( 0 ) )",
+          "until": "titan.GetActiveWeapon( 0 ).GetWeaponPrimaryClipCount() < titan.GetActiveWeapon( 0 ).GetWeaponPrimaryClipCountMax()"
+        }
+      ],
+      "facts": {
+        "class": "titan.GetAISettingsName()",
+        "origin": "titan.GetOrigin()",
+        "angles": "titan.GetAngles()",
+        "animation": "titan.GetCurrentSequenceName()",
+        "animation is over": "titan.IsSequenceFinished()",
+        "played by script": "titan.Anim_IsActive()",
+        "state": "titan.GetNPCState()",
+        "schedule": "titan.GetCurScheduleName()",
+        "behavior": "titan.Dev_GetAISettingByKeyField( \"behaviorSelector\" )",
+        "team": "titan.GetTeam()",
+        "health": "titan.GetHealth()",
+        "enemy": "IsValid( titan.GetEnemy() ) ? titan.GetEnemy().GetClassName() + \" \" + titan.GetEnemy().GetEntIndex() + \", \" + int( Distance( titan.GetOrigin(), titan.GetEnemy().GetOrigin() ) ) + \" units away\" : \"none\"",
+        "sees its enemy": "IsValid( titan.GetEnemy() ) && titan.CanSee( titan.GetEnemy() )",
+        "no target (NoTarget)": "titan.GetNoTarget()",
+        "frozen": "titan.IsFrozen()",
+        "can be interrupted": "titan.IsInterruptable()",
+        "boss player": "IsValid( titan.GetBossPlayer() ) ? string( titan.GetBossPlayer() ) : \"none\"",
+        "weapon": "IsValid( titan.GetActiveWeapon( 0 ) ) ? titan.GetActiveWeapon( 0 ).GetWeaponClassName() + \", clip \" + titan.GetActiveWeapon( 0 ).GetWeaponPrimaryClipCount() : \"none\"",
+        "parent": "IsValid( titan.GetParent() ) ? string( titan.GetParent() ) : \"\"",
+        "stance": "IsValid( titan.GetTitanSoul() ) ? string( titan.GetTitanSoul().GetStance() ) : \"\"",
+        "drops": "titan.e.isHotDropping"
+      },
+      "options": {
+        "class": {
+          "about": "The settings of the Titan, for example titan_atlas; empty: the one the player has chosen",
+          "default": ""
+        },
+        "enemies": {
+          "about": "How many soldiers of another team come once it has landed",
+          "default": "3"
+        },
+        "kinds": {"about": "Kinds of enemy, separated by spaces; the first one whose model the level has loaded is used", "default": "npc_soldier npc_prowler npc_spider"}
+      },
+      "begin": [
+        {
+          "do": "script",
+          "is": "true",
+          "code": "entity player = GetPlayerArray()[ 0 ]\nforeach ( titan in GetNPCArrayByClass( \"npc_titan\" ) )\n\ttitan.Destroy()\nif ( \"$class\" != \"\" )\n\tResourceTF2Titan_Choose( player, ResourceTF2Titan_Settings( \"$class\" ) )\nif ( FlagExists( \"ResourceTF2EarnMeter\" ) && Flag( \"ResourceTF2EarnMeter\" ) )\n\tplayer.SetPlayerNetInt( \"resourceTf2EarnGoalState\", 2 )\nelse\n\tResourceTF2TitanCall_SetAvailable( player, true )\nreturn string( ResourceTF2TitanCall_Request( player ) )"
+        }
+      ],
+      "needs": [
+        "scripts/vscripts/sv_resource_tf2_titan_calls.gnut"
+      ]
+    }
+  }
+}

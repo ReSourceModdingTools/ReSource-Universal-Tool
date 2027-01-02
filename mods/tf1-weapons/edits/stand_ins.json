@@ -404,13 +404,6 @@
    }
   },
   "mp_titanweapon_sniper": {
-   "counterpart": [
-    "OnWeaponActivate",
-    "OnWeaponChargeLevelIncreased",
-    "OnWeaponStartZoomIn",
-    "OnWeaponStartZoomOut",
-    "OnWeaponOwnerChanged"
-   ],
    "set": {
     "projectilemodel": "models/weapons/bullets/projectile_40mm.mdl",
     "resource_hit": "titan_sniper",
@@ -430,9 +423,17 @@
     "resource_shot_level_sound_3_1p": "Weapon_Titan_Sniper_Level_3_1P",
     "resource_shot_level_sound_3_3p": "Weapon_Titan_Sniper_Level_3_3P",
     "resource_shot_level_sound_4_1p": "Weapon_Titan_Sniper_Level_4_1P",
-    "resource_shot_level_sound_4_3p": "Weapon_Titan_Sniper_Level_4_3P"
+    "resource_shot_level_sound_4_3p": "Weapon_Titan_Sniper_Level_4_3P",
+    "resource_shot_tick_sound_1": "Weapon_Titan_Sniper_LevelTick_1",
+    "resource_shot_tick_sound_2": "Weapon_Titan_Sniper_LevelTick_2",
+    "resource_shot_tick_sound_3": "Weapon_Titan_Sniper_LevelTick_3",
+    "resource_shot_tick_sound_4": "Weapon_Titan_Sniper_LevelTick_4",
+    "resource_shot_tick_sound_5": "Weapon_Titan_Sniper_LevelTick_5",
+    "resource_shot_tick_sound_6": "Weapon_Titan_Sniper_LevelTick_6",
+    "resource_shot_tick_sound_last": "Weapon_Titan_Sniper_LevelTick_Final"
    },
    "callbacks": {
+    "OnWeaponChargeLevelIncreased": "ResourceTF1_ChargeTick",
     "OnWeaponPrimaryAttack": "ResourceTF1_Fire",
     "OnWeaponNpcPrimaryAttack": "ResourceTF1_NpcFire",
     "OnProjectileCollision": "ResourceTF1_ChargedBoltCollision"

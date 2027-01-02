@@ -2,13 +2,12 @@
 // and the keyboard are the script's own, and files or folders the shell would open are only noted. Every call the shell
 // makes goes through the import table of this program, so 1 place covers every dialog of every module, also new ones.
 #include "engine/ui_drive_internal.hpp"
-#include <audiopolicy.h>
 #include <commctrl.h>
 #include <commdlg.h>
 #include <condition_variable>
 #include <filesystem>
 #include <map>
-#include <mmdeviceapi.h>
+#include <mmsystem.h>
 #include <mutex>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -425,6 +424,20 @@ class SaveDialog final : public ItemDialog<IFileSaveDialog>
         return S_OK;
     }
 };
+// Sounds play for as long as they would, from a buffer of zeros. The volume and the mute of the program stay as they are:
+// Windows keeps them for the next start, also for a person.
+std::map<const WAVEHDR *, std::vector<char>> silence;
+decltype(&waveOutPrepareHeader) real_prepare = nullptr; // read before the import table is changed
+MMRESULT WINAPI prepare_silence(HWAVEOUT device, LPWAVEHDR header, UINT size)
+{
+    {
+        const std::lock_guard hold(lock);
+        auto &zeros = silence[header];
+        zeros.assign(header->dwBufferLength, 0);
+        header->lpData = zeros.data();
+    }
+    return real_prepare(device, header, size);
+}
 decltype(&CoCreateInstance) real_create = nullptr; // read before the import table is changed
 HRESULT WINAPI create_instance(REFCLSID type, LPUNKNOWN outer, DWORD context, REFIID id, void **out)
 {
@@ -514,6 +527,7 @@ void install()
 {
     ui_thread = GetCurrentThreadId();
     real_create = &CoCreateInstance;
+    real_prepare = &waveOutPrepareHeader;
     rsr::dialogs::task_dialog = &message_with_labels;
     const std::map<std::string_view, void *> own{
         {"GetOpenFileNameW", address(&get_open)},        {"GetSaveFileNameW", address(&get_save)},
@@ -523,7 +537,8 @@ void install()
         {"SetCursorPos", address(&set_cursor)},          {"ClipCursor", address(&clip_cursor)},
         {"GetKeyState", address(&key_state)},            {"GetAsyncKeyState", address(&key_state)},
         {"GetKeyboardState", address(&keyboard_state)},  {"GetForegroundWindow", address(&foreground)},
-        {"SetForegroundWindow", address(&set_foreground)}, {"TrackMouseEvent", address(&track_mouse)}};
+        {"SetForegroundWindow", address(&set_foreground)}, {"TrackMouseEvent", address(&track_mouse)},
+        {"waveOutPrepareHeader", address(&prepare_silence)}};
     auto *base = reinterpret_cast<BYTE *>(GetModuleHandleW(nullptr));
     const auto *dos = reinterpret_cast<IMAGE_DOS_HEADER *>(base);
     const auto *nt = reinterpret_cast<IMAGE_NT_HEADERS *>(base + dos->e_lfanew);
@@ -731,19 +746,6 @@ void apply_keyboard()
     BYTE copy[256];
     keyboard_state(copy);
     SetKeyboardState(copy);
-}
-void mute()
-{
-    ComPtr<IMMDeviceEnumerator> devices;
-    ComPtr<IMMDevice> device;
-    ComPtr<IAudioSessionManager> sessions;
-    ComPtr<ISimpleAudioVolume> volume;
-    if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&devices))) &&
-        SUCCEEDED(devices->GetDefaultAudioEndpoint(eRender, eConsole, &device)) &&
-        SUCCEEDED(device->Activate(__uuidof(IAudioSessionManager), CLSCTX_ALL, nullptr,
-                                   reinterpret_cast<void **>(sessions.GetAddressOf()))) &&
-        SUCCEEDED(sessions->GetSimpleAudioVolume(nullptr, FALSE, &volume)))
-        volume->SetMute(TRUE, nullptr);
 }
 } // namespace seam
 } // namespace rsr::ui_drive

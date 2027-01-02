@@ -9,10 +9,21 @@ global function ClientCodeCallback_ResourceTitanWeapons_ModInit
 void function ClientCodeCallback_ResourceTitanWeapons_ModInit() { ResourceTF2TitanWeapons_ModInit() }
 #endif
 
+// Any other mod can ask for this by its name, so none has to know this one.
+void function Offer( string name, var offered )
+{
+	if ( !( "resourceOffers" in getroottable() ) )
+		getroottable()[ "resourceOffers" ] <- {}
+	table offers = expect table( getroottable()[ "resourceOffers" ] )
+	if ( !( name in offers ) )
+		offers[ name ] <- []
+	array list = expect array( offers[ name ] )
+	list.append( offered )
+}
+
 void function ResourceTF2TitanWeapons_ModInit()
 {
-	// Only its owner reads it. The numbers that every player gets are full in Season 3.
-	RegisterNetworkedVariable( "coreMeterModifier", SNDC_PLAYER_EXCLUSIVE, SNVT_FLOAT_RANGE_OVER_TIME, 0.0, 0.0, 1.0 )
+	Offer( "hotStreakMeter", "coreMeterModifier" )
 	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_PilotCreatedGunShield" )
 	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_PlayTitanConversation" )
 	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_VanguardUpgradeMessage" )
@@ -32,9 +43,6 @@ void function ResourceTF2TitanWeapons_ModInit()
 // The callback of a mod runs before the weapon scripts of the game start, so the rest waits for the entities.
 void function ResourceTF2TitanWeapons_EntitiesDidLoad()
 {
-	#if SERVER
-		Smokescreen_Init()
-	#endif
 	MpTitanabilityBubbleShield_Init()
 	MpTitanabilityAmpedWall_Init()
 	MpTitanweapon40mm_Init()
@@ -57,10 +65,8 @@ void function ResourceTF2TitanWeapons_EntitiesDidLoad()
 	MpTitanWeaponTrackerRockets_Init()
 	MpTitanWeaponStunLaser_Init()
 	MpTitanWeaponShoulderRockets_Init()
-	MpTitanAbilitySmoke_Init()
 	LaserCannon_Init()
 	MpWeaponTether_Init()
 	MpWeaponGunshipLauncher_Init()
 	SPWeaponViperBossRockets_S2S_Init()
-	MeleeTitanShared_Init()
 }

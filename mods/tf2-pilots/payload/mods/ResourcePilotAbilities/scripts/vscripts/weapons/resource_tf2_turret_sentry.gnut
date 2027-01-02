@@ -65,7 +65,8 @@ void function ResourceTF2Sentry_Laser( entity turret )
 
 void function ResourceTF2Sentry_OnDeath( entity turret, var damageInfo )
 {
-    turret.SetBodygroupModelByIndex( 0, 1 )
+    if ( turret.GetBodygroupModelCount( 0 ) > 1 ) // a wreck, where the model has one
+        turret.SetBodygroupModelByIndex( 0, 1 )
     EmitSoundAtPosition( turret.GetTeam(), turret.GetOrigin(), SENTRY_DEATH_SOUND )
     PlayFX( SENTRY_DEATH_FX, turret.GetOrigin() + <0, 0, 38> )
 }

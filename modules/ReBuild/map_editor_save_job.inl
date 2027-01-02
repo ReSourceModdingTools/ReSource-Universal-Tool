@@ -83,7 +83,7 @@ bool save(State &s, bool choose)
     s.editor.set_before_write([&s] { build_before_write(s); });
     try
     {
-        j.worker = std::thread([&j, &document] { save_worker(j, document); });
+        j.worker = rsr::map::Worker([&j, &document] { save_worker(j, document); });
     }
     catch (const std::exception &e)
     {

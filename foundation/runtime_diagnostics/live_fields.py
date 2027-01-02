@@ -1,8 +1,8 @@
 """What the live test tools read, as data: state groups and fields, more log files, kinds of lines and
 what a follower tells by itself.
 
-RUT's own part is live-test.json and live-events.json beside this file. Every mod that is on can bring a live-test.json in its folder in the
-same format: it adds fields to a group, groups, logs, kinds, notices, events and places, without a change in RUT.
+RUT's own part is live-test.json, live-events.json and live-watch.json beside this file. Every mod that is on can bring a live-test.json in its folder in the
+same format: it adds fields to a group, groups, logs, kinds, notices, events, places, watches and scenarios, without a change in RUT.
 """
 
 from __future__ import annotations
@@ -12,27 +12,29 @@ from pathlib import Path
 
 NAME = 'live-test.json'
 FORMAT = 'resource-live-test-data-v1'
-OWN = [Path(__file__).resolve().with_name(name) for name in (NAME, 'live-events.json')]
+OWN = [Path(__file__).resolve().with_name(name) for name in (NAME, 'live-events.json', 'live-watch.json')]
 EVENTS = 'globals', 'tables', 'types', 'sources'
+NAMED = {'places': 'the place', 'watch': 'the watch', 'scenarios': 'the scenario'}  # each entry is taken whole from who gives it first
 
 
 def mods_on(game, name=NAME):
     """The folders of the mods that are on and have this file, or every one of them with name=''."""
     import universal_redeploy as redeploy
 
-    found = [file for root in redeploy.packs.entries(game / redeploy.MODS_DIR).values() if (file := root / (name or 'mod.vdf')).is_file()]
+    found = [root for root in redeploy.packs.entries(game / redeploy.MODS_DIR).values() if (root / (name or 'mod.vdf')).is_file()]
     if not found:
         return []
     redeploy.configure(None, use_settings=True)
     status, _ = redeploy._status_list(game)
     # Only these mods are looked at, without their other files, so a game with many mods costs nothing.
-    mods = (redeploy._mod(game, path.parent, [], 0, status, (), False) for path in found)
+    mods = (redeploy._mod(game, root, [], 0, status, (), False) for root in found)
     return [Path(m['path']) for m in mods if m['valid'] and m['enabled']]
 
 
 def load(game):
-    """{state: {group: {..., fields: {name: (code, from)}}}, events: {sources, ...: {name: {..., owner}}}, places: {what: {files, line, owner}}, logs, kinds, notices, problems}"""
-    done = dict(state={}, events={key: {} for key in EVENTS}, places={}, logs=[], kinds=[], notices=[], problems=[])
+    """{state: {group: {..., fields: {name: (code, from)}}}, events: {sources, ...: {name: {..., owner}}}, places: {what: {files, line, owner}},
+    watch and scenarios: {name: {..., owner}}, logs, kinds, notices, problems}"""
+    done = dict(state={}, events={key: {} for key in EVENTS}, **{key: {} for key in NAMED}, logs=[], kinds=[], notices=[], problems=[])
     files = [*((path, 'RUT') for path in OWN), *((folder / NAME, folder.name) for folder in mods_on(Path(game)))]
     for path, owner in files:
         if not path.is_file():
@@ -44,7 +46,7 @@ def load(game):
             groups = {name: (group, dict(group['fields'])) for name, group in data.get('state', {}).items()}
             lists = {key: list(data.get(key, ())) for key in ('logs', 'kinds', 'notices')}
             events = {key: {name: dict(entry, owner=owner) for name, entry in data.get('events', {}).get(key, {}).items()} for key in EVENTS}
-            places = {name: dict(entry, owner=owner) for name, entry in data.get('places', {}).items()}
+            named = {key: {name: dict(entry, owner=owner) for name, entry in data.get(key, {}).items()} for key in NAMED}
         except (ValueError, OSError, KeyError, TypeError, AttributeError) as error:
             done['problems'].append(f'{owner}: {path.name} cannot be used: {error!r}')
             continue
@@ -61,11 +63,12 @@ def load(game):
                     done['problems'].append(f"{owner}: events {key} {name} is already given by {done['events'][key][name]['owner']}")
                 else:
                     done['events'][key][name] = entry
-        for name, place in places.items():
-            if name in done['places']:
-                done['problems'].append(f"{owner}: the place {name} is already given by {done['places'][name]['owner']}")
-            else:
-                done['places'][name] = place
+        for key, more in named.items():
+            for name, entry in more.items():
+                if name in done[key]:
+                    done['problems'].append(f"{owner}: {NAMED[key]} {name} is already given by {done[key][name]['owner']}")
+                else:
+                    done[key][name] = entry
         for key, more in lists.items():
             done[key] += more
     return done

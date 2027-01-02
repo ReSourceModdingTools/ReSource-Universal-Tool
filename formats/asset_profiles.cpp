@@ -1,6 +1,7 @@
 // Original adapters from the authored Alpha container-version update and its
 // native nonpaged-table schema. No unchanged stock package parser is copied.
 #include "formats/asset_profiles.hpp"
+#include "foundation/demand_image.hpp"
 #include "formats/rpak.hpp"
 namespace rsr
 {
@@ -74,16 +75,26 @@ Package parse_profiled_rpak(fs::path path, StoragePtr image)
     if (metadata.references.empty())
         return parse_normalized_rpak(std::move(path), std::move(image));
     const auto removed = metadata.end_offset - metadata.table_offset;
-    Bytes parsed;
-    parsed.reserve(normalized.size() - static_cast<std::size_t>(removed));
-    parsed.insert(parsed.end(), normalized.begin(),
-                  normalized.begin() + static_cast<std::size_t>(metadata.table_offset));
-    parsed.insert(parsed.end(), normalized.begin() + static_cast<std::size_t>(metadata.end_offset), normalized.end());
-    put(parsed, 100, 0, 4);
-    put(parsed, 104, 0, 4);
-    put(parsed, 24, parsed.size(), 8);
-    put(parsed, 48, parsed.size(), 8);
-    auto package = parse_normalized_rpak(std::move(path), std::move(parsed));
+    // The image without that table, for the parser only: of its contents it reads little, so the rest is not copied.
+    struct Kept
+    {
+        Bytes header;
+        StoragePtr image;
+    };
+    const auto kept = std::make_shared<Kept>(Kept{Bytes(normalized.begin(), normalized.begin() + 128), image});
+    const auto size = normalized.size() - static_cast<std::size_t>(removed);
+    put(kept->header, 100, 0, 4);
+    put(kept->header, 104, 0, 4);
+    put(kept->header, 24, size, 8);
+    put(kept->header, 48, size, 8);
+    std::vector<DemandPiece> pieces{{0, kept->header.data(), 128}};
+    const auto table = static_cast<std::size_t>(metadata.table_offset), behind = static_cast<std::size_t>(metadata.end_offset);
+    if (table > 128)
+        pieces.push_back({128, normalized.data() + 128, table - 128});
+    if (behind < normalized.size())
+        pieces.push_back({table, normalized.data() + behind, normalized.size() - behind});
+    const auto parts = std::make_shared<DemandImage>(size, std::move(pieces), kept);
+    auto package = parse_normalized_rpak(std::move(path), std::make_shared<const ByteStorage>(parts->span().data(), size, parts));
     for (auto &page : package.segments)
         page.file_offset += removed;
     for (auto &asset : package.assets)

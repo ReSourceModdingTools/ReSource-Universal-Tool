@@ -1,0 +1,9 @@
+{
+ "format": "resource-script-api-v1",
+ "origin": "sdk",
+ "source": "methods the SDK or a plugin of RUT adds to the game's classes",
+ "entries": [
+  {"name":"ChatBuilder","kind":"method","class":"CPlayer","sides":["server"],"returns":"bool","params":[{"type":"string","name":"commands"}],"help":"Shows this player a chat line built from commands: N| new line, T|text| text, C|r,g,b| color, F|duration,fade| fade","signature_source":"text"},
+  {"name":"ChatBuilderRainbow","kind":"method","class":"CPlayer","sides":["server"],"returns":"bool","params":[{"type":"string","name":"text"},{"type":"float","name":"duration"},{"type":"float","name":"fadeTime"}],"help":"Shows this player a chat line whose color changes with each character. Best under 20 characters","signature_source":"text"}
+ ]
+}

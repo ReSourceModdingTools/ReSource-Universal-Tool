@@ -11,6 +11,7 @@
 #include <array>
 #include <map>
 #include <set>
+#include <tuple>
 namespace rsr
 {
 namespace
@@ -264,6 +265,34 @@ struct Cache
     }
 };
 }
+namespace
+{
+// 1 asset that several packages hold differently is exported once: from the newest patch of a package before its older
+// parts, and otherwise from the package that was selected first.
+std::vector<std::size_t> export_order(std::span<const Package> packages, std::span<const ExportDedupInput> inputs)
+{
+    std::vector<fs::path> paths;
+    for (const auto &package : packages)
+        paths.push_back(package.path);
+    const auto names = package_families(paths);
+    std::map<std::wstring, std::size_t> families;
+    std::vector<std::tuple<std::size_t, long, std::size_t>> order;
+    for (std::size_t i = 0; i < inputs.size(); ++i)
+    {
+        if (inputs[i].package >= packages.size())
+            throw Error("Export dedup input index is out of range");
+        unsigned long patch = 0;
+        (void)package_family_name(paths[inputs[i].package], &patch);
+        const auto family = families.try_emplace(names[inputs[i].package], i).first->second;
+        order.emplace_back(family, -long(patch), i);
+    }
+    std::sort(order.begin(), order.end());
+    std::vector<std::size_t> result;
+    for (const auto &entry : order)
+        result.push_back(std::get<2>(entry));
+    return result;
+}
+}
 ExportDedupPlan plan_export_dedup(std::span<const Package> packages, std::span<const ExportDedupInput> inputs)
 {
     ExportDedupPlan plan;
@@ -271,16 +300,20 @@ ExportDedupPlan plan_export_dedup(std::span<const Package> packages, std::span<c
     Cache cache(plan);
     std::map<std::uint64_t, std::size_t> identities;
     std::map<std::pair<std::uint64_t, std::string>, std::size_t> canonical;
-    for (std::size_t i = 0; i < inputs.size(); ++i)
+    for (const auto i : export_order(packages, inputs))
     {
         const auto &request = inputs[i];
-        if (request.package >= packages.size() || request.asset >= packages[request.package].assets.size())
+        if (request.asset >= packages[request.package].assets.size())
             throw Error("Export dedup input index is out of range");
         const auto &p = packages[request.package];
         const auto &asset = p.assets[request.asset];
         auto unique = [&] {
             plan.producer_for_input[i] = plan.groups.size();
             plan.groups.push_back({i, {i}});
+        };
+        auto leave = [&](std::size_t kept, std::string reason) {
+            plan.producer_for_input[i] = plan.producer_for_input[kept];
+            plan.conflicts.push_back({kept, i, std::move(reason)});
         };
         if (p.format != "rpak" || !asset.guid)
         {
@@ -294,9 +327,9 @@ ExportDedupPlan plan_export_dedup(std::span<const Package> packages, std::span<c
             const auto &previous = packages[old.package].assets[old.asset];
             if (previous.type != asset.type || previous.version != asset.version)
             {
-                plan.conflicts.push_back(
-                    {identity->second, i, "One native GUID is declared with incompatible asset type or version"});
-                unique();
+                leave(identity->second, "it has type " + asset.type + " version " + std::to_string(asset.version) +
+                                            " here, and " + previous.type + " version " +
+                                            std::to_string(previous.version) + " there");
                 continue;
             }
         }
@@ -323,7 +356,7 @@ ExportDedupPlan plan_export_dedup(std::span<const Package> packages, std::span<c
             else if (cache.package(packages, previous.package) != cache.package(packages, request.package))
                 throw Error("Exact native source-container/logical-input equivalence was not established "
                             "for this duplicate GUID");
-            if (oldAsset.index != asset.index || oldAsset.name != asset.name ||
+            if (oldAsset.index != asset.index || (oldAsset.name != asset.name && !oldAsset.part && !asset.part) || // parts share the file
                 oldAsset.header.offset != asset.header.offset || oldAsset.header.size != asset.header.size ||
                 oldAsset.data.offset != asset.data.offset || oldAsset.data.size != asset.data.size ||
                 oldAsset.streaming_offset != asset.streaming_offset ||
@@ -338,8 +371,7 @@ ExportDedupPlan plan_export_dedup(std::span<const Package> packages, std::span<c
         }
         catch (const std::exception &error)
         {
-            plan.conflicts.push_back({prior, i, error.what()});
-            unique();
+            leave(prior, error.what());
         }
     }
     verify_export_dedup_sources(plan);

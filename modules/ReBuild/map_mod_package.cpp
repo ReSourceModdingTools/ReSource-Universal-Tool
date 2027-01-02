@@ -1,4 +1,5 @@
 // Original native assembly of an explicitly selected authored Apex map mod.
+#include "formats/package_parts.hpp"
 #include "formats/rb_audio_zones_scripts.hpp"
 #include "formats/map_project_io.hpp"
 #include "formats/map_entity_output.hpp"
@@ -2275,10 +2276,10 @@ bool package_map_mod(const MapModPackageOptions &o, MapModPackageResult &out, st
                      asset_count <= (input.identity.bytes - asset_offset) / h::asset_entry,
                  "Truncated RPAK asset table");
             auto package = open_rpak_mapped(input.path);
-            need(package.version == 8 && package.assets.size() == asset_count,
+            need(package.version == 8 && whole_assets(package) == asset_count,
                  "Curated RPAK asset count changed after parser admission");
             require_resident_model_room(package.storage->span(), name);
-            for (const auto &a : package.assets)
+            for (const auto &a : std::span(package.assets).first(whole_assets(package)))
                 if (const auto [held, added] = guids.emplace(a.guid, name); !added)
                 {
                     need(held->second != name && equal_copies(package, a, held->second),

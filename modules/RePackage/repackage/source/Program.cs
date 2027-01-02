@@ -354,7 +354,8 @@ internal static class Program
 
     private static PakBuilder Encode(BuildManifest manifest)
     {
-        IReadOnlyList<AssetInput> inputs = manifest.Plan();
+        IReadOnlyList<AssetInput> inputs = [];
+        JobLog.Timed("read the list of " + Path.GetFileName(manifest.OutputPath), () => inputs = manifest.Plan());
         if (manifest.ShowDebugInfo)
             Console.WriteLine($"RPak v{manifest.Version} | {manifest.OutputPath} | {inputs.Count} source entries");
         // The code of a Titanfall 2 RUI is in a DLL with the name of the pack. The game looks for it when the pack says so.
@@ -375,7 +376,7 @@ internal static class Program
         void Logged(AssetInput input, PakBuilder part) =>
             JobLog.Item(input.Type, Interlocked.Increment(ref started), inputs.Count, input.Path, () => EncodeAsset(input, manifest, part), () => input.Note);
         var parts = new (PakBuilder? Builder, Exception? Error)[inputs.Count];
-        Parallel.For(0, inputs.Count, index =>
+        JobLog.Timed("encode " + Path.GetFileName(manifest.OutputPath), () => SharedCores.For(inputs.Count, index =>
         {
             if (DependsOnPackage(inputs[index].Type))
                 return;
@@ -389,7 +390,7 @@ internal static class Program
             {
                 parts[index] = (null, error);
             }
-        });
+        }));
         for (int index = 0; index < inputs.Count; index++)
         {
             AssetInput input = inputs[index];

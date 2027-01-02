@@ -43,7 +43,7 @@ $sourceFiles += @('modules/ReBuild/map_brush_shape_edit.cpp')
 $sourceFiles += @('modules/ReBuild/map_multi_select.cpp','modules/ReBuild/map_view_memory.cpp')
 $sourceFiles += @('modules/ReBuild/map_brush_models.cpp','modules/ReBuild/map_reference_brush_models.cpp','tests/map_brush_models_tests.cpp')
 $sourceFiles += @('modules/ReBuild/map_ai_senses.cpp','modules/ReBuild/map_path_eval.cpp','modules/ReBuild/map_reference_paths.cpp')
-$sourceFiles += @('modules/ReBuild/map_tool_contents.cpp','modules/ReBuild/map_stair_ramp.cpp','modules/ReBuild/map_empty_map.cpp','modules/ReBuild/map_starting_map.cpp','modules/ReBuild/map_reference_map.cpp','modules/ReBuild/map_reference_world.cpp','modules/ReBuild/map_reference_water.cpp','modules/ReBuild/map_reference_lighting.cpp','modules/ReBuild/map_reference_doors.cpp','modules/ReBuild/map_reference_self_test.cpp','modules/ReBuild/map_reference_npc.cpp','modules/ReBuild/map_reference_sequences.cpp','modules/ReBuild/map_navmesh_props.cpp','modules/ReBuild/map_reference_exhibits.cpp','modules/ReBuild/map_animated_props.cpp','modules/ReBuild/map_script_model_names.cpp','modules/ReBuild/map_static_prop_rui.cpp','modules/ReBuild/map_places.cpp','modules/ReBuild/map_reference_rui.cpp','modules/ReBuild/map_particle_viewport.cpp','modules/ReBuild/map_entity_previews.cpp','tests/map_entity_previews_tests.cpp','modules/ReBuild/map_reference_animated.cpp','modules/ReBuild/map_reference_sky.cpp','modules/ReBuild/map_reference_textures.cpp','engine/scene_effect_models.cpp','modules/ReBuild/map_reference_particles.cpp','modules/ReBuild/map_reference_props.cpp','modules/Converter/map_model_parts.cpp','modules/ReBuild/map_reference_terrarium.cpp','modules/ReDesign/map_material_tiling.cpp')
+$sourceFiles += @('modules/ReBuild/map_tool_contents.cpp','modules/ReBuild/map_stair_ramp.cpp','modules/ReBuild/map_empty_map.cpp','modules/ReBuild/map_starting_map.cpp','modules/ReBuild/map_reference_map.cpp','modules/ReBuild/map_reference_world.cpp','modules/ReBuild/map_reference_water.cpp','modules/ReBuild/map_reference_lighting.cpp','modules/ReBuild/map_reference_doors.cpp','modules/ReBuild/map_reference_self_test.cpp','modules/ReBuild/map_reference_npc.cpp','modules/ReBuild/map_reference_sequences.cpp','modules/ReBuild/map_navmesh_props.cpp','modules/ReBuild/map_collision_check.cpp','modules/ReBuild/map_reference_exhibits.cpp','modules/ReBuild/map_animated_props.cpp','modules/ReBuild/map_script_model_names.cpp','modules/ReBuild/map_static_prop_rui.cpp','modules/ReBuild/map_places.cpp','modules/ReBuild/map_reference_rui.cpp','modules/ReBuild/map_particle_viewport.cpp','modules/ReBuild/map_entity_previews.cpp','tests/map_entity_previews_tests.cpp','modules/ReBuild/map_reference_animated.cpp','modules/ReBuild/map_reference_sky.cpp','modules/ReBuild/map_reference_textures.cpp','engine/scene_effect_models.cpp','modules/ReBuild/map_reference_particles.cpp','modules/ReBuild/map_reference_props.cpp','modules/Converter/map_model_parts.cpp','modules/ReBuild/map_reference_terrarium.cpp','modules/ReDesign/map_material_tiling.cpp')
 $sourceFiles += @('formats/rpak_codec.cpp','formats/rpak_zstd.cpp')
 $sourceFiles += @('formats/scratch.cpp','formats/stream_dedup.cpp','tests/stream_dedup_tests.cpp')
 $sourceFiles += Get-ChildItem -Path (Join-Path $projectDirectory 'vendor/zstd/common'),(Join-Path $projectDirectory 'vendor/zstd/decompress') -Filter '*.c' | ForEach-Object { 'vendor/zstd/' + $_.Directory.Name + '/' + $_.Name }
@@ -58,7 +58,7 @@ $sourceFiles += @('formats/structured.cpp','formats/auxiliary.cpp','formats/nati
 $sourceFiles += @('engine/scene_snapshot.cpp','formats/blender_bridge.cpp','formats/cast_export.cpp','formats/preview_defaults.cpp','modules/Settings/preview_settings.cpp','engine/vtf_preview.cpp','formats/loose_preview.cpp','formats/asset_locator.cpp','formats/rmax_export.cpp','modules/Converter/model_script_export.cpp','formats/collision.cpp','formats/animation_composition.cpp','engine/imgui_blender.cpp','formats/blender_connection.cpp','engine/ui_image_profiles.cpp','engine/texture_export_options.cpp','modules/ReIgnite/efct_pipeline.cpp','formats/asset_profiles.cpp','formats/alpha_cli_formats.cpp','formats/rpak_other_codecs.cpp','formats/export_dedup.cpp','modules/ReAudition/imgui_audio.cpp','modules/Converter/model_metadata.cpp','formats/sequence_context.cpp','engine/imgui_appearance.cpp','formats/datapoint_animation.cpp','tests/datapoint_runtime_tests.cpp','tests/later_animation_profile_tests.cpp','tests/model_preview_tests.cpp','tests/tf2_model_preview_tests.cpp','tests/animation_preview_tests.cpp','tests/rig_profile_tests.cpp','tests/intermediate_model_metadata_tests.cpp','tests/structured_tests.cpp','tests/patch_document_tests.cpp')
 $sourceFiles += @('modules/Converter/tf2_model_preview.cpp','formats/script_search.cpp','engine/code_editor.cpp','modules/ReWire/rewire.cpp','modules/ReWire/script_check.cpp','modules/ReWire/text_file_kinds.cpp','modules/ReWire/script_api.cpp','modules/ReWire/convar_catalog.cpp','formats/squirrel_compile.cpp','engine/imgui_script_search.cpp','formats/workflow_bridge.cpp','formats/rpak_legacy.cpp','formats/companion.cpp','formats/wrap.cpp','formats/rpak_resident_models.cpp','formats/ui_preview.cpp','engine/ui_kit.cpp','engine/ui_brand.cpp','engine/ui_thumbnails.cpp','engine/ui_texture_inspector.cpp','modules/ReDesign/material_preview.cpp','engine/studio_render.cpp','engine/native_draw.cpp','engine/ui_command_palette.cpp','engine/ui_tutorial.cpp','engine/dialogs.cpp','engine/ui_drive.cpp','engine/ui_drive_run.cpp','engine/ui_drive_seam.cpp','modules/ReAudition/audio_mix.cpp','formats/rada_codec.cpp','formats/miles_codec.cpp','modules/ReAudition/animation_audio.cpp','formats/animation_preview.cpp','engine/gpu_canvas.cpp','modules/ReDesign/model_material.cpp','modules/ReDesign/model_material_displacement.cpp','modules/ReDesign/model_material_indexed.cpp','vendor/imgui/imgui.cpp','vendor/imgui/imgui_draw.cpp','vendor/imgui/imgui_tables.cpp','vendor/imgui/imgui_widgets.cpp','vendor/imgui/backends/imgui_impl_win32.cpp','vendor/imgui/backends/imgui_impl_dx11.cpp','vendor/imgui/misc/cpp/imgui_stdlib.cpp')
 # Interactive tutorials: the engine's GPU blur and one content file per module (every .cpp in app/tutorials).
-$sourceFiles += @('engine/ui_tutorial_blur.cpp','engine/ui_job_log.cpp','foundation/job_log.cpp','foundation/replace_file.cpp','foundation/background.cpp','tests/job_log_native_tests.cpp')
+$sourceFiles += @('engine/ui_tutorial_blur.cpp','engine/ui_job_log.cpp','foundation/job_log.cpp','foundation/job_log_trace.cpp','foundation/replace_file.cpp','foundation/background.cpp','foundation/demand_image.cpp','foundation/target_game.cpp','app/universal_target_games.cpp','tests/target_game_tests.cpp','tests/job_log_native_tests.cpp')
 $sourceFiles += Get-ChildItem -LiteralPath (Join-Path $projectDirectory 'app/tutorials') -File | Where-Object { $_.Extension -eq '.cpp' } | Sort-Object Name | ForEach-Object { 'app/tutorials/' + $_.Name }
 # Split translation units (no behaviour change): one TU per area so /MP compiles them in parallel.
 $sourceFiles += @('modules/ReBuild/map_data_profile.cpp','engine/imgui_gui_load.cpp','engine/imgui_gui_assets.cpp','engine/imgui_gui_preview.cpp','engine/imgui_gui_research.cpp','engine/imgui_gui_info.cpp','engine/imgui_gui_shell.cpp','engine/scene_view_state.cpp','engine/scene_view_window.cpp','engine/scene_view_ui.cpp','modules/ReIgnite/universal_efct_editor_ui.cpp','modules/ReDirect/universal_redirect_ui.cpp')
@@ -124,28 +124,37 @@ $optionsText = (@($compilerPath) + (ConvertTo-CompilerArguments ($options + $pch
 $optionsHash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($optionsText))).Replace('-', '')
 $statePath = Join-Path $productObjects 'build-state.json'
 $compiledAt = @{}
+$keptAt = @{} # the state of each object that the shared place has
+$stampsBefore = @{} # the files as the last build read them
 $previousOptions = ''
 if (Test-Path -LiteralPath $statePath) {
     try {
         $loaded = [IO.File]::ReadAllText($statePath) | ConvertFrom-Json
         $previousOptions = [string]$loaded.options
         foreach ($property in $loaded.compiled.PSObject.Properties) { $compiledAt[$property.Name] = [long]$property.Value }
+        if ($loaded.stamps) { foreach ($property in $loaded.stamps.PSObject.Properties) { $stampsBefore[$property.Name] = [string]$property.Value } }
+        if ($loaded.kept) { foreach ($property in $loaded.kept.PSObject.Properties) { $keptAt[$property.Name] = [long]$property.Value } }
     } catch { $compiledAt = @{} }
 }
 # Release builds compile everything unless -Incremental is passed; -Clean forces a full rebuild in any mode.
 if ($Clean -or ($Release -and -not $Incremental) -or $previousOptions -ne $optionsHash) { $compiledAt = @{} }
 function Save-BuildState {
-    $record = [ordered]@{ options = $optionsHash; compiled = [ordered]@{} }
+    $record = [ordered]@{ options = $optionsHash; compiled = [ordered]@{}; kept = [ordered]@{}; stamps = @{} }
+    foreach ($key in $fileStamps.Keys) { $record.stamps[$key] = '{0} {1}' -f $fileStamps[$key][2], $fileStamps[$key][1] }
     foreach ($key in ($compiledAt.Keys | Sort-Object)) { $record.compiled[$key] = $compiledAt[$key] }
+    foreach ($key in ($keptAt.Keys | Sort-Object)) { $record.kept[$key] = $keptAt[$key] }
     [IO.File]::WriteAllText($statePath, ($record | ConvertTo-Json -Depth 3), [Text.UTF8Encoding]::new($false))
 }
 $fileStamps = @{}
 function Get-FileStamp([string]$path) {
-    # One FileInfo per distinct file per run: write time (missing = newest possible, so it always counts as changed) and size.
+    # One FileInfo per distinct file per run: write time (missing = newest possible, so it always counts as changed), size and
+    # the write time itself. A file copied here with an older time than the last compile has changed too: its stamp is another.
     $stamp = $fileStamps[$path]
     if (-not $stamp) {
         $info = [IO.FileInfo]::new($path)
-        $stamp = if ($info.Exists) { @($info.LastWriteTimeUtc.Ticks, $info.Length) } else { @([long]::MaxValue, 0) }
+        $stamp = if ($info.Exists) { @($info.LastWriteTimeUtc.Ticks, $info.Length, $info.LastWriteTimeUtc.Ticks) } else { @([long]::MaxValue, 0, [long]::MaxValue) }
+        $before = $stampsBefore[$path]
+        if ($before -and $before -ne ('{0} {1}' -f $stamp[2], $stamp[1])) { $stamp[0] = [long]::MaxValue }
         $fileStamps[$path] = $stamp
     }
     $stamp
@@ -213,7 +222,13 @@ function Test-ObjectCurrent([string]$source, [long]$extraTicks) {
 function Write-CompileResponse([string]$name, [string[]]$sources, [string[]]$arguments) {
     # Heaviest translation units first (by the size of everything they included last time), so /MP never ends on one long compile.
     $ordered = @($sources | Sort-Object -Descending { $compileCost[$_] })
-    foreach ($source in $ordered) { $compiledAt.Remove([IO.Path]::GetFileNameWithoutExtension($source) + '.obj') }
+    foreach ($source in $ordered) {
+        $objectName = [IO.Path]::GetFileNameWithoutExtension($source) + '.obj'
+        $compiledAt.Remove($objectName); $keptAt.Remove($objectName)
+        # An object can be a link to the shared one (build_objects.py): cl writes a file of its own, not into that.
+        [IO.File]::Delete((Join-Path $productObjects $objectName))
+    }
+    if ($name -eq 'pch') { [IO.File]::Delete($pchFile) }
     $responseFile = Join-Path $buildDirectory ($name + '.rsp')
     [IO.File]::WriteAllLines($responseFile, (ConvertTo-CompilerArguments ($arguments + @($ordered | ForEach-Object { '"' + $_ + '"' }))), [Text.UTF8Encoding]::new($false))
 }
@@ -236,11 +251,50 @@ function Invoke-CompileStep([string]$name, [string[]]$sources, [string[]]$argume
     if ($exitCode -ne 0) { throw "Compilation failed with exit $exitCode" }
 }
 
+function Invoke-SharedObjects([string]$action, [string[]]$sources) {
+    # The objects that every copy of the source shares (app/tools/build_objects.py). Without them everything is compiled here.
+    try {
+        $ticksOf = { param($source) $name = [IO.Path]::GetFileNameWithoutExtension($source) + '.obj'; if ($compiledAt.ContainsKey($name)) { $compiledAt[$name] } else { [long]0 } }
+        $job = [ordered]@{ project = $projectDirectory; objects = $productObjects; compiler = $compilerPath
+            options = @(ConvertTo-CompilerArguments ($options + $stepOptions)); pch = @{ source = $pchSource; ticks = (& $ticksOf $pchSource) }
+            sources = @($sources | ForEach-Object { @{ source = $_; kind = $(if ([IO.Path]::GetExtension($_) -eq '.c') { 'c' } else { 'cxx' }); ticks = (& $ticksOf $_) } }) }
+        $jobFile = Join-Path $buildDirectory 'shared_objects.json'
+        [IO.File]::WriteAllText($jobFile, ($job | ConvertTo-Json -Depth 4), [Text.UTF8Encoding]::new($false))
+        $answer = & python -I -B (Join-Path $projectDirectory 'app/tools/build_objects.py') $action $jobFile
+        if ($LASTEXITCODE -ne 0) { throw "exit $LASTEXITCODE" }
+        $answer | ConvertFrom-Json
+    } catch { Write-Warning "Shared objects ($action): $_" }
+}
+
 $resourceObject = Join-Path $productObjects 'rut.res'; $resourceScript = Join-Path $projectDirectory 'foundation/res/rut.rc'
 $compileClock = [Diagnostics.Stopwatch]::StartNew()
 $compiledCount = 0
 Push-Location $buildDirectory
 try {
+    $allSources = @($sourceFiles | ForEach-Object { Join-Path $projectDirectory $_ })
+    $takenCount = 0
+    $shares = $Incremental -and -not $Clean
+    $startTicks = [DateTime]::UtcNow.Ticks
+    # What does not fit leaves the state now, so that every object left in it fits the files as they are.
+    $pchCurrent = [IO.File]::Exists($pchFile) -and (Test-ObjectCurrent $pchSource 0)
+    if (-not $pchCurrent) { $compiledAt.Remove('rut_pch.obj') }
+    $pchTicks = if ($pchCurrent) { [IO.File]::GetLastWriteTimeUtc($pchFile).Ticks } else { [long]::MaxValue }
+    $stale = @($allSources | Where-Object { -not (Test-ObjectCurrent $_ $(if ([IO.Path]::GetExtension($_) -eq '.c') { 0 } else { $pchTicks })) })
+    foreach ($source in $stale) { $compiledAt.Remove([IO.Path]::GetFileNameWithoutExtension($source) + '.obj') }
+    foreach ($stamp in $fileStamps.Values) { $stamp[0] = $stamp[2] }
+    if ($shares -and $stale.Count) {
+        $shared = Invoke-SharedObjects 'take' $allSources
+        if ($shared) {
+            # Another precompiled header: what was compiled with the one before does not fit it.
+            if ($shared.pch) { foreach ($source in $allSources) { if ([IO.Path]::GetExtension($source) -ne '.c') { $compiledAt.Remove([IO.Path]::GetFileNameWithoutExtension($source) + '.obj') } } }
+            foreach ($source in @($shared.taken) + $(if ($shared.pch) { $pchSource })) {
+                if (-not $source) { continue }
+                $objectName = [IO.Path]::GetFileNameWithoutExtension($source) + '.obj'
+                $compiledAt[$objectName] = $startTicks; $keptAt[$objectName] = $startTicks; $takenCount++
+            }
+            Save-BuildState
+        }
+    }
     $pchRebuilt = -not [IO.File]::Exists($pchFile) -or -not (Test-ObjectCurrent $pchSource 0)
     if ($pchRebuilt) { Invoke-CompileStep 'pch' @($pchSource) ($options + $stepOptions + @(('/Yc"' + $pchHeader + '"')) + $pchOptions); $compiledCount++ }
     $pchTicks = [IO.File]::GetLastWriteTimeUtc($pchFile).Ticks
@@ -249,27 +303,49 @@ try {
     $staleC = @($cSources | ForEach-Object { Join-Path $projectDirectory $_ } | Where-Object { -not (Test-ObjectCurrent $_ 0) })
     if ($staleC.Count) { Invoke-CompileStep 'compile_c' $staleC ($options + $stepOptions) }
     $compiledCount += $staleCxx.Count + $staleC.Count
+    if ($shares) {
+        $unkept = @($allSources | Where-Object { $name = [IO.Path]::GetFileNameWithoutExtension($_) + '.obj'; $compiledAt.ContainsKey($name) -and $keptAt[$name] -ne $compiledAt[$name] })
+        if ($unkept.Count) {
+            $shared = Invoke-SharedObjects 'keep' $unkept
+            if ($shared) { foreach ($source in $shared.kept) { $name = [IO.Path]::GetFileNameWithoutExtension($source) + '.obj'; $keptAt[$name] = $compiledAt[$name] }; Save-BuildState }
+        }
+    }
+    Save-BuildState
     $compileClock.Stop()
-    Write-Host ('Compile: {0} of {1} sources in {2:N1} s' -f ($staleCxx.Count + $staleC.Count), $sourceFiles.Count, $compileClock.Elapsed.TotalSeconds)
+    Write-Host ('Compile: {0} of {1} sources in {2:N1} s, {3} objects taken over' -f ($staleCxx.Count + $staleC.Count), $sourceFiles.Count, $compileClock.Elapsed.TotalSeconds, $takenCount)
     if (-not $CompileOnly) {
         if (-not (Test-Path -LiteralPath $resourceObject) -or ((Get-Item -LiteralPath $resourceScript),(Get-Item -LiteralPath (Join-Path $projectDirectory 'foundation/res/rut.ico')) | Where-Object { $_.LastWriteTimeUtc -gt (Get-Item -LiteralPath $resourceObject).LastWriteTimeUtc })) {
             & cmd.exe /d /c ('rc /nologo /fo "' + $resourceObject + '" "' + $resourceScript + '" 2>&1')
             if ($LASTEXITCODE -ne 0) { throw "Resource compilation failed with exit $LASTEXITCODE" }
             $compiledCount++
         }
+        # What is kept between runs goes by the version of the code that made it, taken from the finished objects.
+        $partList = Join-Path $productObjects 'part_versions.txt'; $partSource = Join-Path $productObjects 'part_versions.cpp'; $partObject = Join-Path $productObjects 'part_versions.obj'
+        [IO.File]::WriteAllLines($partList, [string[]]@($sourceFiles | ForEach-Object { Join-Path $productObjects ([IO.Path]::GetFileNameWithoutExtension($_) + '.obj') }), [Text.UTF8Encoding]::new($false))
+        & python -I -B (Join-Path $projectDirectory 'app/tools/reader_version.py') $partList $partSource | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "Part versions failed with exit $LASTEXITCODE" }
+        if (-not [IO.File]::Exists($partObject) -or [IO.File]::GetLastWriteTimeUtc($partObject) -lt [IO.File]::GetLastWriteTimeUtc($partSource)) {
+            $partOptions = @($options | Where-Object { $_ -notmatch '^/(MP|FI|Yu|Yc|Fp)' }) + @('/c',('/Fo"' + $partObject.Replace('\','/') + '"'),('"' + $partSource + '"'))
+            $partResponse = Join-Path $productObjects 'part_versions.rsp'
+            [IO.File]::WriteAllText($partResponse, ($partOptions -join "`r`n") + "`r`n", [Text.UTF8Encoding]::new($false))
+            & cmd.exe /d /c ('cl @"' + $partResponse + '" 2>&1') | Out-Host
+            if ($LASTEXITCODE -ne 0) { throw "Part versions did not compile, exit $LASTEXITCODE" }
+            $compiledCount++
+        }
         $output = Join-Path $buildDirectory $OutputName
-        $objects = @($sourceFiles | ForEach-Object { Join-Path $productObjects ([IO.Path]::GetFileNameWithoutExtension($_) + '.obj') }) + @($pchObject, $resourceObject)
+        $objects = @($sourceFiles | ForEach-Object { Join-Path $productObjects ([IO.Path]::GetFileNameWithoutExtension($_) + '.obj') }) + @($pchObject, $resourceObject, $partObject)
         $link = @('/nologo',('/OUT:"' + $output + '"')) + @($objects | ForEach-Object { '"' + $_ + '"' })
         $link += @('/MANIFEST:EMBED',('/MANIFESTINPUT:"' + (Join-Path $projectDirectory 'foundation/res/rut.manifest') + '"'),'bcrypt.lib','user32.lib','gdi32.lib','comctl32.lib','comdlg32.lib','shell32.lib','ole32.lib','dwmapi.lib','d3d11.lib','d3dcompiler.lib','dxgi.lib','winmm.lib','advapi32.lib','/DYNAMICBASE','/NXCOMPAT','/GUARD:CF','/SUBSYSTEM:WINDOWS','/ENTRY:wmainCRTStartup','/INCREMENTAL:NO')
         # Release keeps identical folding (/OPT:ICF + /LTCG). Dev builds skip identical-COMDAT folding, the slowest optimisation
         # pass of the link; it only merges byte-identical functions, so behaviour is unchanged. No /INCREMENTAL (its jump thunks
         # cost runtime) and no /DEBUG:FASTLINK (crash_trace symbolises from the PDB, which must not depend on reusable objects).
-        if ($Release) { $link += @('/DEBUG:NONE','/OPT:REF','/OPT:ICF','/LTCG') } else { $link += @('/DEBUG:FULL','/OPT:REF','/OPT:NOICF') }
+        # The map file names the functions of a released executable, so that a crash record of it can be read. It is not shipped.
+        if ($Release) { $link += @('/DEBUG:NONE','/OPT:REF','/OPT:ICF','/LTCG',('/MAP:"' + [IO.Path]::ChangeExtension($output, '.map') + '"')) } else { $link += @('/DEBUG:FULL','/OPT:REF','/OPT:NOICF') }
         $linkResponse = Join-Path $buildDirectory ([IO.Path]::GetFileNameWithoutExtension($OutputName) + '.link.rsp')
         $linkText = ($link -join "`r`n") + "`r`n"
         # Relink only when something was rebuilt, the link command changed, or an input is newer than the executable.
-        $relink = $compiledCount -gt 0 -or -not [IO.File]::Exists($output) -or -not [IO.File]::Exists($linkResponse) -or [IO.File]::ReadAllText($linkResponse) -ne $linkText
-        if (-not $relink) { $outputTicks = [IO.File]::GetLastWriteTimeUtc($output).Ticks; $relink = @(@($objects) + (Join-Path $projectDirectory 'foundation/res/rut.manifest') | Where-Object { -not [IO.File]::Exists($_) -or [IO.File]::GetLastWriteTimeUtc($_).Ticks -ge $outputTicks }).Count -gt 0 }
+        $relink = $compiledCount -gt 0 -or $takenCount -gt 0 -or -not [IO.File]::Exists($output) -or -not [IO.File]::Exists($linkResponse) -or [IO.File]::ReadAllText($linkResponse) -ne $linkText
+        if (-not $relink) { $outputTicks = [IO.File]::GetLastWriteTimeUtc($output).Ticks; $relink = @(@($objects) + (Join-Path $projectDirectory 'foundation/res/rut.manifest') | Where-Object { -not [IO.File]::Exists($_) -or [IO.File]::GetLastWriteTimeUtc($_).Ticks -ge $outputTicks }).Count -gt 0 -or @($compiledAt.Values | Where-Object { $_ -ge $outputTicks }).Count -gt 0 }
         if ($relink) {
             [IO.File]::WriteAllText($linkResponse, $linkText, [Text.UTF8Encoding]::new($false))
             $linkClock = [Diagnostics.Stopwatch]::StartNew()
@@ -285,18 +361,20 @@ try {
 }
 
 if ($BuildModules) {
-    # rewire compile host plugin (Detours from the SDK named by RUT_SDK_ROOT)
+    # Every plugin with a DLL of its own, packs included, that does not fit its sources (plugins/plugin_sources.py).
+    $pluginBuild = Join-Path $projectDirectory 'plugins/build_plugin.ps1'
+    $pluginSources = Join-Path $projectDirectory 'plugins/plugin_sources.py'
     if ($env:RUT_SDK_ROOT) {
-        & (Join-Path $projectDirectory 'plugins/build_plugin.ps1') -Plugin squirrel_compile -SdkRoot $env:RUT_SDK_ROOT | Out-Host
-        # console filter plugin (SDK libraries)
-        & (Join-Path $projectDirectory 'plugins/console_filter/build.ps1') -SdkRoot $env:RUT_SDK_ROOT | Out-Host
-        # NPC Intellect plugin (Detours from the SDK), then its game-free tests; a FAIL line stops the build
-        & (Join-Path $projectDirectory 'plugins/npc_intellect/build.ps1') -SdkRoot $env:RUT_SDK_ROOT | Out-Host
-        $npcIntellectTests = & (Join-Path $projectDirectory 'plugins/npc_intellect/build.ps1') -Tests | Select-Object -Last 1
-        Push-Location $projectDirectory
-        try { & $npcIntellectTests | Where-Object { $_ -match '^FAIL|failed$' } | Out-Host; if ($LASTEXITCODE -ne 0) { throw 'npc_intellect tests failed.' } }
-        finally { Pop-Location }
-    } else { Write-Warning 'RUT_SDK_ROOT is not set; rewire compile host, console filter and NPC Intellect plugins not built.' }
+        foreach ($plugin in @(& python -B $pluginSources --old)) {
+            Write-Host "Plugin $plugin"
+            try { & $pluginBuild -Plugin $plugin -SdkRoot $env:RUT_SDK_ROOT | Out-Host }
+            catch { Write-Warning "$plugin was not built: $_" }
+        }
+        # A failed test stops the build.
+        & $pluginBuild -Plugin npc_intellect -Tests
+    } else { Write-Warning 'RUT_SDK_ROOT is not set, no plugin is built.' }
+    & python -B $pluginSources | ForEach-Object { if ($_ -match 'again\.$|not built\.$') { Write-Warning $_ } else { Write-Host $_ } }
+    $global:LASTEXITCODE = 0
     $env:DOTNET_CLI_HOME = Join-Path $projectDirectory "build/dotnet-home"
     $env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE = "1"
     $env:DOTNET_CLI_TELEMETRY_OPTOUT = "1"
@@ -337,7 +415,13 @@ if ($BuildModules) {
 }
 & python -B -c "import pathlib,sys,json;sys.path.insert(0,str(next(pathlib.Path(sys.argv[1]).glob('*/scripts/rut_paths.py')).parent));import rut_paths,universal_worker;(rut_paths.ROOT/'build/catalog.json').write_text(json.dumps(universal_worker.catalog()),encoding='utf-8')" $projectDirectory
 if ($LASTEXITCODE -ne 0) { throw 'Command catalog generation failed.' }
+& python -B (Join-Path $PSScriptRoot 'tests/side_by_side_names_tests.py')
+if ($LASTEXITCODE -ne 0) { throw 'Several starts or programs write the same file (tests/side_by_side_names_tests.py).' }
 if ($SelfTest) {
+    & python -B (Join-Path $PSScriptRoot 'tests/build_objects_tests.py')
+    if ($LASTEXITCODE -ne 0) { throw 'A fresh copy of the source compiles more than what differs (app/tools/build_objects.py).' }
+    & python -B (Join-Path $PSScriptRoot 'tests/reader_version_tests.py')
+    if ($LASTEXITCODE -ne 0) { throw 'The version of a part of the program is not that of its code (app/tools/reader_version.py).' }
     & python -B (Join-Path $PSScriptRoot 'tests/dialog_calls_tests.py')
     if ($LASTEXITCODE -ne 0) { throw 'A Windows dialog is opened outside foundation/dialogs.hpp.' }
     & python -B (Join-Path $PSScriptRoot 'tests/catalog_places_tests.py')
@@ -346,6 +430,10 @@ if ($SelfTest) {
     if ($LASTEXITCODE -ne 0) { throw 'A ReIgnite operator has no group or friendly name data that fits the format.' }
     & python -B (Join-Path $PSScriptRoot 'tests/package_edit_tests.py') (Join-Path $projectDirectory 'modules/RePackage/repackage/bin/RePackage.exe')
     if ($LASTEXITCODE -ne 0) { throw 'Changing a finished package failed its test.' }
+    & python -B (Join-Path $PSScriptRoot 'tests/cpp_pool_tests.py')
+    if ($LASTEXITCODE -ne 0) { throw 'Code has workers of its own beside the shared pool (foundation/map_parallel.hpp, foundation/SharedCores.cs).' }
+    & python -B (Join-Path $PSScriptRoot 'tests/shared_cores_tests.py')
+    if ($LASTEXITCODE -ne 0) { throw 'RePackage does not work on all cores, or on more than the user allows (foundation/SharedCores.cs).' }
     & python -B (Join-Path $PSScriptRoot 'tests/package_save_tests.py') (Join-Path $buildDirectory $OutputName) (Join-Path $projectDirectory 'modules/RePackage/repackage/bin/RePackage.exe')
     if ($LASTEXITCODE -ne 0) { throw 'Saving a changed package failed its test.' }
     $studioReceipt = Join-Path $buildDirectory 'remdl-gui-self-test.txt'
@@ -354,7 +442,7 @@ if ($SelfTest) {
     if ($studio.ExitCode -ne 0) { throw 'ReMDL window self-test failed.' }
     # The suites are separate processes with their own temporary folders, so they run side by side. The longest one prints
     # live; the output of the others follows it. Each must exit with 0.
-    $suites = @(@('map-reference-self-test','Reference map self-test failed.'),@('self-test','Self-tests failed.'),@('tutorial-self-test','Tutorial self-test failed.'),@('ui-drive-self-test','GUI driver self-test failed.'),@('starting-map-self-test','Starting map self-test failed.'))
+    $suites = @(@('map-reference-self-test','Reference map self-test failed.'),@('self-test','Self-tests failed.'),@('tutorial-self-test','Tutorial self-test failed.'),@('ui-drive-self-test','GUI driver self-test failed.'),@('starting-map-self-test','Starting map self-test failed.'),@('map-compute-self-test','Parallel loop and compute self-test failed.'))
     $running = @(foreach ($suite in $suites) {
         $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $buildDirectory $OutputName), $suite[0])
         $start.WorkingDirectory = $buildDirectory; $start.UseShellExecute = $false; $start.CreateNoWindow = $true

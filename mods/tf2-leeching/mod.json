@@ -5,8 +5,7 @@
   "category": "titanfall2",
   "order": 120,
   "needs": [
-    "core-script-overrides",
-    "tf2-robot-npcs"
+    "core-script-overrides"
   ],
   "mods": [
     "ReSourceSpectreLeeching"

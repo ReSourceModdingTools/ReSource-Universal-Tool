@@ -192,7 +192,8 @@ def parser():
     )
     for flag in ('bootstrap', 'map', 'out'):
         a.add_argument('--' + flag, required=True)
-    a.add_argument('--playlist', help='Existing installed SDK playlist name; no game rules are generated')
+    a.add_argument('--playlist', help='A playlist that the game has; no game rules are generated')
+    a.add_argument('--game-root', help='Folder of the game, needed with --playlist')
     a = sub.add_parser(
         'bind-source-lighting',
         help='Measure source atlas, directional lighting and vertex/page ownership without claiming target equivalence',
@@ -912,7 +913,7 @@ def main(argv, host):
     if a.action == 'bootstrap-player-spawns':
         from universal_map_spawns import restore
 
-        report = restore(a.bootstrap, a.out, map_name=a.map, playlist=a.playlist)
+        report = restore(a.bootstrap, a.out, map_name=a.map, playlist=a.playlist, game=a.game_root)
         print(
             json.dumps(
                 dict(

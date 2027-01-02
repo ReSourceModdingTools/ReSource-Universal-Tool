@@ -9,7 +9,6 @@ import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 
 import rut_paths
 from collections import Counter, defaultdict
-from concurrent.futures import ThreadPoolExecutor
 import csv
 import hashlib
 import html
@@ -203,6 +202,14 @@ def role(name):
     return INSTALL_ROLES['default']
 
 
+def _module(job):
+    path, name = job
+    try:
+        return dict(path=name, status='cataloged', role=role(name), priorAnalysis=[], **inspect(path))
+    except (ValueError, OSError, struct.error) as error:
+        return dict(path=name, status='rejected', reason=str(error), role=role(name))
+
+
 def catalog(installation, output, workers=8, analysis_roots=()):
     import native_analysis as native
 
@@ -258,20 +265,12 @@ def catalog(installation, output, workers=8, analysis_roots=()):
             obj = json.loads(consolidated.read_text())
             prior[obj['executableSha256']].append(dict(report=str(consolidated), summary=obj))
 
-    def job(path):
-        name = path.relative_to(root).as_posix()
-        try:
-            row = inspect(path)
-            return dict(
-                path=name, status='cataloged', role=role(name), priorAnalysis=prior.get(row['sha256'], []), **row
-            )
-        except (ValueError, OSError, struct.error) as error:
-            return dict(path=name, status='rejected', reason=str(error), role=role(name))
+    from universal_resources import python_jobs
 
-    from universal_resources import pool_workers
-
-    with ThreadPoolExecutor(max_workers=max(1, pool_workers(workers, len(candidates)))) as pool:
-        rows = list(pool.map(job, sorted(candidates)))
+    rows = [
+        {**row, 'priorAnalysis': prior.get(row['sha256'], [])} if row['status'] == 'cataloged' else row
+        for row in python_jobs(_module, ((path, path.relative_to(root).as_posix()) for path in sorted(candidates)))
+    ]
     modules = [r for r in rows if r['status'] == 'cataloged']
     rejected += [r for r in rows if r['status'] == 'rejected']
     identities = defaultdict(list)

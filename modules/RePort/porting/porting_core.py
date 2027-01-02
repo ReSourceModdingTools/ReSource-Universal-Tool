@@ -73,6 +73,8 @@ BASIC_MODEL_PROFILES = {'basic-opaque-model-defaults', 'basic-translucent-model-
 COMPANIONS = {'.vg', '.phy', '.rson', '.uber', '.vvd', '.vvc', '.vtx', '.ani', '.dxbc', '.hlsl', '.skins'}
 
 sys.path.insert(0, str(rut_paths.ROOT / 'modules/RePackage/packing'))
+# A worker process that began with other work finds the modules of a conversion only if importing this file is enough.
+sys.path[:0] = [folder for folder in (str(HERE / 'shader_tool/converter-prototype'), str(HERE / 'shader_tool')) if folder not in sys.path]
 # RUT root holds the shared helpers (universal_resources) used by every
 # bounded-I/O and memory query here, whatever the importer's cwd/sys.path.
 if str(Path(__file__).resolve().parents[3]) not in sys.path:
@@ -146,12 +148,8 @@ def _read_prefix(path, size):
 
 
 def digest(path):
-
-    h = hashlib.sha256()
-    with path.open('rb') as stream:
-        for data in iter(lambda: stream.read(1024 * 1024), b''):
-            h.update(data)
-    return h.hexdigest()
+    import port_packages
+    return port_packages._sha256(path)
 
 
 def host_executable():
@@ -339,6 +337,7 @@ def inspect_one(path, target, dependencies=None, root=None, evidence=None, optio
             if info.get('supported'):
                 row.update(action='Convert model', status='Ready')
                 row['physics_bytes'] = info.get('physics_bytes', 0)
+                row['has_collision'] = bool(row['physics_bytes'] or info.get('has_collision_tree'))
                 if (
                     options.get('physics_mode', 'omit') == 'preserve'
                     and row['physics_bytes']
@@ -638,7 +637,7 @@ def _ordered_io(function, items, *, cancel=None, worker_mib=256, limit=None):
     if not items:
         return
     from contextvars import copy_context
-    from universal_resources import pool_workers
+    from universal_resources import file_threads, pool_workers
     workers = pool_workers(None, len(items), worker_mib=worker_mib)
     if limit is not None:
         workers = min(workers, limit)
@@ -651,7 +650,7 @@ def _ordered_io(function, items, *, cancel=None, worker_mib=256, limit=None):
     # one Future per file in a large asset tree. Propagate scoped cache leases.
     from collections import deque
     pending = deque()
-    with futures.ThreadPoolExecutor(max_workers=workers) as executor:
+    with file_threads() as executor:
         try:
             for item in items:
                 check_cancel(cancel)
@@ -668,6 +667,7 @@ def _ordered_io(function, items, *, cancel=None, worker_mib=256, limit=None):
 
 def _inspect_all(items, target, dependencies, options, cancel, limit=None):
     """inspect_one of each (file, root, evidence, options) in order, on every core."""
+    import port_packages
     from resource_model.concurrency import spread
 
     tasks = []
@@ -675,7 +675,8 @@ def _inspect_all(items, target, dependencies, options, cancel, limit=None):
         # Only this file's own record is read, so only that one travels to the worker.
         path = str(file)
         known = (evidence or {}).get(path)
-        tasks.append((path, target, dependencies, str(root), {path: known} if known else {}, own))
+        tasks.append((path, target, dependencies, str(root), {path: known} if known else {}, own,
+                      port_packages.digest_record(path) if known else None))
     if (options or {}).get('model_backend') != 'serial' and len(tasks) > 1:
         found = spread(_inspect_task, tasks)
         if found is not None:
@@ -687,7 +688,9 @@ def _inspect_all(items, target, dependencies, options, cancel, limit=None):
 
 
 def _inspect_task(task):
-    path, target, dependencies, root, evidence, options = task
+    import port_packages
+    path, target, dependencies, root, evidence, options, hashed = task
+    port_packages.learn_digest(hashed)
     return inspect_one(path, target, dependencies, Path(root), evidence, options)
 
 
@@ -1374,8 +1377,10 @@ def material_texture(row, reference, roots):
     return None
 
 
-def prepare_model_dependencies(rows, run, target, dependencies, options, emit, cancel, reads, refusals):
-    """Unify selected loose exports, then batch-fetch only absent dependencies."""
+def prepare_model_dependencies(rows, run, target, dependencies, options, emit, cancel, reads, refusals, start_models=None):
+    """Unify selected loose exports, then batch-fetch only absent dependencies.
+
+    start_models(rows) is told of the models as soon as all that their own conversion reads is in its place."""
     import port_models, port_materials, port_resolution, port_packages
     from resource_model import source_identity
 
@@ -1394,7 +1399,7 @@ def prepare_model_dependencies(rows, run, target, dependencies, options, emit, c
     asked_by_name = set()
     evidence = {}
     copied = {}
-    model_paths = []
+    model_paths, staged_models = [], []
     root_evidence = {}
 
     def copy(source, root, owner_ids):
@@ -1436,6 +1441,7 @@ def prepare_model_dependencies(rows, run, target, dependencies, options, emit, c
             asked_by_name.add(str(staged))
         if row['action'] == 'Convert model':
             model_paths.append(staged)
+            staged_models.append({**row, 'path': str(staged.resolve()), '_root': str(shared.resolve()), 'fingerprint': fingerprint(staged)})
         report = root / '.port-reports/source-evidence.json'
         if report.is_file():
             identity = str(root.resolve())
@@ -1483,6 +1489,8 @@ def prepare_model_dependencies(rows, run, target, dependencies, options, emit, c
     if models:
         for skins in port_resolution.place_runtime_skins(model_paths, packages, dependencies.get('rsx'), run, emit, cancel, cache):
             event(emit, f'{skins.name}: skins of the source game added.')
+        if start_models:
+            start_models(refusals.wanted(staged_models))
         resolved = port_resolution.resolve_vpk_materials_batch(
             model_paths, shared, packages, dependencies.get('rsx'), emit, cancel, cache=cache
         )
@@ -1751,15 +1759,20 @@ def merge_projects(projects, destination, name, *, deduplicate=True, resume=Fals
             copy_into(source, assets / relative, relative, link=link or source.suffix.lower() == '.dds')
     for folder in sorted({(assets / group[0][1]).parent for group in copy_jobs.values()}):
         folder.mkdir(parents=True, exist_ok=True)
-    rut_scratch.by_folder(place, copy_jobs.values(), lambda group: assets / group[0][1])
+    with rut_job_log.item('merging', f'{len(copy_jobs)} files of {len(prepared)} projects'):
+        rut_scratch.by_folder(place, copy_jobs.values(), lambda group: assets / group[0][1])
     from port_dedup import deduplicate_assets, order_entries_for_packing
 
     # Every package goes through here, so this is where the camos of all of its projects come together.
-    ready = port_camos.use_camo_slot(list(entries.values()), assets, emit)
+    with rut_job_log.item('merging', 'camo materials'):
+        ready = port_camos.use_camo_slot(list(entries.values()), assets, emit)
     if camo_lists:
         ready = port_camos.put_list(ready, assets, name, port_camos.join_lists(camo_lists))
-    deduplicated, report = deduplicate_assets(ready, assets, texture_content=deduplicate)
-    deduplicated = order_entries_for_packing(deduplicated, assets, view=view)
+    with rut_job_log.item('merging', f'what is the same in {len(ready)} assets') as row:
+        deduplicated, report = deduplicate_assets(ready, assets, texture_content=deduplicate)
+        row.note(f'{len(deduplicated)} left')
+    with rut_job_log.item('merging', 'the order of the materials'):
+        deduplicated = order_entries_for_packing(deduplicated, assets, view=view)
     report['dependency_first_material_order'] = True
     report['source_manifest_declarations'] = input_declarations
     report['same_path_duplicates_removed'] = input_declarations - len(entries)
@@ -1785,15 +1798,19 @@ def merge_projects(projects, destination, name, *, deduplicate=True, resume=Fals
     return path, result
 
 
-def _plan_shared_dds(active, cancel):
-    """Populate immutable DDS entries once per admitted digest, in source order."""
-    from batch_work_cache import shared_dds
+def _textures_to_plan(active):
+    """1 DDS per content, in the order of the materials."""
     unique = {}
     for row in active:
         for binding in row.get('_preflight_texture_bindings', ()):
-            check_cancel(cancel)
             if Path(binding['path']).suffix.casefold() == '.dds':
                 unique.setdefault(binding['sha256'], binding)
+    return list(unique.values())
+
+
+def _plan_shared_dds(textures, cancel):
+    """Populate immutable DDS entries once per admitted digest, in source order."""
+    from batch_work_cache import shared_dds
 
     def plan(binding):
         path = Path(binding['path'])
@@ -1804,11 +1821,11 @@ def _plan_shared_dds(active, cancel):
             raise ValueError('DDS source changed after preflight: ' + str(path))
         return dict(source=str(path), route=planned['route'], sha256=planned['sha256'], bytes=planned['bytes'])
     # Admission covers concurrent whole-file reads and SHA validation.
-    largest = max((t['bytes'] for t in unique.values()), default=0)
+    largest = max((t['bytes'] for t in textures), default=0)
     worker_mib = 64 + ((2 * largest + (1 << 20) - 1) >> 20)
     return [
         result
-        for result in _ordered_io(plan, unique.values(), cancel=cancel, worker_mib=worker_mib)
+        for result in _ordered_io(plan, textures, cancel=cancel, worker_mib=worker_mib)
         if result is not None
     ]
 
@@ -2054,7 +2071,7 @@ def _collision_surfaces(rows, options, folder, selected=()):
     if options.get('physics_mode', 'omit') == 'omit' or any(options.get(key) for key in chosen):
         return
     models = [row for row in rows if row['action'] == 'Convert model' and Path(row['path']).suffix.lower() == '.mdl']
-    if not any(row.get('physics_bytes') for row in models):
+    if not any(row.get('has_collision') or row.get('physics_bytes') for row in models):
         return
     import port_sounds
     from source_folders import folders
@@ -2092,14 +2109,128 @@ def _collision_surfaces(rows, options, folder, selected=()):
             row['_surfaces']['source_surface_cache'] = found
 
 
+def _shared_libraries(found, physics_mode):
+    """[({identity: animation file}, profile, [model])]: the files that more than 1 model includes, apart for each group of models
+    that has any in common. A file that one of them includes itself is then in the same group."""
+    from port_native_converter import shared_profile
+
+    users = {}
+    for index, _, _, libraries, _ in found:
+        for path in set(libraries.values()):
+            users.setdefault(path, []).append(index)
+    groups = []
+    for index, row, _, libraries, absent in found:
+        shared = {name: path for name, path in libraries.items() if len(users[path]) > 1}
+        if not shared:
+            continue
+        group = [shared, shared_profile(row['path'], physics_mode, absent), [index]]
+        for other in list(groups):
+            if other[1] == group[1] and not set(other[0].values()).isdisjoint(group[0].values()):
+                groups.remove(other)
+                group = [{**other[0], **group[0]}, group[1], other[2] + group[2]]
+        groups.append(group)
+    # Of the models that share a file, some can ask other things of it. Alone with its files, a model converts them itself.
+    return [group for group in groups if len(group[2]) > 1]
+
+
 def _model_worker(index, row, job, policy, cache):
     import port_models
     from batch_work_cache import worker_scope
     with worker_scope(cache):
-        return port_models.convert_model(Path(row['path']), job, converted_before=row.get('converted_before', ()), **{**policy, **row.get('surfaces', {})})
+        if 'shared' in row:
+            from port_native_converter import convert_libraries
+
+            return convert_libraries(row['shared'], job, row['profile'], workers=policy.get('workers', 1), backend=policy.get('backend'))
+        return port_models.convert_model(Path(row['path']), job, converted_before=row.get('converted_before', ()), **{**policy, **row.get('policy', {}), **row.get('surfaces', {})})
 
 
-def _model_batch(active, run, options, keys, emit, cancel, finished=None, refuse=None):
+class _EarlyModels:
+    """The models of a run that convert while its materials are still looked up, because a model reads none of them.
+
+    take() gives a result only for a model that the finished plan asks for with the same key. All others convert as usual."""
+
+    def __init__(self, scope, cancel, run, options, keys, emit, selected):
+        self.scope, self.cancel, self.run, self.options, self.keys, self.emit, self.selected = scope, cancel, run, options, keys, emit, selected
+        self.rows, self.asked, self.results, self.errors = [], {}, {}, {}
+        self.known, self.lock, self.told, self.listener = threading.Event(), threading.Lock(), [], None
+        self.wait, self.failed = None, set()
+
+    def start(self, rows):
+        self.wait = _in_background(self.scope, self.cancel, lambda stop: self._work(rows, stop))
+
+    def _work(self, rows, stop):
+        from port_preflight import deduplicate_conversion_rows
+        try:
+            keys = self.keys()
+            if not keys.cache:  # without keys nothing tells later whether a result is still the right one
+                return
+            rows, _ = deduplicate_conversion_rows(rows, self.options, cancel=stop)
+            _collision_surfaces(rows, self.options, self.run / 'surfaces', self.selected)
+            self.rows = rows
+            self.known.set()
+            self.results = _model_batch(
+                rows, self.run, self.options, keys, self.emit, stop, self._ended, self.errors.__setitem__, name='job_model_{:04d}', asked=self.asked
+            )
+        except InterruptedError:
+            raise
+        except Exception as error:
+            rut_job_log.warn(f'The models convert after the materials are known, not beside that: {error}')
+        finally:
+            self.known.set()
+
+    def _ended(self, index):
+        with self.lock:
+            self.told.append(index)
+            if self.listener:
+                self.listener(index)
+
+    def surfaces(self, active):
+        """Give the models the surface lists that their early conversion used. Returns the models without one."""
+        if self.wait:
+            self.known.wait()
+        known = {row['path']: row for row in self.rows}
+        late = []
+        for row in active:
+            if row['action'] == 'Convert model' and (early := known.get(row['path'])):
+                if '_surfaces' in early:
+                    row['_surfaces'] = early['_surfaces']
+            else:
+                late.append(row)
+        return late
+
+    def take(self, active, finished, refuse):
+        """{index: result} of the active models that are converted, after the last one has ended."""
+        if not self.wait:
+            return {}
+        places = {row['path']: index for index, row in enumerate(active) if row['action'] == 'Convert model'}
+        found = {number: places[row['path']] for number, row in enumerate(self.rows) if row['path'] in places}
+        same = {}
+
+        def is_same(number):
+            """Whether the plan asks the same of this model as its early conversion did."""
+            if number not in same:
+                index = found.get(number)
+                same[number] = index is not None and self.asked.get(number) == self.keys().key(active[index], index)
+            return same[number]
+
+        def told(number):
+            if is_same(number):
+                finished(found[number])
+
+        with self.lock:
+            self.listener = told
+            for number in self.told:
+                told(number)
+        self.wait()
+        for number, error in self.errors.items():
+            if is_same(number):
+                refuse(found[number], error)
+        self.failed = {found[number] for number in self.errors if is_same(number)}
+        return {found[number]: result for number, result in self.results.items() if is_same(number)}
+
+
+def _model_batch(active, run, options, keys, emit, cancel, finished=None, refuse=None, *, name='job_{:04d}', asked=None, without=()):
+    """{index: (result, whether it was kept)}. name: of the folder of a job. asked: gets {index: key}. without: indices that are done."""
     # Map props normally form hundreds of independent, single-model projects.
     # A process grant above one can serve independent single-model projects.
     # Each child still runs the original serial converter, never a nested pool.
@@ -2108,17 +2239,16 @@ def _model_batch(active, run, options, keys, emit, cancel, finished=None, refuse
         return {}
     if options.get('animation_projects'):
         return {}
-    candidates = [(i, r) for i, r in enumerate(active) if r['action'] == 'Convert model']
-    if len(candidates) < 4:
+    candidates = [(i, r) for i, r in enumerate(active) if r['action'] == 'Convert model' and i not in without]
+    if len(candidates) < 2:
         return {}
-    import port_models
     from resource_model.companions import companion_files
     from resource_model.source_project import resolve_libraries
 
     def size(path):
         return path.stat().st_size + sum(file.stat().st_size for file in companion_files(path))
 
-    tasks, animated = [], []
+    found = []
     for index, row in candidates:
         check_cancel(cancel)
         path = Path(row['path'])
@@ -2128,75 +2258,87 @@ def _model_batch(active, run, options, keys, emit, cancel, finished=None, refuse
             if stream.read(8) not in (struct.pack('<4sI', b'IDST', v) for v in (48, 49, 52, 53)):
                 continue
         try:
-            libraries = resolve_libraries(path, absent=[])
+            libraries = resolve_libraries(path, absent=(absent := []))
             key = keys.key(row, index, libraries=libraries)
         except Exception as error:
             if not refuse:
                 raise
             refuse(index, error)
             continue
-        if libraries:
-            animated.append((index, row, key, sorted(set(libraries.values()))))
-        else:
-            tasks.append((index, {'path': str(path), 'surfaces': row.get('_surfaces', {})}, run / f'job_{index:04d}', key, size(path)))
-    policy = _model_options(options)
-    single = dict(policy, workers=1, backend='serial', dependencies=options.get('dependencies', {}))
-
-    def batch(tasks):
-        if len(tasks) < 4:
-            return {}
-        return _project_batch(tasks, single, keys, emit, cancel, _model_worker, 'models', worker_limit=requested, finished=finished, refuse=refuse)
-
-    results = batch(tasks)
-    # The first model in order that needs a library converts it, with every worker. The models after it only read
-    # what is converted, so they run at the same time like models without libraries.
-    from port_jobs import project
-
-    owners, following = {}, []
-    for index, row, key, libraries in animated:
-        before = sorted({owners[path] for path in libraries if path in owners})
-        if all(path in owners for path in libraries):
-            following.append((index, row, key, libraries, before))
+        found.append((index, row, key, libraries, absent))
+    if len(found) < 2:
+        return {}
+    # The animations that several models include are work of their own, so that all these models then convert side by side.
+    # Models that are all kept from before need none.
+    shared, folders = [], {}
+    for libraries, profile, models in _shared_libraries(found, options.get('physics_mode', 'omit')):
+        if all(keys.kept(key) for index, _, key, _, _ in found if index in models):
             continue
-        check_cancel(cancel)
-        job = run / f'job_{index:04d}'
+        number = -1 - len(shared)
+        folders[number] = run / name.format(-number).replace('job', 'libraries', 1)
+        shared.append((number, {name: str(path) for name, path in libraries.items()}, profile, models))
+    found = [(index, row, key, sorted(set(libraries.values()))) for index, row, key, libraries, _ in found]
+    # Should that fail, or ask other things than a model does, the first model in order that needs a library and can be converted
+    # converts it. Only the others that need it wait for that one; they read what it converted.
+    users = {}
+    for number, libraries, _, models in shared:
+        for path in map(Path, libraries.values()):
+            for model in models:
+                users.setdefault((path, model), []).append(number)
+    for path in {path for *_, libraries in found for path in libraries}:
+        needed = [index for index, _, _, libraries in found if path in libraries]
+        for model in needed:
+            users.setdefault((path, model), []).extend(needed)
+    job_keys = {index: key for index, _, key, _ in found}
+    if asked is not None:
+        asked.update(job_keys)
+    made, failed = set(), set()
 
-        def produce(row=row, job=job, before=before):
-            return port_models.convert_model(
-                Path(row['path']),
-                job,
-                options.get('dependencies', {}),
-                emit=emit,
-                cancel=cancel,
-                converted_before=[run / f'job_{owner:04d}' for owner in before],
-                **{**policy, **row.get('_surfaces', {})},
-            )
+    def ready(task):
+        """The task with what it reads from other models, or None while one of those still works."""
+        index, row, job, key, weight = task
+        if 'shared' in row:
+            return task
+        before, converts = set(), False
+        for path in row['libraries']:
+            first = next(user for user in users[path, index] if user == index or user not in failed)
+            if first == index:
+                converts = True
+            elif first in made:
+                before.add(first)
+            else:
+                return None
+        kept = [(folders.get(other, run / name.format(other)), job_keys[other]) for other in sorted(before)]
+        # A model that converts libraries does that on more cores; the work around it has a process of its own.
+        own = {} if converts or len(found) < 4 else {'workers': 1, 'backend': 'serial'}
+        return index, {**row, 'policy': own, 'converted_before': [str(folder) for folder, _ in kept], 'kept_before': [pair for pair in kept if pair[1]]}, job, key, weight
 
-        try:
-            results[index] = project(keys.cache, key, job, produce)
-        except Exception as error:
-            if not refuse:
-                raise
+    def ended(index, error=None):
+        (made if error is None else failed).add(index)
+        if index < 0:
+            if error is not None:
+                rut_job_log.warn(f'{folders[index].name}: the models that share these animations convert them themselves: {error}')
+        elif error is not None:
             refuse(index, error)
-            continue  # the next model that needs these libraries converts them
-        if finished:
+        elif finished:
             finished(index)
-        owners.update((path, index) for path in libraries if path not in owners)
-    results.update(batch([
-        (
-            index,
-            {
-                'path': str(Path(row['path'])),
-                'surfaces': row.get('_surfaces', {}),
-                'converted_before': [str(run / f'job_{owner:04d}') for owner in before],
-            },
-            run / f'job_{index:04d}',
-            key,
-            size(Path(row['path'])) + sum(map(size, libraries)),
-        )
-        for index, row, key, libraries, before in following
-    ]))
-    return results
+
+    # The longest way to the end first: a model counts with the longest of those that wait for it.
+    weights = {}
+    for index, row, _, libraries in reversed(found):
+        waiting = [weights[user] for path in libraries if users[path, index][0] == index for user in users[path, index][1:]]
+        weights[index] = size(Path(row['path'])) + sum(map(size, libraries)) + max(waiting, default=0)
+    tasks = [
+        (index, {'path': str(row['path']), 'surfaces': row.get('_surfaces', {}), 'libraries': libraries}, run / name.format(index), key, weights[index])
+        for index, row, key, libraries in found
+    ]
+    for number, libraries, profile, models in shared:
+        key = job_keys[number] = keys.library_key({name: Path(path) for name, path in libraries.items()}, profile)
+        weight = sum(size(Path(path)) for path in set(libraries.values())) + max(weights[model] for model in models)
+        tasks.append((number, {'path': libraries[min(libraries)], 'shared': libraries, 'profile': profile}, folders[number], key, weight))
+    policy = dict(_model_options(options), dependencies=options.get('dependencies', {}))
+    results = _project_batch(tasks, policy, keys, emit, cancel, _model_worker, 'models', worker_limit=requested, finished=ended, refuse=refuse and ended, ready=ready)
+    return {index: result for index, result in results.items() if index >= 0}
 
 
 def _material_batch(active, run, options, keys, emit, cancel, finished=None, refuse=None):
@@ -2249,8 +2391,10 @@ def _in_background(scope, cancel, work):
     return pool.submit(copy_context().run, work, Stop()).result
 
 
-def _project_batch(tasks, policy, keys, emit, cancel, worker, label, *, worker_limit=None, finished=None, refuse=None):
-    """refuse(index, error) is told of each task that fails and the others go on; without it the first one ends the batch."""
+def _project_batch(tasks, policy, keys, emit, cancel, worker, label, *, worker_limit=None, finished=None, refuse=None, ready=None):
+    """refuse(index, error) is told of each task that fails and the others go on; without it the first one ends the batch.
+
+    ready(task) gives the task to run, or None while it waits for another one. The largest that can start is started next."""
     from port_jobs import project, material_groups, project_workers
     results = {}
     for workers, group in material_groups(tasks, worker_limit=worker_limit):
@@ -2270,29 +2414,43 @@ def _project_batch(tasks, policy, keys, emit, cancel, worker, label, *, worker_l
                     if workers == 1:
                         return worker(*args)
                     return pool.submit(worker, *args).result()
-                with rut_job_log.item('asset', row['path'], counted=True, text=str(row.get('action', ''))):
+                with rut_job_log.item('asset', row['path'], counted='shared' not in row, text=str(row.get('action', ''))):
                     try:
-                        return project(keys.cache, key, job, produce, pool)
+                        return project(keys.cache, key, job, produce, pool, before=row.get('kept_before', ()))
                     except Exception as error:
                         error.add_note(label + ': ' + str(row['path']))
                         raise
             with futures.ThreadPoolExecutor(max_workers=workers) as io:
                 # Start the largest inputs first within their memory grant.
-                pending = {io.submit(dispatch, task): task[0] for task in sorted(group, key=lambda t: -t[-1])}
+                waiting, pending = sorted(group, key=lambda t: -t[-1]), {}
                 try:
-                    for done in futures.as_completed(pending):
+                    while waiting or pending:
+                        later = []
+                        for task in waiting:
+                            free = len(pending) < workers
+                            known = (ready(task) if ready else task) if free else None
+                            if known is not None:
+                                pending[io.submit(dispatch, known)] = task[0]
+                            else:
+                                later.append(task)
+                        waiting = later
+                        if not pending:
+                            raise RuntimeError(f'{len(waiting)} {label} wait for each other')
+                        done, _ = futures.wait(pending, return_when=futures.FIRST_COMPLETED)
                         check_cancel(cancel)
-                        try:
-                            results[pending[done]] = done.result()
-                        except Exception as error:
-                            if not refuse:
-                                raise
-                            refuse(pending[done], error)
-                            continue
-                        if finished:
-                            finished(pending[done])
-                        if len(results) % 25 == 0 or len(results) == len(tasks):
-                            event(emit, f'{label.capitalize()} ready: {len(results)}/{len(tasks)}')
+                        for future in done:
+                            index = pending.pop(future)
+                            try:
+                                results[index] = future.result()
+                            except Exception as error:
+                                if not refuse:
+                                    raise
+                                refuse(index, error)
+                                continue
+                            if finished:
+                                finished(index)
+                            if len(results) % 25 == 0 or len(results) == len(tasks):
+                                event(emit, f'{label.capitalize()} ready: {len(results)}/{len(tasks)}')
                 finally:
                     for future in pending:
                         future.cancel()
@@ -2431,7 +2589,13 @@ def _relink_models(models, material_links, frame_material_links, options, report
         emit({'kind': 'asset-converted', 'path': source, 'outputs': outputs})
 
 
-@rut_job_log.tracked('port', name=lambda rows, options, *a, **k: options.get('package_name', 'ported_assets'))
+def _port_name(rows, options, *_, **__):
+    """Several parts of a package are ported side by side under its name, each into its own folder."""
+    name, output = options.get('package_name', 'ported_assets'), str(options.get('output') or '').strip()
+    return f'{name} in {Path(output).name}' if output else name
+
+
+@rut_job_log.tracked('port', name=_port_name)
 def run_port(rows, options, emit=None, cancel=None):
 
     import port_packages
@@ -2494,14 +2658,10 @@ def run_port(rows, options, emit=None, cancel=None):
     reads = read_files(rows)
     for package in dict.fromkeys(package for row in rows for package in row.get('_packages', ())):
         reads[package] = fingerprint(Path(package))
-    converter_path = str(HERE / 'shader_tool/converter-prototype')
-    for directory in (str(HERE / 'shader_tool'), converter_path):
-        if directory not in sys.path:
-            sys.path.insert(0, directory)
     from batch_work_cache import cache_scope
     work_cache = Path(options.get('work_cache') or output / '.resource-port-work-cache').resolve()
     from contextlib import ExitStack
-    from resource_model.concurrency import model_batch, start_workers
+    from resource_model.concurrency import ProgramPool, model_batch, start_workers
     scope = ExitStack()
     scoped_cache = scope.enter_context(cache_scope(work_cache if options.get('deduplicate', True) else None))
     scope.enter_context(model_batch())
@@ -2510,6 +2670,9 @@ def run_port(rows, options, emit=None, cancel=None):
         if options.get('model_backend') != 'serial':
             start_workers(len(rows), WORKER_MODULES)
         emit({'kind': 'stage', 'stage': 'inspect', 'count': len(rows)})
+        from port_jobs import JobKeys, project
+        keys = _in_background(scope, cancel, lambda stop: JobKeys(scoped_cache, options))
+        early = _EarlyModels(scope, cancel, run, options, keys, emit, rows)
 
         def take_in(row):
             work = 'export and inspect' if '_request' in row else 'check'
@@ -2573,16 +2736,33 @@ def run_port(rows, options, emit=None, cancel=None):
                     raise ValueError('Source changed since inspection; inspect again: ' + row['path'])
                 return [row]
 
-        for row in rows:
-            check_cancel(cancel)
-            try:
-                expanded.extend(take_in(row))
-            except Exception as error:
-                refusals.refuse(row, error)
+        def take_in_all():
+            """(row, a function that gives its files or raises) in order. Each export is a program of its own, so they run side by side."""
+            exports = [row for row in rows if '_request' in row]
+            if len(exports) < 2 or options.get('model_backend') == 'serial':
+                yield from ((row, functools.partial(take_in, row)) for row in rows)
+                return
+            with ProgramPool(name='export') as pool:
+                running = {id(row): pool.submit(copy_context().run, take_in, row) for row in exports}
+                try:
+                    for row in rows:
+                        yield row, running[id(row)].result if id(row) in running else functools.partial(take_in, row)
+                finally:
+                    for future in running.values():
+                        future.cancel()
+
+        from contextlib import closing
+        with closing(take_in_all()) as taken:
+            for row, found in taken:
+                check_cancel(cancel)
+                try:
+                    expanded.extend(found())
+                except Exception as error:
+                    refusals.refuse(row, error)
         refusals.none_left(options, emit)
         emit({'kind': 'stage', 'stage': 'dependencies', 'count': len(expanded)})
         expanded = prepare_model_dependencies(
-            expanded, run, target, dependencies, options, emit, cancel, reads, refusals
+            expanded, run, target, dependencies, options, emit, cancel, reads, refusals, early.start
         )
         expanded = refusals.ready(refusals.wanted(expanded))
         refusals.none_left(options, emit)
@@ -2609,9 +2789,9 @@ def run_port(rows, options, emit=None, cancel=None):
                 keeper['_origin_ids'] = sorted({
                     *(keeper.get('_origin_ids') or [keeper['id']]), *(double.get('_origin_ids') or [double['id']])
                 })
-        planned_dds = _plan_shared_dds(active, cancel) if scoped_cache else []
-        preflight['planned_dds_assets'] = planned_dds
-        (run / 'preflight-deduplication.json').write_text(json.dumps(preflight, indent=2) + '\n')
+        # The materials that convert meanwhile plan what they need themselves: 1 content is kept once, whoever comes first.
+        textures = _textures_to_plan(active) if scoped_cache else []
+        planned_dds = _in_background(scope, cancel, lambda stop: _plan_shared_dds(textures, stop))
         for alias in preflight.get('duplicate_rows', []):
             if alias.get('from_id'):
                 emit({'kind': 'asset', 'id': alias['from_id'], 'status': 'Shared'})
@@ -2761,8 +2941,7 @@ def run_port(rows, options, emit=None, cancel=None):
             if row.get('_source_guid'):
                 link['guid'] = row['_source_guid']
             register_material_links(aliases, link, row.get('_source_guid'))
-        from port_jobs import JobKeys, project
-        keys = JobKeys(scoped_cache, options)
+        keys = keys()
         import port_camos
 
         camos = None
@@ -2802,17 +2981,22 @@ def run_port(rows, options, emit=None, cancel=None):
                 emit({'kind': 'asset', 'id': original_id, 'status': 'Converted', 'path': row['path']})
             emit({'kind': 'progress', 'value': 5 + 65 * len(completed) / len(active)})
         emit({'kind': 'stage', 'stage': 'convert', 'count': len(active)})
-        _collision_surfaces(active, options, run / 'surfaces', rows)
+        late = early.surfaces(active)
+        _collision_surfaces(late, options, run / ('surfaces' if len(late) == len(active) else 'surfaces_late'), rows)
 
         def refuse(index, error):
             refusals.refuse(active[index], error)
 
         # A model needs no converted material: its material links are written after both batches.
-        models = _in_background(
-            scope, cancel, lambda stop: _model_batch(active, run, options, keys, emit, stop, finished, refuse)
-        )
+        def convert_models(stop):
+            done = early.take(active, finished, refuse)
+            return done | _model_batch(active, run, options, keys, emit, stop, finished, refuse, without={*done, *early.failed})
+
+        models = _in_background(scope, cancel, convert_models)
         materials = _material_batch(active, run, options, keys, emit, cancel, finished, refuse)
         model_results = models()
+        preflight['planned_dds_assets'] = planned_dds()
+        (run / 'preflight-deduplication.json').write_text(json.dumps(preflight, indent=2) + '\n')
         fallbacks, placeholders = {}, []
         # Source hashes are independent streaming reads; hash them concurrently.
         source_digests = list(_ordered_io(lambda row: port_packages._sha256(row['path']), active, cancel=cancel))
@@ -3072,16 +3256,50 @@ def run_port(rows, options, emit=None, cancel=None):
             # The strict native validation immediately below checks the final
             # published package. Do not run the same full payload pass in temp.
             emit({'kind': 'stage', 'stage': 'pack', 'count': len(data['files'])})
-            package = port_packages.pack(data, dependencies['repak'], manifest, emit=emit, cancel=cancel)
+            from texture_delivery import compare_delivery
+
+            source_exports = []
+            for root in sorted({str(Path(row['_root']).resolve()) for row in active if row.get('_root')}):
+                for filename in ('.port-reports/exported-assets.json', 'resource-export.json'):
+                    receipt = Path(root) / filename
+                    if receipt.is_file():
+                        source_exports.append(str(receipt))
+            report['source_export_receipts'] = list(dict.fromkeys(source_exports))
+            graph, _ = port_packages.expected_asset_graph(data)
+
+            def compare(package):
+                return compare_delivery(
+                    options.get('texture_comparison'),
+                    run / 'texture-comparison',
+                    output / '.resource-texture-comparison-cache',
+                    source_exports=source_exports,
+                    target_package=package,
+                    target_guids={guid for guid, kind in graph.items() if kind == 'txtr'},
+                    source_packages=options.get('source_packages', []),
+                    emit=emit,
+                    cancel=cancel,
+                )
+
+            try:
+                package, (validation, compared) = port_packages.pack_and_check(
+                    data,
+                    dependencies['repak'],
+                    manifest,
+                    dependencies['rsx'],
+                    run / 'validation',
+                    compare,
+                    emit=emit,
+                    cancel=cancel,
+                )
+            except (OSError, RuntimeError) as error:
+                error.of_assets = True  # the packer stops at an asset it cannot take, and does not always name it
+                raise
             report['packing_timings'] = json.loads(
                 (manifest.parent / 'packing-timings.json').read_text(encoding='utf-8-sig')
             )
-            event(emit, 'Validating the created RPAK with ReSource ReSearch.')
             emit({'kind': 'stage', 'stage': 'check', 'count': len(data['files'])})
             emit({'kind': 'progress', 'value': 90})
-            report['package_validation'] = port_packages.validate_package(
-                package, dependencies['rsx'], run / 'validation', expected_assets=data, emit=emit, cancel=cancel
-            )
+            report['package_validation'] = validation.result()
             report['rpak'] = str(package)
             if report['package_validation'].get('external_references'):
                 if not options.get('allow_external'):
@@ -3093,26 +3311,7 @@ def run_port(rows, options, emit=None, cancel=None):
                     'The RPAK retains external dependencies; matching target packages must be loaded.'
                 )
         if options.get('pack'):
-            from texture_delivery import compare_delivery
-            source_exports = []
-            for root in sorted({str(Path(row['_root']).resolve()) for row in active if row.get('_root')}):
-                for filename in ('.port-reports/exported-assets.json', 'resource-export.json'):
-                    receipt = Path(root) / filename
-                    if receipt.is_file():
-                        source_exports.append(str(receipt))
-            graph, _ = port_packages.expected_asset_graph(data)
-            report['source_export_receipts'] = list(dict.fromkeys(source_exports))
-            report['texture_comparison'] = compare_delivery(
-                options.get('texture_comparison'),
-                run / 'texture-comparison',
-                output / '.resource-texture-comparison-cache',
-                source_exports=source_exports,
-                target_package=package,
-                target_guids={guid for guid, kind in graph.items() if kind == 'txtr'},
-                source_packages=options.get('source_packages', []),
-                emit=emit,
-                cancel=cancel,
-            )
+            report['texture_comparison'] = compared.result()
             comparison = report['texture_comparison']
             if comparison['status'] == 'complete':
                 event(emit, 'Texture comparison: ' + json.dumps(comparison['summary']) + ' (nonblocking).')
@@ -3181,7 +3380,7 @@ def run_port(rows, options, emit=None, cancel=None):
         scope.close()
         log.close()
         (run / 'report.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
-        if options.get('merged_later') and report.get('status') == 'complete':
+        if options.get('merged_later') and report.get('status') in ('complete', 'partial'):
             try:
                 leave_for_merge(run, active)
             except OSError as error:  # another program reads a file: the folder goes with the work folder of the merge

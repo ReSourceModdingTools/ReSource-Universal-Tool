@@ -1,6 +1,59 @@
 {
 	"client/cl_minimap.gnut": [
 		{
+			"or": [
+				[
+					{
+						"at": "^asset currentMapImage\\b",
+						"do": "has"
+					},
+					{
+						"at": "^\\}\\s*file$",
+						"do": "after",
+						"text": [
+							"",
+							"// A mode can have set another picture than the one of the level.",
+							"asset function ResourceGameMinimap_Picture()",
+							"{",
+							"\tif ( file.minimapDoBlankBackground )",
+							"\t\treturn $\"\"",
+							"\treturn file.currentMapImage != $\"\" ? file.currentMapImage : Minimap_GetAssetForKey( \"minimap\" )",
+							"}",
+							"",
+							"float function ResourceGameMinimap_Scale()",
+							"{",
+							"\treturn file.currentMapImage != $\"\" ? file.mapscale : Minimap_GetFloatForKey( \"scale\" )",
+							"}"
+						]
+					}
+				],
+				[
+					{
+						"at": "^asset currentMapImage\\b",
+						"do": "lacks"
+					},
+					{
+						"at": "^\\}\\s*file$",
+						"do": "after",
+						"text": [
+							"",
+							"asset function ResourceGameMinimap_Picture()",
+							"{",
+							"\tif ( file.minimapDoBlankBackground )",
+							"\t\treturn $\"\"",
+							"\treturn Minimap_GetAssetForKey( \"minimap\" )",
+							"}",
+							"",
+							"float function ResourceGameMinimap_Scale()",
+							"{",
+							"\treturn Minimap_GetFloatForKey( \"scale\" )",
+							"}"
+						]
+					}
+				]
+			]
+		},
+		{
 			"at": "^\\}\\s*file$",
 			"do": "after",
 			"text": "minimap.gnut"
@@ -140,6 +193,120 @@
 				"\t\tprintt( \"[HUD] The cockpit\", cockpit.GetModelName(), \"has no COCKPIT_OBJ_1, so it has no instrument\" )",
 				"\t\tTitanCockpitDestroyRui( instrument1Rui )",
 				"\t}"
+			]
+		},
+		{
+			"or": [
+				[
+					{
+						"in": "Scorch_CreateHotstreakBar",
+						"at": "^RuiTrackFloat\\( file\\.scorchHotstreakRui, .*GetNetworkedVariableIndex\\( \"coreMeterModifier\" \\) \\)$",
+						"do": "replace",
+						"text": [
+							"\t// The mod with the hot streak of Scorch registers its number and offers the name of it, see ResourceTF2Titan_Offers of the Titans.",
+							"\tif ( \"resourceOffers\" in getroottable() )",
+							"\t{",
+							"\t\ttable offers = expect table( getroottable()[ \"resourceOffers\" ] )",
+							"\t\tif ( \"hotStreakMeter\" in offers )",
+							"\t\t{",
+							"\t\t\tforeach ( var meter in expect array( offers[ \"hotStreakMeter\" ] ) )",
+							"\t\t\t{",
+							"\t\t\t\tRuiTrackFloat( file.scorchHotstreakRui, \"coreMeterMultiplier\", GetLocalViewPlayer(), RUI_TRACK_SCRIPT_NETWORK_VAR, GetNetworkedVariableIndex( expect string( meter ) ) )",
+							"\t\t\t}",
+							"\t\t}",
+							"\t}"
+						]
+					}
+				],
+				[
+					{
+						"in": "",
+						"do": "lacks",
+						"at": "\"coreMeterModifier\""
+					}
+				]
+			]
+		}
+	],
+	"client/cl_cockpit_model_names.gnut": [
+		{
+			"or": [
+				[
+					{
+						"in": "",
+						"at": "^global function IsTitanCockpitModelName$",
+						"do": "after",
+						"text": [
+							"global function AddTitanCockpitModelName"
+						]
+					},
+					{
+						"in": "",
+						"at": "^bool function IsTitanCockpitModelName\\(",
+						"do": "before",
+						"text": [
+							"struct",
+							"{",
+							"\tarray<asset> added",
+							"} file",
+							"",
+							"void function AddTitanCockpitModelName( asset cockpitModelName )",
+							"{",
+							"\tif ( cockpitModelName != $\"\" && !file.added.contains( cockpitModelName ) )",
+							"\t\tfile.added.append( cockpitModelName )",
+							"}",
+							""
+						],
+						"done": "^void function AddTitanCockpitModelName\\("
+					},
+					{
+						"in": "IsTitanCockpitModelName",
+						"at": "^return cockpitModelName in TitanModels$",
+						"do": "replace",
+						"text": [
+							"\treturn cockpitModelName in TitanModels || file.added.contains( cockpitModelName )"
+						]
+					}
+				],
+				[
+					{
+						"in": "",
+						"do": "lacks",
+						"at": "IsTitanCockpitModelName"
+					},
+					{
+						"in": "",
+						"at": "^global function IsHumanCockpitModelName$",
+						"do": "after",
+						"text": [
+							"global function IsTitanCockpitModelName",
+							"global function AddTitanCockpitModelName",
+							"",
+							"struct",
+							"{",
+							"\ttable<asset, bool> titanModels = {",
+							"\t\t[ $\"mdl/weapons/arms/atlaspov_cockpit2.rmdl\" ] = true,",
+							"\t\t[ $\"mdl/weapons/arms/ogrepov_cockpit.rmdl\" ] = true,",
+							"\t\t[ $\"mdl/weapons/arms/stryderpov_cockpit.rmdl\" ] = true,",
+							"\t\t[ $\"mdl/weapons/arms/pov_titan_light_cockpit.rmdl\" ] = true,",
+							"\t\t[ $\"mdl/weapons/arms/pov_titan_medium_cockpit.rmdl\" ] = true,",
+							"\t\t[ $\"mdl/weapons/arms/pov_titan_heavy_cockpit.rmdl\" ] = true",
+							"\t}",
+							"} file",
+							"",
+							"void function AddTitanCockpitModelName( asset cockpitModelName )",
+							"{",
+							"\tif ( cockpitModelName != $\"\" )",
+							"\t\tfile.titanModels[ cockpitModelName ] <- true",
+							"}",
+							"",
+							"bool function IsTitanCockpitModelName( asset cockpitModelName )",
+							"{",
+							"\treturn cockpitModelName in file.titanModels",
+							"}"
+						]
+					}
+				]
 			]
 		}
 	]

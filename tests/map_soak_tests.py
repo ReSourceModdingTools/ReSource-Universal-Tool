@@ -226,7 +226,7 @@ class Soak(unittest.TestCase):
             .splitlines()
             if line.strip()
         }
-        defined, called = reconnect._game_functions(GAME)
+        defined, called, _ = reconnect._game_functions(GAME)
         files, _, _ = self.scripts()
         text = '\n'.join(v for k, v in files.items() if k.endswith('.gnut'))
         text = re.sub(r'"[^"\n]*"|//[^\n]*', '""', text)

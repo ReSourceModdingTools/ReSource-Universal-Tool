@@ -45,7 +45,7 @@ struct ShaderDesigner
     bool bottom = false, sync = false; // bottom: the Code panel
     unsigned rev = 1, composedRev = 0, pendingRev = 0;
     std::shared_ptr<const sd::Composed> composed;
-    std::future<std::shared_ptr<const sd::Composed>> pending;
+    rsr::map::Task<std::shared_ptr<const sd::Composed>> pending;
     std::shared_ptr<const MaterialPreviewProgram> program;
     std::string abiJson, abiError, reflectFor;
     /* Worker job in flight (shader-native design-reflect or design-build). */
@@ -451,7 +451,7 @@ void shader_design_compose(ShaderDesigner &d)
     if (d.composedRev == d.rev || d.family.empty())
         return;
     d.pendingRev = d.rev;
-    d.pending = std::async(std::launch::async, [design = shader_design_json(d), abi = d.abiJson] {
+    d.pending = rsr::map::map_async([design = shader_design_json(d), abi = d.abiJson] {
         try
         {
             return std::make_shared<const sd::Composed>(sd::compose(design, abi));

@@ -2,6 +2,7 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <source_location>
 #include <stop_token>
 #include <string>
 struct ID3D11Device;
@@ -23,7 +24,8 @@ class NativeResourceLease
     std::unique_ptr<Impl> impl_;
 
   public:
-    explicit NativeResourceLease(const NativeResourceRequest &);
+    explicit NativeResourceLease(const NativeResourceRequest &,
+                                 const std::source_location &where = std::source_location::current());
     ~NativeResourceLease();
     NativeResourceLease(const NativeResourceLease &) = delete;
     NativeResourceLease &operator=(const NativeResourceLease &) = delete;
@@ -42,5 +44,18 @@ class NativeResourceLease
         Member &operator=(const Member &) = delete;
     };
 };
+// Memory that no job takes, for everything else on the PC: RESOURCE_UNIVERSAL_RAM_RESERVE_MIB, else the share from the settings.
+std::uint64_t memory_reserve();
+// What is free now without that reserve.
+std::uint64_t memory_for_jobs();
 unsigned native_cpu_limit();
+// The cores of this PC, shared by the jobs of all RUT programs (layout and rules: resource_model/core_account.py).
+// Sets how many cores this process works on and returns how many it may have now, at least 1: every core up to
+// native_cpu_limit(), whatever other programs have, and beyond that cores measured to be idle. Ask again after about
+// cores_ask_again to get more. 0 wanted: this process leaves the account.
+unsigned hold_cores(unsigned wanted);
+void test_core_account();
+// The name of that account in shared memory. RUT_ACCOUNT names another one, for tests.
+std::wstring core_account_name();
+inline constexpr std::chrono::milliseconds cores_ask_again{50};
 }

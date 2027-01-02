@@ -37,22 +37,23 @@ def build(job):
         if not stock.is_file():
             continue
         work = job.work / platform
-        found = player_settings.export(tools, stock, ['settings/player'], work / 'export')
+        game_settings = player_settings.StockSettings(tools, stock.parent, work)
+        found = game_settings.export(['settings/player'], work / 'export')
         pilots = {n: d for n, d in found.items() if player_settings.value_of(d, 'generalClass') == PILOT
                   and d['data']['layout']['name'] == player_settings.PLAYER_LAYOUT}
         if not pilots:
-            raise ValueError(f'{stock} has no pilot settings')
+            raise ValueError(f'{stock.parent} has no pilot settings')
         job.report(f'Making the movement of {len(pilots)} pilots')
         assets = {}
-        with player_settings.RawSettings(stock, work) as raw:
+        with game_settings:
             for name, document in pilots.items():
                 fields = document['data']['fields']
                 native = native or movement_profile.native_defaults(source.file('server.dll'), fields)
                 values, poses, _ = movement_profile.profile(fields, chain, native)
                 assets[name] = {'layoutAsset': player_settings.PLAYER_LAYOUT, 'uniqueId': document['data']['uniqueId'],
-                                'settings': changed(document, values, poses), **raw.modifiers(document)}
+                                'settings': changed(document, values, poses), **game_settings.modifiers(document)}
         layout = next(iter(pilots.values()))['data']['layout']
-        pak = player_settings.pack(PACK, assets, {player_settings.PLAYER_LAYOUT: layout}, work, [stock])
+        pak = player_settings.pack(PACK, assets, {player_settings.PLAYER_LAYOUT: layout}, work, game_settings.packages)
         tf2port.stage_paks([pak], job.output / FOLDER, platform)
     if native is None:
         raise ValueError(f'{job.game} has no common.rpak')

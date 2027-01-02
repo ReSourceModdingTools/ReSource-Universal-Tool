@@ -1752,7 +1752,7 @@ bool generate_map_navmeshes(const CompileResult &scene, const NavMeshOptions &re
             std::condition_variable changed;
             std::size_t ended = 0, done = 0, reported = 0;
             const auto place = rsr::job_log::here;
-            std::vector<std::jthread> threads;
+            std::vector<Worker> threads;
             threads.reserve(runs.size() + 1);
             try
             {
@@ -1788,6 +1788,7 @@ bool generate_map_navmeshes(const CompileResult &scene, const NavMeshOptions &re
                 catch (const std::system_error &)
                 {
                 }
+            const PermitPause pause;
             std::unique_lock lock(mutex);
             while (ended < started || reported < done)
             {

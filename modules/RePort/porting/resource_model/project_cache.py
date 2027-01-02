@@ -3,6 +3,9 @@
 import hashlib
 import json
 from pathlib import Path
+import time
+
+import rut_job_log
 from .bundle import publish_bundle
 from .project import verify_plan, _digest
 from .project_execution import execute_project, writer_fingerprint
@@ -16,9 +19,12 @@ def execute_cached_project(plan, output_map, cache_directory, *, workers=1, back
     writer = writer_fingerprint()
     # Paths intentionally participate: a cache entry cannot attest to a moved
     # source through an unrelated old path. Fresh planning can still dedup aliases.
-    key = _digest({'plan': plan.to_dict(), 'outputs': output_map, 'writer': writer})
+    inputs = {'plan': plan.to_dict(), 'outputs': output_map, 'writer': writer}
+    key, began = _digest(inputs), time.monotonic()
     with producer_lock(cache_directory, key):
-        return _execute_locked(plan, output_map, cache_directory, key, workers, backend)
+        found = _execute_locked(plan, output_map, cache_directory, key, workers, backend)
+    rut_job_log.kept('model projects', ' '.join(sorted(map(str, output_map))), inputs, found[2], time.monotonic() - began)
+    return found
 
 
 def _execute_locked(plan, output_map, cache_directory, key, workers, backend):

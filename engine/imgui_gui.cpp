@@ -1,4 +1,5 @@
 // ReSearch frontend translation unit split from imgui_gui.cpp; shared types in imgui_gui_shared.hpp.
+#include "foundation/map_parallel.hpp"
 #include "imgui_gui_shared.hpp"
 #include "foundation/alloc_trace.hpp"
 #include "foundation/ui_tutorial.hpp"
@@ -443,7 +444,7 @@ int run_gui(std::string_view explicit_settings, const std::vector<fs::path> &sta
     using namespace igui;
     ui_drive::begin();
     // Work folders of runs that crashed or were killed.
-    const std::jthread scratch_cleanup([] { sweep_scratch(); });
+    const rsr::map::StopWorker scratch_cleanup([] { sweep_scratch(); });
     const auto com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     ImGui_ImplWin32_EnableDpiAwareness();
     const auto editorHost = MapEditorHost::from_environment();
@@ -538,6 +539,7 @@ int run_gui(std::string_view explicit_settings, const std::vector<fs::path> &sta
     if (!startup.empty())
         load(a, startup);
     a.message("Open packages or drag files into the window to begin.");
+    map::map_drawing_thread();
     while (!a.quit)
     {
         const auto frame_start = PreviewFrameRate::Clock::now();

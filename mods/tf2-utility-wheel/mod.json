@@ -9,6 +9,9 @@
     "tf2-hud-parts",
     "tf2-pilot-health"
   ],
+  "needsWhy": {
+    "tf2-pilot-health": "The wheel takes the place of the healing items, so Pilots have to heal by themselves."
+  },
   "sources": [
     "tf2"
   ],

@@ -16,6 +16,7 @@ from collections import OrderedDict
 from contextlib import contextmanager
 from contextvars import ContextVar
 import dds_header
+import file_facts
 import hashlib
 import json
 import os
@@ -30,6 +31,7 @@ import struct
 import time
 import threading
 import uuid
+from weakref import WeakValueDictionary
 
 _SHARE_DDS = ContextVar('resource_share_dds', default=True)
 _UNSET = object()
@@ -105,8 +107,7 @@ def cache_scope(path):
 
 
 def _sha(path):
-    with Path(path).open('rb') as stream:
-        return hashlib.file_digest(stream, 'sha256').hexdigest()
+    return file_facts.sha256(path, cache_dir())
 
 
 def _atomic(path, data, *, readonly=False):
@@ -128,13 +129,16 @@ def _atomic(path, data, *, readonly=False):
 
 # Serialize local contenders before touching the cross-process directory.
 # Windows may still have the old directory pending deletion after rmdir.
-_LOCAL_LOCKS = tuple(threading.RLock() for _ in range(1024))
+# Each path has a lock of its own. Paths that share one wait for each other, and never end when the work of one needs the other.
+_LOCAL_LOCKS = WeakValueDictionary()
 
 
 @contextmanager
 def _lock(path):
     # The local lock spares threads of this program the look at the disk.
-    with _LOCAL_LOCKS[hash(path) % len(_LOCAL_LOCKS)], file_lock(path):
+    with _MEMORY_LOCK:
+        local = _LOCAL_LOCKS.setdefault(os.fspath(path), threading.RLock())
+    with local, file_lock(path):
         yield
 
 
@@ -147,6 +151,19 @@ def _receipt(path):
         return value if isinstance(value, dict) else {}
     except (OSError, ValueError):
         return {}
+
+
+def used_for(cache, place, game, key):
+    """Note that the kept job `key` is the result of the step that `place` names, for this game folder.
+
+    The next cleanup after a run keeps what the run used for the step and deletes what that replaces."""
+    path = cache / 'places' / (_identity('places', [place, str(game)])[1] + '.json')
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with _lock(path.with_suffix('.lock')):
+        row = _receipt(path)
+        now, before = ({*row.get(name, ())} for name in ('now', 'before'))
+        if key not in now:
+            _atomic(path, json.dumps(dict(place=place, game=str(game), now=sorted({*now, key}), before=sorted(before - {key}))).encode())
 
 
 def _identity(namespace, inputs):
@@ -204,7 +221,7 @@ def _verified_sha(path):
     identity = _file_identity(path)
     if (known := _VERIFIED.get(path)) and known[0] == identity:
         return known[1]
-    digest = _sha(path)
+    digest = file_facts.sha256(path, cache_dir())
     _VERIFIED[path] = identity, digest
     return digest
 
@@ -247,13 +264,13 @@ def _cached_payload(root, identity, key, producer, validator=None, *, verified=N
             # Another worker may have made it while this one waited.
             output = _read_payload(blob, receipt, identity, validator, verified)
             if output is None:
-                output = _produce(blob, receipt, identity, key, producer, validator, verified)
+                output = _produce(root, blob, receipt, identity, key, producer, validator, verified)
     if remember:
         _remember(blob, output)
     return output
 
 
-def _produce(blob, receipt, identity, key, producer, validator, verified):
+def _produce(root, blob, receipt, identity, key, producer, validator, verified):
     previous = _receipt(receipt)
 
     def counter(name):
@@ -278,6 +295,7 @@ def _produce(blob, receipt, identity, key, producer, validator, verified):
         stream.write(output)
     blob.chmod(stat.S_IREAD)
     _VERIFIED[blob] = _file_identity(blob), digest
+    file_facts.made(blob, 'sha256', digest, root)
     record = {
         'identity': identity,
         'key': key,
@@ -339,7 +357,27 @@ def original_name(data):
 def _dds_name(path, data, digest):
     """The name of a DDS: what it was made from, or that of a file that no converter wrote."""
     content, name = _MADE.get(path, (None, None))
-    return name if content == digest else original_name(data)  # another content: the record is of an earlier file at this path
+    return name if content == digest else file_facts.fact(path, 'original name', original_name, cache_dir(), data=data)  # another content: the record is of an earlier file at this path
+
+
+def _planned_before(root, source, size):
+    """The plan of a file that a process of this run has read, hashed and kept, without reading it again."""
+    try:
+        digest = file_facts.find(source, 'sha256', root)
+        content, name = _MADE.get(source, (None, None))
+        if content != digest:
+            name = file_facts.find(source, 'original name', root)
+        planned = held_dds(root, digest, size) if digest and name else None
+        if planned is None or _verified_sha(planned['owned']) != digest:
+            return None
+        receipt = _receipt(planned['owned'].with_suffix('.json'))
+        if receipt.get('identity') != _dds_identity(digest, size)[0] or receipt.get('sha256') != digest or receipt.get('bytes') != size:
+            return None
+        # Cleanup removes the entries first that went unused the longest.
+        os.utime(planned['owned'].with_suffix('.json'))
+    except OSError:
+        return None
+    return {'route': 'texture/resource_shared/' + name + '.rpak', **planned}
 
 
 def shared_dds(source):
@@ -353,6 +391,8 @@ def shared_dds(source):
         return None
     source = Path(source).resolve(strict=True)
     before = source.stat()
+    if planned := _planned_before(root, source, before.st_size):
+        return planned
     data = source.read_bytes()
     after = source.stat()
     if (
@@ -365,7 +405,7 @@ def shared_dds(source):
     dds_header.parse(data)
     # The immutable snapshot supplies the key and the miss payload. On a hit,
     # verify the entire cache blob against both this digest and its receipt.
-    digest = hashlib.sha256(data).hexdigest()
+    digest = file_facts.fact(source, 'sha256', None, root, data=data)
     size = len(data)
     identity, key = _dds_identity(digest, size)
     _cached_payload(root, identity, key, None, verified=(data, digest))

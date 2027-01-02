@@ -258,6 +258,12 @@ string function UpgradeLine( entity player, int index )
 \t}*/
 \tunreachable
 }
+var function Scorch_CreateHotstreakBar()
+{
+\tRuiTrackFloat( file.scorchHotstreakRui, "coreMeterMultiplier", GetLocalViewPlayer(), RUI_TRACK_SCRIPT_NETWORK_VAR, GetNetworkedVariableIndex( "coreMeterModifier" ) )
+
+\treturn file.scorchHotstreakRui
+}
 entity function CreateCockpitBody( entity cockpit, entity cockpitParent )
 {
 \tentity cockpitBody = CreateClientSidePropDynamic( cockpitParent.GetOrigin(), Vector( 0, 0, 0 ), bodyModelName )
@@ -409,6 +415,7 @@ class HudTests(unittest.TestCase):
             mock.patch.object(convert.rui, 'list_native_widgets', return_value=[{'name': w} for w in widgets]),
             mock.patch.object(convert.rui, 'convert_universal', self.convert),
             mock.patch.object(module.rui_lifetime, 'restarted_sources', return_value=[]),
+            mock.patch.object(module.npc_mods, 'port') as port,  # the cockpit model
         ):
             job = types.SimpleNamespace(game=game, sources={'tf2': retail}, output=parts, work=self.folder / 'work', report=said.append)
             convert.convert(job)
@@ -418,6 +425,7 @@ class HudTests(unittest.TestCase):
             shutil.copytree(parts, game, dirs_exist_ok=True)
             module.build(job)
             shutil.rmtree(game / convert.FOLDER)
+        self.assertFalse(port.call_args.kwargs['types'])  # the HUD loads no NPC types
         self.assertTrue(said)
         self.assertEqual([p.name for p in output.iterdir()], ['mods'])
         return output / 'mods/ResourceTitanfallHUD'
@@ -624,9 +632,30 @@ class HudTests(unittest.TestCase):
             ours = module.npc_mods.edit_script(SCRIPTS[name], more[name])
             text, clashes = mod_merge.merge_files(SCRIPTS[name].encode(), [('a', ours.encode()), ('b', (made / name).read_bytes())], False)
             self.assertEqual(clashes, [], name)
-            for edit in more[name]:
+            for edit in (e for row in more[name] for e in (row['or'][0] if 'or' in row else [row])):
                 for line in edit['text']:
                     self.assertIn(line.encode(), text)
+
+    def test_the_number_of_the_hot_streak_is_asked_from_the_mod_that_registers_it(self):
+        import hud_overrides
+
+        module, _, more = self.elements()
+        name = 'client/cl_titan_cockpit.nut'
+        weapons = next((BUNDLED.with_name('tf2-titan-weapons') / 'payload').rglob('sh_resource_titan_weapons_init.gnut')).read_text(encoding='utf-8')
+        number = re.search(r'Offer\( "hotStreakMeter", "(\w+)" \)', weapons)[1]
+        basics = next((BUNDLED.with_name('titan-basics') / 'payload').rglob('sh_resource_titan_basics_init.gnut')).read_text(encoding='utf-8')
+        self.assertIn(f'RegisterNetworkedVariable( "{number}"', basics)
+        made = self.build() / 'overrides/scripts/vscripts'
+        for text in (module.npc_mods.edit_script(SCRIPTS[name], more[name]), (made / name).read_text()):
+            self.assertNotIn(f'"{number}"', text)  # a game or a selection without that mod has no such number
+            self.assertIn('foreach ( var meter in expect array( offers[ "hotStreakMeter" ] ) )', text)
+        # A script without this bar: the rest is made, and the part is told by its name.
+        without = re.sub(r'var function Scorch_CreateHotstreakBar[\s\S]*?\n}\n', '', SCRIPTS[name])
+        edit = hud_overrides.Edit(name, without)
+        hud_overrides.titan_cockpit(edit)
+        self.assertEqual([part.split(' of this game ')[1] for part in edit.left], ['has no place to ask for the hot streak'])
+        self.assertIn('ResourceTitanHUD_OpenCockpit', edit.text)
+        self.assertIn('lowerScreenAttachId <= 0', module.npc_mods.edit_script(without, more[name]))
 
     def test_what_runs_for_the_local_player_starts_again_for_the_next_one(self):
         # The game makes him again after his death, and a thread that ends with the old one does not come back by itself.

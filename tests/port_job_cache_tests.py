@@ -1,5 +1,6 @@
 """A kept porting job names the textures that the shared part of the cache holds, and gets them back from there."""
 
+import json
 from pathlib import Path
 import stat
 import struct
@@ -57,6 +58,15 @@ class JobCache(unittest.TestCase):
         self.assertEqual(texture(9), (job / 'texture/own.dds').read_bytes())
         return hit
 
+    def test_what_is_kept_is_hashed_while_it_is_written(self):
+        """Every finished pak was written into the cache and then read again from the start to the end for its hash."""
+        with mock.patch.object(port_jobs, '_sha', wraps=port_jobs._sha) as read:
+            self.assertFalse(self.port('first'))
+        self.assertEqual([], [call.args[0] for call in read.call_args_list if Path(call.args[0]).suffix == '.bin'])
+        blob = next((self.cache / 'jobs').glob('*.bin'))
+        receipt = json.loads(blob.with_suffix('.json').read_text(encoding='utf-8'))
+        self.assertEqual(work_cache._sha(blob), receipt['sha256'])
+
     def test_a_shared_texture_is_kept_once_and_comes_back(self):
         self.assertFalse(self.port('first'))
         with ZipFile(self.cache / 'jobs/key.bin') as kept:
@@ -76,6 +86,52 @@ class JobCache(unittest.TestCase):
             spoil(blob)
             self.assertFalse(self.port(f'again{n}'))
         self.assertEqual(3, self.made)
+
+    def port_manifest(self, name, lost=()):
+        job = self.root / name
+
+        def produce():
+            self.made += 1
+            for file in ('texture/a.dds', 'material/b.json'):
+                path = job / 'assets' / file
+                path.parent.mkdir(parents=True)
+                path.write_bytes(b'{}')
+            rows = [{'_type': 'txtr', '_path': 'texture/a.rpak'}, {'_type': 'matl', '_path': 'material/b.rpak'}]
+            (job / 'build.json').write_text(json.dumps({'assetsDir': str(job / 'assets'), 'files': rows}))
+            for file in lost:
+                (job / 'assets' / file).unlink()
+            return {'files': [str(job / 'assets/material/b.json')]}
+
+        return port_jobs.project(self.cache, 'key', job, produce)[1]
+
+    def test_the_log_hears_which_part_of_what_was_asked_differs(self):
+        told = []
+        with mock.patch.object(port_jobs.rut_job_log, 'kept', lambda cache, name, inputs, hit, took: told.append((name, inputs, hit))):
+            for at, code in enumerate(('one', 'one', 'two')):
+                inputs = {'code': code, 'route': 'a.mdl'}
+                key = port_jobs.asked(port_jobs._identity('jobs', inputs)[1], 'Convert model a.mdl', inputs)
+
+                def produce():
+                    (self.root / f'run{at}').mkdir()
+                    return {}
+                port_jobs.project(self.cache, key, self.root / f'run{at}', produce)
+        self.assertEqual(told, [('Convert model a.mdl', {'code': code, 'route': 'a.mdl'}, hit) for code, hit in (('one', False), ('one', True), ('two', False))])
+
+    def test_a_job_that_lacks_a_file_it_names_is_not_kept(self):
+        with mock.patch('rut_job_log.warn') as told:
+            self.assertFalse(self.port_manifest('first', ['texture/a.dds']))
+        self.assertIn('assets/texture/a.rpak', told.call_args.args[0])
+        self.assertEqual([], list((self.cache / 'jobs').glob('key.[bj]*')))
+        self.assertFalse(self.port_manifest('second'))
+        self.assertTrue(self.port_manifest('third'))
+        self.assertEqual(2, self.made)
+
+    def test_a_kept_job_without_its_texture_is_made_again(self):
+        with mock.patch('port_jobs.lacking', lambda *_: []):  # as an older RUT kept it
+            self.port_manifest('first', ['texture/a.dds'])
+        self.assertFalse(self.port_manifest('second'))
+        self.assertTrue(self.port_manifest('third'))
+        self.assertEqual(2, self.made)
 
 
 class Identities(unittest.TestCase):

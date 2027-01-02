@@ -6,6 +6,7 @@ Usage: python tests/bundled_npc_tests.py
 from pathlib import Path
 from types import SimpleNamespace
 import importlib.util
+from collections import Counter
 import json
 import re
 import shutil
@@ -67,6 +68,42 @@ class Types(Folder):
             npc_mods.add_types(self.game, self.mod)
             self.assertEqual(ai_data.index_names([self.mod / 'overrides']), ['npc_one.txt', 'npc_two.txt', 'npc_a.txt', 'npc_b.txt'])
         self.assertEqual((self.game / self.settings / 'classes.txt').read_text(), CLASSES)
+
+    def test_types_name_the_widgets_of_the_installed_hud(self):
+        for made, want in (({'ui/plate': 'ui/plate_made'}, 'ui/plate_made'), ({}, 'ui/plate')):
+            self.write(self.own / 'npc_a.txt', 'npc_a\n{\n\tui_targetinfo "ui/plate"\n\ticon "ui/other"\n}\n')
+            with mock.patch('rui_hud.settings_names', lambda game: made):
+                npc_mods.add_types(self.game, self.mod)
+            self.assertEqual((self.own / 'npc_a.txt').read_text(), f'npc_a\n{{\n\tui_targetinfo "{want}"\n\ticon "ui/other"\n}}\n')
+
+    def test_a_copy_of_a_type_gets_a_source_model(self):
+        rows = {name: {'name': name + '_copy', 'model': 'models/b/three.mdl'} for name in ('npc_one', 'npc_gone')}
+        self.assertEqual(npc_mods.variants(self.game, self.mod, rows), ['npc_one_copy'])
+        self.assertEqual((self.own / 'npc_one_copy.txt').read_text(),
+                         TYPE.replace('npc_one', 'npc_one_copy').replace('models/a/one.rmdl', '@models/b/three.mdl@'))
+
+    def test_a_brought_type_brings_the_weapon_that_scripts_give_it(self):
+        source = {'scripts/aisettings/npc_big.txt': 'npc_big\n{\n\tAdditionalScriptWeapon "mp_weapon_thrower"\n}\n',
+                  'scripts/weapons/mp_weapon_thrower.txt': 'WeaponData\n{\n\t"viewmodel" "models/a/has.mdl"\n\t"projectilemodel" "models/A/Lacks.mdl"\n'
+                  '\t"hud_icon" "ui/thrower"\n\t"menu_icon" "ui/thrower"\n}\n'}
+        weapon = self.mod / 'scripts/weapons/mp_weapon_thrower.txt'
+        self.write(self.mod / 'mod.vdf', '"Mod"\n{\n\t"id" "One"\n}\n')
+        for there in (False, True):
+            npc_mods.BASE_TYPES.clear(), npc_mods.BASE_WEAPONS.clear()
+            self.write(self.own / 'npc_mine.txt', '#base "npc_big.txt"\nnpc_mine\n{\n}\n')
+            if there:  # a game that has the weapon keeps its own
+                weapon.unlink(), (self.own / 'npc_big.txt').unlink()
+                self.write(self.game / 'platform/scripts/weapons/mp_weapon_thrower.txt', 'WeaponData\n{\n}\n')
+            with mock.patch.object(npc_mods, '_game_lacks', lambda game, names: {n for n in names if 'lacks' in n}):
+                npc_mods.base_types(self.game, self.mod, source.get)
+            self.assertEqual(weapon.is_file(), not there)
+            if not there:
+                text = weapon.read_text()
+                self.assertIn('"mdl/a/has.rmdl"', text)
+                self.assertIn('"@models/a/lacks.mdl@"', text)
+                self.assertNotIn('_icon', text)
+                self.assertEqual(npc_mods.precache_types(self.game, self.mod)[1], ['mp_weapon_thrower'])
+                shutil.rmtree(self.mod / npc_mods.SCRIPTS)
 
     def test_edit_types(self):
         edits = self.write(self.top / 'e.json', json.dumps({'npc_one.txt': [{'key': 'health', 'value': '50', 'when': '[$mp]'}]}))
@@ -238,7 +275,10 @@ class PortSteps(Folder):
         files = [{'_type': 'mdl_', '_path': name} for name in (route, 'mdl/ports/two.rmdl')]
         manifest = self.write(self.top / 'm.json', json.dumps({'files': files}))
         old = self.write(self.top / 'o.json', json.dumps({'files': files[:1]}))
-        (new,) = there.leave_out([manifest, old])
+        said = []
+        change = there.leaves_out(said.append)
+        (new,) = change([manifest, old])
+        self.assertEqual((said, change.reads()), (['1 assets come from the installed mods'], list(assets)))
         self.assertEqual(json.loads(new.read_text())['files'], files[1:])
         self.assertEqual(json.loads(manifest.read_text())['files'], files)
 
@@ -252,6 +292,40 @@ class PluginWeapons(unittest.TestCase):
 
 
 class Scripts(unittest.TestCase):
+    def test_an_edit_is_done_only_when_all_of_it_is_there(self):
+        text = '#if SERVER\n#endif\nvoid function A()\n{\n\tfirst()\n\n\told()\n}'
+        for edit, want in (({'do': 'before', 'in': '', 'at': '^void function A', 'text': ['#if SERVER', 'void function B()', '{', '}', '#endif']}, 'function B()'),
+                           ({'do': 'replace', 'in': 'A', 'at': r'^old\(', 'text': ['\tfirst()', '\tnew()']}, 'first()\n\tnew()')):
+            new = npc_mods.edit_script(text, [edit])
+            self.assertIn(want, new)
+            there = []
+            self.assertEqual(npc_mods.edit_script(new, [edit], there=there), new)
+            self.assertEqual(len(there), 1)  # a change that is there already is told
+        gone = npc_mods.edit_script(text, [{'do': 'replace', 'in': 'A', 'at': r'^old\(', 'text': []}])
+        self.assertNotIn('old()', gone)
+
+    def test_our_names_go_into_code_that_a_game_has_live(self):
+        edit = {'in': 'F', 'at': '^if \\( !Has\\(', 'do': 'uncomment', 'to': 'return$', 'words': {'Has( PAS_X )': 'Own( "x" )'}}
+        made = 'void function F()\n{\n\tif ( !Own( "x" ) )\n\t\treturn\n}\n'
+        for mark in ('//', ''):
+            script = f'void function F()\n{{\n\t{mark}if ( !Has( PAS_X ) )\n\t{mark}\treturn\n}}\n'
+            self.assertEqual(npc_mods.edit_script(script, [edit], ROOT), made)
+        self.assertEqual(npc_mods.edit_script(made, [edit], ROOT), made)
+
+    def test_a_changed_function_that_only_comments_call_is_named(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            game, mod = Path(temporary, 'game'), Path(temporary, 'mod')
+            for root, name, text in ((game / 'platform', 'a.gnut', 'void function Used()\n{\n}\nvoid function Dead()\n{\n}\nvoid function None()\n{\n}\n'),
+                                     (game / 'platform', 'b.gnut', 'void function B()\n{\n\tUsed() // Used()\n\t// Dead()\n}\n')):
+                path = root / npc_mods.SCRIPTS / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text, encoding='utf-8', newline='\n')
+            self.assertEqual(npc_mods.switched_off(game, mod, ['Used', 'Dead', 'None']), {'Dead': ['b.gnut']})
+            path = mod / 'overrides' / npc_mods.SCRIPTS / 'b.gnut'
+            path.parent.mkdir(parents=True)
+            path.write_text('void function B()\n{\n\tDead()\n}\n', encoding='utf-8', newline='\n')
+            self.assertEqual(npc_mods.switched_off(game, mod, ['Dead']), {})
+
     def test_edit_stays_in_its_function_and_applies_once(self):
         edits = [{'in': 'Two', 'at': '^int a = 1$', 'do': 'after', 'text': ['\tint c = 3']},
                  {'in': 'One', 'at': '^int a', 'to': '^int b', 'do': 'replace', 'text': ['\tOurs()']}]
@@ -663,16 +737,50 @@ class Leeching(Folder):
 
 
 class Shipped(unittest.TestCase):
+    PLACE = {'before', 'after', 'replace', 'uncomment', 'comment', 'has', 'lacks'}  # kinds that name a line of the script
+    TEXT = {'before', 'after', 'replace', 'bring'}  # kinds with text of ours or of the source game
+    FUNCTION = {'revive', 'live'}  # kinds for a whole function
+    ALONE = {'bring', 'season'}
+
+    @classmethod
+    def plain(cls, edits):
+        """Every edit, also those of each choice of "or" and those that come with a script that is brought."""
+        for edit in edits:
+            if 'or' in edit:
+                yield from ((None, edit) if len(edit) > 1 or len(edit['or']) < 2 or not all(edit['or']) else row for form in edit['or'] for row in cls.plain(form))
+                continue
+            yield None, edit
+            for script, more in edit.get('also', {}).items():
+                yield from ((found or script, row) for found, row in cls.plain(more))
+
     def test_edits_are_ours_and_complete(self):
-        for name in MODS:
-            for path in (BUNDLED / name).glob('edits/scripts.json'):
-                for script, edits in json.loads(path.read_text(encoding='utf-8')).items():
-                    for edit in edits:
-                        with self.subTest(mod=name, script=script, at=edit['at']):
-                            re.compile(edit['at'])
-                            self.assertIn(edit['do'], ('before', 'after', 'replace'))
-                            if isinstance(edit['text'], str):
-                                self.assertTrue((path.parent / edit['text']).is_file())
+        mods = Counter()
+        for path in sorted(BUNDLED.glob('*/edits/*.json')):
+            held = json.loads(path.read_text(encoding='utf-8'))
+            # The other files of this folder hold word edits of a script of the source game or the settings of a weapon.
+            lines = [key.endswith('nut') and isinstance(rows, list) for key, rows in held.items()] if isinstance(held, dict) else []
+            if not any(lines):
+                continue
+            self.assertTrue(all(lines), f'{path} mixes 2 kinds of edits')
+            for script, edits in held.items():
+                for other, edit in self.plain(edits):
+                    mods[path.parent.parent.name] += 1
+                    with self.subTest(mod=path.parent.parent.name, file=path.name, script=other or script, edit=str(edit)[:120]):
+                        kind = edit['do']
+                        self.assertIn(kind, self.PLACE | self.FUNCTION | self.ALONE)
+                        if kind in self.FUNCTION:
+                            self.assertTrue(edit['in'])
+                        if kind in self.PLACE:
+                            self.assertTrue(edit['at'])
+                        for key in ('at', 'to', 'done'):
+                            re.compile(edit.get(key, ''))
+                        if kind == 'bring':   # text of ours, or 1 script of the source game
+                            self.assertNotEqual('text' in edit, 'source' in edit)
+                        else:
+                            self.assertEqual('text' in edit, kind in self.TEXT)
+                        if isinstance(edit.get('text'), str):
+                            self.assertTrue((path.parent / edit['text']).is_file())
+        self.assertLessEqual({'hud-elements', 'tf2-titan-weapons', 'titan-systems'} | {name for name in MODS if (BUNDLED / name / 'edits/scripts.json').is_file()}, mods.keys())
 
     def test_every_mod_with_npc_types_adds_them_to_the_class_list(self):
         # The engine reads only the files the class list imports: a type that is not in it is an invalid setting in a script.

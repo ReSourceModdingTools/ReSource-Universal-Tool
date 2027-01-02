@@ -17,6 +17,30 @@ def argument_hash(name, discriminator, multiplier, addend, retail):
     return value ^ (value >> 4) if retail else value
 
 
+def _free_places(entries, size):
+    """The first (multiplier, addend, {place: descriptor}) that gives each argument a place of its own, or None.
+
+    Nearly all factors fail. So this only counts places, short names first, as far as the first 2 arguments with 1 place."""
+    last, names = size - 1, sorted(((d[1], name.encode('ascii')) for name, d in entries), key=lambda row: len(row[1]))
+    for addend in range(256):
+        for multiplier in range(1, 256):
+            taken = 0
+            for value, name in names:  # argument_hash with retail=False, written out
+                for byte in name:
+                    value = (byte + multiplier * value + addend & 0xFFFFFFFF) ^ value >> 20
+                place = 1 << (value & last)
+                if taken & place:
+                    break
+                taken |= place
+            else:
+                positions = {}
+                for name, descriptor in entries:
+                    hashed = argument_hash(name, descriptor[1], multiplier, addend, False)
+                    positions[hashed & last] = (*descriptor[:4], (hashed >> 4) & 65535)
+                return multiplier, addend, positions
+    return None
+
+
 def convert_argument_tables(slots, clusters, names, count, *, extra_arguments=()):
     """Preserve names, types and data offsets while producing S3-perfect buckets."""
     source_slots = list(struct.iter_unpack('<BBHHH', slots))
@@ -50,21 +74,7 @@ def convert_argument_tables(slots, clusters, names, count, *, extra_arguments=()
         size = buckets
         chosen = None
         while size <= 32768 and chosen is None:
-            for addend in range(256):
-                for multiplier in range(1, 256):
-                    positions = {}
-                    for name, descriptor in entries:
-                        hashed = argument_hash(name, descriptor[1], multiplier, addend, False)
-                        position = hashed & (size - 1)
-                        if position in positions:
-                            break
-                        positions[position] = (*descriptor[:4], (hashed >> 4) & 65535)
-                    else:
-                        chosen = multiplier, addend, positions
-                        break
-                if chosen is not None:
-                    break
-            if chosen is None:
+            if (chosen := _free_places(entries, size)) is None:
                 size *= 2
         if chosen is None or len(output) + size > 65535:
             raise ValueError('The S3 argument bucket table exceeds its 16-bit capacity.')

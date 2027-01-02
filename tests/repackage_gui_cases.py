@@ -198,6 +198,16 @@ def list_is_the_same_after_it_was_opened(desk):
 
 
 @case
+def a_new_list_has_its_own_page(desk):
+    """A1"""
+    desk.drive(
+        {'picture': 'start'}, {'click': 'New list'}, {'wait': {'text': 'This list is empty'}}, {'picture': 'empty'},
+        {'click': 'Start page'}, {'wait': {'widget': 'New list'}}, {'expect': {'widget': 'New list'}},
+        {'click': 'New list'}, {'wait': {'text': 'This list is empty'}}, drop(desk.textures(1)), READY, {'wait': {'text': '1 asset, '}},
+    )  # fmt: skip
+
+
+@case
 def an_unsaved_list_is_asked_about(desk):
     """A2 A4"""
     files = desk.textures(3)

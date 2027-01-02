@@ -7,6 +7,7 @@
 #include <cstring>
 #include <filesystem>
 #include <memory>
+#include <source_location>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -67,8 +68,19 @@ struct View
     // NUL-terminated string; the scan is bounded by the view (and maximum when a field declares one).
     std::string cstring(std::uint64_t at, std::size_t maximum = SIZE_MAX) const;
 };
-Bytes read_file(const fs::path &path);
-Bytes read_range(const fs::path &path, std::uint64_t offset, std::uint64_t size);
+// Who keeps account of files that are read, written and hashed (foundation/job_log.cpp); empty: nobody.
+enum class FileUse
+{
+    read,
+    write,
+    hash
+};
+using FileWatch = void (*)(FileUse use, const fs::path &path, std::uint64_t size, std::uint64_t bytes, double seconds,
+                           std::string_view digest, const std::source_location &where);
+inline std::atomic<FileWatch> file_watch{nullptr};
+Bytes read_file(const fs::path &path, const std::source_location &where = std::source_location::current());
+Bytes read_range(const fs::path &path, std::uint64_t offset, std::uint64_t size,
+                 const std::source_location &where = std::source_location::current());
 std::string hex64(std::uint64_t value);
 std::string json_string(std::string_view value);
 std::string lower(std::string value);
@@ -79,13 +91,17 @@ std::string material_asset_key(std::string_view name);
 // Physical memory currently available to this process (GlobalMemoryStatusEx ullAvailPhys).
 std::uint64_t available_physical_memory();
 std::string crc32_hex(std::span<const std::uint8_t> bytes);
-std::string sha256_hex(std::span<const std::uint8_t> bytes);
+std::string sha256_hex(std::span<const std::uint8_t> bytes,
+                       const std::source_location &where = std::source_location::current());
 using Sha256Sink = std::function<void(std::span<const std::uint8_t>)>;
-std::string sha256_stream(const std::function<void(const Sha256Sink &)> &produce);
+std::string sha256_stream(const std::function<void(const Sha256Sink &)> &produce,
+                          const std::source_location &where = std::source_location::current());
 fs::path checked_relative(std::string_view name);
 // A STARPAK a package declares (game-root-relative, e.g. paks/Win64/pc_all.starpak): the file of that name beside the
 // package, else the declared path under the nearest ancestor folder holding it (mod packages stream from the game's
 // paks). Returns the beside-the-package path when no candidate exists, so callers report that path.
+// A folder with paks/Win64 and a program: an installed game.
+bool game_root(const fs::path &folder);
 fs::path streaming_companion(const fs::path &package, std::string_view declared);
 fs::path path_utf8(std::string_view name);
 std::string path_text(const fs::path &path, bool generic = true);
@@ -106,6 +122,9 @@ struct Asset
     std::uint64_t guid = 0;
     std::string name, type;
     std::uint32_t version = 0;
+    // A named part of the asset at index, listed after all assets of the package with the same GUID: an effect of a
+    // particle file that holds several. 1 + its number in the asset; 0 is a whole asset.
+    std::uint32_t part = 0;
     Range header, data, preload;
     std::vector<Chunk> chunks;
     std::vector<std::uint64_t> dependencies;

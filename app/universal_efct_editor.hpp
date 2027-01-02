@@ -9,7 +9,7 @@ namespace universal_internal
 namespace EfctEditorWorkspace
 {
 bool busy();
-void request_edit(const std::string &package, const std::string &guid);
+void request_edit(const std::string &package, const std::string &guid, std::uint32_t part = 0);
 void finish_saves();
 bool confirm_close(HWND owner);
 void shutdown();

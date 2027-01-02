@@ -137,7 +137,8 @@ def _runtime_names(request):
     """Only a bounded read-only named-texture lookup; never calls target code."""
     import native_runtime
 
-    expected = '40e5bc721cd50341dfce0e7d32419f21d722d56ac2f46f00c83e08f4c1d3955f'
+    # The link the addresses below belong to (link time, image size): every patched copy of the program keeps both.
+    expected = (1572481583, 0x2A5A2000)
     pid = request['pid']
     base = int(request['module_base'], 0)
     name = request['map']
@@ -152,9 +153,6 @@ def _runtime_names(request):
     read_bytes = 0
     try:
         api.amd64(handle)
-        if native_runtime.sha(api.image(handle)) != expected:
-            raise ValueError('Runtime cube diagnostic target differs from measured S3 image')
-
         def read(address, size):
             nonlocal read_bytes
             if read_bytes + size > 65536:
@@ -164,6 +162,11 @@ def _runtime_names(request):
             if not item['complete']:
                 raise ValueError('Runtime cube memory read failed: ' + str(item['error']))
             return bytes.fromhex(item['bytes'])
+
+        header = base + struct.unpack('<I', read(base + 0x3C, 4))[0]
+        found_link = struct.unpack('<I', read(header + 8, 4)) + struct.unpack('<I', read(header + 0x50, 4))
+        if read(header, 4) != b'PE\0\0' or found_link != expected:
+            raise ValueError('The running game is another build than the one these addresses belong to')
 
         def string(address):
             data = read(address, 256)

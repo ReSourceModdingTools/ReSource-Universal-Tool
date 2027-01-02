@@ -42,6 +42,22 @@ bool same_game_path(std::string_view left, std::string_view right);
 // The text of a bank list with these banks, in the form the game's own list has.
 std::string bank_list_text(const std::vector<std::string>& banks);
 
+// Where a file is now that RUT installed as mods/<mod>/... RUT can join mods to 1 pack, a mod of its own whose receipt
+// (pack.json) names its parts and the files that it took from them. `path` is what the game reads for that route.
+struct ModFile
+{
+    std::filesystem::path path;
+    std::string pack;  // the folder of the pack that has the mod as a part, empty for a mod of its own
+    bool on = true;    // the part is switched on in its pack
+};
+ModFile mod_file(const std::filesystem::path& game, const std::string& route);
+
+// The same bank with the files of its mod as they are installed now. Empty when that works, else the reason.
+std::string place_voice_bank(VoiceBank& bank, const std::filesystem::path& game);
+
+// A bank list that holds something else than these banks: the list of another sound mod, which is never touched.
+bool other_bank_list(const std::filesystem::path& list, const std::vector<std::string>& banks);
+
 // Lower case hex of the SHA-256 of `size` bytes.
 std::string sha256_hex(const unsigned char* bytes, std::size_t size);
 

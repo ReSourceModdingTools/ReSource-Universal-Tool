@@ -4,6 +4,9 @@
   "about": "The Data Knife as a weapon you hold and attack with, using the attack animations that were made for it. Also brings the unused Titanfall 2 kunai. Choose either on the utility wheel; take mp_weapon_resource_r2_kunai_primary out of resource_wheel_items to leave the kunai out.",
   "category": "titanfall2",
   "order": 75,
+  "sources": [
+    "tf2"
+  ],
   "needs": [
     "core-script-overrides"
   ],

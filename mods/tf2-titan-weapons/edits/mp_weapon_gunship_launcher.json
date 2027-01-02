@@ -3,6 +3,16 @@
 	"sha256": "cbd8182eaaa65fae3cf1e04ee0e871de3e40fb2650a9f8f7ef182f6b08fea3f7",
 	"edits": [
 		[
+			219,
+			0,
+			"weaponOwner.IsNPC() ? "
+		],
+		[
+			224,
+			0,
+			" : null"
+		],
+		[
 			510,
 			0,
 			"ResourceTF2Titan_FireWeaponGrenade("

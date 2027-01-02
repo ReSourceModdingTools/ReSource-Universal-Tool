@@ -175,6 +175,7 @@ struct Binding
 struct Catalog
 {
     std::set<std::string> level_only_globals; // global functions defined only by level-only scripts
+    std::set<std::string> words, literals;    // names and "texts" in the code of the scripts loaded on every map
     std::filesystem::path root;        // <game>/platform/scripts
     std::vector<Binding> bindings;
     bool matches(const Binding &, const Entity &) const;

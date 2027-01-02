@@ -385,9 +385,10 @@ void function RunBattery( entity clientPlayer )
 
 int function ResourceTF2EarnMeter_BoostCount( entity player )
 {
-    if ( !ResourceTF2EarnMeter_HasBoosts() )
-        return 0
-    return player.GetPlayerNetInt( "resourceTf2BoostCount" )
+    int count = 0
+    foreach ( string offer in ResourceTF2EarnMeter_OffersOf( "boostCountOfPlayer" ) )
+        count += SafeCallFunctionInt( offer, 0, [ "GetEntByIndex( " + player.GetEntIndex() + " )" ] )
+    return count
 }
 
 void function ServerCallback_ResourceTF2Earn_Points( float earned, float owned )

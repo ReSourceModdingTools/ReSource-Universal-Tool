@@ -18,6 +18,9 @@ inline std::mutex user_settings_mutex;
 std::optional<double> runtime_setting_number(std::string_view key);
 // Number setting with the caller's documented fallback when neither file defines it.
 double runtime_setting(std::string_view key, double fallback);
+// Writes 1 number into the user's settings file and keeps everything else in it. runtime_setting() has the value from
+// the next start on. False when the file could not be written.
+bool save_runtime_setting(std::string_view key, double value);
 // Switch setting; the fallback also for a value that is not true or false, as the workers read it.
 bool runtime_setting_flag(std::string_view key, bool fallback);
 // Diagnostic switches (RSR_*): the environment variable overrides, else the store's
@@ -39,6 +42,9 @@ std::filesystem::path workspace_root(); // settings, projects, caches and logs, 
 // <workspace>/cache/<name>, made and tagged on first use: the cleanup keeps such a folder within its size, oldest
 // files first. Only for folders whose every file can be made again.
 std::filesystem::path cache_folder(const std::filesystem::path &name);
+// The same for what does not depend on a workspace: 1 folder for all of them on this PC (rut_paths.SHARED_CACHE).
+// RUT_SHARED_CACHE names another one.
+std::filesystem::path shared_cache_folder(const std::filesystem::path &name);
 std::vector<std::filesystem::path> tool_folders();
 std::filesystem::path tool_folder(std::wstring_view name);
 std::filesystem::path script_path(std::wstring_view name);

@@ -27,6 +27,7 @@ struct EfctElement
     std::uint32_t maximum_particles = 0, initial_particles = 0; // 2 numbers side by side at 0x38 and 0x3C
     Bytes header;
     std::vector<EfctChild> children;
+    std::vector<std::string> scripts; // names of GPU particle scripts (0x20, count at 0x2C)
     std::array<std::vector<EfctOperator>, 6> groups;
     Range source;
 };
@@ -36,7 +37,12 @@ struct EfctDefinition
     std::uint64_t guid = 0;
     std::vector<EfctElement> elements;
 };
+// For a part of an asset (Asset::part) the definition is the whole file with that effect first, which is the one that
+// is shown; the name and the GUID stay those of the file, so what is saved is complete.
 EfctDefinition inspect_efct(const Package &package, const Asset &asset);
+// The effects of an asset that is named after its particle file, as the packages of Respawn have them, in file order.
+// Empty for an asset that is named after its effect.
+std::vector<std::string> efct_effect_names(const Package &package, const Asset &asset);
 std::string efct_interchange_json(std::span<const Package>, std::span<const std::pair<std::size_t, std::size_t>>);
 class EfctProgram;
 // runtime: "native" (the single data-driven EFCT runtime, include/core/render/preview/

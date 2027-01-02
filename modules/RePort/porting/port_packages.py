@@ -31,6 +31,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402
 from rut_paths import extended_path  # noqa: E402
+import file_facts  # noqa: E402
 import rut_job_log  # noqa: E402
 
 if (_packing := str(rut_paths.ROOT / 'modules/RePackage/packing')) not in sys.path:
@@ -42,6 +43,7 @@ import asset_inspection
 import manifest_core
 import rut_scratch
 import rut_streams
+from universal_resources import file_threads
 
 
 def _emit(callback, message, verbose=False):
@@ -117,7 +119,7 @@ def _map_io(operation, items):
                 break  # The caller stops at this item.
         return results
 
-    with futures.ThreadPoolExecutor(max_workers=workers) as pool:
+    with file_threads() as pool:
         while batch:
             shares = [batch[first::workers] for first in range(min(workers, len(batch)))]
             done = list(pool.map(lambda share: context.copy().run(run, share), shares))
@@ -132,7 +134,7 @@ def _map_io(operation, items):
 def real_paths():
     """A function like Path.resolve() for the many files of a tree. Asking Windows about 1 file costs about as much as
     listing its folder: a folder that is asked about again is listed once, and says which of its entries are links."""
-    folders = {}
+    folders, listing = {}, threading.Lock()
 
     def real(path):
         path = Path(path)
@@ -145,7 +147,9 @@ def real_paths():
         else:
             folder = folders[parent]
             if folder[1] is None:
-                folder[1] = _links(parent)
+                with listing:  # Many threads ask for the same folder at once: 1 lists it, the others take that.
+                    if folder[1] is None:
+                        folder[1] = _links(parent)
             linked = os.path.normcase(path.name) in folder[1]
         return path.resolve() if linked else folders[parent][0] / path.name
 
@@ -268,7 +272,8 @@ def _publish_tree(source, target):
 
 
 def run_external(args, cwd, log_path, emit=None, cancel=None, timeout=None, argv0=None, environment=None, answer=False):
-    """Run only the specified executable, without a shell or visible console. answer: it prints data, not messages."""
+    """Run only the specified executable, without a shell or visible console.
+    answer: it prints data, not messages. Only its normal output is the answer; its error output goes into the log."""
     if _cancelled(cancel):
         raise RuntimeError('Port cancelled.')
     args = [str(a) for a in args]
@@ -289,21 +294,23 @@ def run_external(args, cwd, log_path, emit=None, cancel=None, timeout=None, argv
         executable=args[0] if argv0 is not None else None,
         cwd=str(cwd),
         stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
+        stderr=subprocess.PIPE if answer else subprocess.STDOUT,
         creationflags=flags,
         env=environment,
     )
 
-    def reader():
+    def reader(stream):
         try:
-            for line in iter(lambda: process.stdout.readline(65536), b''):
-                messages.put(line)
+            for line in iter(lambda: stream.readline(65536), b''):
+                messages.put((stream, line))
         finally:
-            messages.put(None)
+            messages.put((stream, None))
 
-    thread = threading.Thread(target=reader, daemon=True)
-    thread.start()
-    output, printed, characters = [], 0, 0
+    streams = [stream for stream in (process.stdout, process.stderr) if stream]
+    threads = [threading.Thread(target=reader, args=(stream,), daemon=True) for stream in streams]
+    for thread in threads:
+        thread.start()
+    output, told, printed, characters, waiting = [], [], 0, 0, len(streams)
     done = False
     try:
         with log_path.open('wb') as log:
@@ -313,11 +320,18 @@ def run_external(args, cwd, log_path, emit=None, cancel=None, timeout=None, argv
                 if timeout is not None and time.monotonic() - started > timeout:
                     raise RuntimeError(Path(args[0]).name + ' timed out. See ' + str(log_path))
                 try:
-                    line = messages.get(timeout=0.1)
+                    stream, line = messages.get(timeout=0.1)
                 except queue.Empty:
                     continue
                 if line is None:
-                    done = True
+                    waiting -= 1
+                    done = not waiting
+                elif stream is process.stderr:
+                    log.write(line)
+                    log.flush()
+                    if text := line.decode('utf-8', errors='replace').rstrip():
+                        told.append(text)
+                        rut_job_log.write('out', text, process.pid, visible=False)
                 else:
                     log.write(line)
                     log.flush()
@@ -341,7 +355,7 @@ def run_external(args, cwd, log_path, emit=None, cancel=None, timeout=None, argv
             rut_job_log.write('out', size, process.pid, visible=False)
         result = process.wait(timeout=5)
         if result:
-            tail = '\n'.join(output[-8:])[-4000:]
+            tail = '\n'.join([*output[-8:], *told[-8:]])[-4000:]
             raise RuntimeError(
                 Path(args[0]).name
                 + ' failed (exit '
@@ -359,9 +373,10 @@ def run_external(args, cwd, log_path, emit=None, cancel=None, timeout=None, argv
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait(timeout=3)
-        thread.join(timeout=2)
-        if process.stdout:
-            process.stdout.close()
+        for thread in threads:
+            thread.join(timeout=2)
+        for stream in streams:
+            stream.close()
 
 
 def inspect_file(path, pak_version=8):
@@ -465,11 +480,15 @@ def prepare_packing_inputs(manifest_path, asset_root, *, view=None):
     return _packing_sources(manifest_path, Path(asset_root).resolve(strict=True), _remember=True, view=view)
 
 
-def _packing_sources(manifest_path, asset_root, *, _remember=False, _usage=None, view=None):
+def _packing_sources(
+    manifest_path, asset_root, *, _remember=False, _usage=None, view=None, _textures=False, _later=None
+):
     """Select declared assets, discovered references and their known companions.
 
     Never crawl an arbitrary asset root just because it was chosen in a manifest.
     Settings sublayouts are source companions rather than separately packed assets.
+    _textures: check their contents too, as prepare_packing_inputs() does.
+    _later: a list that takes the check of the contents, which the packer does not need, instead of having it run here.
     """
     key = _packing_validation_key(manifest_path, asset_root)
     if not _remember:
@@ -481,8 +500,9 @@ def _packing_sources(manifest_path, asset_root, *, _remember=False, _usage=None,
     if _usage is not None:
         _usage['validationReused'] = False
     paths = view or manifest_core.View()  # the identities below prove that nothing changed meanwhile
-    state = manifest_core.open_manifest(manifest_core.initial(), manifest_path, map_io=_map_io, view=paths)
-    manifest_core.discover(state, map_io=_map_io, view=paths)
+    with rut_job_log.item('checking', 'the files of the package'):
+        state = manifest_core.open_manifest(manifest_core.initial(), manifest_path, map_io=_map_io, view=paths)
+        manifest_core.discover(state, map_io=_map_io, view=paths)
     selected = set()
 
     def resolve_source(raw):
@@ -529,18 +549,29 @@ def _packing_sources(manifest_path, asset_root, *, _remember=False, _usage=None,
     selected = sorted(selected)
     identities = _packing_identities(selected) if _remember else None
     directories = _packing_directories(selected, asset_root, state.get('_discovery_dirs', ())) if _remember else None
-    errors = manifest_core.problems(state, map_io=_map_io, view=paths)
+    with rut_job_log.item('checking', 'the contents of the package'):
+        errors = manifest_core.problems(state, map_io=_map_io, view=paths)
     if state['messages'] or errors:
         raise ValueError('Packing inputs did not validate:\n' + '\n'.join(state['messages'] + errors))
     # manifest(state) would run every typed inspection a second time here.
-    validate_material_texture_slots(manifest_core._manifest_data(state), view=paths)
-    validate_models_draw(manifest_core._manifest_data(state), view=paths)
-    if _remember:
-        from porting_core import validate_dds
+    def check_contents():
+        with rut_job_log.item('checking', 'materials against their shaders'):
+            validate_material_texture_slots(manifest_core._manifest_data(state), view=paths)
+        with rut_job_log.item('checking', 'how the models draw') as row:
+            row.note(f"{validate_models_draw(manifest_core._manifest_data(state), view=paths)['models_checked']} models")
+        if _remember or _textures:
+            from porting_core import validate_dds
 
-        textures = (Path(e['source']) for e in state['entries'] if e['_type'] == 'txtr')
-        for _ in _map_io(validate_dds, textures):
-            pass
+            textures = [Path(e['source']) for e in state['entries'] if e['_type'] == 'txtr']
+            with rut_job_log.item('checking', f'{len(textures)} textures'):
+                for _ in _map_io(validate_dds, textures):
+                    pass
+
+    if _later is None or _remember:
+        check_contents()
+    else:
+        _later.append(check_contents)
+    if _remember:
         if _packing_identities(selected) != identities or any(
             _file_identity(p) != identity for p, identity in directories.items()
         ):
@@ -804,8 +835,15 @@ def pack(
     *,
     owned_staging=False,
     staging_workers=None,
+    view=None,
+    check_textures=False,
+    published=None,
 ):
     """Pack with substage timings and bounded parallel staging.
+
+    The contents of the inputs are checked while the packer works; nothing is published before both are done.
+    view: see prepare_packing_inputs(). published(package) is called as soon as the package stands at its place, before
+    its hash is made; it returns the Futures of what it started to read the package.
 
     owned_staging is opt-in ONLY for disposable generated inputs: RePackage and
     static-VG alignment may modify them. Original/exported inputs must use the
@@ -874,7 +912,11 @@ def pack(
         candidates = list(unique.values())
     manifest_path.write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
     with stage('input-discovery-and-validation'):
-        selected_sources = _packing_sources(manifest_path, asset_root, _usage=timings)
+        # A packer that pads its inputs would change them during the check.
+        later = [] if _reads_only(exe) else None
+        selected_sources = _packing_sources(
+            manifest_path, asset_root, _usage=timings, view=view, _textures=check_textures, _later=later
+        )
     # Staging needs short paths; a nested TEMP (e.g. set by a host app) can exceed them, so use the
     # shorter of TEMP and the user's standard temp folder.
     temp_roots = [Path(tempfile.gettempdir()).resolve()]
@@ -886,7 +928,7 @@ def pack(
     temporary = rut_scratch.own(rut_scratch.make('rpt-', temporary_parent)).resolve()
     if temporary.parent != temporary_parent or not temporary.name.startswith('rpt-'):
         raise RuntimeError('Could not establish an owned temporary packing directory.')
-    published = []
+    moved, readers, checks = [], [], [beside(check) for check in later or ()]
     try:
         short_assets, short_output = temporary / 'a', temporary / 'o'
         short_output.mkdir()
@@ -918,7 +960,7 @@ def pack(
                             shutil.copyfile(extended_path(source), target)
                     return target
 
-                with futures.ThreadPoolExecutor(max_workers=staging_workers) as executor:
+                with file_threads(staging_workers) as executor:
                     for target in executor.map(stage_source, selected_sources):
                         if target.suffix.lower() == '.rmdl':
                             staged_models.append(target)
@@ -940,7 +982,19 @@ def pack(
         staged_path.write_text(json.dumps(staged, indent=2) + '\n', encoding='utf-8')
         _emit(emit, 'Packing in a short temporary workspace to avoid RePackage path limits.', True)
         with stage('repak-process'):
-            run_external([exe, staged_path], temporary, manifest_path.parent / 'repack.log', emit, cancel)
+            try:
+                run_external(
+                    [exe, staged_path],
+                    temporary,
+                    manifest_path.parent / 'repack.log',
+                    emit,
+                    _CancelOrFailed(cancel, checks),
+                )
+            except BaseException:
+                if not _cancelled(cancel):
+                    for check in checks:
+                        check.result()  # what is wrong with the input counts first
+                raise
         short_package = short_output / package.name
         if not short_package.is_file():
             raise RuntimeError('RePackage returned success without creating the expected RPAK.')
@@ -956,6 +1010,9 @@ def pack(
                     emit=emit,
                     cancel=cancel,
                 )
+        with stage('input-contents'):
+            for check in checks:
+                check.result()
         with stage('stream-deduplication'):
             for note in rut_streams.deduplicate([short_package], short_output.glob('*.starmap')):
                 _emit(emit, note)
@@ -973,9 +1030,11 @@ def pack(
                 target = (output / source.name).resolve()
                 if target.parent != output:
                     raise RuntimeError('Packed output leaves the selected output directory.')
-                publications.append(_publish_packed(source, target, published, cancel))
+                publications.append(_publish_packed(source, target, moved, cancel))
+        if published and package.is_file():
+            readers = published(package) or []
         with stage('output-hash-verification'):
-            with futures.ThreadPoolExecutor(max_workers=staging_workers) as executor:
+            with file_threads(staging_workers) as executor:
                 hashes = list(executor.map(_sha256, [p['path'] for p in publications]))
             for row, digest in zip(publications, hashes):
                 if row['expectedHash'] is not None and row['expectedHash'] != digest:
@@ -987,11 +1046,13 @@ def pack(
         timings['status'] = 'passed'
     except BaseException as error:
         timings.update(status='failed', error=str(error))
-        for created in published:
+        futures.wait(readers)  # an open file cannot be removed
+        for created in moved:
             if created.resolve().parent == output:
                 created.unlink(missing_ok=True)
         raise
     finally:
+        futures.wait(checks)
         # Only recursively remove the exact owned directory created above, after
         # verifying its resolved absolute location remains under the temp root.
         try:
@@ -1007,6 +1068,48 @@ def pack(
             )
     _emit(emit, 'Packed ' + package.name)
     return package
+
+
+def beside(function, *args, **kwargs):
+    """The Future of function(...), which runs on a thread of its own as part of the same run."""
+    future, context = futures.Future(), copy_context()
+
+    def work():
+        try:
+            future.set_result(context.run(function, *args, **kwargs))
+        except BaseException as error:
+            future.set_exception(error)
+
+    threading.Thread(target=work, name=getattr(function, '__name__', 'beside'), daemon=True).start()
+    return future
+
+
+class _CancelOrFailed:
+    """Stops a program when the job is cancelled or one of the checks beside it has failed."""
+
+    def __init__(self, cancel, checks):
+        self._cancel, self._checks = cancel, checks
+
+    def is_set(self):
+        return _cancelled(self._cancel) or any(check.done() and check.exception() for check in self._checks)
+
+
+def pack_and_check(manifest, repak_exe, manifest_path, rsx_exe, report_dir, *also, emit=None, cancel=None, **options):
+    """pack(), with the validation of the package and also(package) of each beside the hash of the outputs.
+
+    Returns the package and the finished Futures of the validation and of each also."""
+    tasks = []
+
+    def start(package):
+        tasks.append(
+            beside(validate_package, package, rsx_exe, report_dir, expected_assets=manifest, emit=emit, cancel=cancel)
+        )
+        tasks.extend(beside(function, package) for function in also)
+        return tasks
+
+    package = pack(manifest, repak_exe, manifest_path, emit=emit, cancel=cancel, published=start, **options)
+    futures.wait(tasks)
+    return package, tasks
 
 
 def inspect_rpak(path, *, check_resident_geometry=False):
@@ -1091,7 +1194,7 @@ def inspect_rpak(path, *, check_resident_geometry=False):
             seen.add(guid)
             asset_version = struct.unpack_from('<I', asset, 72)[0]
             result['assets'].append({'guid': f'0x{guid:016x}', 'type': kind, 'version': asset_version})
-            if check_resident_geometry and kind == 'mdl_' and asset_version == 10:
+            if check_resident_geometry and kind == 'mdl_' and asset_version in (9, 10):
                 next_asset = source.tell()
                 _check_resident_vertex_group(source, asset, page_spans, guid)
                 source.seek(next_asset)
@@ -1215,8 +1318,14 @@ def asset_path_guid(route):
     Its format-convention provenance is retained in import_cut_color_skn.py;
     no external application's source is incorporated here.
     """
+    return _route_hash(str(route))
+
+
+@lru_cache(maxsize=None)
+def _route_hash(route):
+    # Every step of a port asks for the same routes again, 1 after another.
     try:
-        data = str(route).encode('ascii').replace(b'\\', b'/')
+        data = route.encode('ascii').replace(b'\\', b'/')
     except UnicodeEncodeError as error:
         raise ValueError(
             'Target asset routes currently require ASCII for verified GUID validation; source filesystem paths may '
@@ -1355,69 +1464,46 @@ def extract_template_graphs(rsx_exe, packages, selections, emit=None, cancel=Non
     )
 
 
-_DIGESTS = {}
-
-
-@lru_cache(maxsize=1)
-def _file_clock_tick():
-    """Nanoseconds between 2 different file times: Windows stamps files with its tick clock, not the precise one."""
-    if os.name != 'nt':
-        return int(1e9 / os.sysconf('SC_CLK_TCK'))
-    import ctypes
-
-    adjustment, step, disabled = ctypes.c_ulong(), ctypes.c_ulong(), ctypes.c_int()
-    if not ctypes.windll.kernel32.GetSystemTimeAdjustment(
-        ctypes.byref(adjustment), ctypes.byref(step), ctypes.byref(disabled)
-    ):
-        raise ctypes.WinError()
-    return step.value * 100
-
-
-def _known_digest(info):
-    known = _DIGESTS.get((info.st_dev, info.st_ino))
-    return known[1] if known is not None and known[0] == (info.st_size, info.st_mtime_ns) else None
+_DIGESTS = file_facts.DIGESTS
+_file_clock_tick = file_facts.clock_tick
+_known_digest = file_facts.known_digest
 
 
 def _sha256(path):
     """The file's hash. The same unchanged file, also moved or under a 2nd name, is read once per run."""
-    # Asking for the size and time does not open the file, so that nothing has to check it again.
-    known = _known_digest(os.stat(path)) if _DIGESTS else None
-    if known is not None:
-        return known
-    with Path(path).open('rb') as source:
-        before = os.fstat(source.fileno())
-        known = _known_digest(before)
-        if known is not None:
-            return known
-        key = before.st_dev, before.st_ino
-        stamp = before.st_size, before.st_mtime_ns
-        started = time.time_ns()
-        digest = hashlib.sha256()
-        for data in iter(lambda: source.read(1024 * 1024), b''):
-            digest.update(data)
-        after = os.fstat(source.fileno())
-    value = digest.hexdigest()
-    # A file written in the same clock tick as this read could change again under the same time stamp.
-    if stamp == (after.st_size, after.st_mtime_ns) and before.st_ino and started - before.st_mtime_ns > _file_clock_tick():
-        _DIGESTS[key] = stamp, value
-    return value
+    return file_facts.sha256(path)
 
 
-def _digest_record(path):
-    """(file identity, its entry in _DIGESTS or None), for the process that asked."""
-    _sha256(path)
+def digest_record(path):
+    """What this process knows of the file's hash, for learn_digest() in a worker process. None: nothing."""
     info = os.stat(path)
-    key = info.st_dev, info.st_ino
-    return key, _DIGESTS.get(key)
+    return ((info.st_dev, info.st_ino), _DIGESTS[info.st_dev, info.st_ino]) if _known_digest(info) else None
 
 
-def hash_ahead(files):
-    """Hash many files on every core of the port run, so that each later _sha256 of them needs no read."""
-    from resource_model.concurrency import spread
+def learn_digest(record):
+    """Take over a digest_record() of another process. It counts only while the file is the same."""
+    if record:
+        _DIGESTS[record[0]] = record[1]
 
-    for key, record in spread(_digest_record, [str(file) for file in files]) or ():
-        if record is not None:
-            _DIGESTS[key] = record
+
+def hash_ahead(files, written=None):
+    """Hash many files at once, so that each later _sha256 of them needs no read.
+
+    written: {path: hash} of files that this run wrote itself and that nothing changed since: those are not read.
+    Reading and hashing leave the interpreter free, so threads use every core, and no worker process has to start."""
+    written = {os.path.normcase(path): value for path, value in (written or {}).items()}
+
+    def known(file):
+        value = written.get(os.path.normcase(file))
+        if value is None:
+            return _sha256(file)
+        info, now = os.stat(file), time.time_ns()
+        if info.st_ino and now - info.st_mtime_ns > _file_clock_tick():
+            _DIGESTS[info.st_dev, info.st_ino] = (info.st_size, info.st_mtime_ns), value
+        return value
+
+    for _ in _map_io(known, map(str, files)):
+        pass
 
 
 def load_source_evidence(output_dir):

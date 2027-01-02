@@ -1,3 +1,4 @@
+#include "foundation/map_parallel.hpp"
 #include "map_reference_terrarium.hpp"
 #include "map_reference_exhibits.hpp"
 #include "foundation/rb_entity_schema_s3.hpp"
@@ -24,7 +25,6 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
-#include <execution>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -612,7 +612,7 @@ void find(std::shared_ptr<Search> out, std::shared_ptr<const AssetLocator> index
         }
         // Sizes and animations: nothing opens another package from here on.
         std::vector<std::string> bad(out->species.size());
-        std::for_each(std::execution::par, out->species.begin(), out->species.end(), [&](Species &s) {
+        map_parallel_each(out->species, [&](Species &s) {
             const auto [package, asset] = in.known.at(s.guid);
             try
             {
@@ -711,7 +711,7 @@ bool ready()
         if (!index)
             return !r.why.empty();
         r.search = std::make_shared<Search>();
-        std::thread(find, r.search, index).detach();
+        rsr::map::Worker(find, r.search, index).detach();
     }
     return r.search->done;
 }
@@ -1474,7 +1474,9 @@ std::vector<std::string> reference_terrarium_check(const Document &document)
     if (placed.size() + r.unplaced.size() < found.species.size())
         bad(std::to_string(found.species.size() - placed.size()) + " species are missing");
     for (std::size_t i = 0; i < p.kinds.size(); ++i)
-        if (!kinds.count(i))
+        // A kind the installed game has no model of is not grown. Models of it that cannot be used are told above.
+        if (!kinds.count(i) && std::any_of(found.species.begin(), found.species.end(),
+                                           [&](const auto &s) { return s.kind == i; }))
             bad("no model of " + p.kinds[i].name);
     // The ground: hills, and a material of its own for every bed.
     const TerrainMesh *soil = nullptr;

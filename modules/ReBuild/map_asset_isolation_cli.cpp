@@ -1,6 +1,7 @@
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include "formats/package_parts.hpp"
 #include "foundation/publish_rename.hpp"
 #include "formats/map_asset_isolation_pipeline.hpp"
 #include "formats/scratch.hpp"
@@ -76,19 +77,9 @@ int run_map_asset_isolation(std::span<const std::string> args)
             MapAssetIsolationOptions options;
             options.map_name = map;
             options.created = package_time_now();
-            for (const auto &asset : packages.front().assets)
+            for (const auto &asset : std::span(packages.front().assets).first(whole_assets(packages.front())))
                 options.roots.push_back({0, asset.guid});
-            options.read_stream = [&packages](std::size_t i, const Asset &asset, std::uint64_t bytes, bool optional) {
-                if (i >= packages.size())
-                    throw Error("Isolation stream provider is outside the explicit snapshot set");
-                return read_asset_stream(packages[i], asset, bytes, optional);
-            };
-            options.read_stream_into = [&packages](std::size_t i, const Asset &asset, std::span<std::uint8_t> out,
-                                                   bool optional) {
-                if (i >= packages.size())
-                    throw Error("Isolation stream provider is outside the explicit snapshot set");
-                read_asset_stream_into(packages[i], asset, out, optional);
-            };
+            read_streams_of(packages, options);
             // A game whose files cannot be read only means that everything is packed.
             try
             {
@@ -117,8 +108,11 @@ int run_map_asset_isolation(std::span<const std::string> args)
             if (!port.profile.empty() || !port.sources.empty() || !port.banks.empty() || !port.work.empty())
                 asset_port::convert(source, port, map, paths);
             std::string notice;
-            auto packages = complete_document_providers(
-                source, std::make_shared<const std::vector<Package>>(load_particle_provider_packages(paths)), &notice);
+            auto packages = without_own_build(
+                complete_document_providers(
+                    source, std::make_shared<const std::vector<Package>>(load_particle_provider_packages(paths)),
+                    &notice),
+                map);
             MapDocumentAssetIsolation isolated;
             if (!isolate_document_assets(source, map, *packages, isolated, error))
                 throw Error(error);

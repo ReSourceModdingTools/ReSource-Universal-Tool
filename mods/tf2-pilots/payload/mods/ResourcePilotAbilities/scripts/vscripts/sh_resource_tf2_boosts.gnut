@@ -110,6 +110,21 @@ void function ResourceTF2Boost_Init()
     foreach ( entity player in GetPlayerArray() )
         ResourceTF2Boost_Connected( player )
 #endif
+    Offer( "boostOfPlayer", "ResourceTF2Boost_GetSelected" )
+    Offer( "grantBoost", "ResourceTF2Boost_GrantReward" )
+    Offer( "boostCountOfPlayer", "ResourceTF2Boost_GetCount" )
+}
+
+// Other mods find what is offered under this name, whether they are there or not and whoever loads first.
+void function Offer( string name, var offered )
+{
+    if ( !( "resourceOffers" in getroottable() ) )
+        getroottable()[ "resourceOffers" ] <- {}
+    table offers = expect table( getroottable()[ "resourceOffers" ] )
+    if ( !( name in offers ) )
+        offers[ name ] <- []
+    array list = expect array( offers[ name ] )
+    list.append( offered )
 }
 
 #if SERVER
@@ -646,7 +661,25 @@ ResourceTF2BoostReward function ResourceTF2Boost_GetEntityReward( entity ent )
 {
     if ( ent in file.entityRewards )
         return ResourceTF2Boost_GetReward( file.entityRewards[ent] )
-    return ResourceTF2Boost_GetReward( ResourceTF2Boost_WeaponRef( ent ) )
+    // The weapon itself says which boost it is, so it also works in the hand of a player who did not earn it. Of several boosts
+    // with 1 weapon, the one the player is about to use comes first, then the one whose mod the weapon has.
+    bool thrown = ent.IsProjectile()
+    string weapon = thrown ? ent.ProjectileGetWeaponClassName() : ent.GetWeaponClassName()
+    string top = thrown ? "" : ResourceTF2Boost_WeaponRef( ent )
+    if ( top in file.rewardIds && ResourceTF2Boost_GetReward( top ).weapon == weapon )
+        return ResourceTF2Boost_GetReward( top )
+    array<string> mods = thrown ? ent.ProjectileGetMods() : ent.GetMods()
+    array<ResourceTF2BoostReward> same
+    foreach ( ResourceTF2BoostReward reward in file.rewards )
+    {
+        if ( reward.weapon != weapon )
+            continue
+        if ( mods.contains( reward.mod ) )
+            return reward
+        same.append( reward )
+    }
+    Assert( same.len() > 0, "No TF2 boost uses the weapon " + weapon )
+    return same[0]
 }
 #endif
 

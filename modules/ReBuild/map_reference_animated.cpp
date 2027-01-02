@@ -1,3 +1,4 @@
+#include "foundation/map_parallel.hpp"
 #include "formats/file_stat_cache.hpp"
 #include "foundation/job_log.hpp"
 #include "map_reference_exhibits.hpp"
@@ -17,7 +18,6 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include <execution>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -110,7 +110,7 @@ struct Providers // opened game packages, kept from one model to the next
     std::unordered_map<std::uint64_t, std::pair<std::size_t, std::size_t>> known;
     std::set<fs::path> opened;
 };
-bool packs(const Pick &pick, const AssetLocator &index, Providers &in, std::string &renamed)
+bool packs(const Pick &pick, const AssetLocator &index, Providers &in, std::string &renamed, std::string &why)
 {
     auto &[packages, known, opened] = in;
     const auto open = [&](const fs::path &path) {
@@ -135,7 +135,12 @@ bool packs(const Pick &pick, const AssetLocator &index, Providers &in, std::stri
                         open(path);
             const auto it = known.find(guid);
             if (it == known.end())
+            {
+                char text[17];
+                std::snprintf(text, sizeof text, "%016llx", static_cast<unsigned long long>(guid));
+                why = std::string("no installed package holds the asset ") + text + " it uses";
                 return false;
+            }
             for (const auto next : packages[it->second.first].assets[it->second.second].dependencies)
                 if (seen.insert(next).second)
                     todo.push_back(next);
@@ -145,14 +150,8 @@ bool packs(const Pick &pick, const AssetLocator &index, Providers &in, std::stri
         const auto guids = loaded_guid_index(packages);
         const auto copies = guids->find(pick.guid);
         options.roots = {{copies[canonical_provider(packages, copies)].first, pick.guid}};
-        options.read_stream = [&](std::size_t i, const Asset &a, std::uint64_t bytes, bool optional) {
-            return read_asset_stream(packages.at(i), a, bytes, optional);
-        };
-        options.read_stream_into = [&](std::size_t i, const Asset &a, std::span<std::uint8_t> out, bool optional) {
-            read_asset_stream_into(packages.at(i), a, out, optional);
-        };
+        read_streams_of(packages, options);
         MapAssetIsolationResult result;
-        std::string why;
         if (!isolate_map_assets(packages, options, result, why))
             return false;
         // The engine and the scripts find a sequence by its file name, so a packed one must still have it.
@@ -162,39 +161,55 @@ bool packs(const Pick &pick, const AssetLocator &index, Providers &in, std::stri
                 renamed = "the map build renames the animation " + id.source_name + ", so nothing can play it";
         return true;
     }
-    catch (const std::exception &)
+    catch (const std::exception &e)
     {
+        why = e.what();
         return false;
     }
 }
-// Takes the answer and those before it, which cannot be packed, out of `picks`.
-std::optional<Pick> best(std::vector<Pick> &picks, const AssetLocator &index, std::string &renamed)
+// Takes the answer and those before it, which cannot be packed, out of `picks`. refused: without an answer, what kept the
+// best of them out.
+std::optional<Pick> best(std::vector<Pick> &picks, const AssetLocator &index, std::string &renamed, std::string &refused)
 {
     std::sort(picks.begin(), picks.end(), [](const Pick &a, const Pick &b) {
         return a.score != b.score ? a.score > b.score : a.model < b.model;
     });
     // Several are packed at a time, best first. The first in order that packs is the answer, so once one packs only
     // those before it still matter.
-    std::vector<std::string> notes(picks.size());
-    std::atomic_size_t next{}, first{picks.size()};
-    {
-        std::vector<std::jthread> workers;
-        const auto count = std::min<std::size_t>(picks.size(), std::max(1u, std::thread::hardware_concurrency() / 4));
-        for (std::size_t n = 0; n < count; ++n)
-            workers.emplace_back([&, place = rsr::job_log::here] {
-                const rsr::job_log::Bind bound(place);
-                Providers providers;
-                for (std::size_t at; (at = next++) < first;)
-                    if (packs(picks[at], index, providers, notes[at]))
-                    {
-                        auto known = first.load();
-                        while (at < known && !first.compare_exchange_weak(known, at))
-                            ;
-                    }
-            });
-    }
+    std::vector<std::string> notes(picks.size()), whys(picks.size());
+    std::atomic_size_t first{picks.size()};
+    std::mutex idle_mutex;
+    std::vector<std::unique_ptr<Providers>> idle; // packages a pick left open, for the next one
+    ParallelOptions options;
+    options.memory_budget_bytes = map_parallel_max_memory; // the packages are shared (ReferencePackages)
+    options.bytes_per_worker = 1;
+    map_parallel_for(picks.size(), options, [&](std::size_t at) {
+        if (at >= first)
+            return;
+        std::unique_ptr<Providers> providers;
+        if (std::lock_guard lock(idle_mutex); !idle.empty())
+        {
+            providers = std::move(idle.back());
+            idle.pop_back();
+        }
+        if (!providers)
+            providers = std::make_unique<Providers>();
+        if (packs(picks[at], index, *providers, notes[at], whys[at]))
+        {
+            auto known = first.load();
+            while (at < known && !first.compare_exchange_weak(known, at))
+                ;
+        }
+        std::lock_guard lock(idle_mutex);
+        idle.push_back(std::move(providers));
+    });
     if (first >= picks.size())
+    {
+        if (!picks.empty())
+            refused = "none of " + std::to_string(picks.size()) + " models with a looping animation can be packed with a map. " +
+                      picks.front().model + ": " + whys.front();
         return std::nullopt;
+    }
     if (!notes[first].empty())
         renamed = notes[first];
     auto answer = std::move(picks[first]);
@@ -224,7 +239,7 @@ void find(std::shared_ptr<Search> out, std::shared_ptr<const AssetLocator> index
         std::mutex mutex;
         const CompanionReadScope companions; // each STARPAK is opened once for all models it feeds
         const auto shared = ReferencePackages::shared();
-        std::for_each(std::execution::par, holders.begin(), holders.end(), [&](const auto &holder) {
+        map_parallel_each(holders, [&](const auto &holder) {
             const auto &[path, names] = holder;
             try
             {
@@ -234,7 +249,7 @@ void find(std::shared_ptr<Search> out, std::shared_ptr<const AssetLocator> index
                 for (std::size_t i = 0; i < packages[0].assets.size(); ++i)
                     if (packages[0].assets[i].type == "mdl_" && names.count(rsr::lower(packages[0].assets[i].name)))
                         models.push_back(i);
-                std::for_each(std::execution::par, models.begin(), models.end(), [&](std::size_t i) {
+                map_parallel_each(models, [&](std::size_t i) {
                     try
                     {
                         consider(packages, i, side, looping, mutex);
@@ -252,12 +267,13 @@ void find(std::shared_ptr<Search> out, std::shared_ptr<const AssetLocator> index
                         std::to_string(holders.size()) +
                         " packages");
         std::string looping_note, moving_note;
-        out->looping = best(looping, *index, looping_note);
+        out->looping = best(looping, *index, looping_note, looping_note);
         if (out->looping)
         {
             // The other prop shows another animation; the same model stands there when the game has no second one.
             std::erase_if(looping, [&](const Pick &x) { return x.sequence == out->looping->sequence; });
-            out->moving = best(looping, *index, moving_note);
+            std::string refused; // the same model is shown again then
+            out->moving = best(looping, *index, moving_note, refused);
             if (!out->moving)
                 out->moving = out->looping;
         }
@@ -316,7 +332,7 @@ bool ready()
             return !r.why.empty();
         r.search = std::make_shared<Search>();
         // Both props are chosen from the same models, so each one fits the smaller exhibit.
-        std::thread(find, r.search, index, std::min(kKinds[0].side, kKinds[1].side)).detach();
+        rsr::map::Worker(find, r.search, index, std::min(kKinds[0].side, kKinds[1].side)).detach();
     }
     return r.search->done;
 }

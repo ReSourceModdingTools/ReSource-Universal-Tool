@@ -2,17 +2,20 @@
 
 from pathlib import Path
 import io
+import functools
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'modules/ReDeploy/scripts'))
+import bundled_complete
 import universal_bundled_mods as bundled  # noqa: E402
 import universal_redeploy as redeploy  # noqa: E402
 import universal_replug as replug  # noqa: E402
@@ -115,10 +118,20 @@ class Catalog(unittest.TestCase):
             (bundled.tf2port, 'load_profile', lambda: {'sources': {'other': {'label': 'Other game'}}}),
             (bundled.rut_paths, 'WORKSPACE', self.top), (redeploy, '_game_closed', lambda game: None),
             (replug, 'listing', lambda game: {'bundled': [], 'plugins': []}),
+            (bundled.bundled_made, 'run', self.made_here),
         ):
             patch = mock.patch.object(owner, name, value)
             patch.start()
             self.addCleanup(patch.stop)
+
+    def made_here(self, mod, game, chosen, place, running, report, started):
+        """Like the program that makes 1 of several mods, in a thread of this one: another program does not have these patches."""
+        from unittest.mock import Mock
+
+        started(Mock())
+        with tempfile.TemporaryDirectory(dir=self.top) as work:
+            output = bundled.make(mod, game, {name: self.source for name in mod['sources']}, Path(work), report)
+            bundled.bundled_made.publish(output.parent, place, game)
 
     def write(self, path, text):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -145,6 +158,107 @@ class Catalog(unittest.TestCase):
             mods[0]['enabled'] = True
             bundled._check_slots(self.game, output)
 
+    def test_a_made_mod_takes_the_place_of_its_older_ones_only(self):
+        """`bundled make --into a/titan-systems` deleted a/titan-basics: both names end at a '-'."""
+        publish, made = bundled.bundled_made.publish, f'titan-systems-{"c" * 32}'
+        stay = [f'titan-basics-{"a" * 32}', f'titan-basics-{"a" * 16}', f'titan-systems-{"a" * 20}', 'titan-basics', 'titan-notes', 'my files']
+        for name in (f'titan-systems-{"a" * 16}', f'titan-systems-{"b" * 32}', *stay):
+            self.write(self.top / 'places' / name / 'output/mods/A/mod.vdf', name)
+        for name in ('titan-maps', made):  # a folder the user chose, and a kept one
+            self.write(self.top / 'new/output/mods/A/mod.vdf', name)
+            publish(self.top / 'new', self.top / 'places' / name, self.game)
+            self.assertEqual(f'titan-systems-{"a" * 16}' in {p.name for p in (self.top / 'places').iterdir()}, name != made)
+        self.assertEqual({p.name for p in (self.top / 'places').iterdir()} - {'.in-use'}, {*stay, 'titan-maps', made})
+
+    def own_recipe(self, name, text='', **extra):
+        """A mod that a recipe makes, which notes each of its runs."""
+        self.add(name, recipe='recipe.py', **extra)
+        self.write(self.mods / name.lower() / 'recipe.py',
+                   f"import time\n\n\ndef build(job):\n    with open({str(self.top / 'runs.txt')!r}, 'a') as out:\n        out.write('{name}\\n')\n{text}")
+
+    def nothing_kept(self):
+        """The result of the last make is not looked at: that reads all of RUT, and here only who makes and deletes counts."""
+        patch = mock.patch.object(bundled.bundled_kept, 'whole', lambda mod, game, sources, output, report, addition, make: make(report))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def runs(self):
+        return sorted((self.top / 'runs.txt').read_text().split())
+
+    def other_program(self, text):
+        code = ('import sys\nfrom pathlib import Path\nsys.path.insert(0, sys.argv[1])\nimport bundled_mods_tests as t\n'
+                'case = t.Catalog("setUp")\ncase.top = Path(sys.argv[2])\ncase.patch()\ncase.nothing_kept()\n' + text)
+        child = subprocess.Popen([sys.executable, '-u', '-c', code, str(ROOT / 'tests'), str(self.top)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.addCleanup(child.stdout.close)
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        return child
+
+    def wait_for(self, ready, child):
+        end = time.monotonic() + 60
+        while not ready():
+            if child.poll() is not None or time.monotonic() > end:
+                child.kill()
+                self.fail(child.communicate()[0])
+            time.sleep(0.05)
+
+    def test_an_install_leaves_the_made_mods_of_another_one(self):
+        """The Pilots install ended and deleted the fonts that the Titan install beside it had made and not installed yet."""
+        self.nothing_kept()
+        self.own_recipe('Shared')
+        self.own_recipe('Quick', needs=['shared'])
+        self.own_recipe('Slow', f"    while not Path({str(self.top / 'go')!r}).exists():\n        time.sleep(0.05)\n")
+        self.write(self.mods / 'slow/recipe.py', 'from pathlib import Path\n' + (self.mods / 'slow/recipe.py').read_text())
+        store, other = bundled.bundled_made.store(), self.top / 'other game'
+        shutil.copytree(self.game, other)
+        made = lambda: {p.name for p in store.glob('shared-*') if (p / 'output').is_dir()}  # noqa: E731
+        slow = self.other_program('value = t.bundled.install(case.top / "other game", ["shared", "slow"], report=print)\nprint(value)\nsys.exit(not value["ok"])\n')
+        self.wait_for(made, slow)
+        kept = made()
+        value = bundled.install(self.game, ['shared', 'quick'], report=lambda text: None)
+        self.assertTrue(value['ok'], value)
+        self.assertEqual(kept, made())
+        self.write(self.top / 'go', '')
+        told = slow.communicate(timeout=60)[0]
+        self.assertEqual(0, slow.returncode, told)
+        self.assertEqual(['Quick', 'Shared', 'Shared', 'Slow'], self.runs())
+        self.assertNotIn('is gone', told)
+        for game, names in ((self.game, ('Shared', 'Quick')), (other, ('Shared', 'Slow'))):
+            self.assertEqual([True, True], [(game / 'mods' / name / 'mod.vdf').is_file() for name in names])
+        self.assertEqual(['.in-use'], [p.name for p in store.iterdir()])  # each cleans up its own
+        self.assertEqual([], list((store / '.in-use').iterdir()))
+
+    def test_a_stopped_install_holds_no_made_mod(self):
+        place = bundled.bundled_made.store() / f'shared-{"a" * 32}'
+        self.write(place / 'output/a', '')
+        child = self.other_program('uses = t.bundled.bundled_made.Uses()\nuses.add(Path(sys.argv[2]) / "cache/made-mods" / ("shared-" + "a" * 32))\n'
+                                   'print("held", flush=True)\n__import__("time").sleep(60)\n')
+        self.assertEqual('held', child.stdout.readline().strip())
+        self.assertFalse(bundled.bundled_made.drop(place, 'test'))
+        self.assertTrue(place.is_dir())
+        child.kill()
+        child.wait()
+        self.assertTrue(bundled.bundled_made.drop(place, 'test'))
+        self.assertFalse(place.exists())
+
+    def test_only_a_made_mod_that_is_gone_is_made_again(self):
+        self.nothing_kept()
+        for name in ('ModOne', 'ModTwo', 'ModThree'):
+            self.own_recipe(name)
+        lines, store = [], bundled.bundled_made.store()
+
+        def report(text):
+            lines.append(text)
+            if text == 'ModThree':  # all are made, none is in the game
+                shutil.rmtree(next(store.glob('modtwo-*')))
+
+        value = bundled.install(self.game, ['modone', 'modtwo', 'modthree'], report=report)
+        self.assertTrue(value['ok'], value)
+        self.assertEqual(['modone', 'modtwo', 'modthree'], [row['id'] for row in value['installed']])
+        self.assertEqual(['ModOne', 'ModThree', 'ModTwo', 'ModTwo'], self.runs())
+        self.assertTrue((self.game / 'mods/ModTwo/mod.vdf').is_file())
+        self.assertEqual(1, sum('is gone' in text for text in lines))
+
     def test_order_circle_and_unknown(self):
         self.add('LastMod', needs=['midmod'])
         self.add('MidMod')
@@ -155,6 +269,29 @@ class Catalog(unittest.TestCase):
         self.assertRaisesRegex(ValueError, 'circle', bundled.catalog)
         self.add('MidMod', needs=['nothing'])
         self.assertRaisesRegex(ValueError, 'nothing', bundled.catalog)
+
+    def test_every_script_fault_is_known_before_a_mod_is_made(self):
+        for name in ('Worst', 'Wrong', 'Good'):
+            self.add(name, recipe='recipe.py')
+            fault = '' if name == 'Good' else f"\n\ndef scripts(job):\n    raise ValueError('{name} does not fit')\n"
+            self.write(self.mods / name.lower() / 'recipe.py', f"def build(job):\n    job.report('making {name}')\n{fault}")
+        lines = []
+        value = bundled.install(self.game, ['worst', 'wrong', 'good'], report=lines.append)
+        self.assertEqual([row['id'] for row in value['installed']], ['good'])
+        self.assertEqual({'worst': 'Worst does not fit', 'wrong': 'Wrong does not fit'}, value['not_installed'])
+        self.assertNotIn('making Worst', lines)
+        self.assertLess(max(n for n, text in enumerate(lines) if 'does not fit' in text and 'Warning' in text), lines.index('making Good'))
+
+    def test_a_program_of_rut_that_is_gone_or_broken_is_named(self):
+        import bundled_preflight
+        rows = [{'path': 'bin/gone.exe', 'says': 'x'},
+                {'path': 'tool.py', 'with': 'bin/also gone.exe', 'says': 'x'}]
+        self.assertEqual(3, len(bundled_preflight.program_faults(self.top, rows)))
+        self.write(self.top / 'tool.py', 'print("You must install .NET")')
+        row = {'path': 'tool.py', 'with': sys.executable, 'says': 'my tool'}
+        self.assertIn('You must install .NET', bundled_preflight.program_faults(self.top, [row])[0])
+        self.assertEqual([], bundled_preflight.program_faults(self.top, [{**row, 'says': 'must install'}]))
+        self.assertEqual([], bundled_preflight.program_faults())  # those of this RUT
 
     def test_install_and_remove(self):
         self.add('BaseMod')
@@ -220,6 +357,318 @@ class Catalog(unittest.TestCase):
         self.assertTrue(any('this one is damaged' in text for text in said))
         self.assertEqual(sorted(p.name for p in (self.game / 'mods').iterdir()), ['Good', 'mods.vdf'])
         self.assertEqual(list(bundled._receipt(self.game)), ['good'])
+
+    def group(self):
+        """3 mods that change the same script of the game."""
+        lines = [f'line {n}\n' for n in range(30)]
+        self.write(self.game / 'platform/scripts/vscripts/own.nut', ''.join(lines))
+        for at, name in enumerate(('ModOne', 'ModTwo', 'ModThree')):
+            self.add(name)
+            self.write(self.mods / name.lower() / f'payload/mods/{name}/overrides/scripts/vscripts/own.nut',
+                       ''.join([*lines[:at * 10 + 2], f'of {name}\n', *lines[at * 10 + 2:]]))
+
+    def held(self):
+        """{file: content} of the game without its history. The lines of the status list have no order for the game."""
+        out = {p.relative_to(self.game).as_posix(): p.read_bytes() for p in self.game.rglob('*')
+               if p.is_file() and redeploy.BACKUP_DIR not in p.relative_to(self.game).as_posix()}
+        out['mods/mods.vdf'] = sorted(line for line in out['mods/mods.vdf'].splitlines()
+                                      if line.split() != [b'"ReSource.MergedOverrides"', b'"0"'])  # left by a merge that is no longer needed
+        return out
+
+    def test_a_group_goes_in_at_once_and_as_it_does_1_by_1(self):
+        self.group()
+        fresh = self.top / 'fresh'
+        shutil.copytree(self.game, fresh)
+        for name in ('modone', 'modtwo', 'modthree'):
+            bundled.install(self.game, [name])
+        want = self.held()
+        self.assertTrue(any(all(f'of {n}'.encode() in data for n in ('ModOne', 'ModTwo', 'ModThree')) for data in want.values() if isinstance(data, bytes)))
+        shutil.rmtree(self.game)
+        fresh.rename(self.game)
+        with mock.patch.object(redeploy, 'rebase_plan', side_effect=redeploy.rebase_plan) as whole:
+            value = bundled.install(self.game, ['modone', 'modtwo', 'modthree'])
+        self.assertEqual((value['ok'], whole.call_count), (True, 1))
+        self.assertEqual(self.held(), want)
+        self.assertEqual(sorted(bundled._receipt(self.game)), ['modone', 'modthree', 'modtwo'])
+
+    def test_the_last_mod_of_a_group_fails_and_the_others_are_merged(self):
+        self.group()
+        fresh = self.top / 'fresh'
+        shutil.copytree(self.game, fresh)
+        for name in ('modone', 'modtwo'):
+            bundled.install(self.game, [name])
+        want = self.held()
+        put, make = redeploy.install, bundled.make
+
+        def install(game, source, **options):
+            if (Path(source) / 'mods/ModThree').is_dir():
+                raise ValueError('no place for it')
+            return put(game, source, **options)
+
+        def build(mod, *rest):
+            if mod['id'] == 'modthree':
+                raise ValueError('no place for it')
+            return make(mod, *rest)
+
+        for how, patch in (('its files', mock.patch.object(redeploy, 'install', install)), ('its build', mock.patch.object(bundled, 'make', build))):
+            with self.subTest(how=how):
+                shutil.rmtree(self.game)
+                shutil.copytree(fresh, self.game)
+                with patch, mock.patch.object(redeploy, 'rebase_plan', side_effect=redeploy.rebase_plan) as whole:
+                    value = bundled.install(self.game, ['modone', 'modtwo', 'modthree'])
+                self.assertEqual((sorted(r['id'] for r in value['installed']), list(value['not_installed'])), (['modone', 'modtwo'], ['modthree']))
+                self.assertIn('no place for it', value['errors'][0]['message'])
+                self.assertEqual(whole.call_count, 1)
+                self.assertEqual(redeploy.due(self.game), [])
+                self.assertEqual(self.held(), want)
+
+    def counted(self):
+        """Counts how often the work on the whole game is done."""
+        patch = mock.patch.object(redeploy, 'rebase_plan', side_effect=redeploy.rebase_plan)
+        self.addCleanup(patch.stop)
+        return patch.start()
+
+    def test_changes_in_a_batch_are_merged_once_and_as_1_by_1(self):
+        self.group()
+        fresh = self.top / 'fresh'
+        shutil.copytree(self.game, fresh)
+        outputs = [self.mods / f'{name}/payload' for name in ('modone', 'modtwo', 'modthree')]
+
+        def change():
+            for output in outputs:
+                redeploy.install(self.game, output, replace=True)
+            redeploy.set_enabled(self.game, 'ModTwo', False)
+            redeploy.uninstall(self.game, ['ModThree'])
+
+        whole = self.counted()
+        change()
+        want = self.held()
+        self.assertEqual(whole.call_count, 5)
+        shutil.rmtree(self.game)
+        fresh.rename(self.game)
+        whole.reset_mock()
+        with redeploy.batch(self.game), redeploy.batch(self.game):  # 1 in the other is the same
+            change()
+            self.assertEqual(whole.call_count, 0)
+        self.assertEqual(whole.call_count, 1)
+        self.assertEqual(self.held(), want)
+        self.assertEqual(redeploy.due(self.game), [])
+
+    def test_a_batch_that_stops_still_merges_what_is_in(self):
+        self.group()
+        whole = self.counted()
+        for error in (ValueError('refused'), KeyboardInterrupt()):
+            with self.subTest(error=error), self.assertRaises(type(error)), redeploy.batch(self.game):
+                redeploy.install(self.game, self.mods / 'modone/payload', replace=True)
+                raise error
+            self.assertEqual((whole.call_count, redeploy.due(self.game)), (1, []))
+            whole.reset_mock()
+
+    def needing(self):
+        """A mod that reads a file of another one, both installed. Gives (the file, what went in for a further install, what was said)."""
+        self.add('Base', recipe='recipe.py', holds=['parts.json'])
+        self.write(self.mods / 'base/recipe.py', 'def build(job):\n    pass\n')
+        self.write(self.mods / 'base/payload/mods/Base/parts.json', '{}')
+        self.add('Topmost', needs=['base'])
+        self.add('Next', needs=['base'])
+        said = []
+
+        def install(name):
+            said.clear()
+            return [row['id'] for row in bundled.install(self.game, [name], report=said.append)['installed']]
+        self.assertEqual(install('topmost'), ['base', 'topmost'])
+        return self.game / 'mods/Base/parts.json', install, said
+
+    def old_receipt(self, **change):
+        path = bundled._receipt_path(self.game)
+        rows = json.loads(path.read_text(encoding='utf-8'))
+        for name, value in change.items():
+            rows['base'].pop(name) if value is None else rows['base'].update({name: value})
+        path.write_text(json.dumps(rows), encoding='utf-8')
+
+    def test_a_needed_mod_that_is_whole_is_not_made_again(self):
+        _, install, _ = self.needing()
+        row = bundled._receipt(self.game)['base']
+        self.assertIn('parts.json', row['mod_files']['Base'])
+        with mock.patch.object(bundled_complete, 'sha256', side_effect=AssertionError('read again')) as read:
+            self.assertEqual(bundled_complete.changed(bundled_complete.folders(redeploy.scan(self.game)['mods'], {'mods': ['Base']}), row), [])
+        read.assert_not_called()
+        self.assertEqual(install('next'), ['next'])
+
+    def test_a_needed_mod_with_a_missing_file_is_made_again_first(self):
+        file, install, said = self.needing()
+        file.unlink()
+        self.assertEqual(install('next'), ['base', 'next'])
+        self.assertTrue(file.is_file())
+        self.assertIn('parts.json', ' '.join(said))
+
+    def test_a_needed_mod_of_an_older_recipe_is_made_again_first(self):
+        _, install, said = self.needing()
+        self.old_receipt(recipe='0' * 64)
+        self.assertEqual(install('next'), ['base', 'next'])
+        self.assertIn('older RUT', ' '.join(said))
+
+    def test_an_old_receipt_is_checked_by_what_the_folder_must_hold(self):
+        file, install, _ = self.needing()
+        self.old_receipt(mod_files=None, recipe=None)
+        self.assertEqual(install('next'), ['next'])
+        self.assertIn('mod_files', bundled._receipt(self.game)['base'])
+        self.add('Third', needs=['base'])
+        self.old_receipt(mod_files=None)
+        file.unlink()
+        self.assertEqual(install('third'), ['base', 'third'])
+        self.assertTrue(file.is_file())
+
+    def test_a_file_the_user_changed_is_no_fault(self):
+        file, install, _ = self.needing()
+        file.write_text('{"mine": 1}', encoding='utf-8')
+        self.assertEqual(install('next'), ['next'])
+        self.assertEqual(file.read_text(encoding='utf-8'), '{"mine": 1}')
+
+    def test_only_the_missing_file_comes_from_a_finished_copy(self):
+        file, _, _ = self.needing()
+        made = self.top / 'finished/base/output/mods/Base/parts.json'
+        self.write(made, file.read_text(encoding='utf-8'))
+        file.unlink()
+        done = bundled.install(self.game, ['next'], kept=self.top / 'finished')
+        self.assertEqual([row['id'] for row in done['installed']], ['next'])
+        self.assertTrue(file.is_file())
+
+    def test_the_voices_of_a_batch_are_made_once_after_the_merge(self):
+        """Once for the plugin, once for the merge and once for the batch made them 3 times, each for a sound project that changed again."""
+        self.group()
+        replug, hashes, order = bundled.replug, iter(('before', *['after'] * 20)), []
+        with mock.patch.object(replug, '_bundled', lambda key: {'label': key}), \
+                mock.patch.object(replug, '_voice_rules', lambda info: ['rules.json']), \
+                mock.patch.object(replug, 'bundled_plugins', lambda: ([{'label': 'npc.dll'}], [])), \
+                mock.patch.object(replug, 'voices_misfit', lambda game: False), \
+                mock.patch.object(replug, '_voices_present', lambda game, rules: False), \
+                mock.patch.object(replug, '_add_voices', lambda game, rules, ahead=None: order.append('voices') or {'status': 'installed', 'detail': ''}), \
+                mock.patch.object(redeploy, '_project_hash', lambda game: next(hashes)), \
+                mock.patch.object(redeploy, '_whole', wraps=redeploy._whole, side_effect=lambda *a: order.append('merge') or mock.DEFAULT):
+            with redeploy.batch(self.game) as due:
+                replug._sync_voices(self.game, set(), {'npc.dll'})
+                for name in ('modone', 'modtwo'):
+                    redeploy.install(self.game, self.mods / f'{name}/payload', replace=True)
+                self.assertEqual((order, redeploy.due(self.game, 'voices')), ([], ['rules.json']))
+                value = due.settle()
+            self.assertEqual(order, ['merge', 'voices'])
+            self.assertEqual([row['plugin'] for row in value['voices']], ['npc.dll'])
+            self.assertEqual(redeploy.due(self.game, 'voices'), [])
+            replug._sync_voices(self.game, set(), {'npc.dll'})  # outside a batch they come at once
+            self.assertEqual(order, ['merge', 'voices', 'voices'])
+
+    def test_a_program_that_was_ended_in_a_batch_is_made_good_at_the_next_start(self):
+        self.group()
+        redeploy.install(self.game, self.mods / 'modone/payload', replace=True)
+        for name in ('modtwo', 'modthree'):
+            redeploy.install(self.game, self.mods / f'{name}/payload', replace=True)
+        want = self.held()
+        redeploy.uninstall(self.game, ['ModTwo', 'ModThree'])
+        program = (f'import os, sys\nsys.path[:0] = {[p for p in sys.path if p]!r}\nimport universal_redeploy as r\n'
+                   'r._game_closed = lambda game: None\nr.refresh_voices = lambda *a: []\n'
+                   f'with r.batch({str(self.game)!r}):\n'
+                   f'    for name in ("modtwo", "modthree"):\n        r.install({str(self.game)!r}, {str(self.mods)!r} + "/" + name + "/payload", replace=True)\n'
+                   '    os._exit(7)\n')
+        done = subprocess.run([sys.executable, '-c', program], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 7, done.stderr)
+        self.assertEqual(len(redeploy.due(self.game)), 2)
+        self.assertNotEqual(self.held(), want)
+        whole = self.counted()
+        self.assertEqual(len(redeploy.renew(self.game)['due']), 2)
+        self.assertEqual((whole.call_count, redeploy.due(self.game), self.held()), (1, [], want))
+        self.assertFalse(redeploy.renew(self.game)['changed'])
+
+    def test_installs_of_several_programs_merge_once_with_the_last(self):
+        """As ReDeploy's window does it, which starts 1 install for each mod that was picked."""
+        self.group()
+        names = ('modone', 'modtwo', 'modthree')
+        for name in names:
+            redeploy.install(self.game, self.mods / f'{name}/payload', replace=True)
+        want = self.held()
+        redeploy.uninstall(self.game, ['ModOne', 'ModTwo', 'ModThree'])
+        whole = self.counted()
+
+        def install(name, *more):
+            opts = ['install', '--game', str(self.game), '--source', str(self.mods / name / 'payload'), '--replace', *more]
+            self.assertTrue(redeploy.run(redeploy.parser().parse_args(opts))['ok'])
+
+        install('modone', '--merge-later')
+        install('modtwo', '--merge-later')
+        self.assertEqual((whole.call_count, len(redeploy.due(self.game))), (0, 2))
+        self.assertEqual(len([row for row in redeploy.scan(self.game)['older_scripts'] if row.startswith('changed in')]), 2)
+        install('modthree')
+        self.assertEqual((whole.call_count, redeploy.due(self.game), self.held()), (1, [], want))
+        install('modone', '--merge-later')  # the picking ends here: the window asks for the rest
+        self.assertTrue(redeploy.renew(self.game)['due'])
+        self.assertEqual((redeploy.due(self.game), self.held()), ([], want))
+
+    def test_undoing_1_change_of_a_batch_takes_its_part_of_the_merged_files_too(self):
+        self.group()
+        redeploy.install(self.game, self.mods / 'modone/payload', replace=True)
+        redeploy.install(self.game, self.mods / 'modtwo/payload', replace=True)
+        want = self.held()
+        with keeping(True), redeploy.batch(self.game):
+            last = redeploy.install(self.game, self.mods / 'modthree/payload', replace=True)
+        self.assertNotEqual(self.held(), want)
+        whole = self.counted()
+        redeploy.rollback(self.game, last['transaction'])
+        self.assertEqual((self.held(), whole.call_count, redeploy.due(self.game)), (want, 1, []))
+
+    def test_the_same_file_with_other_content_goes_in_after_the_first(self):
+        ready = []
+        for name in ('one', 'two'):
+            self.write(self.top / f'made/{name}/output/audio/ship/shared.mbnk', name)
+            ready.append(bundled.Ready(name, name, {'id': name, 'needs': [], 'label': name, 'required': False}, self.top / f'made/{name}/output'))
+        putting = bundled.Putting(self.game, {one.ident: one.mod for one in ready}, [], {}, False, None, None, None, {}, None)
+        self.assertEqual([[one.ident for one in lot] for lot in putting.lots(ready)], [['one'], ['two']])
+
+    def test_a_finished_mod_is_kept_until_it_is_in_the_game(self):
+        self.add('TopMod', sources=['other'], recipe='recipe.py')
+        self.write(self.mods / 'topmod/recipe.py', RECIPE)
+        with mock.patch.object(redeploy, 'install', side_effect=ValueError('the disk is full')):
+            self.assertRaisesRegex(ValueError, 'the disk is full', bundled.install, self.game, ['topmod'])
+        kept = lambda: [p for p in (self.top / 'cache/made-mods').iterdir() if p.name != bundled.bundled_made.IN_USE]  # noqa: E731
+        self.assertEqual(len(kept()), 1)
+        with mock.patch.object(bundled, 'make', side_effect=AssertionError('built again')):
+            self.assertTrue(bundled.install(self.game, ['topmod'])['ok'])
+        self.assertEqual((self.game / 'mods/TopMod/scripts/a.txt').read_text(), 'made from game')
+        self.assertEqual(kept(), [])
+
+    def test_a_kept_mod_is_made_again_when_its_source_changed(self):
+        self.add('TopMod', sources=['other'], recipe='recipe.py')
+        self.write(self.mods / 'topmod/recipe.py', RECIPE)
+        with mock.patch.object(redeploy, 'install', side_effect=ValueError('the disk is full')):
+            self.assertRaises(ValueError, bundled.install, self.game, ['topmod'])
+        self.write(self.source / 'a.txt', 'now made from ')
+        bundled.install(self.game, ['topmod'])
+        self.assertEqual((self.game / 'mods/TopMod/scripts/a.txt').read_text(), 'now made from game')
+
+    def test_what_a_recipe_can_tell_ahead_is_known_before_a_mod_is_made(self):
+        self.add('TopMod', sources=['other'], recipe='recipe.py')
+        self.write(self.mods / 'topmod/recipe.py', "def check(job):\n    raise ValueError('a name that nothing has')\n\n\ndef build(job):\n    pass\n")
+        mods, _ = bundled.catalog()
+        self.assertRaisesRegex(ValueError, 'a name that nothing has', bundled.change_scripts, mods['topmod'], self.game, {'other': self.source}, self.top / 'check')
+
+    def test_a_mod_that_the_files_of_the_game_ask_for_goes_in_first_and_stops_no_other(self):
+        row = {'about': 'Too few slots', 'file': 'game.exe', 'bytes': 'B8 ?? 10', 'unlessText': 'slots fixed', 'in': ['*.dll']}
+        self.add('Engine', neededWhen=[row])
+        self.add('Other')
+        self.add('OnEngine', needs=['engine'])
+        needed = lambda: bundled.for_game(self.game, bundled.catalog()[0])['engine']['required']  # noqa: E731
+        self.assertFalse(needed())
+        (self.game / 'game.exe').write_bytes(b'x\xb8\x0a\x10x')
+        self.assertTrue(needed())
+        self.write(self.game / 'sdk.dll', 'slots fixed')
+        self.assertFalse(needed())
+        (self.game / 'sdk.dll').unlink()
+        (self.mods / 'engine/recipe.py').write_bytes(b"def build(job):\n    raise ValueError('not built')\n")
+        self.add('Engine', neededWhen=[row], recipe='recipe.py')
+        value = bundled.install(self.game, ['other', 'onengine'])
+        self.assertEqual((list(value['not_installed']), [r['id'] for r in value['installed']]), (['engine', 'onengine'], ['other']))
+        self.assertIn('not built. The game still has: Too few slots', value['errors'][0]['message'])
+        self.add('Engine', neededWhen=[row])
+        self.assertEqual([r['id'] for r in bundled.install(self.game, ['onengine'])['installed']], ['engine', 'onengine'])
 
     def test_what_a_failed_update_leaves_behind_is_named(self):
         self.add('Older')
@@ -338,6 +787,161 @@ class Catalog(unittest.TestCase):
         self.assertEqual([row['id'] for row in value['installed']], ['first'])
         self.assertEqual(sorted(p.relative_to(kept) for p in kept.rglob('*')), before)
 
+    def made(self):
+        """A finished mod in a folder of made ones."""
+        self.add('First')
+        self.write(self.mods / 'first/payload/mods/First/scripts/bank.txt', 'sound')
+        work = self.top / 'kept/first'
+        work.mkdir(parents=True)
+        bundled.make(bundled.catalog()[0]['first'], self.game, {}, work, lambda text: None)
+        return work
+
+    def test_a_made_mod_is_seen_only_when_it_is_whole(self):
+        self.add('First', recipe='recipe.py')
+        self.write(self.mods / 'first/recipe.py', 'def build(job):\n    (job.output / "half.txt").write_text("1")\n'
+                   '    assert not (job.output.parents[1] / "output").exists()\n    raise ValueError("stopped")\n')
+        work = self.top / 'kept/first'
+        work.mkdir(parents=True)
+        with self.assertRaisesRegex(ValueError, 'stopped'):
+            bundled.make(bundled.catalog()[0]['first'], self.game, {}, work, lambda text: None)
+        self.assertFalse((work / 'output').exists())
+        self.assertIn('not finished', bundled_complete.unfinished(work))
+
+    def install_made(self, work):
+        """(what was told, how often a mod was made) of an install that takes this made mod."""
+        said, real = [], bundled._fill
+        with mock.patch.object(bundled, '_fill', side_effect=real) as fill:
+            self.assertTrue(bundled.install(self.game, ['first'], update=True, kept=work.parent, report=said.append)['ok'])
+        return ' '.join(said), fill.call_count
+
+    def test_of_a_made_mod_only_the_wrong_files_are_made_again(self):
+        """For 2 scripts that were not in its list a whole mod was made again, 27 minutes."""
+        work, there = self.made(), self.game / 'mods/First/scripts'
+        shutil.rmtree(work / 'work')  # as the program that makes it leaves it
+        bank, before = work / 'output/mods/First/scripts/bank.txt', (self.top / 'kept/first/made.json').read_bytes()
+        for spoil, text in ((lambda: bank.write_text('tone!'), '1 files made new: mods/First/scripts/bank.txt'),
+                            (lambda: bank.write_text('longer than before'), '1 files made new: mods/First/scripts/bank.txt'),
+                            (bank.unlink, '1 files made new: mods/First/scripts/bank.txt'),
+                            (lambda: self.write(bank.with_name('more.txt'), 'x'), 'mods/First/scripts/more.txt'),
+                            (lambda: (work / 'made.json').unlink(), 'files stay as they were made'),
+                            (lambda: (work / 'made.json').write_text('{'), 'files stay as they were made')):
+            spoil()
+            said, made = self.install_made(work)
+            self.assertIn(text, said)
+            self.assertEqual(made, 0, said)
+            self.assertEqual((there / 'bank.txt').read_text(), 'sound')
+            self.assertFalse((there / 'more.txt').exists())
+            bank.with_name('more.txt').unlink(missing_ok=True)
+            bank.write_text('sound')
+            (work / 'made.json').write_bytes(before)
+
+    def test_a_package_that_is_not_as_it_was_made_is_never_installed(self):
+        self.add('First')
+        self.write(self.mods / 'first/payload/mods/First/big.bin', 'a\0b')
+        work = self.made()
+        (work / 'output/mods/First/big.bin').write_bytes(b'half')
+        said, made = self.install_made(work)
+        self.assertIn('no copy of them is kept, first mods/First/big.bin', said)
+        self.assertEqual(made, 1)
+        self.assertEqual((self.game / 'mods/First/big.bin').read_bytes(), b'a\0b')
+
+    def test_an_older_mod_stays_when_what_it_was_made_with_is_the_same(self):
+        self.add('First')
+        mod = {**bundled.catalog()[0]['first'], 'recipe': 'recipe.py'}
+        self.write(mod['folder'] / 'recipe.py', 'def build(job):\n    pass\n')
+        used = {'own': bundled_complete.own_files(mod), 'used': {'files': {}, 'folders': {}, 'lacking': [], 'versions': {}}}
+        row = {'recipe': 'an older one'}
+        self.assertIsNone(bundled_complete.older(row, mod, used))
+        self.assertIn('not known', bundled_complete.older(row, mod))
+        self.assertIn('no/such.py is another', bundled_complete.older(row, mod, {**used, 'used': {**used['used'], 'files': {'no/such.py': 'x'}}}))
+        self.write(mod['folder'] / 'more.txt', 'other')
+        self.assertIn('the files of this mod', bundled_complete.older(row, mod, used))
+
+    def test_only_what_a_make_used_has_an_installed_need_made_again(self):
+        """Another "needs" in its mod.json, or any changed file of RUT that a recipe can reach, had a whole mod made again, 11 minutes."""
+        self.nothing_kept()
+        self.add('Base')
+        self.own_recipe('Need')
+        self.add('User', needs=['need'])
+        install = functools.partial(bundled.install, self.game, kept=None)
+        self.assertTrue(install(['need'])['ok'])
+        self.assertEqual(self.runs(), ['Need'])
+        self.own_recipe('Need', needs=['base'], about='another text', order=7, needsWhy={'base': 'its fonts'})
+        self.assertTrue(install(['user'])['ok'])
+        self.assertEqual(self.runs(), ['Need'])
+        mod = bundled.catalog()[0]['need']
+        record = {'own': bundled_complete.own_files(mod), 'used': {'files': {}, 'folders': {}, 'lacking': [], 'versions': {}}}
+        with mock.patch.object(bundled_complete, 'recipe_version', return_value='code that it can reach is another'):
+            with mock.patch.object(bundled, '_used', return_value=record):
+                self.assertTrue(install(['user'], update=True)['ok'])
+                self.assertEqual(self.runs(), ['Need'])
+            with mock.patch.object(bundled, '_used', return_value={**record, 'used': {**record['used'], 'files': {'no/such.py': 'x'}}}):
+                self.assertTrue(install(['user'], update=True)['ok'])
+        self.assertEqual(self.runs(), ['Need', 'Need'])
+        self.own_recipe('Need', needs=['base'], sounds='other')  # what the make does read
+        self.assertTrue(install(['user'], update=True)['ok'])
+        self.assertEqual(self.runs(), ['Need'] * 3)
+
+    def test_a_finished_mod_needs_the_programs_of_rut_before_the_first_step(self):
+        """It failed after 20 s with "The system cannot find the file specified", without the name of the file."""
+        work, gone = self.made(), self.top / 'no/such/program.exe'
+        tools = mock.patch.object(bundled.tf2port, 'Tools', return_value=mock.Mock(host=gone))
+        with tools, mock.patch.object(redeploy, 'install', side_effect=AssertionError('a step was done')):
+            with self.assertRaises(ValueError) as stopped:
+                bundled.install(self.game, ['first'], kept=work.parent)
+        self.assertIn(f'{gone} is missing', str(stopped.exception))
+        self.assertIn('Unpack RUT again', str(stopped.exception))
+
+    def test_a_finished_mod_keeps_the_version_of_the_recipe_that_made_it(self):
+        """The version of now was noted, so an old copy counted as new, and working it out took 40 s of an install."""
+        work = self.made()
+        listed = json.loads((work / 'made.json').read_text())
+        for known, kept in (('the one that made it', 'the one that made it'), (None, None)):
+            (work / 'made.json').write_text(json.dumps({**listed, 'recipe': known}))
+            first = {**bundled.catalog()[0]['first'], 'recipe': 'recipe.py'}
+            with mock.patch.object(bundled_complete, '_recipe_version', side_effect=AssertionError('worked out')):
+                self.assertEqual(bundled_complete.made_by(first, work / 'output'), kept)
+
+    def test_the_version_of_a_recipe_is_read_once_until_a_file_changes(self):
+        self.add('First')
+        mod = bundled.catalog()[0]['first']
+        before = bundled_complete.recipe_version(mod)
+        with mock.patch.object(bundled_complete, '_recipe_version', side_effect=AssertionError('read again')):
+            self.assertEqual(bundled_complete.recipe_version(mod), before)
+        self.write(mod['folder'] / 'more.txt', 'other')
+        self.assertNotEqual(bundled_complete.recipe_version(mod), before)
+
+    def test_an_install_waits_for_a_mod_that_is_being_made(self):
+        work, said = self.made(), []
+        os.rename(work / 'output', work / 'later')
+        stream = (work / 'making.lock').open('a+b')
+        bundled.rut_scratch.hold(stream)
+
+        def told(text):
+            said.append(text)
+            if 'Waiting for its end' in text:
+                os.rename(work / 'later', work / 'output')
+                stream.close()
+        self.assertEqual([row['id'] for row in bundled.install(self.game, ['first'], kept=work.parent, report=told)['installed']], ['first'])
+        self.assertTrue((self.game / 'mods/First/scripts/bank.txt').is_file())
+        self.assertIn('Waiting for its end', ' '.join(said))
+
+    def test_a_file_that_did_not_arrive_is_named_and_put_right_by_the_next_install(self):
+        work, real = self.made(), redeploy.install
+
+        def lose(game, *args, **options):
+            value = real(game, *args, **options)
+            (Path(game) / 'mods/First/scripts/bank.txt').unlink()
+            return value
+        with mock.patch.object(redeploy, 'install', lose):
+            value = bundled.install(self.game, ['first'], kept=work.parent)
+        self.assertFalse(value['ok'])
+        self.assertIn('mods/First/scripts/bank.txt', str(value['errors']))
+        self.assertFalse(bundled.check_made(self.game, work.parent)['ok'])
+        self.assertTrue(bundled.install(self.game, ['first'], kept=work.parent)['ok'])
+        self.assertTrue((self.game / 'mods/First/scripts/bank.txt').is_file())
+        self.assertTrue(bundled.check_made(self.game, work.parent)['ok'])
+
     def test_a_game_started_again_before_the_change_is_waited_for_again(self):
         from universal_map_delivery_run import GameRunning
 
@@ -352,6 +956,27 @@ class Catalog(unittest.TestCase):
             value = bundled.install(self.game, ['first'], report=told.append)
         self.assertEqual([row['id'] for row in value['installed']], ['first'])
         self.assertIn('The game was started again', told)
+
+    def test_a_game_started_before_the_last_merge_is_waited_for_and_undoes_nothing(self):
+        """The waste this is against: 17 mods went in, out and in again as 2 halves, because a game was open for a moment."""
+        from universal_map_delivery_run import GameRunning
+
+        self.group()
+        told, real, running = [], redeploy.rebase_plan, []
+
+        def plan(game):
+            running[:] = [True]  # the game starts while the merge is planned
+            return real(game)
+
+        def closed(game):
+            if running and running.pop():
+                raise GameRunning('The game is running')
+        with mock.patch.object(redeploy, '_game_closed', closed), mock.patch.object(redeploy, 'rebase_plan', plan), \
+                mock.patch.object(bundled, '_take_back', wraps=bundled._take_back) as undone:
+            value = bundled.install(self.game, ['modone', 'modtwo'], report=told.append)
+        self.assertEqual({row['id'] for row in value['installed']} >= {'modone', 'modtwo'}, True)
+        self.assertEqual(undone.call_count, 0)
+        self.assertIn('Ready to install. Waiting until the game is closed', told)
 
     @keeping(True)
     def test_a_rollback_takes_the_list_of_installed_mods_along(self):
@@ -608,6 +1233,61 @@ class PortRetries(unittest.TestCase):
         self.assertTrue(blocked)
         # Without the stop: 127 runs to take the batch apart, and 64 more without collision.
         self.assertLess(len(port.asked), 127 + 64)
+
+    def retried(self, answer, count=8, whole=False):
+        """answer(names, mode, asked) is what the porter says; asked: the runs so far, this one too."""
+        port = self.port({})[0]
+        port.whole, port.asked = whole, []
+
+        def run(units, mode, pack, name, number, extra):
+            port.asked.append((len(units), mode))
+            return {'visual_only': set(), **answer([u['name'] for u in units], mode, port.asked)}
+
+        port.run = run
+        units = [{'type': 'mdl_', 'name': f'm{i}', 'source': f'models/m{i}.mdl', 'file': f'x/m{i}.mdl', 'packages': [], 'materials': []} for i in range(count)]
+        return port, port.make(units, 'p')
+
+    def test_an_error_of_rut_is_tried_1_more_time_and_then_ends_the_port(self):
+        broken = {'status': 'failed', 'cause': 'program', 'error': 'Refusing to replace existing output: lacking.json'}
+        asked = []
+
+        def answer(names, mode, runs):
+            asked.append(len(names))
+            return broken
+
+        with self.assertRaisesRegex(RuntimeError, 'lacking.json'):
+            self.retried(answer)
+        self.assertEqual(asked, [8, 8])
+
+    def test_an_error_of_rut_that_passes_costs_1_run(self):
+        port, (_, ported, blocked) = self.retried(
+            lambda names, mode, asked: {'status': 'failed', 'cause': 'program', 'error': 'in use'} if len(asked) == 1 else {'status': 'complete', 'manifest': 'm', 'rpak': 'one.rpak'})
+        self.assertEqual((port.asked, len(ported), blocked), ([(8, 'map')] * 2, 8, []))
+
+    def test_an_error_of_a_program_that_names_a_model_is_about_the_model(self):
+        _, (_, ported, blocked) = self.retried(
+            lambda names, mode, asked: {'status': 'failed', 'cause': 'program', 'error': 'cannot read m3.mdl'} if 'm3' in names else {'status': 'complete', 'manifest': 'm', 'rpak': None})
+        self.assertEqual((len(ported), [u['name'] for u in blocked]), (7, ['m3']))
+
+    def test_models_the_porter_names_are_tried_again_together_and_the_others_are_kept(self):
+        def answer(names, mode, asked):
+            bad = [n for n in names if mode == 'map' and n in ('m1', 'm4', 'm6')]
+            rows = [{'path': f'x/{n}.mdl', 'reason': 'odd collision'} for n in bad]
+            return {'status': 'partial' if bad else 'complete', 'failed': rows, 'manifest': 'm', 'rpak': None}
+
+        port, (_, ported, blocked) = self.retried(answer)
+        # 1 group is packed by its own run, so the good ones are made once more without that.
+        self.assertEqual(sorted(port.asked), [(3, 'omit'), (5, 'map'), (8, 'map')])
+        self.assertEqual((len(ported), blocked), (8, []))
+
+    def test_every_model_refused_is_1_more_run(self):
+        def answer(names, mode, asked):
+            if mode == 'omit':
+                return {'status': 'complete', 'manifest': 'm', 'rpak': None}
+            return {'status': 'failed', 'error': 'No asset could be ported', 'failed': [{'path': f'x/{n}.mdl', 'reason': 'odd'} for n in names]}
+
+        port, (_, ported, blocked) = self.retried(answer)
+        self.assertEqual((port.asked, len(ported), blocked), ([(8, 'map'), (8, 'omit')], 8, []))
 
 
 class CamoSlot(unittest.TestCase):

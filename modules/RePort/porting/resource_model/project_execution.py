@@ -5,8 +5,7 @@ import json
 from pathlib import Path
 import struct
 import math
-import rut_scratch
-from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
+from concurrent.futures import wait, FIRST_COMPLETED
 
 from .bundle import convert_bundle, asset_path, sequence_paths, resolve_material_map
 from .rig_bundle import convert_rig_bundle
@@ -16,6 +15,7 @@ from .identity import asset_guid
 from .animations import AnimationError, event_policy_name, model_sequence_names, preflight_model_animation_resources, unreferenced_model_animation_labels
 from .model import parse_model, embedded_companions
 from .concurrency import batch_writer_fingerprint, discard_pool, process_pool, resolve_execution
+from .ready_jobs import threads
 from .input_files import read_input
 
 
@@ -149,23 +149,17 @@ def _admit_reuse(identity, entry, plan, names, options):
         raise ProjectError('Reuse job output hashes differ from the complete project receipt')
     # Structural validation is mandatory even if every content hash matches.
     # It includes rig/sequence GUID links, sequence counts and native byte bounds.
-    with rut_scratch.TemporaryDirectory(prefix='original-rig-reuse-') as td:
-        root = Path(td)
-        for name, raw in converted.items():
-            asset_path(name)
-            if not isinstance(raw, bytes):
-                raise ProjectError('Reused assets must be immutable bytes')
-            expected = receipt['outputs'][name]
-            if {'size': len(raw), 'sha256': hashlib.sha256(raw).hexdigest()} != expected:
-                raise ProjectError('Reuse asset hash/size mismatch: ' + name)
-            path = root.joinpath(*name.split('/'))
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(raw)
-        native = json.loads(json.dumps(receipt))
-        native['schema'] = 1
-        native['packaging_entries'] = [e for e in proof.get('packaging_entries', []) if e.get('_path') in converted]
-        (root / 'conversion.json').write_text(json.dumps(native), encoding='utf8')
-        validate_bundle(root, verify_sources=True)
+    # The bytes are checked where they are: a library can hold thousands of files, and each model that uses it asks.
+    for name, raw in converted.items():
+        asset_path(name)
+        if not isinstance(raw, bytes):
+            raise ProjectError('Reused assets must be immutable bytes')
+        if {'size': len(raw), 'sha256': hashlib.sha256(raw).hexdigest()} != receipt['outputs'][name]:
+            raise ProjectError('Reuse asset hash/size mismatch: ' + name)
+    native = json.loads(json.dumps(receipt))
+    native['schema'] = 1
+    native['packaging_entries'] = [e for e in proof.get('packaging_entries', []) if e.get('_path') in converted]
+    validate_bundle(Path(job['source']).parent, verify_sources=True, receipt=native, contents=converted)
     return dict(converted), {**json.loads(json.dumps(receipt)), 'inputs': inputs(job)}
 
 
@@ -261,7 +255,7 @@ def _schedule_producers(jobs, payloads, execution, validate, reused=None):
     ready = [identity for identity, deps in dependencies.items() if not deps]
     pending = {}
     if backend == 'thread':
-        executor, shared = ThreadPoolExecutor(max_workers=workers, thread_name_prefix='resource-model'), False
+        executor, shared = threads(workers), False
     else:
         executor, shared = process_pool(workers)
     try:

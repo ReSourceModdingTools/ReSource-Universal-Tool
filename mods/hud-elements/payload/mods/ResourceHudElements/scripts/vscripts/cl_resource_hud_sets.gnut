@@ -78,6 +78,7 @@ struct
 	table<string, HudSet> sets
 	array<OtherSet> others
 	table<string, string> users
+	int offersTaken = 0
 	table<string, string> forced
 	table<string, ResourceHudGamePart> gameParts   // the parts of the HUD of the game
 	table<string, array<string> > replaces         // set: the parts of the game that it takes the place of
@@ -322,8 +323,25 @@ int function RoleOf( entity player )
 
 // The set that this player's row, his role or a script names. One that is not there or does not work is passed over, and another HUD of
 // his role takes its place. report: say so.
+// Mods with a Titan or Pilot of their own offer the names of their HUDs: a table, user to set.
+void function TakeOfferedUsers()
+{
+	if ( !( "resourceOffers" in getroottable() ) || !( "hudUsers" in getroottable().resourceOffers ) )
+		return
+	array offers = expect array( getroottable().resourceOffers.hudUsers )
+	for ( ; file.offersTaken < offers.len(); file.offersTaken++ )
+	{
+		foreach ( var user, var hudSet in expect table( offers[ file.offersTaken ] ) )
+		{
+			if ( !( expect string( user ) in file.users ) )
+				ResourceHud_SetUser( expect string( user ), expect string( hudSet ) )
+		}
+	}
+}
+
 string function SetOf( string who, Role role, bool report )
 {
+	TakeOfferedUsers()
 	array<string> names
 	if ( role.name in file.forced )
 		names.append( file.forced[role.name] )

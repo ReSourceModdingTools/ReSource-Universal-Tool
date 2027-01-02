@@ -13,7 +13,8 @@ void function CodeCallback_ReSource_TitanfallMovement_ModInit()
     SetConVarFloat( "skip_replenish_double_jump", 1.0 )
     SetConVarFloat( "skip_sounds", 0.0 )
     SetConVarFloat( "wallrun_maxViewTilt", 15.0 )
-    SetConVarFloat( "sv_maxvelocity", 12100.0 )
+    // sv_maxvelocity stays the game's own (34000). Titanfall 2 has 12100, but its bullets are not projectiles: here a bullet flies at up to
+    // 29000 (R-301), and the engine refuses every shot that is faster than this limit.
     SetConVarFloat( "grapple_shootVel", 3000.0 )
     SetConVarFloat( "grapple_speedRampMax_human", 800.0 )
     SetConVarFloat( "skip_jump_height_speed", 0.0 )

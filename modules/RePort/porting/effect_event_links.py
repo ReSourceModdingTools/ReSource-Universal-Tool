@@ -5,6 +5,7 @@ rewritten: an effect that is started, stopped or given a control point. Audio, a
 remain unchanged. Unsupported/missing effect definitions remain reported.
 """
 
+import functools
 import hashlib
 import json
 from pathlib import Path
@@ -98,21 +99,33 @@ def sequence_effects(data):
     return {match[3].replace('\\', '/') for *_, match in _particle_events(data) if match}
 
 
-def rewrite(data, aliases, known_names=()):
+def checked_aliases(aliases, known_names=()):
+    """What rewrite() needs of an alias map: a call that gives (target of each source name, every target).
+
+    All names are checked at the first call and only then, so that the sequences of a project share 1 check."""
+    @functools.cache
+    def checked():
+        mapping = {}
+        for source, target in aliases.items():
+            source = _name(source).casefold()
+            target = _name(target)
+            if source in mapping and mapping[source] != target:
+                raise ValueError('Ambiguous case-insensitive effect alias')
+            mapping[source] = target
+        for name in known_names:
+            _name(name)
+        return mapping, {n.casefold() for n in mapping.values()}
+
+    return checked
+
+
+def rewrite(data, aliases, known_names=(), *, checked=None):
     if not isinstance(aliases, dict) or not aliases:
         raise ValueError('A non-empty effect alias map is required')
     events = list(_particle_events(data))
     if not events:  # most sequences: checking every name for each of them takes minutes
         return bytes(data), {'changes': [], 'unresolved': []}
-    mapping = {}
-    for source, target in aliases.items():
-        source = _name(source).casefold()
-        target = _name(target)
-        if source in mapping and mapping[source] != target:
-            raise ValueError('Ambiguous case-insensitive effect alias')
-        mapping[source] = target
-    known = {_name(n).casefold() for n in known_names}
-    targets = {n.casefold() for n in mapping.values()}
+    mapping, targets = (checked or checked_aliases(aliases, known_names))()
     output = bytearray(data)
     changes = []
     unresolved = []
@@ -138,10 +151,10 @@ def rewrite(data, aliases, known_names=()):
 def relink_project(manifest, aliases, known_names=()):
     from resource_model.sequence_edits import edit_sequences
 
-    changes, unresolved = {}, set()
+    changes, unresolved, checked = {}, set(), checked_aliases(aliases, known_names)
 
     def edit(asset, before):
-        after, report = rewrite(before, aliases, known_names)
+        after, report = rewrite(before, aliases, checked=checked)
         unresolved.update(report['unresolved'])
         changes[asset] = report['changes']
         return after

@@ -12,8 +12,7 @@ import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 
 import rut_paths
 from dataclasses import dataclass
-from concurrent.futures import ThreadPoolExecutor
-from universal_resources import pool_workers
+from universal_resources import file_threads, pool_workers
 from hashlib import sha256
 from pathlib import Path
 from struct import Struct
@@ -84,7 +83,7 @@ def read_source(path, folder=None):
             return external.read(length + 1)
 
     workers = pool_workers(None, len(files), worker_mib=8) or 1
-    with path.open('rb') as stream, ThreadPoolExecutor(max_workers=workers) as pool:
+    with path.open('rb') as stream, file_threads() as pool:
         pending = []
         header = stream.read(START)
         if len(header) != START:

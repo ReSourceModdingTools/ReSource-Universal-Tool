@@ -1,6 +1,5 @@
 """The developer menu: every action stands in 1 place, and mods add entries through the 1 registration. No game needed."""
 
-import json
 import re
 import unittest
 from collections import Counter
@@ -115,11 +114,13 @@ class DevMenu(unittest.TestCase):
                 self.assertEqual(text.count('{'), text.count('}'))
                 self.assertEqual(text.count('('), text.count(')'))
 
-    def test_the_mods_with_entries_bring_the_menu(self):
-        for path in MODS:
+    def test_the_mods_with_entries_work_without_the_menu(self):
+        """The list is made by whoever comes first, so that no mod needs the developer menu."""
+        made = re.compile(r'if\s*\(\s*!\s*\(\s*"resourceDevMenu"\s+in\s+getroottable\(\)\s*\)\s*\)\s*getroottable\(\)\.resourceDevMenu\s*<-\s*\{\}')
+        for path, text in MODS.items():
             if BUNDLED in path.parents and 'dev-menu' not in path.parts:
-                mod = BUNDLED / path.relative_to(BUNDLED).parts[0]
-                self.assertIn('dev-menu', json.loads((mod / 'mod.json').read_text(encoding='utf-8'))['needs'], mod.name)
+                first = made.search(text)
+                self.assertTrue(first and first.start() < REGISTERED.search(text).start(), path.name)
 
 
 if __name__ == '__main__':

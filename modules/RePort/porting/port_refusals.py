@@ -80,8 +80,8 @@ class Refusals:
 
         if len(self.blocked) == len(self.errors):
             ensure_dependencies_ready(self.blocked, options, emit)
-        if len(self.errors) == 1:
-            raise self.errors[0]
-        raise ValueError(
+        error = self.errors[0] if len(self.errors) == 1 else ValueError(
             'No asset could be ported:\n' + '\n'.join(f'{item["path"]}: {item["reason"]}' for item in self.failed.values())
         )
+        error.refused = list(self.failed.values())
+        raise error

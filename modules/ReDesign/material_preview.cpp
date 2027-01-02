@@ -1,6 +1,7 @@
 #include "engine/material_preview.hpp"
 #include "formats/settings.hpp"
 #include "foundation/core.hpp"
+#include "foundation/map_parallel.hpp"
 #include "engine/map_native_shader.hpp"
 #include "engine/native_draw.hpp"
 #include "engine/map_viewport_shadow.hpp"
@@ -239,7 +240,7 @@ struct Gpu
     ComPtr<ID3D11Buffer> surface_cb;
     std::uint64_t shadow_serial = 0;
     std::unique_ptr<studio_render::Renderer> studio_renderer; // created by the first studio image
-    std::future<std::unique_ptr<studio_render::Renderer>> studio_start; // compiles its shaders beside the window
+    rsr::map::Task<std::unique_ptr<studio_render::Renderer>> studio_start; // compiles its shaders beside the window
 };
 
 struct Service
@@ -2474,6 +2475,7 @@ ui::ThumbSource material_preview_source(const MaterialPreviewRequest &request)
         // ReBuild active (set before any service suspends), so a pool that joins this worker during suspend
         // (Thumbnails) never waits on it, whatever the services' suspend order.
         {
+            const rsr::map::PermitPause pause;
             std::unique_lock lock(waiter->mu);
             while (!waiter->done)
             {

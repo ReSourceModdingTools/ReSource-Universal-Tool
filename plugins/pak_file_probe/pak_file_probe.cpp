@@ -37,7 +37,7 @@ ULONGLONG started = 0;
 void writeLog(const std::string &message)
 {
     const std::lock_guard lock(logMutex);
-    static std::ofstream out(logPath, std::ios::trunc);
+    static std::ofstream out(plugin_output::own_file(logPath), std::ios::trunc);
     static std::uint64_t sequence = 0;
     out << ++sequence << " ms=" << GetTickCount64() - started << " thread=" << GetCurrentThreadId() << ' ' << message
         << '\n';

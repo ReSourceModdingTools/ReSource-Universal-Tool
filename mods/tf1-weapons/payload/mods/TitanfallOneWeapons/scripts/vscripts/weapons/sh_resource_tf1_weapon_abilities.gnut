@@ -16,8 +16,8 @@ global function ResourceTF1_NpcParticleWall
 void function ResourceTF1_RegisterAbilities()
 {
 	// Season 3 never starts its electric smoke.
-	PrecacheParticleSystem( $"P_wpn_smk_electric" )
-	PrecacheParticleSystem( $"P_wpn_smk_electric_burn_mod" )
+	PrecacheParticleSystem( $"resource_tf1_weapons/P_wpn_smk_electric" )
+	PrecacheParticleSystem( $"resource_tf1_weapons/P_wpn_smk_electric_burn_mod" )
 	RegisterSignal( "ResourceTF1_Recharge" )
 }
 
@@ -91,7 +91,7 @@ var function ResourceTF1_Smoke( entity weapon, WeaponPrimaryAttackParams attackP
 			origin = ahead
 
 		SmokescreenStruct smoke
-		smoke.smokescreenFX = burn ? $"P_wpn_smk_electric_burn_mod" : $"P_wpn_smk_electric"
+		smoke.smokescreenFX = burn ? $"resource_tf1_weapons/P_wpn_smk_electric_burn_mod" : $"resource_tf1_weapons/P_wpn_smk_electric"
 		smoke.origin = origin
 		smoke.angles = flat
 		smoke.lifetime = ResourceTF1_Number( weapon, "resource_smoke_lifetime" )

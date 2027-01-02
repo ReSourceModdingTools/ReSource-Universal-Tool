@@ -126,10 +126,31 @@ class Keys(unittest.TestCase):
     def test_only_the_use_button_lets_the_pilot_out(self):
         """The engine makes a Titan use itself with every use button; the second use key is the eject key."""
         edits = json.loads((ROOT / 'mods/titan-systems/edits/player.json').read_text(encoding='utf-8'))
-        (edit,) = [e for e in edits['sh_codecallbacks.gnut'] if e['in'] == 'CodeCallback_OnUseEntity']
+        (edit,) = [e for e in every(edits['sh_codecallbacks.gnut']) if e.get('in') == 'CodeCallback_OnUseEntity']
         text = '\n'.join(edit['text'])
         self.assertRegex(text, r'if \(.*IsTitan\(\) && \( useInputFlags & \( USE_INPUT_DEFAULT \| USE_INPUT_LONG \) \) \)\s+ClientCommand_TitanDisembark')
         self.assertNotIn('USE_INPUT_ALT', text)
+
+    def test_the_cockpit_hears_of_a_doomed_titan(self):
+        """The engine tells the client; Season 3's answer is only a comment, and the health bar and the eject prompt wait for the signals."""
+        edits = json.loads((ROOT / 'mods/titan-systems/edits/player.json').read_text(encoding='utf-8'))
+        stock = 'void function ClientCodeCallback_DoomedStateChanged( entity soul )\n{/*\n\tOld()\n\t}*/\n}\n'
+        made = npc_mods.edit_script(stock, edits['titan/cl_titan_soul.gnut'])
+        code = re.sub(r'/\*.*?\*/|//[^\n]*', '', made, flags=re.S)
+        for signal in ('titan.Signal( "Doomed" )', 'titan.Signal( "TitanUnDoomed" )', 'cockpit.Signal( "TitanUnDoomed" )'):
+            self.assertIn(signal, code)
+        self.assertEqual(code.count('{'), code.count('}'))
+        self.assertEqual(npc_mods.edit_script(made, edits['titan/cl_titan_soul.gnut']), made)
+
+
+def every(rows):
+    """All edits, also those of each form for games whose scripts differ."""
+    for row in rows:
+        if 'or' in row:
+            for form in row['or']:
+                yield from every(form)
+        else:
+            yield row
 
 
 class InAndOut(unittest.TestCase):
@@ -140,8 +161,7 @@ class InAndOut(unittest.TestCase):
 
     def edits(self, function):
         files = json.loads((self.MOD / 'edits/player.json').read_text('utf-8'))
-        return ['\n'.join(e.get('text', ())) for rows in files.values() if isinstance(rows, list)
-                for e in rows if isinstance(e, dict) and e.get('in') == function]
+        return ['\n'.join(e.get('text', ())) for rows in files.values() if isinstance(rows, list) for e in every(rows) if e.get('in') == function]
 
     def function(self, script, name):
         text = (self.SCRIPTS / script).read_text('utf-8')
@@ -214,7 +234,7 @@ class InAndOut(unittest.TestCase):
     def test_only_the_use_key_gets_into_a_titan(self):
         """Season 3 sends its second use key to the same callback, which Titanfall 2 does not have."""
         rows = json.loads((self.MOD / 'edits/npc.json').read_text('utf-8'))['mp/_titan_npc.nut']
-        text = '\n'.join('\n'.join(e.get('text', ())) for e in rows if e['in'] == 'bt_OnUse')
+        text = '\n'.join('\n'.join(e.get('text', ())) for e in every(rows) if e.get('in') == 'bt_OnUse')
         self.assertIn('useInputFlags & ( USE_INPUT_DEFAULT | USE_INPUT_LONG )', text)
 
     def test_first_person_arms_with_a_looping_clip_do_not_hold_up_a_sequence(self):
@@ -299,13 +319,23 @@ void function ClTitanAtlas_Init( asset titan_model )
         bodies = titan_damage.bodies(rows, texts)
         self.assertEqual(bodies, {'models/titans/a.mdl': 'atlas'})
         self.assertEqual(titan_damage.gibs(texts), ['models/gibs/arm.mdl'])
-        made = titan_damage.script(texts, bodies, {'models/titans/a.mdl': 'mdl/a.rmdl', 'models/gibs/arm.mdl': 'mdl/arm.rmdl'})
+        made = titan_damage.script(texts, bodies, {'models/titans/a.mdl': 'mdl/a.rmdl', 'models/gibs/arm.mdl': 'mdl/arm.rmdl'}, {})
         for line in ('PrecacheModel( $"mdl/arm.rmdl" )', 'PrecacheParticleSystem( $"xo_exp" )', 'ResourceTF2TitanDamage_Atlas( $"mdl/a.rmdl" )'):
             self.assertIn(line, made)
         self.assertNotIn('ClTitanAtlas_Init', made)
         self.assertNotIn('unused', made)
         with self.assertRaises(ValueError):
             titan_damage.bodies([{'id': 'b', 'settings': {'top': {}, 'global': {'autoprecache_script': 'none', 'bodymodel': 'models/b.mdl'}}}], texts)
+
+    def test_damage_scripts_bring_what_a_game_can_lack(self):
+        texts = {'atlas': self.TEXT.replace('InitModelFXGroup', 'array<float> states = GetTitanDamageStateHealthValues()\n\tInitModelFXGroup')}
+        helper = 'array<float> function GetTitanDamageStateHealthValues()\n{\n\treturn [ A, B ]\n}'
+        helpers = titan_damage.helpers(texts, lambda path: 'void function Other()\n{\n}\n\n' + helper + '\n\nvoid function More()\n{\n}\n')
+        self.assertEqual(helpers, {'GetTitanDamageStateHealthValues': helper})
+        made = titan_damage.script(texts, {'models/titans/a.mdl': 'atlas'}, {'models/titans/a.mdl': 'mdl/a.rmdl', 'models/gibs/arm.mdl': 'mdl/arm.rmdl'}, helpers)
+        self.assertEqual(made.count('ResourceTF2TitanDamage_GetTitanDamageStateHealthValues()'), 2)
+        self.assertNotRegex(made, r'(?<!_)\bGetTitanDamageStateHealthValues')
+        self.assertEqual(titan_damage.helpers({'atlas': self.TEXT}, None), {})
 
     def test_only_assets_the_game_does_not_load_are_emptied(self):
         fields = [{'name': 'bodyModel', 'type': 'asset_path'}, {'name': 'screen', 'type': 'asset_path'}, {'name': 'icon', 'type': 'string'}]
@@ -492,7 +522,8 @@ class OlderGame(unittest.TestCase):
     def test_the_titans_of_titanfall_1_need_no_weapons_of_titanfall_2(self):
         folder = ROOT / 'mods/tf1-titan-gameplay'
         needs = json.loads((folder / 'mod.json').read_text(encoding='utf-8'))['needs']
-        self.assertEqual([n for n in needs if n.startswith('tf2-')], [])
+        # The HUD parts are shared pictures and scripts, no weapons.
+        self.assertEqual([n for n in needs if n.startswith('tf2-') and n != 'tf2-hud-parts'], [])
         recipe = bundled_recipe('tf1-titan-gameplay')
         for name, ours in recipe.RULES['became'].items():
             self.assertEqual(ours, recipe.stand_ins.own_name(name, recipe.TAG))

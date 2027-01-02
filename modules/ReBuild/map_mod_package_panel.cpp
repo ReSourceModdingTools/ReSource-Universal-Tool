@@ -5,6 +5,7 @@
 #include <shobjidl.h>
 #include "modules/ReBuild/map_mod_package_panel.hpp"
 #include "foundation/dialogs.hpp"
+#include "foundation/map_parallel.hpp"
 #include "foundation/job_log.hpp"
 #include "modules/ReBuild/map_mod_package.hpp"
 #include "formats/map_compile_panel.hpp"
@@ -28,7 +29,7 @@ struct State
     MapModPackageSettings settings;
     std::filesystem::path candidate;
     std::string map_name, error;
-    std::thread worker;
+    rsr::map::Worker worker;
     std::atomic_bool finished{false}, cancel{false};
     Completion pending;
     std::optional<Completion> last;
@@ -123,7 +124,7 @@ bool start_map_mod_package()
     s.cancel = false;
     s.pending = {};
     options.cancel = &s.cancel;
-    s.worker = std::thread([&s, options = std::move(options)]() {
+    s.worker = rsr::map::Worker([&s, options = std::move(options)]() {
         Completion done;
         rsr::job_log::Job log("rebuild", "package " + options.map_name, options.cancel);
         rsr::job_log::Item packing("mod", options.mod_folder);

@@ -80,14 +80,43 @@
       ]
     },
     {
-      "in": "ShowCommsMenu",
-      "at": "^if \\( chatPage == eChatPage\\.INVENTORY_HEALTH \\)$",
-      "done": "UtilityWheel_SetSlot",
-      "do": "before",
-      "text": [
-        "\t\tif ( chatPage == eChatPage.UTILITY )",
-        "\t\t\tUtilityWheel_SetSlot( nestedRui, GetLocalViewPlayer(), op.utilityItem )",
-        ""
+      "or": [
+        [
+          {
+            "in": "ShowCommsMenu",
+            "at": "^var nestedRui = ",
+            "do": "has"
+          },
+          {
+            "in": "ShowCommsMenu",
+            "at": "^if \\( chatPage == eChatPage\\.INVENTORY_HEALTH \\)$",
+            "done": "UtilityWheel_SetSlot",
+            "do": "before",
+            "text": [
+              "\t\tif ( chatPage == eChatPage.UTILITY && idx < options.len() )",
+              "\t\t\tUtilityWheel_SetSlot( nestedRui, \"text\", \"tier\", \"isEnabled\", GetLocalViewPlayer(), options[idx].utilityItem )",
+              ""
+            ]
+          }
+        ],
+        [
+          {
+            "in": "ShowCommsMenu",
+            "at": "^RuiSetString\\( rui, \\(\"optionText\" \\+ idx\\), ",
+            "do": "has"
+          },
+          {
+            "in": "ShowCommsMenu",
+            "at": "^if \\( chatPage == eChatPage\\.INVENTORY_HEALTH \\)$",
+            "done": "UtilityWheel_SetSlot",
+            "do": "before",
+            "text": [
+              "\t\tif ( chatPage == eChatPage.UTILITY && idx < options.len() )",
+              "\t\t\tUtilityWheel_SetSlot( rui, \"optionText\" + idx, \"optionTier\" + idx, \"optionEnabled\" + idx, GetLocalViewPlayer(), options[idx].utilityItem )",
+              ""
+            ]
+          }
+        ]
       ]
     },
     {
@@ -143,7 +172,7 @@
   "gamemodes/survival/cl_gamemode_survival.nut": [
     {
       "in": "HealthkitButton_Down",
-      "at": "^if \\( !CommsMenu_CanUseMenu\\( player \\) \\)$",
+      "at": "^if \\( !CommsMenu_CanUseMenu\\( player \\)",
       "done": "UTILITY|UtilityWheel",
       "do": "before",
       "text": [

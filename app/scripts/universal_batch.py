@@ -78,9 +78,6 @@ def main(args, host, project_path=None):
         ctypes.windll.kernel32.SetErrorMode(0x8003)
     count = min(worker_limit(opt.workers), len(jobs))
     lock = threading.Lock()
-    import universal_resources
-
-    inner_workers = max(1, universal_resources.cpu_budget() // count)
 
     def event(job, code):
         with lock:
@@ -101,7 +98,6 @@ def main(args, host, project_path=None):
             with log.open('wb') as stream:
                 project_args = ['--project', str(Path(project_path).resolve())] if project_path is not None else []
                 environment = os.environ.copy()
-                environment['RESOURCE_UNIVERSAL_CPU_HINT'] = str(inner_workers)
                 child = subprocess.Popen(
                     [str(host), *project_args, *argv],
                     env=environment,
@@ -137,7 +133,6 @@ def main(args, host, project_path=None):
     report = dict(
         schema='resource-conversion-batch-report-v1',
         workers=count,
-        innerCpuHint=inner_workers,
         resourcePool='shared-dynamic-cooperative',
         assets=results,
     )

@@ -11,6 +11,15 @@
     {"material": "tools/toolsclip", "contents": "0x00A30000", "surface_from_below": true},
     {"material": "tools/toolsplayerclip", "contents": "0x00B10000", "surface_from_below": true}
   ],
+  "about": [
+    {"material": "common/caulk", "about": "What a new brush starts with. Solid but not drawn in game: pick a material for every face players can see."},
+    {"material": "tools/toolsclip", "about": "Invisible wall for players, NPCs and Titans. Bullets and grenades pass through. Put it on every face of a brush. Good for closing gaps, smoothing stairs and keeping players out of places."},
+    {"material": "tools/toolsplayerclip", "about": "Invisible wall for players only. They cannot climb it. NPCs, bullets and grenades pass through. Put it on every face of a brush."},
+    {"material": "tools/toolsskybox", "about": "Solid but not drawn. Use it for walls and a ceiling around an open map, so that nothing can leave it."},
+    {"material": "tools/toolsnodraw", "about": "Solid but not drawn. Put it on faces nobody can see, so that the game has less to draw."},
+    {"material": "tools/toolstrigger", "about": "Marks trigger areas. On a normal brush it is only an invisible solid wall: make a trigger with the Trigger tool instead."}
+  ],
+  "about_other": "Solid but not drawn: in Season 3 maps made with RUT it blocks players, NPCs and bullets like a wall. To stop only players and NPCs use toolsclip.",
   "stairs": {"ramp_material": "tools/toolsclip", "step_height": 18},
   "world_shell": {"material": "tools/toolsskybox", "contents": "0x00FB1280", "surface_flags": "0x0404", "surface_id": 87, "coordinate_limit": 65536}
 }

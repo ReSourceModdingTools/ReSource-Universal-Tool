@@ -18,7 +18,7 @@ from resource_model.source_project import resolve_libraries
 from resource_model.animations import declares_viewmodel
 from resource_model.break_pieces import remap_pieces, source_pieces
 from resource_model.model import embedded_companions
-from resource_model.physics import bind_s3_physics
+from resource_model.physics import bind_s3_physics, native_jointed_physics
 from resource_model.reporting import physics_summary
 from resource_model.input_files import read_control, read_input
 
@@ -220,7 +220,13 @@ def _physics_report(source, original, model, outputs, mode):
     if declared < 0 or declared != output_size:
         raise ValueError('Converted physics declaration does not match emitted native physics bytes')
     emitted = [raw for name, raw in outputs.items() if name.endswith('.phy')]
-    preserved = bool(payloads and len(emitted) == 1 and all(raw == emitted[0] for raw in payloads))
+    checksum = struct.unpack_from('<I', model, 8)[0]
+    # A kept PHY is the source's bytes, or for a ragdoll the same solids and text in the target's own form.
+    preserved = bool(
+        payloads
+        and len(emitted) == 1
+        and all(emitted[0] in (raw, native_jointed_physics(raw, checksum=checksum)[0]) for raw in payloads)
+    )
     if mode == 'preserve' and source_size and not preserved:
         raise ValueError('Physics preservation did not retain every selected source payload exactly')
     return {
@@ -314,6 +320,20 @@ def _profile(physics_mode, adapt_slide, absent):
     if absent:
         profile['absent_libraries'] = sorted({library_identity(name) for name in absent})
     return profile
+
+
+def shared_profile(source, physics_mode, absent):
+    """What a model asks of the animations it includes. Models that ask the same can share them."""
+    return library_profile(_profile('preserve' if physics_mode == 'map' else physics_mode, declares_viewmodel(Path(source).read_bytes()), absent))
+
+
+def convert_libraries(libraries, destination, profile, *, workers=1, backend=None):
+    """Convert {identity: animation file} that more than 1 model includes, as a project that each of them can take them from."""
+    destination = Path(destination).absolute()
+    plan = plan_project([], library_sources=libraries, profile=profile).require_complete()
+    outputs, _ = execute_project(plan, _library_routes(plan), workers=workers, backend=backend)
+    publish_bundle({'assets/' + name: raw for name, raw in outputs.items()}, destination)
+    return {'files': [str(destination / 'assets' / name) for name in outputs]}
 
 
 def library_names(source, physics_mode='omit'):
@@ -515,5 +535,11 @@ def convert(
     if cancel is not None and cancel.is_set():
         raise InterruptedError('Cancelled before publication')
     verify_plan(plan)
-    publish_bundle(payloads, destination)
+    held = {
+        'assets/' + name: Path(origins[identity]) / name
+        for identity, kept in reuse.items()
+        for name, raw in kept['outputs'].items()
+        if outputs.get(name) is raw
+    }
+    publish_bundle(payloads, destination, held)
     return result

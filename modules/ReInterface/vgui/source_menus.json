@@ -5,7 +5,7 @@
   "sides": {"IsUI": true, "IsClient": false, "IsServer": false},
   "called_by_engine": "UICodeCallback_|ServerCallback_|SCB_",
   "same": ["printt", "print", "printl", "format", "type", "Signal", "EndSignal", "WaitSignal", "OnThreadEnd", "WaitEndFrame", "WaitFrame"],
-  "instead": ["CreateKeyBindingMenu", "CreateVideoOptionsMenu"],
+  "instead": ["CreateKeyBindingMenu", "CreateVideoOptionsMenu", "EmitUISound"],
   "stands_for": {"level.ui": "_uiVars"},
   "also_files": ["scripts/vscripts/_menu_callbacks.nut", "scripts/vscripts/menu/_burncards_lobby.nut"],
   "sides_of": {

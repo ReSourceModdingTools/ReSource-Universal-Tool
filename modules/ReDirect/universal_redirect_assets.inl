@@ -13,7 +13,7 @@ std::size_t unloaded_animation_banks(std::span<const Package> set, const Asset &
                 loaded.insert(a.guid);
     /* Dependencies of other types that are not loaded are unknown here; only declared rig references count. */
     std::size_t missing = 0;
-    if (model.type == "mdl_" && model.version == 10 && model.header.size == 120)
+    if (native_model_header(model))
     {
         /* Same field model_animation_guids reads: rig GUID list at header +56, count at +64. */
         for (auto &p : set)

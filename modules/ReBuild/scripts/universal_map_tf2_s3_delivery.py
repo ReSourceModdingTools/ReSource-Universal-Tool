@@ -48,10 +48,9 @@ def parallel_digests(paths):
     paths = list(paths)
     if len(paths) < 2:
         return [digest(p) for p in paths]
-    from concurrent.futures import ThreadPoolExecutor
-    from universal_resources import cpu_count
+    from universal_resources import file_threads
 
-    with ThreadPoolExecutor(min(len(paths), cpu_count())) as pool:
+    with file_threads() as pool:
         return list(pool.map(digest, paths))
 
 

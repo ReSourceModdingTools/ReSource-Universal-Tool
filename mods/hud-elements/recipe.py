@@ -67,7 +67,7 @@ def part_list(parts):
 def own_edits():
     """edits/scripts.json with the lines of the files that it names."""
     rows = json.loads((HERE / 'edits/scripts.json').read_text(encoding='utf-8'))
-    for edit in (edit for more in rows.values() for edit in more if isinstance(edit['text'], str)):
+    for edit in (edit for more in rows.values() for edit in more if isinstance(edit.get('text'), str)):
         edit['text'] = (HERE / 'edits' / edit['text']).read_text(encoding='utf-8').removesuffix('\n').split('\n')
     return rows
 
@@ -94,15 +94,43 @@ def map_widgets(job, folder):
     return made
 
 
-def build(job):
-    folder = job.output / FOLDER
-    parts = json.loads((HERE / 'game-parts.json').read_text(encoding='utf-8'))['parts']
+def parts_of_the_game():
+    return json.loads((HERE / 'game-parts.json').read_text(encoding='utf-8'))['parts']
+
+
+def season_scripts(job):
+    """read(route) of Titanfall 2 on this PC, None without it. Some builds of Season 3 lack a script of a part, such as the Titan cockpit.
+    It is made from Titanfall 2 there, as in the mod that has the Titans, which needs Titanfall 2 too."""
+    import types
+
+    import universal_tf2port as tf2port
+
+    root = tf2port.find_source(tf2port.load_profile(), 'tf2')
+    return npc_mods.source_texts(types.SimpleNamespace(sources={'tf2': root}, work=job.work)) if root else None
+
+
+def written(parts, folder):
+    """The parts whose script the mod changes. One that neither the game nor Titanfall 2 has draws nothing that could be hidden."""
+    return {name: row for name, row in parts.items() if (folder / 'overrides/scripts/vscripts' / row['script']).is_file()}
+
+
+def scripts(job):
+    """Changes the scripts of the game. RUT also runs it by itself before an install, to find what does not fit."""
+    parts = parts_of_the_game()
     changes = edits(parts, own_edits())
     job.work.mkdir(parents=True, exist_ok=True)
     path = job.work / 'scripts.json'
     path.write_text(json.dumps(changes), encoding='utf-8', newline='\n')
     job.report(f'Preparing {len(changes)} of your Season 3 files, so that {len(parts)} parts of the HUD can be replaced')
-    npc_mods.edit_scripts(job.game, folder, path)
+    npc_mods.edit_scripts(job.game, job.output / FOLDER, path, season_scripts(job))
+    return written(parts, job.output / FOLDER)
+
+
+def build(job):
+    folder = job.output / FOLDER
+    parts = scripts(job)
+    for name in parts_of_the_game().keys() - parts.keys():
+        job.report(f'This game has no script for the part {name}, so there is nothing of it to replace')
     (folder / 'scripts/vscripts/cl_resource_hud_game_parts.gnut').write_text(part_list(parts), encoding='utf-8', newline='\n')
     try:
         widgets = map_widgets(job, folder)

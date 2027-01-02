@@ -1,5 +1,3 @@
-#include <bcrypt.h>
-
 #include "game/client/icliententitylist.h"
 #include "pluginsystem/ipluginsystem.h"
 #include "vpc/interfaces.h"
@@ -10,6 +8,7 @@
 #include "script_material_sdk.h"
 #include "script_material_values.h"
 #include "material_contracts.h"
+#include "foundation/game_code.hpp"
 
 #ifdef RESOURCE_ORDINARY_OBSERVER
 #include "ordinary_native_probe.h"
@@ -35,6 +34,7 @@
 
 namespace
 {
+#include "../game_code.inl"
 using namespace resource::materials;
 std::map<std::pair<std::uint64_t, std::uint64_t>, std::uint64_t> selectedModels;
 
@@ -54,9 +54,6 @@ bool SelectModelAlias(std::uint64_t session, const MaterialKey &key, std::string
     return false;
 }
 
-constexpr std::array<unsigned char, 32> AuditedImage{0x40, 0xe5, 0xbc, 0x72, 0x1c, 0xd5, 0x03, 0x41, 0xdf, 0xce, 0x0e,
-                                                     0x7d, 0x32, 0x41, 0x9f, 0x21, 0xd7, 0x22, 0xd5, 0x6a, 0xc2, 0xf4,
-                                                     0x6f, 0x00, 0xc8, 0x3e, 0x08, 0xf4, 0xc1, 0xd3, 0x95, 0x5f};
 constexpr std::uintptr_t EntityTableRva = 0x1F33F58;
 constexpr std::uintptr_t EntityListOffset = 0x280050;
 constexpr std::size_t EntitySlotBytes = 32;
@@ -207,48 +204,6 @@ bool Reject(const std::string &message)
 {
     resource::materials::Say(true, message);
     return false;
-}
-
-// The SHA-256 of the running executable, all 0 when it could not be read.
-std::array<unsigned char, 32> foundImage{};
-
-std::string HexOf(const std::array<unsigned char, 32> &bytes)
-{
-    std::string text;
-    for (const unsigned char byte : bytes)
-    {
-        char pair[3];
-        std::snprintf(pair, sizeof(pair), "%02x", byte);
-        text += pair;
-    }
-    return text;
-}
-
-bool IsAuditedImage()
-{
-    std::array<wchar_t, 32768> path{};
-    const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
-    if (length == 0 || length >= path.size())
-        return false;
-    const HANDLE file = CreateFileW(path.data(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
-                                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
-    if (file == INVALID_HANDLE_VALUE)
-        return false;
-    auto closeFile = std::unique_ptr<void, decltype(&CloseHandle)>(file, CloseHandle);
-    BCRYPT_HASH_HANDLE hash{};
-    if (!BCRYPT_SUCCESS(BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE, &hash, nullptr, 0, nullptr, 0, 0)))
-        return false;
-    auto closeHash = std::unique_ptr<void, decltype(&BCryptDestroyHash)>(hash, BCryptDestroyHash);
-    std::vector<unsigned char> chunk(128 * 1024);
-    DWORD bytes = 0;
-    do
-    {
-        if (!ReadFile(file, chunk.data(), static_cast<DWORD>(chunk.size()), &bytes, nullptr) ||
-            (bytes && !BCRYPT_SUCCESS(BCryptHashData(hash, chunk.data(), bytes, 0))))
-            return false;
-    } while (bytes);
-    return BCRYPT_SUCCESS(BCryptFinishHash(hash, foundImage.data(), static_cast<ULONG>(foundImage.size()), 0)) &&
-           foundImage == AuditedImage;
 }
 
 bool ClientThread()
@@ -600,9 +555,8 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
         plugin_output::value("materials_total", [] { return std::to_string(allMaterials); });
         plugin_output::value("session", [] { return std::to_string(activeSession.load()); });
         plugin_output::value("entities_with_values", [] { return std::to_string(owners.size()); });
-        if (!sdkModule || !IsAuditedImage())
-            return Reject("This r5apex.exe is not the build the plugin was made for. Expected SHA-256 " +
-                          HexOf(AuditedImage) + ", found " + HexOf(foundImage));
+        if (!sdkModule || !game_code::known(nullptr, GameCode))
+            return Reject("The code of this r5apex.exe is not the one the plugin was made for");
         const HMODULE module = GetModuleHandleA(sdkModule);
         if (!module)
             return Reject("SDK module is unavailable.\n");

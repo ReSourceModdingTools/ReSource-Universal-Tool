@@ -21,7 +21,7 @@ import sound_names  # noqa: E402
 HERE = [(__file__, 'Kept')]
 
 
-class Kept(unittest.TestCase):
+class Workspace(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -30,6 +30,8 @@ class Kept(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
+
+class Kept(Workspace):
     def test_the_same_is_made_once_and_anything_else_again(self):
         made = mock.Mock(side_effect=lambda: {('a', 1): [b'x', {2, 3}]})
         first = kept_sounds.kept('sound-test', HERE, ['a'], made)
@@ -128,6 +130,44 @@ class Aliases(unittest.TestCase):
             for table in (plain, known):
                 table[reaudition_stock_import.safe_alias(name, table)] = name
         self.assertEqual(plain, dict(known))
+
+
+class Recordings(Workspace):
+    def test_a_pair_is_decoded_once(self):
+        """2 recordings are decoded once, for other events and a later run too; a failure is not kept."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        asked = mock.Mock(return_value=False)
+
+        def sounds():
+            same = object.__new__(miles_same_sound.SameSounds)
+            same.opening, same.pairs, same.alike = miles_same_sound.Lock(), {}, asked
+            return same
+
+        pair = (b'a', '.wav', self.top), (b'b', '.wav', self.top)
+        same = sounds()
+        with ThreadPoolExecutor(8) as pool:
+            self.assertEqual([False] * 8, list(pool.map(lambda _: same._heard(*pair), range(8))))
+        self.assertIs(False, sounds()._heard(*pair))
+        self.assertEqual(1, asked.call_count)
+        asked.side_effect = ValueError
+        for _ in range(2):
+            with self.assertRaises(ValueError):
+                same._heard(pair[1], pair[0])
+        self.assertEqual(3, asked.call_count)
+
+    def test_another_rate_is_compared_at_the_same_times(self):
+        from array import array
+        import math
+
+        def tone(rate, pitch, frames):
+            return 1, rate, array('h', (round(9000 * math.sin(i * pitch / rate)) for i in range(frames))).tobytes()
+
+        for rate, other in ((47997, 48000), (48000, 47997), (22050, 44100), (44100, 22050)):
+            a = tone(rate, 2000, rate)
+            self.assertTrue(miles_same_sound.same_audio(a, tone(other, 2000, other)))
+            self.assertFalse(miles_same_sound.same_audio(a, tone(other, 2600, other)))
+            self.assertFalse(miles_same_sound.same_audio(a, tone(other, 2000, other // 2)))
 
 
 if __name__ == '__main__':

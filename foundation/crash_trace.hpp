@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <io.h>
 #include <string>
+#include "foundation/demand_image.hpp"
 #include "foundation/runtime_settings.hpp"
 #include <cstdlib>
 #include <windows.h>
@@ -42,6 +43,10 @@ inline LONG CALLBACK handler(EXCEPTION_POINTERS *info)
     if (code != EXCEPTION_ACCESS_VIOLATION && code != EXCEPTION_ILLEGAL_INSTRUCTION &&
         code != EXCEPTION_STACK_OVERFLOW && code != EXCEPTION_INT_DIVIDE_BY_ZERO && code != STATUS_STACK_BUFFER_OVERRUN)
         return EXCEPTION_CONTINUE_SEARCH;
+    if (code == EXCEPTION_ACCESS_VIOLATION && info->ExceptionRecord->NumberParameters >= 2 &&
+        !info->ExceptionRecord->ExceptionInformation[0] &&
+        DemandImage::holds(reinterpret_cast<void *>(info->ExceptionRecord->ExceptionInformation[1])))
+        return EXCEPTION_CONTINUE_SEARCH; // that image fills itself
     static volatile LONG once = 0;
     if (InterlockedExchange(&once, 1))
         return EXCEPTION_CONTINUE_SEARCH;

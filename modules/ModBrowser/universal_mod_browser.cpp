@@ -3,6 +3,7 @@
 // that reads the web or the game folder runs in modules/ModBrowser/scripts/universal_mod_browser.py, in the background.
 #define RUT_UNIVERSAL_TU_MODBROWSER
 #include "foundation/archive_types.hpp"
+#include "foundation/map_parallel.hpp"
 #include "foundation/dialogs.hpp"
 #include "app/universal_internal.hpp"
 #include "app/universal_redirect.hpp"
@@ -64,7 +65,7 @@ struct Changes
 struct Task
 {
     std::shared_ptr<State> owner;
-    std::future<skit::Run> run;
+    rsr::map::Task<skit::Run> run;
     std::string rest;
     bool active() const { return run.valid(); }
     // The lines the worker wrote since the last call.
@@ -89,7 +90,7 @@ Task start(const State &s, std::vector<std::string> args, std::string input = {}
 {
     Task task;
     task.owner = std::make_shared<State>();
-    task.run = std::async(std::launch::async, [owner = task.owner, python = s.python, args = std::move(args), input = std::move(input)] {
+    task.run = rsr::map::map_async([owner = task.owner, python = s.python, args = std::move(args), input = std::move(input)] {
         skit::Run r;
         try
         {
@@ -305,8 +306,8 @@ void keep_form(const Ui &u, State &s)
 }
 void with_game(const State &s, std::vector<std::string> &args)
 {
-    if (const auto it = s.values.find("redeploy/game"); it != s.values.end() && !it->second.empty()) // the game ReDeploy works on
-        args.insert(args.end(), {"--game", it->second});
+    if (const auto game = skit::game_root(s); !game.empty()) // the game at the click, also when another one is chosen meanwhile
+        args.insert(args.end(), {"--game", game});
 }
 void push(Ui &u, State &s, Job job)
 {

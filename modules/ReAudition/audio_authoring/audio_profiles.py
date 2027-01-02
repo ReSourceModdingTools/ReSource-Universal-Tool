@@ -103,8 +103,13 @@ def _settings():
         return {}
 
 
-def _local_data():
-    return Path(os.environ.get("LOCALAPP" + "DATA", ""))
+def _libraries(row):
+    """The launcher libraries of the game of a profile: RUT's one list of places (game-profiles.json, as every module)."""
+    import game_libraries
+
+    games = json.loads((Path(__file__).resolve().parents[3] / "foundation/runtime_diagnostics/game-profiles.json").read_text(encoding="utf-8"))
+    discovery = (games["games"].get(row.get("game"), {})).get("discovery") or {}
+    return game_libraries.roots(discovery.get("libraryRoots", ()), (games.get("discovery") or {}).get("registryHives", ()))
 
 
 def bank_folder(row, install):
@@ -116,22 +121,26 @@ def bank_folder(row, install):
 
 
 def default_banks(name=None):
-    """Bank folder for a profile: configured RUT folders first, then launcher libraries, then Steam."""
+    """Bank folder for a profile: configured RUT folders first, then the launcher libraries of its game, then Steam."""
     row = profile(name) if name else default_profile()
     settings = _settings()
     configured = [Path(p) for p in settings.get("milesFolders", ()) if p]
-    game = (settings.get("dependencies") or {}).get("gamePaks")
-    if game:
-        configured += [Path(game), *Path(game).parents]
+    import target_games
+
+    target = target_games.current()  # the game a job was started for, else the one in the settings
+    if target.folder:
+        folders = [target.folder, *target.folder.parents]
+        configured = [*folders, *configured] if target.game else [*configured, *folders]
     for folder in configured:
         if folder.is_dir() and any(folder.glob("*.mbnk")) and _matches(row, folder):
             return folder
         found = bank_folder(row, folder)
         if found and _matches(row, found):
             return found
+    if target.game and row.get("game") == target.game["profile"]:  # where they belong, never the banks of another game
+        return (target.folder or Path()) / row["bank_folders"][0]
     found = []
-    for library in row.get("launcher_libraries", ()):
-        base = _local_data() / library
+    for base in _libraries(row):
         for build in (base.iterdir() if base.is_dir() else ()):
             if row.get("executable") and not (build / row["executable"]).is_file():
                 continue

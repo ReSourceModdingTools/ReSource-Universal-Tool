@@ -154,7 +154,7 @@ std::vector<fs::path> package_files(const std::vector<std::string> &patterns, fs
             std::vector<fs::path> hits;
             std::error_code ec;
             for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec))
-                if (it->is_regular_file(ec) && matches(path_text(it->path().filename(), false), name))
+                if (it->is_regular_file(ec) && matches(path_text(it->path().filename(), false), name) && game_opens(it->path()))
                     hits.push_back(it->path());
             std::sort(hits.begin(), hits.end());
             hits = newest_patches(hits);
@@ -187,7 +187,7 @@ Opened open(const std::vector<std::string> &patterns)
     std::vector<std::optional<Package>> opened(files.size());
     std::vector<std::string> errors(files.size());
     parallel_for_budgeted(
-        files.size(), [&](std::size_t i) { return package_memory_cost(files[i]); }, available_physical_memory() / 8,
+        files.size(), [&](std::size_t i) { return package_memory_cost(files[i]); }, parallel_package_budget,
         [&](std::size_t i) {
             try
             {
@@ -406,9 +406,9 @@ Surface surface_of(const Opened &game, const Pick &pick, std::size_t wanted)
 }
 struct Game
 {
-    std::shared_future<Opened> opened;
-    std::shared_future<Picks> picks;
-    std::shared_future<Surface> surface;
+    rsr::map::SharedTask<Opened> opened;
+    rsr::map::SharedTask<Picks> picks;
+    rsr::map::SharedTask<Surface> surface;
 };
 Game &game()
 {
@@ -416,11 +416,11 @@ Game &game()
     return g;
 }
 /* The source game's shared packages; opened on first use. */
-std::shared_future<Opened> packages()
+rsr::map::SharedTask<Opened> packages()
 {
     auto &g = game();
     if (!g.opened.valid())
-        g.opened = std::async(std::launch::async, open, patterns()).share();
+        g.opened = rsr::map::map_async(open, patterns()).share();
     return g.opened;
 }
 /* The example models, or null while they are being found. */
@@ -428,8 +428,7 @@ const Picks *picks()
 {
     auto &g = game();
     if (!g.picks.valid())
-        g.picks = std::async(std::launch::async,
-                             [opened = packages(), hero = report_view::range("picks", "hero_aspect"),
+        g.picks = rsr::map::map_async([opened = packages(), hero = report_view::range("picks", "hero_aspect"),
                               card = report_view::range("picks", "card_aspect")] {
                                  const auto &o = opened.get();
                                  return o.packages ? choose(o, hero, card) : Picks{};
@@ -445,7 +444,7 @@ const Surface *surface(std::size_t textures)
     if (!p || !p->hero)
         return nullptr;
     if (!g.surface.valid())
-        g.surface = std::async(std::launch::async, [opened = packages(), pick = *p->hero, textures] {
+        g.surface = rsr::map::map_async([opened = packages(), pick = *p->hero, textures] {
                         return surface_of(opened.get(), pick, textures);
                     }).share();
     return skit::ready(g.surface) ? &g.surface.get() : nullptr;
@@ -481,7 +480,7 @@ ModelFacts facts_of(const ModelPreview &m)
     return f;
 }
 /* The packages a model's materials come from: its own set, or the installed source game's shared packages. */
-Loaded load(ModelSource source, std::shared_ptr<const std::vector<Package>> base, std::shared_future<report_game::Opened> game)
+Loaded load(ModelSource source, std::shared_ptr<const std::vector<Package>> base, rsr::map::SharedTask<report_game::Opened> game)
 {
     Loaded r;
     try
@@ -589,7 +588,7 @@ struct Slot
 {
     ModelSource source;
     std::shared_ptr<const std::vector<Package>> base;
-    std::shared_future<Loaded> job;
+    rsr::map::SharedTask<Loaded> job;
     int frame = 0;
 };
 /* A loose Source model brings its own materials with it or takes them from the game; others use the loaded packages. */
@@ -598,17 +597,17 @@ bool uses_loaded_packages(const ModelSource &source)
     return source.path.empty() ? !source.packages
                                : lower(path_text(path_utf8(source.path).extension(), false)) != ".mdl";
 }
-std::shared_future<Loaded> begin_load(const ModelSource &source)
+rsr::map::SharedTask<Loaded> begin_load(const ModelSource &source)
 {
     auto base = state().ruiPackages ? state().ruiPackages : std::make_shared<const std::vector<Package>>();
-    std::shared_future<report_game::Opened> game;
+    rsr::map::SharedTask<report_game::Opened> game;
     if (!source.packages && !uses_loaded_packages(source))
         game = report_game::packages();
-    return std::async(std::launch::async, load, source, base, game).share();
+    return rsr::map::map_async(load, source, base, game).share();
 }
 struct SmallPicture
 {
-    std::shared_future<Loaded> job;
+    rsr::map::SharedTask<Loaded> job;
     int used = 0;
 };
 } // namespace

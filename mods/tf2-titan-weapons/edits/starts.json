@@ -1,0 +1,23 @@
+{
+	"when": "SERVER || CLIENT",
+	"calls": {
+		"sh_init.gnut": {
+			"in": "SV_CL_Init",
+			"at": "^ShDevWeapons_Init\\(\\)$",
+			"do": "after",
+			"text": [
+				"\tMpTitanWeaponpredatorcannon_Init()",
+				"\tMpTitanWeaponParticleAccelerator_Init()",
+				"\tMpTitanweaponRocketeetRocketStream_Init()",
+				"\tMpTitanweaponMeteor_Init()",
+				"\tMpTitanWeapon_SniperInit()",
+				"\tMpTitanweaponXo16_Init()",
+				"\tLaserCannon_Init()",
+				"\tShift_Core_Init()",
+				"\tSalvoCore_Init()",
+				"\tUpgradeCore_Init()",
+				"\tFlightCore_Init()"
+			]
+		}
+	}
+}

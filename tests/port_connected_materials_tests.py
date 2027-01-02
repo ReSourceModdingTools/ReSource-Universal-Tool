@@ -199,8 +199,9 @@ class Connected(unittest.TestCase):
             for name in ('Lists.txt', 'scripts/a.txt', 'export-list.json'):
                 (files / name).parent.mkdir(parents=True, exist_ok=True)
                 (files / name).write_text(name, encoding='utf-8')
+            return {'passed': True}
 
-        tools = mock.Mock(_json=export)
+        tools = mock.Mock(_json=export, cache=None)
         tools.list = lambda archives: [{'package': 'game.vpk', 'name': name} for name in ('Lists.txt', 'scripts/a.txt')]
         source = mock.Mock(data={'label': 'Some Game'}, archives=lambda: [Path('game.vpk')])
         work = self.root / 'work'

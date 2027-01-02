@@ -48,7 +48,7 @@ struct Job
     std::vector<std::string> args;
     unsigned seq = 0;
     double started = 0; /* ImGui time the job started, for the elapsed time while it runs */
-    std::future<Run> f;
+    rsr::map::Task<Run> f;
 };
 struct ArmsLoad
 {
@@ -68,9 +68,9 @@ struct PoseLoad
 /* One model reference's thumbnail: the model loads off the UI thread, the shared thumbnail renderer draws it. */
 struct Thumb
 {
-    std::shared_future<ModelLoad> job;
+    rsr::map::SharedTask<ModelLoad> job;
     ModelLoad m;
-    std::future<float> measure;
+    rsr::map::Task<float> measure;
     float aspect = 0; /* height over width, once measured */
 };
 enum Page : int
@@ -136,25 +136,25 @@ struct Ui
     std::string sceneError, modelRef, override_;
     ImVec2 framedSize{};
     float vpLeast = 0; /* height the viewport's control rows and picture need at its width, last frame */
-    std::shared_future<ModelLoad> modelJob;
-    std::vector<std::shared_future<ModelLoad>> oldModels;
+    rsr::map::SharedTask<ModelLoad> modelJob;
+    std::vector<rsr::map::SharedTask<ModelLoad>> oldModels;
     /* One load per resolved model (loose file, or package reference against the loaded packages), shared by every
        thumbnail and the viewport: the same model named by many weapons opens and resolves its closure once. */
-    std::map<std::string, std::shared_future<ModelLoad>> loads;
+    std::map<std::string, rsr::map::SharedTask<ModelLoad>> loads;
     /* The shown model's reference pose (its default sequence) loads after the model is on screen. */
-    std::future<PoseLoad> poseJob;
-    std::vector<std::future<PoseLoad>> oldPoses;
+    rsr::map::Task<PoseLoad> poseJob;
+    std::vector<rsr::map::Task<PoseLoad>> oldPoses;
     std::int64_t sceneBackground = -1; /* backdrop last applied to the scene view */
     /* First-person arms for views flagged "arms" and models with no visible mesh (ReSearch's hands picker and
        companion loader). */
-    std::future<::rsr::alpha::PreviewInventory> armsInvJob;
+    rsr::map::Task<::rsr::alpha::PreviewInventory> armsInvJob;
     std::shared_ptr<const std::vector<Package>> armsInvBase;
     ::rsr::alpha::PreviewInventory armsInv;
     std::uint64_t arms = 0, armsLoaded = 0;
     char armsSearch[128]{};
     bool armsFilter = true;
-    std::future<ArmsLoad> armsJob;
-    std::vector<std::future<ArmsLoad>> oldArms;
+    rsr::map::Task<ArmsLoad> armsJob;
+    std::vector<rsr::map::Task<ArmsLoad>> oldArms;
     std::shared_ptr<const ModelPreview> armsModel;
     std::shared_ptr<const AnimationClip> armsClip;
     /* the chosen arms' package asset, for thumbnails of weapons whose models have no visible mesh */
@@ -173,16 +173,16 @@ struct Ui
     ModelLoad model;
     bool bound = false;
     ::rsr::PreviewCameraState camera;
-    std::future<skit::AnimList> animJob;
-    std::vector<std::future<skit::AnimList>> oldAnims;
+    rsr::map::Task<skit::AnimList> animJob;
+    std::vector<rsr::map::Task<skit::AnimList>> oldAnims;
     std::shared_ptr<std::atomic<int>> animDone = std::make_shared<std::atomic<int>>(0),
                                       animTotal = std::make_shared<std::atomic<int>>(0);
     skit::AnimList anims;
     bool hasAnims = false;
-    std::future<skit::ActorClip> clipJob;
-    std::future<ModelFile> modelFileJob; // the shown package model, written out for ReMDL
+    rsr::map::Task<skit::ActorClip> clipJob;
+    rsr::map::Task<ModelFile> modelFileJob; // the shown package model, written out for ReMDL
     CodeEditor code;                     // the Weapon script page
-    std::vector<std::future<skit::ActorClip>> oldClips;
+    std::vector<rsr::map::Task<skit::ActorClip>> oldClips;
     std::shared_ptr<const AnimationClip> clip;
     double clipTime = 0;
     bool clipLoop = true;
@@ -190,14 +190,14 @@ struct Ui
     std::map<int, size_t> animCursor;
     std::string clipName;
     /* audio */
-    std::shared_future<std::shared_ptr<const Package>> bank;
+    rsr::map::SharedTask<std::shared_ptr<const Package>> bank;
     std::string bankPath, bankError;
     std::map<std::string, size_t> events;
     bool eventsRead = false;
-    std::future<::rsr::AudioClip> soundJob;
+    rsr::map::Task<::rsr::AudioClip> soundJob;
     std::unique_ptr<::rsr::AudioPlayer> player;
     /* browse */
-    std::map<std::string, std::shared_future<std::vector<std::string>>> names;
+    std::map<std::string, rsr::map::SharedTask<std::vector<std::string>>> names;
     bool sourcesOpen = false; /* the Sources list was shown on the last frame */
     std::string browsing, browseFilter, browseShown; /* reference whose list is open; filter; what the matches are for */
     std::vector<std::string> browseMatches;
@@ -561,7 +561,7 @@ void start(Ui &u, State &s, Kind k, const std::string &label, std::vector<std::s
     j.args = args;
     j.seq = ++u.seq[k];
     j.started = ImGui::GetTime();
-    j.f = std::async(std::launch::async, [python = s.python, args = std::move(args), prepare = std::move(prepare)]() mutable {
+    j.f = rsr::map::map_async([python = s.python, args = std::move(args), prepare = std::move(prepare)]() mutable {
         if (prepare)
             prepare(args);
         return run(python, args);
@@ -901,13 +901,21 @@ std::vector<std::string> install_args(const Ui &u, const State &s)
     }
     return a;
 }
+/* The mod is made for the chosen game: its weapon slots, view kick springs and sounds are compared with that game. */
+std::vector<std::string> export_args(const Ui &u, const State &s, const std::string &out)
+{
+    std::vector<std::string> a{"rearmory", "export", u.project, "--output", out};
+    if (auto g = game_root_text(s); !g.empty())
+        a.insert(a.end(), {"--game", g});
+    return a;
+}
 void start_install(Ui &u, State &s)
 {
     if (u.project.empty() || installing(u))
         return;
     u.hasInstall = u.hasReplace = u.installConfirm = false;
     const auto dir = path_text(fresh(u, "install"), false);
-    start(u, s, Kind::InstallExport, "Install to game", {"rearmory", "export", u.project, "--output", dir}, dir);
+    start(u, s, Kind::InstallExport, "Install to game", export_args(u, s, dir), dir);
 }
 bool blocking(const V &d)
 {
@@ -1792,7 +1800,7 @@ void clear_model(Ui &u)
 }
 /* Loads one model reference off the UI thread: a loose file in `project` or under the game folder (any source the
    reference names), else the indexed game packages by name, with the package closure its materials need. */
-std::shared_future<ModelLoad> load_model(Ui &u, const State &s, const std::string &project, const std::string &ref)
+rsr::map::SharedTask<ModelLoad> load_model(Ui &u, const State &s, const std::string &project, const std::string &ref)
 {
     /* No default-clip pose here: thumbnails pose package models through ReSearch's request, and the viewport shows
        the model first and applies its pose when load_pose finishes. */
@@ -1802,14 +1810,14 @@ std::shared_future<ModelLoad> load_model(Ui &u, const State &s, const std::strin
                                    : std::to_string(std::uintptr_t(s.ruiPackages.get())) + "\n" + skit::asset_key(ref);
     if (auto it = u.loads.find(key); it != u.loads.end())
         return it->second;
-    return u.loads[key] = std::async(std::launch::async, [ref, file, base] {
+    return u.loads[key] = rsr::map::map_async([ref, file, base] {
                return weapons::load_model("rearmory", ref, file, base);
            }).share();
 }
 /* The model's reference pose from its default sequence (the first single-frame, else the first non-additive one). */
-std::future<PoseLoad> load_pose(const ModelLoad &m)
+rsr::map::Task<PoseLoad> load_pose(const ModelLoad &m)
 {
-    return std::async(std::launch::async, [packs = m.packs, guid = m.guid, model = m.model, ref = m.file] {
+    return rsr::map::map_async([packs = m.packs, guid = m.guid, model = m.model, ref = m.file] {
         const auto t0 = std::chrono::steady_clock::now();
         PoseLoad r;
         try
@@ -1902,7 +1910,7 @@ ImTextureID model_thumb(Ui &u, State &s, const std::string &project, const std::
         {
             /* the thumbnail draws the reference pose, so that is what is measured; it reads sequence data */
             if (!t.measure.valid())
-                t.measure = std::async(std::launch::async, [m = t.m] {
+                t.measure = rsr::map::map_async([m = t.m] {
                     try
                     {
                         const auto r = thumb_request(m);
@@ -1937,7 +1945,7 @@ ImTextureID model_thumb(Ui &u, State &s, const std::string &project, const std::
     /* The shown model loads first; thumbnails then start one per frame, no more at once than the CPU runs threads. */
     const auto inFlight = std::count_if(u.loads.begin(), u.loads.end(), [](auto &e) { return !ready(e.second); });
     if (!t.job.valid() && !t.m.model && t.m.error.empty() && !u.modelJob.valid() &&
-        u.thumbFrame != ImGui::GetFrameCount() && size_t(inFlight) < std::max(1u, std::thread::hardware_concurrency()))
+        u.thumbFrame != ImGui::GetFrameCount() && size_t(inFlight) < rsr::map::map_available_cpus())
     {
         u.thumbFrame = ImGui::GetFrameCount();
         t.job = load_model(u, s, project, ref);
@@ -2095,8 +2103,7 @@ void bind_model(Ui &u)
         skit::AnimContext c{u.model.packs, u.model.guid, u.model.model};
         *u.animDone = 0;
         *u.animTotal = 0;
-        u.animJob = std::async(std::launch::async,
-                               [c, d = u.animDone, t = u.animTotal] { return skit::package_animations(c, d, t); });
+        u.animJob = rsr::map::map_async([c, d = u.animDone, t = u.animTotal] { return skit::package_animations(c, d, t); });
     }
     auto st = u.model.packs ? set_scene_model(u.scene, u.model.model, u.model.packs, *u.model.packs, u.model.guid)
                             : set_scene_model(u.scene, u.model.model, u.model.model, {}, 0);
@@ -2156,7 +2163,7 @@ void update_arms(Ui &u, const State &s)
     if (s.ruiPackages && s.ruiPackages != u.armsInvBase && !u.armsInvJob.valid())
     {
         u.armsInvBase = s.ruiPackages;
-        u.armsInvJob = std::async(std::launch::async, [b = s.ruiPackages] { return ::rsr::alpha::CollectPreviewInventory(*b); });
+        u.armsInvJob = rsr::map::map_async([b = s.ruiPackages] { return ::rsr::alpha::CollectPreviewInventory(*b); });
     }
     if (u.armsInvJob.valid() && ready(u.armsInvJob))
         u.armsInv = u.armsInvJob.get();
@@ -2168,7 +2175,7 @@ void update_arms(Ui &u, const State &s)
         if (u.scene)
             set_scene_companion_model(u.scene, {});
         if (u.arms && s.ruiPackages)
-            u.armsJob = std::async(std::launch::async, [base = s.ruiPackages, w = u.model.guid, g = u.arms] {
+            u.armsJob = rsr::map::map_async([base = s.ruiPackages, w = u.model.guid, g = u.arms] {
                 ArmsLoad r;
                 try
                 {
@@ -2242,7 +2249,7 @@ void play_anim(Ui &u, int button, const std::vector<size_t> &list)
     const auto &e = u.anims.items[list[cur]];
     u.clipName = e.name;
     u.clipLoop = e.looping;
-    u.clipJob = std::async(std::launch::async, skit::load_package_clip, u.model.packs, e.guid, e.name, u.model.model);
+    u.clipJob = rsr::map::map_async(skit::load_package_clip, u.model.packs, e.guid, e.name, u.model.model);
 }
 void open_in_remdl(State &s, const std::string &file)
 {
@@ -2259,9 +2266,9 @@ void open_in_remdl(State &s, const std::string &file)
 }
 /* A model from the game packages, written as loose files ReMDL can open. The same model opened again uses the files
    already there; files that were changed since are kept, and the model goes into the next free folder. */
-std::future<ModelFile> write_model_file(const ModelLoad &m)
+rsr::map::Task<ModelFile> write_model_file(const ModelLoad &m)
 {
-    return std::async(std::launch::async, [packs = m.packs, guid = m.guid] {
+    return rsr::map::map_async([packs = m.packs, guid = m.guid] {
         ModelFile r;
         try
         {
@@ -3604,7 +3611,7 @@ void ensure_bank(Ui &u, State &s)
         u.bankError.clear();
         u.bank = {};
         if (path_exists(bank))
-            u.bank = std::async(std::launch::async, [bank] {
+            u.bank = rsr::map::map_async([bank] {
                          return std::shared_ptr<const Package>(std::make_shared<Package>(::rsr::open_audio_package(bank)));
                      }).share();
     }
@@ -3631,7 +3638,7 @@ void play_sound(Ui &u, const std::string &value)
         return;
     auto p = u.bank.get();
     const size_t index = it->second;
-    u.soundJob = std::async(std::launch::async, [p, index] { return ::rsr::decode_miles_event(*p, p->assets.at(index)); });
+    u.soundJob = rsr::map::map_async([p, index] { return ::rsr::decode_miles_event(*p, p->assets.at(index)); });
 }
 void poll_sound(Ui &u)
 {
@@ -3643,7 +3650,8 @@ void poll_sound(Ui &u)
         if (!u.player)
             u.player = std::make_unique<::rsr::AudioPlayer>();
         u.player->stop();
-        u.player->play(clip);
+        u.player->volume(::rsr::preview_volume());
+        u.player->play(clip, ::rsr::preview_level(clip));
     }
     catch (const std::exception &e)
     {
@@ -3664,7 +3672,7 @@ void browse_button(Ui &u, const std::string &id, const std::string &key, const s
         u.browseFilter.clear();
         u.browseShown.clear();
         if (open && !ext.empty() && !u.names.count(ext))
-            u.names[ext] = std::async(std::launch::async, [ext] {
+            u.names[ext] = rsr::map::map_async([ext] {
                                const std::string_view sfx[] = {ext};
                                auto l = skit::scene_locator();
                                return l ? l->names_ending(sfx) : std::vector<std::string>();
@@ -5302,7 +5310,7 @@ void module_bar(Ui &u, State &s)
     ImGui::SameLine();
     if (button(u, "Save as mod", !u.project.empty() && !running(u, Kind::Export), primary))
         if (auto out = pick(true); !out.empty())
-            start(u, s, Kind::Export, "Save as mod", {"rearmory", "export", u.project, "--output", out}, out);
+            start(u, s, Kind::Export, "Save as mod", export_args(u, s, out), out);
     RSR_TUT_TARGET("rearmory.export");
     tip(u.project.empty() ? "Open a weapon first" : "Save the weapon as a mod into a new, empty folder");
     ImGui::PopStyleVar();

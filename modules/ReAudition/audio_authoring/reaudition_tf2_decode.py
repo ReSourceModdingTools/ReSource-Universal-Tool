@@ -87,7 +87,10 @@ def decode(codec, table, data, target, frames, rate, channels, *, frame_limit):
             if not 0 < count <= request:
                 raise ValueError('Titanfall 2 Bink ended before all declared source frames were decoded.')
             floats = array('f', c.string_at(output_ptr, count * channels * 4))
-            pcm = array('h', (max(-32768, min(32767, round(v * 32768))) for v in floats))
+            try:
+                pcm = array('h', map(round, map((32768.0).__mul__, floats)))
+            except OverflowError:  # a sample beyond full scale
+                pcm = array('h', (max(-32768, min(32767, round(v * 32768))) for v in floats))
             planes = [pcm[channel::channels] for channel in range(channels)]
             wav.writeframesraw(mix_planes(planes, count))
             remaining -= count

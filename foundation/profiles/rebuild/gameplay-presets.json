@@ -267,7 +267,15 @@
    "label": "Gravity lift",
    "classname": "info_target",
    "script_name": "rut_gravity_lift",
-   "note": "Requires the SDK server callback below. One deployment at entity load, radius 70, default height 1200 and lifetime 10 seconds before keep-alive."
+   "note": "Carries players up and throws them out at the top. Walk out of it to leave early. It stays for the whole match.",
+   "evidence": "ReBuild writes the server script for it (foundation/map_scripts_lift.inl), with the forces of sh_space_elevator.gnut.",
+   "properties": {
+    "rut_lift_radius": "70",
+    "rut_lift_height": "1200",
+    "rut_lift_speed": "450",
+    "rut_lift_effect": "P_s2s_flap_wind",
+    "rut_lift_sound": "HoverTank_Emit_EdgeWind"
+   }
   },
   {
    "kind": "VaultSet",
@@ -362,7 +370,7 @@
    "script_name": "CausticLabDoor",
    "model": "mdl/door/canyonlands_door_single_02.rmdl",
    "note": "Starts locked. A legend lab panel opens every lab door on the map, for Caustic and Wattson only. Place at the door pivot.",
-   "evidence": "scripts/vscripts/mp/sh_canyonlands_caustic_lore.nut LabDoorSpawned; sh_init.gnut runs its init on every map.",
+   "evidence": "scripts/vscripts/mp/sh_canyonlands_caustic_lore.nut LabDoorSpawned; where a game lacks it, ReBuild writes the script (foundation/map_scripts_lab.inl).",
    "properties": {
     "disableshadows": "0",
     "only_spawn_in_freelance": "0",
@@ -384,7 +392,7 @@
    "classname": "info_target",
    "script_name": "rut_vault_key",
    "note": "Spawns a vault key pickup here. A new key appears rut_key_respawn seconds after one is taken (0: never). The nearest loot vault closes and locks again rut_vault_reset seconds after it opens (0: stays open).",
-   "evidence": "scripts/vscripts/survival_loot.gnut SpawnVaultKey; ReBuild writes the server script for it (foundation/map_scripts_doors.inl).",
+   "evidence": "scripts/vscripts/survival_loot.gnut SpawnGenericLoot; ReBuild writes the server script for it (foundation/map_scripts_doors.inl).",
    "properties": {
     "rut_key_item": "data_knife",
     "rut_key_respawn": "10",

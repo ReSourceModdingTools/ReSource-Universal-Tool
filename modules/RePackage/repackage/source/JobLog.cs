@@ -52,6 +52,21 @@ internal static class JobLog
 
     internal static void Info(string text) => Write("info", text);
 
+    // Runs 1 part of the work and tells how long it took and how many cores worked.
+    internal static void Timed(string part, Action work)
+    {
+        if (Log is null)
+        {
+            work();
+            return;
+        }
+        long start = Stopwatch.GetTimestamp();
+        TimeSpan busy = Environment.CpuUsage.TotalTime;
+        work();
+        double wall = Stopwatch.GetElapsedTime(start).TotalSeconds, cpu = (Environment.CpuUsage.TotalTime - busy).TotalSeconds;
+        Info(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{part}: {wall:0.00} s, {cpu / Math.Max(wall, 1e-6):0.0} cores"));
+    }
+
     // Runs the work on 1 asset between its start and end line. note describes the asset once it is ready.
     internal static void Item(string kind, int number, int total, string name, Action work, Func<string?>? note = null)
     {

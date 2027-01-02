@@ -1,8 +1,9 @@
 """The Data Knife and the kunai as weapons to hold.
 
-Season 3 has both with attack clips only. Their skeletons are the one of the knife that Season 3 holds, so a copy of each
-model gets the animation rig of that knife: its clips to draw, hold, run with and put away. A model whose blade points the
-other way from the hand is turned in its copy, for those clips.
+Season 3 has the Data Knife, and the kunai is ported from Titanfall 2. Both have attack clips only. Their skeletons
+are the one of the knife that Season 3 holds, so a copy of each model gets the animation rig of that knife: its clips
+to draw, hold, run with and put away. A model whose blade points the other way from the hand is turned in its copy,
+for those clips.
 """
 
 import json
@@ -19,11 +20,13 @@ for part in ('modules/ReBuild/ai_authoring', 'app/scripts'):
         sys.path.insert(0, str(rut_paths.ROOT / part))
 
 import npc_mods  # noqa: E402
+import package_listings  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 FOLDER = 'mods/ReSourceTF2Melee'
 PACK = 'resource_tf2_melee'
+PORTED = 'resource_tf2_melee_models'
 NAME, NAME_FIELD, LENGTH = 0x0C, (0x10, 64), 0x50  # Season 3 studio header (version 54)
 BONES, BONE_BYTES, LINEAR_BONES = 0xA0, 184, 0x18C
 MESH_BYTES = 72
@@ -139,19 +142,22 @@ def pack(manifest, target):
 
 
 def held_models(job, folder):
-    """Make the held copies from the models of the user's game."""
+    """Make the held copies from the models of the user's game and the ported ones."""
     plan = json.loads((HERE / 'models.json').read_text(encoding='utf-8'))
+    routes = npc_mods.port(job, folder, PORTED, [row['from'] for row in plan if row['from'].endswith('.mdl')])
+    for row in plan:
+        row['from'] = routes.get(row['from'], row['from'])
     tools, paks = tf2port.Tools(), Path(job.game) / 'paks/Win64'
     wanted = sorted({name for row in plan for name in (row['from'], row['like'])})
     found = {}
-    for package in sorted(paks.glob('common*.rpak')):
+    for package in [*package_listings.opened(paks, 'common*.rpak'), *sorted((folder / 'paks/Win64').glob('*.rpak'))]:
         names = {row['name'].replace('\\', '/').casefold(): row['name'] for row in tools.listed([str(package)]) if row['type'] == 'mdl_'}
         here = [name for name in wanted if name not in found and name.casefold() in names]
         if here:
             paths = tools.extract_all(package, [names[name.casefold()] for name in here], job.work / 'source' / package.stem)
             found.update(zip(here, map(Path, paths)))
     if missing := [name for name in wanted if name not in found]:
-        raise ValueError(f'This Season 3 has no {", ".join(missing)}')
+        raise ValueError(f'Neither this Season 3 nor the port has {", ".join(missing)}')
 
     assets, entries = job.work / 'assets', []
     for row in plan:
@@ -173,10 +179,15 @@ def held_models(job, folder):
     (job.work / 'paks').mkdir(exist_ok=True)
     pak = pack(manifest, job.work / 'paks' / f'{PACK}.rpak')
     for platform in tf2port.load_profile()['port']['platforms']:
-        tf2port.stage_paks([pak], folder, platform)
+        tf2port.stage_paks([pak], folder, platform, after=[f'{PORTED}.rpak'])
+
+
+def scripts(job):
+    """Changes the scripts of the game. RUT also runs it by itself before an install, to find what does not fit."""
+    npc_mods.edit_scripts(job.game, job.output / FOLDER, HERE / 'edits/scripts.json')
 
 
 def build(job):
     folder = job.output / FOLDER
-    npc_mods.edit_scripts(job.game, folder, HERE / 'edits/scripts.json')
+    scripts(job)
     held_models(job, folder)

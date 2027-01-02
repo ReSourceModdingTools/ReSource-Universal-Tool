@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include "modules/ReBuild/map_panel_ui.hpp"
 #include "foundation/dialogs.hpp"
+#include "foundation/map_parallel.hpp"
 #include "foundation/core.hpp"
 #include "imgui.h"
 #include "modules/ReBuild/map_number_fields.hpp"
@@ -278,7 +279,7 @@ struct MapAiGraphInspectorState::Impl
     std::string path, status;
     std::shared_ptr<const AiGraphInspection> graph;
     std::shared_ptr<Job> job;
-    std::thread worker;
+    rsr::map::Worker worker;
     AiGraphInspectionOverlay settings;
     bool elevation{}, fit{true}, script_index_dirty{true};
     double center_x{}, center_y{}, units_per_pixel{1};
@@ -416,7 +417,7 @@ struct MapAiGraphInspectorState::Impl
             return;
         const auto source = path_utf8(path);
         auto next = std::make_shared<Job>();
-        worker = std::thread([next, source] {
+        worker = rsr::map::Worker([next, source] {
             try
             {
                 AiGraphInspectionOptions options;

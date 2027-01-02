@@ -66,6 +66,8 @@ struct NpcGameData
 {
     std::filesystem::path game;
     std::vector<NpcSettingsInfo> settings; // index order
+    std::vector<NpcSettingsInfo> available; // npc_settings_with_mods: what the game can spawn with the mods it has on
+    std::string mods;                       // the state of its mods when they were read
     std::vector<NpcHullInfo> hulls;
     std::string error; // plain words: why settings or hulls are missing
     // A settings key of a profile as the game files give it (own file, its includes, then BaseClass); empty when no
@@ -84,6 +86,9 @@ std::vector<std::string> npc_models(std::string_view classname, std::string_view
 // The settings of the game, then those every enabled mod puts over them, so 1 name can come more than once: a mod's
 // character is another variant beside the game's. Reads the files anew; not for the UI thread.
 std::vector<NpcSettingsInfo> npc_settings_with_mods(const std::filesystem::path &game);
+// Whether the chosen game, with the mods it has on, can spawn this NPC: it has the AI settings, or without a name of
+// settings any for the class. Anything that is no NPC, and every NPC while the game is not read, counts as there.
+bool npc_in_game(std::string_view classname, std::string_view aisettings = {});
 // Models of a character in groups, best first: those of its aisettings, of the settings named after its class, and of
 // every settings built on the class. A model is in the first group that has it.
 std::vector<std::vector<std::string>> npc_role_models(const std::vector<NpcSettingsInfo> &, std::string_view classname,

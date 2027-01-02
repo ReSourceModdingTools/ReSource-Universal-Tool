@@ -1,0 +1,13 @@
+{
+	"when": "SERVER || CLIENT",
+	"calls": {
+		"sh_init.gnut": {
+			"in": "SV_CL_Init",
+			"at": "^ShDevWeapons_Init\\(\\)$",
+			"do": "before",
+			"text": [
+				"\tMpTitanabilityFusionCore_Init()"
+			]
+		}
+	}
+}

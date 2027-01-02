@@ -69,7 +69,7 @@ struct PropPreview
     std::shared_ptr<const ModelPreview> frame;
     std::vector<unsigned> frame_body;
     std::shared_ptr<const std::vector<PreviewMatrix>> skinning;
-    std::future<PropPreviewResult> pending;
+    rsr::map::Task<PropPreviewResult> pending;
     enum class Job
     {
         List,
@@ -146,7 +146,7 @@ struct PropPreview
     {
         try
         {
-            pending = std::async(std::launch::async, std::move(work));
+            pending = rsr::map::map_async(std::move(work));
             job = kind;
         }
         catch (const std::exception &ex)

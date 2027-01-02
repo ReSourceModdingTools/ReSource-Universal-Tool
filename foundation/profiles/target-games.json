@@ -1,0 +1,33 @@
+{
+  "schema": "resource-target-games-v1",
+  "about": "The games one can build for. A new entry is a new choice everywhere. profile: the entry of game-profiles.json with its program and its places on the PC. files: the files of the game that are looked at, in this order. text: what stands in them in this game and in no other. discovery: more places, as in game-profiles.json.",
+  "games": [
+    {
+      "id": "r5reloaded",
+      "label": "R5 Reloaded",
+      "aliases": ["r5r"],
+      "profile": "apex",
+      "files": ["gamesdk.dll", "bin/x64_retail/client.dll", "dedicated.dll"],
+      "text": ["github.com/R5Reloaded/r5sdk/issues", "r5r.org"],
+      "discovery": {
+        "libraryRoots": [
+          {"key": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\R5Reloaded_is1", "value": "InstallLocation", "file": "R5R Launcher/launcher_data/cfg/launcherConfig.ini", "setting": "Library_Location", "path": "R5R Library"},
+          {"env": "ProgramFiles", "path": "R5Reloaded/R5R Library"}
+        ]
+      }
+    },
+    {
+      "id": "r5valkyrie",
+      "label": "R5 Valkyrie",
+      "aliases": ["r5v"],
+      "profile": "apex",
+      "files": ["gamesdk.dll", "bin/x64_retail/client.dll", "dedicated.dll"],
+      "text": ["playvalkyrie.org", "R5Valkyrie"],
+      "discovery": {
+        "libraryRoots": [
+          {"env": "LOCALAPPDATA", "path": "Programs/R5VLibrary"}
+        ]
+      }
+    }
+  ]
+}

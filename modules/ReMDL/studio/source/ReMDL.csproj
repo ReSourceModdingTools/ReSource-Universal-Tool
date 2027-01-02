@@ -6,13 +6,14 @@
     <AssemblyName>remdl</AssemblyName>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <InvariantGlobalization>true</InvariantGlobalization>
     <!-- RUT ships the .NET runtime in build/dotnet; an installed one is only used when that folder is missing. -->
     <AppHostDotNetSearch>AppRelative;EnvironmentVariable;Global</AppHostDotNetSearch>
     <AppHostRelativeDotNet>../../../../build/dotnet</AppHostRelativeDotNet>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="Program.cs;TF.cs;Apex.cs;ModelInput.cs;Decompile.cs;DecodeTf.cs;DecodeApex.cs;StudioSource.cs;QcSource.cs;SequenceSource.cs;SmdSource.cs;QcModelMetadata.cs;StudioLods.cs;ApexAnimation.cs;ApexAnimationAuthoring.cs;AnimationAuthoringOptions.cs;AnimationLayers.cs;NativeAnimationFeatures.cs;NativeRigFeatures.cs;NativeTfAnimationFeatures.cs;AdvancedMetadata.cs;Transitions.cs;SequenceLabels.cs;SequenceBounds.cs;SequenceReport.cs;SequenceAuthoring.cs;Collision.cs;CollisionProxy.cs;TfCollision.cs;Ragdoll.cs;RagdollAuthoring.cs;CollisionText.cs;ConvexHulls.cs;AnimationWindows.cs;BvhAuthoring.cs;BvhDocuments.cs;BvhRecipes.cs;SurfaceList.cs;BoneCollision.cs;ApexBvh.cs;ModelAuthoring.cs;AppendAssets.cs;Dmx.cs;DmxBinary.cs;ModelCommands.cs" />
+    <Compile Include="Program.cs;TF.cs;Apex.cs;ModelInput.cs;Decompile.cs;DecodeTf.cs;DecodeApex.cs;StudioSource.cs;QcSource.cs;SequenceSource.cs;SmdSource.cs;QcModelMetadata.cs;StudioLods.cs;ApexAnimation.cs;ApexAnimationAuthoring.cs;AnimationAuthoringOptions.cs;AnimationLayers.cs;NativeAnimationFeatures.cs;NativeRigFeatures.cs;NativeTfAnimationFeatures.cs;AdvancedMetadata.cs;Transitions.cs;SequenceLabels.cs;SequenceBounds.cs;SequenceReport.cs;SequenceAuthoring.cs;Collision.cs;CollisionProxy.cs;TfCollision.cs;Ragdoll.cs;RagdollAuthoring.cs;CollisionText.cs;ConvexHulls.cs;AnimationWindows.cs;BvhAuthoring.cs;BvhDocuments.cs;BvhRecipes.cs;SurfaceList.cs;BoneCollision.cs;AuthoredCollision.cs;ApexBvh.cs;ModelAuthoring.cs;AppendAssets.cs;Dmx.cs;DmxBinary.cs;ModelCommands.cs;..\..\..\..\foundation\SharedCores.cs" />
     <EmbeddedResource Include="..\..\..\..\foundation\profiles\remdl\animation-events.json" LogicalName="animation-events.json" />
   </ItemGroup>
 </Project>

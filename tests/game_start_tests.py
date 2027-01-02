@@ -43,6 +43,7 @@ OTHERS = {
     'app/scripts/native_perf_gpu_capture.py': 'a recorder of a game that runs',
     'app/scripts/universal_tf2port.py': 'converters',
     'modules/ReInterface/rui/rui_fonts.py': 'the packer',
+    'tests/target_games_tests.py': 'the worker of RUT, which only looks for games',
     'modules/ReBuild/map_soak/soak_cli.py': 'the commands plan and run of RUT itself',
     'modules/ReBuild/scripts/universal_map_audio_names.py': 'a decoder',
     'modules/ReAudition/audio_authoring/miles_s3_mod.py': 'reads a file version; the list of processes',

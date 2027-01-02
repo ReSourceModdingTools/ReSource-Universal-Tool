@@ -1,0 +1,37 @@
+{
+	"name": "resource_titan_basics",
+	"namespace": "resource/tf2/titan_basics",
+	"contract": "sknp-charge-v1",
+	"images": "own",
+	"classes": {
+		"of": "titan",
+		"files": [
+			"overrides/scripts/weapons/{name}.txt"
+		],
+		"impacts": "own",
+		"guns": [
+			"melee_titan_punch",
+			"mp_titanability_electric_smoke",
+			"mp_titanability_smoke"
+		]
+	},
+	"models": [
+		"models/fx/xo_shield.mdl"
+	],
+	"asset_script": {
+		"file": "scripts/vscripts/sh_resource_titan_basics_assets.gnut",
+		"prefix": "ResourceTitanBasics"
+	},
+	"sounds": {
+		"bank": "resource_tf2_weapons"
+	},
+	"ui": {
+		"name": "resource_titan_basics_ui",
+		"parts": false
+	},
+	"scripts": {
+		"overrides/scripts/vscripts/weapons/sh_titancore_utility.gnut": "sh_titancore_utility.json",
+		"scripts/vscripts/melee/sh_melee_titan.gnut": "sh_melee_titan.json",
+		"scripts/vscripts/weapons/mp_titanability_smoke.nut": "mp_titanability_smoke.json"
+	}
+}

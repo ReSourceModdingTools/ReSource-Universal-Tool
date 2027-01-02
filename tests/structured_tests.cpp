@@ -122,16 +122,26 @@ void test_structured()
         owner.assets = {a};
         owner.assets[0].native_export = false;
         const std::vector<Package> files{owner, other};
-        auto kept = files, listed = files;
+        auto kept = files;
         refresh_contextual_eligibility(kept);
-        std::vector<ReleasedPackage> released;
-        for (auto &file : listed)
-            released.push_back(release_contents(file));
-        refresh_released_eligibility(listed, released,
-                                     [&](const fs::path &path) { return files[path == files[0].path ? 0 : 1]; });
-        need(kept[0].assets[0].native_export && listed[0].assets[0].native_export);
-        need(listed[0].assets[0].name == kept[0].assets[0].name && listed[0].assets[0].blocker.empty());
-        need(listed[0].storage->empty() && listed[1].storage->empty());
+        // Contents for which there is room are kept: no package is read a 2nd time. Without room each is read once more.
+        for (const std::uint64_t room : {std::uint64_t(0), UINT64_MAX})
+        {
+            auto listed = files;
+            KeptContents contents(room);
+            std::vector<ReleasedPackage> released;
+            for (auto &file : listed)
+                released.push_back(release_contents(file, &contents));
+            std::atomic_size_t opened{0};
+            refresh_released_eligibility(listed, released, [&](const fs::path &path) {
+                ++opened;
+                return files[path == files[0].path ? 0 : 1];
+            });
+            need(opened == (room ? 0u : 2u));
+            need(kept[0].assets[0].native_export && listed[0].assets[0].native_export);
+            need(listed[0].assets[0].name == kept[0].assets[0].name && listed[0].assets[0].blocker.empty());
+            need(listed[0].storage->empty() && listed[1].storage->empty());
+        }
     }
     put(p, 516, 63);
     rejected(p, a);

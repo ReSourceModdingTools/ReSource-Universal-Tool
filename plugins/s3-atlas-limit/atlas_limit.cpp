@@ -3,7 +3,6 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
-#include <bcrypt.h>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -15,7 +14,7 @@
 #include "detours.h"
 #include "../engine_capacity/native_patch.hpp"
 #include "foundation/plugin_output.hpp"
-#pragma comment(lib, "bcrypt.lib")
+#include "foundation/game_code.hpp"
 namespace
 {
 namespace native = resource::assettracker::native;
@@ -99,67 +98,6 @@ void fail(std::string message)
 {
     status = std::move(message);
     plugin_output::warn("%s", status.c_str());
-}
-std::string fileHash(const wchar_t *path)
-{
-    HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                              OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
-    need(file != INVALID_HANDLE_VALUE, "Cannot read the host executable for version verification");
-    struct File
-    {
-        HANDLE value;
-        ~File() { CloseHandle(value); }
-    } fileGuard{file};
-    BCRYPT_ALG_HANDLE alg = nullptr;
-    BCRYPT_HASH_HANDLE hash = nullptr;
-    std::array<unsigned char, 32> digest{};
-    std::vector<unsigned char> object;
-    bool ok = false;
-    if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) >= 0)
-    {
-        DWORD size = 0, actual = 0;
-        if (BCryptGetProperty(alg, BCRYPT_OBJECT_LENGTH, reinterpret_cast<PUCHAR>(&size), sizeof(size), &actual, 0) >=
-            0)
-        {
-            object.resize(size);
-            if (BCryptCreateHash(alg, &hash, object.data(), size, nullptr, 0, 0) >= 0)
-            {
-                std::array<unsigned char, 65536> buffer;
-                DWORD read = 0;
-                ok = true;
-                while (true)
-                {
-                    if (!ReadFile(file, buffer.data(), DWORD(buffer.size()), &read, nullptr))
-                    {
-                        ok = false;
-                        break;
-                    }
-                    if (!read)
-                        break;
-                    if (BCryptHashData(hash, buffer.data(), read, 0) < 0)
-                    {
-                        ok = false;
-                        break;
-                    }
-                }
-                if (ok)
-                    ok = BCryptFinishHash(hash, digest.data(), DWORD(digest.size()), 0) >= 0;
-            }
-        }
-    }
-    if (hash)
-        BCryptDestroyHash(hash);
-    if (alg)
-        BCryptCloseAlgorithmProvider(alg, 0);
-    need(ok, "SHA-256 verification failed");
-    static const char digits[] = "0123456789abcdef";
-    std::string out;
-    for (auto b : digest)
-    {
-        out += digits[b >> 4];
-        out += digits[b & 15];
-    }
-    return out;
 }
 std::string siteName(std::uint32_t rva)
 {
@@ -313,16 +251,9 @@ bool installForHost()
 {
     if (installed || armed)
         return true;
-    auto module = GetModuleHandleW(L"r5apex.exe");
-    need(module != nullptr, "This plugin targets the verified S3 r5apex.exe only");
+    auto module = GetModuleHandleW(nullptr);
+    need(module != nullptr, "The program of the game was not found");
     host = reinterpret_cast<std::uintptr_t>(module);
-    wchar_t path[32768];
-    auto length = GetModuleFileNameW(module, path, 32768);
-    need(length && length < 32768, "Cannot determine host executable path");
-    const auto found = fileHash(path);
-    need(found == kHostHash,
-         (std::string("Unsupported executable; no changes applied. SHA-256 expected ") + kHostHash + ", found " + found)
-             .c_str());
     validateSites(host);
     need(matches(host + kInit, kInitPrologue),
          "UI initialization entry is already modified; refusing to chain an unknown hook");
@@ -366,7 +297,12 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
             return installed ? std::to_string(reinterpret_cast<const Registry *>(host + kState)->count) : "0";
         });
         plugin_output::value("image_limit", [] { return std::to_string(installed ? kUsable : 8192u); });
-        need(sdk && _stricmp(sdk, "gamesdk.dll") == 0, "Client gamesdk.dll plugin required");
+        if (!game_code::draws())
+        {
+            plugin_output::not_needed("a dedicated server has no menu images");
+            return false;
+        }
+        need(sdk && GetModuleHandleA(sdk), "The SDK module that loads this plugin was not found");
         return installForHost();
     }
     catch (const std::exception &e)

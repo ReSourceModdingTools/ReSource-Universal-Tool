@@ -58,6 +58,17 @@ class Replacement(unittest.TestCase):
             self.replace()
         self.assertTrue((self.mod / 'scripts/old.nut').is_file())
 
+    def test_level_settings_follow_the_name_of_the_installed_folder(self):
+        vdf = b'"Mod"\n{\n "id" "Test.Map"\n}\n'
+        name = 'mods/{}/scripts/levels/settings/mp_test.kv'
+        make_mod(self.source, {'mod.vdf': vdf, name.format('built'): b'settings'})
+        (self.source / 'scripts/new.nut').unlink()
+        for _ in range(2):  # the installed mod is still RUT's own and can be replaced again
+            self.replace()
+            self.assertEqual((self.mod / name.format('mp_test_mod')).read_bytes(), b'settings')
+            self.assertFalse((self.mod / 'mods/built').exists())
+        self.assertTrue((self.source / name.format('built')).is_file())
+
 
 if __name__ == '__main__':
     unittest.main()

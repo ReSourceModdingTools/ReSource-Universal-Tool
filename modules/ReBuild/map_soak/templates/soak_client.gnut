@@ -10,7 +10,7 @@ struct
 
 void function @@CLIENT_INIT@@()
 {
-	RegisterExternalRemoteFunction_ByRef( "ServerCallback_RUTSoak_Next", "@@MOD_ID@@" )
+	ScriptRemote_RegisterClientFunction( "ServerCallback_RUTSoak_Next" )
 @@STEPS@@
 	thread RUTSoak_Announce()
 	thread RUTSoak_Frames()
@@ -106,7 +106,7 @@ void function RUTSoak_SoundThread( int item, string sound, vector origin )
 	float limit = Time() + @@HOLD@@
 	while ( Time() < limit )
 	{
-		if ( handle != null && expect bool( IsSoundStillPlaying( handle ) ) )
+		if ( handle != null && IsSoundStillPlaying( handle ) == true )
 			seen = true
 		WaitFrame()
 	}

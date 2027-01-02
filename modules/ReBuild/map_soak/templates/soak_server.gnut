@@ -13,7 +13,7 @@ struct
 
 void function @@SERVER_INIT@@()
 {
-	RegisterExternalRemoteFunction_ByRef( "ServerCallback_RUTSoak_Next", "@@MOD_ID@@" )
+	ScriptRemote_RegisterClientFunction( "ServerCallback_RUTSoak_Next" )
 	AddClientCommandCallback( "rutsoak_ready", RUTSoak_Ready )
 	AddClientCommandCallback( "rutsoak_ack", RUTSoak_Ack )
 	AddCallback_OnClientConnected( RUTSoak_Connected )
@@ -93,7 +93,7 @@ void function RUTSoak_Run( entity player )
 		RUTSoak_Hold( player )
 		player.SetOrigin( to )
 		printt( "@@TOKEN@@|STOP|" + step + "|" + to.x + " " + to.y + " " + to.z )
-		Remote_CallFunction_ByRef( player, "ServerCallback_RUTSoak_Next" )
+		Remote_CallFunction_NonReplay( player, "ServerCallback_RUTSoak_Next" )
 		RUTSoak_StartChecks( step, to )
 
 		start = Time()

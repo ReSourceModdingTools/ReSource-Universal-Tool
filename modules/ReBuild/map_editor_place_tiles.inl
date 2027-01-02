@@ -359,13 +359,110 @@ void box_drawing(ImDrawList *d, ImVec2 lo, ImVec2 hi, ImU32 colour)
         d->AddLine(c, p[i], colour, studio_px(1.5f));
     d->AddPolyline(p, 6, colour, ImDrawFlags_Closed, studio_px(1.5f));
 }
+// Every model a tile places, standing as in the map. Null while 1 still loads or when it places fewer than 2.
+std::shared_ptr<const ModelPreview> placed_models(const Tile &t)
+{
+    struct Made
+    {
+        std::vector<Entity> entities;
+        std::vector<std::shared_ptr<const ModelPreview>> from;
+        std::shared_ptr<const ModelPreview> joined;
+    };
+    static std::map<GameplayKind, Made> made;
+    if (!t.gameplay)
+        return {};
+    auto [at, added] = made.try_emplace(*t.gameplay);
+    auto &m = at->second;
+    if (added)
+    {
+        Editor scratch;
+        rsr::map::ZiplineGameplayState draft;
+        draft.kind = *t.gameplay;
+        std::string error;
+        if (place_zipline_gameplay(scratch, draft, error))
+            for (const auto &e : scratch.document().entities)
+                if (!placement::entity_model_name(e).empty())
+                    m.entities.push_back(e);
+    }
+    if (m.entities.size() < 2)
+        return {};
+    std::vector<std::shared_ptr<const ModelPreview>> from;
+    for (const auto &e : m.entities)
+        if (auto model = placement::entity_model(e))
+            from.push_back(std::move(model));
+    if (from.size() != m.entities.size())
+        return {};
+    if (m.joined && m.from == from)
+        return m.joined;
+    auto out = std::make_shared<ModelPreview>();
+    for (std::size_t i = 0; i < from.size(); ++i)
+    {
+        const auto &model = *from[i];
+        const auto &e = m.entities[i];
+        Vec3 turned{};
+        placement::read3(e.property("angles"), turned);
+        const auto axes = placement::angle_axes(turned);
+        const auto origin = e.origin();
+        const double scale = placement::model_scale(e);
+        const auto first_vertex = std::uint32_t(out->vertices.size());
+        const auto first_slot = std::uint32_t(out->materials.size());
+        for (auto v : model.vertices)
+        {
+            const Vec3 p = axes[0] * double(v.position[0]) + axes[1] * double(v.position[1]) +
+                           axes[2] * double(v.position[2]),
+                       n = axes[0] * double(v.normal[0]) + axes[1] * double(v.normal[1]) +
+                           axes[2] * double(v.normal[2]);
+            v.position = {float(origin.x + p.x * scale), float(origin.y + p.y * scale), float(origin.z + p.z * scale)};
+            v.normal = {float(n.x), float(n.y), float(n.z)};
+            v.influences.clear();
+            v.native_float_frame = false;
+            out->vertices.push_back(std::move(v));
+        }
+        auto parts = model.submeshes;
+        if (parts.empty())
+        {
+            parts.emplace_back();
+            parts.back().vertex_count = std::uint32_t(model.vertices.size());
+            parts.back().index_count = std::uint32_t(model.indices.size());
+        }
+        for (auto part : parts)
+        {
+            if (part.lod || part.bodymodel)
+                continue;
+            if (!model.skin_families.empty() && part.material_slot < model.skin_families[0].size())
+                part.material_slot = model.skin_families[0][part.material_slot];
+            part.material_slot += first_slot;
+            part.first_vertex += first_vertex;
+            part.first_index += std::uint32_t(out->indices.size());
+            out->submeshes.push_back(part);
+        }
+        for (const auto index : model.indices)
+            out->indices.push_back(first_vertex + index);
+        out->materials.insert(out->materials.end(), model.materials.begin(), model.materials.end());
+        out->material_search_paths.insert(out->material_search_paths.end(), model.material_search_paths.begin(),
+                                          model.material_search_paths.end());
+        out->name += (i ? "+" : "") + model.name;
+    }
+    bool any = false;
+    each_shown_vertex(*out, [&](const PreviewVertex &v) {
+        for (std::size_t k = 0; k < 3; ++k)
+        {
+            out->bounds_min[k] = any ? std::min(out->bounds_min[k], v.position[k]) : v.position[k];
+            out->bounds_max[k] = any ? std::max(out->bounds_max[k], v.position[k]) : v.position[k];
+        }
+        any = true;
+    });
+    m.from = std::move(from);
+    m.joined = std::move(out);
+    return m.joined;
+}
 // The model on the plain panel with its own bounds. facing also draws which way it looks.
-bool model_picture(ID3D11Device *device, const std::string &name, ImVec2 lo, ImVec2 hi, ImU32 box, bool facing)
+bool model_picture(ID3D11Device *device, const std::shared_ptr<const ModelPreview> &model, ImVec2 lo, ImVec2 hi,
+                   ImU32 box, bool facing)
 {
     const float w = hi.x - lo.x, h = hi.y - lo.y, side = std::min(w, h);
     if (!device || side <= 0)
         return false;
-    const auto model = tool_kit::model_for_preview(name, rsr::map::npc_asset_package);
     if (!model)
         return false;
     const auto shot = map_model_thumbnail(device, model, map_assets_catalog_revision(),
@@ -422,6 +519,10 @@ bool model_picture(ID3D11Device *device, const std::string &name, ImVec2 lo, ImV
     }
     d->PopClipRect();
     return true;
+}
+bool model_picture(ID3D11Device *device, const std::string &name, ImVec2 lo, ImVec2 hi, ImU32 box, bool facing)
+{
+    return model_picture(device, tool_kit::model_for_preview(name, rsr::map::npc_asset_package), lo, hi, box, facing);
 }
 // A class without a model: what it does as an icon, inside a box when it fills an area.
 void class_icon_picture(std::string_view classname, ImVec2 lo, ImVec2 hi, ImU32 colour)
@@ -522,6 +623,8 @@ void tile_picture(ID3D11Device *device, const Tile &t, ImVec2 lo, ImVec2 hi)
         return box_drawing(d, lo, hi, t.box ? t.box : ui::tok().warn);
     if (!t.drawing.empty())
         return light_drawing(d, t.drawing, lo, hi, t.entity ? light_colour(*t.entity) : ui::tok().text);
+    if (model_picture(device, placed_models(t), lo, hi, t.box, false))
+        return;
     std::string name = t.model;
     if (name.starts_with('='))
         name = placement::class_model(std::string_view(name).substr(1));

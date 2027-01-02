@@ -262,6 +262,10 @@ def link_decals(data, rows):
         if (other := taken.setdefault(place, row['material'])) != row['material']:
             raise ValueError(f'The decals 0x{other:016x} and 0x{row["material"]:016x} both replace 0x{place[0]:016x} for the skin mod {place[1]}')
     files = _graph(data['files'], data['assetsDir'], ('matl',))['matl'] if places else {}
-    for guid, (base, name) in places.items():
+
+    def write(row):
+        guid, (base, name) = row
         path = files[f'0x{guid:016x}'][1]
         _replace(path, json.dumps({**_read(path), 'skinModBase': f'0x{base:016x}', 'skinMod': name}, indent=2).encode())
+
+    rut_scratch.by_folder(write, places.items(), lambda row: files[f'0x{row[0]:016x}'][1])

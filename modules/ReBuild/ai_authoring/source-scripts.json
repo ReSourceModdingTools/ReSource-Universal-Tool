@@ -1,0 +1,365 @@
+{
+	"_doc": [
+		"Scripts that some builds of Season 3 lack and that a mod changes or calls. npc_mods.season_script makes them from the script of",
+		"the same name in the user's own source game: source is its path there, edits (as npc_mods.edit_script reads them) turn it into one for",
+		"Season 3, when says where it runs, also are edits of scripts of the game that go with it. A build that has the script keeps its own."
+	],
+	"client/cl_titan_cockpit.nut": {
+		"source": "scripts/vscripts/client/cl_titan_cockpit.nut",
+		"when": "CLIENT",
+		"edits": [
+			{
+				"in": "",
+				"at": "^function ClTitanCockpit_Init\\(\\)$",
+				"do": "replace",
+				"text": [
+					"void function ClTitanCockpit_Init()"
+				]
+			},
+			{
+				"in": "ClTitanCockpit_Init",
+				"at": "^if \\( reloadingScripts \\)$",
+				"do": "comment",
+				"to": "^return$"
+			},
+			{
+				"in": "ClTitanCockpit_Init",
+				"at": "^RegisterSignal\\( \"DisplayFrontierRank\" \\)$",
+				"do": "after",
+				"text": [
+					"\tRegisterSignal( \"Doomed\" )"
+				]
+			},
+			{
+				"in": "ClTitanCockpit_Init",
+				"at": "^AddPlayerFunc\\( TitanCockpit_AddPlayer \\)$",
+				"do": "replace",
+				"text": [
+					"\tAddLocalPlayerFunc( TitanCockpit_AddPlayer )"
+				]
+			},
+			{
+				"in": "TitanCockpitInit",
+				"at": "^thread TitanCockpitAnimThink\\( cockpit, cockpit\\.e\\.body \\)$",
+				"do": "replace",
+				"text": [
+					"\tthread TitanCockpitAnimThink( GetLocalViewPlayer().GetCockpit(), cockpit.e.body )"
+				]
+			},
+			{
+				"in": "ShowRUIHUD",
+				"at": "^entity player = GetLocalViewPlayer\\(\\)$",
+				"to": "^#endif$",
+				"do": "replace",
+				"text": [
+					"\t// The core has a hint in every game here.",
+					"\tentity player = GetLocalViewPlayer()",
+					"\tfile.coreHintRui = CreateTitanCockpitRui( $\"ui/core_hint.rpak\" )"
+				]
+			},
+			{
+				"in": "ShowRUIHUD",
+				"at": "^string titanName = GetTitanCharacterName\\( player \\)$",
+				"do": "replace",
+				"text": [
+					"\tstring titanName = \"BT-7274\"//GetTitanCharacterName( player )"
+				]
+			},
+			{
+				"in": "ShowRUIHUD",
+				"at": "^RuiSetDrawGroup\\( file\\.cockpitAdditionalRui, RUI_DRAW_NONE \\)$",
+				"do": "comment"
+			},
+			{
+				"in": "ShowRUIHUD",
+				"at": "^float healthPerSegment = ",
+				"do": "replace",
+				"text": [
+					"\tfloat healthPerSegment = player.GetPlayerModHealthPerSegment()"
+				]
+			},
+			{
+				"in": "ShowRUIHUD",
+				"at": "^int numDashPips = ",
+				"do": "replace",
+				"text": [
+					"\tint numDashPips = int( floor( 100 / player.GetPlayerSettingFloat( \"dodgePowerDrain\" ) ) )"
+				]
+			},
+			{
+				"in": "DisplayFrontierRank",
+				"at": "^TitanLoadoutDef titanLoadout = ",
+				"do": "comment"
+			},
+			{
+				"in": "DisplayFrontierRank",
+				"at": "^string titanClass = titanLoadout\\.titanClass$",
+				"do": "replace",
+				"text": [
+					"\tstring titanClass = \"vanguard\"//titanLoadout.titanClass"
+				]
+			},
+			{
+				"in": "DisplayFrontierRank",
+				"at": "^array<ItemDisplayData> titanUpgrades = ",
+				"do": "comment"
+			},
+			{
+				"in": "DisplayFrontierRank",
+				"at": "^foreach \\( index, item in titanUpgrades \\)$",
+				"do": "comment",
+				"to": "^\\}$"
+			},
+			{
+				"in": "DisplayFrontierRank",
+				"at": "^RuiSetDrawGroup\\( file\\.cockpitAdditionalRui, RUI_DRAW_COCKPIT \\)$",
+				"do": "comment"
+			},
+			{
+				"in": "DisplayFrontierRank",
+				"at": "^if \\( GameRules_GetGameMode\\(\\) == FD \\)$",
+				"to": "^firstBootDisplay = isFirstBoot$",
+				"do": "replace",
+				"text": [
+					"\tfirstBootDisplay = true"
+				]
+			},
+			{
+				"in": "DisplayFrontierRank",
+				"at": "^RuiSetInt\\( file\\.cockpitAdditionalRui, \"titanRank\"",
+				"do": "comment"
+			},
+			{
+				"in": "",
+				"at": "^string function GetVanguardCoreString\\(",
+				"do": "before",
+				"text": [
+					"asset function GetIconForTitanClass( string titanClass )",
+					"{",
+					"\tvar titans = GetDataTable( $\"datatable/titan_properties.rpak\" )",
+					"\tint row = GetDataTableRowMatchingStringValue( titans, GetDataTableColumnByName( titans, \"titanRef\" ), titanClass )",
+					"\treturn GetDataTableAsset( titans, row, GetDataTableColumnByName( titans, \"loadoutIcon\" ) )",
+					"}",
+					""
+				]
+			},
+			{
+				"in": "GetVanguardCoreString",
+				"at": "^TitanLoadoutDef loadout = ",
+				"do": "comment"
+			},
+			{
+				"in": "GetVanguardCoreString",
+				"at": "^if \\( index == 1 \\)$",
+				"do": "replace",
+				"text": [
+					"\t/*if ( index == 1 )"
+				]
+			},
+			{
+				"in": "GetVanguardCoreString",
+				"at": "^unreachable$",
+				"do": "replace",
+				"text": [
+					"\t*/",
+					"\treturn \"\""
+				]
+			},
+			{
+				"in": "UpdateTitanCockpitVisibility",
+				"at": "^RuiSetDrawGroup\\( tcRUI\\.rui, ",
+				"do": "comment"
+			},
+			{
+				"in": "CreateCockpitBody",
+				"at": "^#if SP$",
+				"to": "^#endif$",
+				"do": "replace",
+				"text": [
+					"\tItemFlavor characterSkin = LoadoutSlot_WaitForItemFlavor( WaitForLocalClientEHI(), Loadout_CharacterSkin( LoadoutSlot_WaitForItemFlavor( WaitForLocalClientEHI(), Loadout_CharacterClass() ) ) )",
+					"\tstring bodySettings = file.lastPilotSettings"
+				]
+			},
+			{
+				"in": "CreateCockpitBody",
+				"at": "^asset bodyModelName = ",
+				"do": "replace",
+				"text": [
+					"\tasset bodyModelName = CharacterSkin_GetArmsModel( characterSkin )"
+				]
+			},
+			{
+				"in": "CreateCockpitBody",
+				"at": "^CodeWarning\\( ",
+				"do": "replace",
+				"text": [
+					"\t\tWarning( \"Couldn't find armsmodel for set file: \" + bodySettings )"
+				]
+			},
+			{
+				"in": "TitanCockpitAnimThink",
+				"at": "^if \\( body \\)$",
+				"do": "comment",
+				"to": "^body\\.Anim_NonScriptedPlay\\( "
+			},
+			{
+				"in": "IsDisplayingEjectInterface",
+				"at": "^if \\( Riff_TitanExitEnabled\\(\\) == ",
+				"do": "comment",
+				"to": "^return false$"
+			},
+			{
+				"in": "",
+				"at": "^function ServerCallback_EjectConfirmed\\(\\)$",
+				"do": "replace",
+				"text": [
+					"void function ServerCallback_EjectConfirmed()"
+				]
+			},
+			{
+				"in": "PlayerPressed_EjectEnable",
+				"at": "^if \\( Riff_TitanExitEnabled\\(\\) == ",
+				"do": "comment",
+				"to": "^return$"
+			},
+			{
+				"in": "PlayerPressed_EjectEnable",
+				"at": "^if \\( !FD_ReadyUpEnabled\\(\\) \\)$",
+				"do": "replace",
+				"text": [
+					"\t\t// every Titan"
+				]
+			},
+			{
+				"in": "TitanCockpitHealthChangedThink",
+				"at": "^float healthPerSegment = ",
+				"do": "replace",
+				"text": [
+					"\t\t\tfloat healthPerSegment = player.GetPlayerModHealthPerSegment()"
+				]
+			},
+			{
+				"in": "",
+				"at": "^function ServerCallback_TitanCockpitBoot\\(\\)$",
+				"do": "replace",
+				"text": [
+					"void function ServerCallback_TitanCockpitBoot()"
+				]
+			},
+			{
+				"in": "",
+				"at": "^function ServerCallback_TitanCockpitBoot_Internal\\(\\)$",
+				"do": "replace",
+				"text": [
+					"void function ServerCallback_TitanCockpitBoot_Internal()"
+				]
+			},
+			{
+				"in": "UpdateHealthSegmentCount",
+				"at": "^float healthPerSegment = ",
+				"do": "replace",
+				"text": [
+					"\tfloat healthPerSegment = player.GetPlayerModHealthPerSegment()"
+				]
+			},
+			{
+				"in": "NetworkedVarChangedCallback_UpdateVanguardRUICoreStatus",
+				"at": "^string titanName = GetTitanCharacterName\\( player \\)$",
+				"do": "replace",
+				"text": [
+					"\tstring titanName = \"vanguard\"//GetTitanCharacterName( player )"
+				]
+			},
+			{
+				"in": "ShowRUIHUD",
+				"at": "^vector cameraOrigin = cockpit\\.GetAttachmentOrigin\\( cameraAttachId \\)$",
+				"do": "replace",
+				"text": [
+					"\tvector cameraOrigin = cameraAttachId > 0 ? cockpit.GetAttachmentOrigin( cameraAttachId ) : cockpit.GetOrigin()"
+				]
+			},
+			{
+				"in": "ShowRUIHUD",
+				"at": "^vector lowerScreenOrigin = cockpit\\.GetAttachmentOrigin\\( lowerScreenAttachId \\)$",
+				"do": "replace",
+				"text": [
+					"\tvector lowerScreenOrigin = lowerScreenAttachId > 0 ? cockpit.GetAttachmentOrigin( lowerScreenAttachId ) : cameraOrigin"
+				]
+			},
+			{
+				"in": "ShowRUIHUD",
+				"at": "^vector lowerScreenAngles = cockpit\\.GetAttachmentAngles\\( lowerScreenAttachId \\)$",
+				"do": "replace",
+				"text": [
+					"\tvector lowerScreenAngles = lowerScreenAttachId > 0 ? cockpit.GetAttachmentAngles( lowerScreenAttachId ) : <0, 0, 0>"
+				]
+			},
+			{
+				"in": "ShowRUIHUD",
+				"at": "^vector instrument1Origin = cockpit\\.GetAttachmentOrigin\\( instrument1AttachId \\)$",
+				"do": "replace",
+				"text": [
+					"\tvector instrument1Origin = instrument1AttachId > 0 ? cockpit.GetAttachmentOrigin( instrument1AttachId ) : cameraOrigin"
+				]
+			},
+			{
+				"in": "ShowRUIHUD",
+				"at": "^vector instrument1Angles = cockpit\\.GetAttachmentAngles\\( instrument1AttachId \\)$",
+				"do": "replace",
+				"text": [
+					"\tvector instrument1Angles = instrument1AttachId > 0 ? cockpit.GetAttachmentAngles( instrument1AttachId ) : <0, 0, 0>"
+				]
+			},
+			{
+				"in": "ShowRUIHUD",
+				"at": "^thread CockpitDoomedThink\\( cockpit \\)$",
+				"do": "before",
+				"text": [
+					"\t// The model says where a screen is. LookupAttachment gives 0 for a place that it does not have, and then there is no such screen.",
+					"\tif ( lowerScreenAttachId <= 0 )",
+					"\t{",
+					"\t\tprintt( \"[HUD] The cockpit\", cockpit.GetModelName(), \"has no COCKPIT_HUD_BOTTOM, so it has no lower screen\" )",
+					"\t\tTitanCockpitDestroyRui( file.cockpitLowerRui )",
+					"\t\tfile.cockpitLowerRui = null",
+					"\t}",
+					"\tif ( instrument1AttachId <= 0 )",
+					"\t{",
+					"\t\tprintt( \"[HUD] The cockpit\", cockpit.GetModelName(), \"has no COCKPIT_OBJ_1, so it has no instrument\" )",
+					"\t\tTitanCockpitDestroyRui( instrument1Rui )",
+					"\t}"
+				]
+			}
+		],
+		"also": {
+			"sh_init.gnut": [
+				{
+					"in": "",
+					"at": "^CLHud_Init\\(\\)$",
+					"do": "before",
+					"text": [
+						"\tClTitanCockpit_Init()"
+					]
+				},
+				{
+					"in": "",
+					"at": "^ClTitanSoul_Init\\(\\)$",
+					"do": "uncomment"
+				}
+			]
+		}
+	},
+	"client/cl_titan_cockpit_sounds.gnut": {
+		"source": "scripts/vscripts/client/cl_titan_cockpit_sounds.gnut",
+		"when": "CLIENT",
+		"edits": [
+			{
+				"in": "",
+				"at": "^string titanName = GetTitanCharacterName\\( player \\)$",
+				"do": "replace",
+				"text": [
+					"\tstring titanName = \"vanguard\"//GetTitanCharacterName( player )"
+				]
+			}
+		]
+	}
+}

@@ -275,7 +275,7 @@ class DebugModule final : public Module, public Debug
                     std::filesystem::path(std::u8string(settings.log_file.begin(), settings.log_file.end()));
                 std::error_code ignored;
                 std::filesystem::create_directories(path.parent_path(), ignored);
-                file_.open(path, std::ios::out | std::ios::app);
+                file_.open(plugin_output::own_file(path), std::ios::out | std::ios::app);
                 if (!file_)
                     plugin::warn("debug: %s cannot be written, the lines go to the game's log",
                                  settings.log_file.c_str());

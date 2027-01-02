@@ -261,6 +261,7 @@ def export_mod(ship, spec, base, out, *, stock_project=None, side_project=False)
         else:
             manifest = dict(
                 modId=mod_id,
+                install=str(sdk),  # the default of Install-S3AudioMod.ps1
                 project=file_hash(stock),
                 sdk=sdk_hash,
                 bankList=file_hash(sdk / 'platform' / 'scripts' / 'audio' / 'banks.rson'),

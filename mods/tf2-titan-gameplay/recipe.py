@@ -94,7 +94,7 @@ def build(job):
     routes = titan_mods.converted_models(job, tools, profile, source, sorted({m for r in rows for m in r['models']} | set(titans.models(everything))), BODIES)
     damage = titan_damage.families(files.names, files.text)
     broken = {**routes, **titan_mods.converted_models(job, tools, profile, source, titan_damage.gibs(damage), BODIES)}
-    write(folder / DAMAGE, titan_damage.script(damage, titan_damage.bodies(rows, damage), broken))
+    write(folder / DAMAGE, titan_damage.script(damage, titan_damage.bodies(rows, damage), broken, titan_damage.helpers(damage, files.text)))
     common = source.package('common')
     properties = titan_npcs.with_passives(titan_mods.table(tools, common, 'titan_properties', job.work / 'table'),
                                           titan_mods.table(tools, common, 'default_titan_loadouts', job.work / 'defaults'))

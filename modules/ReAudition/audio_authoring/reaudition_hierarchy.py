@@ -17,6 +17,7 @@ from reaudition_tooltips import tip
 from reaudition_audition_mix import get_mix, row_key
 from reaudition_hierarchy_properties import HierarchyProperties
 from reaudition_silent_events import silent_events
+from miles_v40_pack import voice_class_stride
 from reaudition_stock_catalog import read_project, read_bank, load_stock_catalog, u32, name_at, check_extent
 
 
@@ -105,7 +106,7 @@ def project_hierarchy(path):
                 "overflow_flags": data[at + 0x13],
                 "native_id": data[at + 0x17],
             }
-            for i, at in enumerate(rows(0x80, data[0xF3], 0x44))
+            for i, at in enumerate(rows(0x80, data[0xF3], voice_class_stride(data) if data[0xF3] else 0))
         ]
     return {
         "path": str(path),

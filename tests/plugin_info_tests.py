@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'modules/ReDeploy/scripts'))
+sys.path[:0] = [str(ROOT / 'foundation/scripts'), str(ROOT / 'modules/ReDeploy/scripts')]
 import rut_paths  # noqa: E402
 import universal_replug as replug  # noqa: E402
 from universal_transactions import keeping  # noqa: E402
@@ -17,7 +17,13 @@ from universal_transactions import keeping  # noqa: E402
 
 class PluginInfo(unittest.TestCase):
     def test_every_folder_has_valid_info(self):
-        folders = [p for p in (ROOT / 'plugins').iterdir() if p.is_dir()]
+        # A folder without plugin.json holds code that the plugins share: each of its sources is built into another folder's plugin.
+        built = ' '.join(p.read_text(encoding='utf-8') for p in (ROOT / 'plugins').glob('*/build-profile.json')).replace('\\', '/')
+        folders = []
+        for folder in (p for p in (ROOT / 'plugins').iterdir() if p.is_dir()):
+            sources = [p.name for p in folder.glob('*.cpp')]
+            if (folder / replug.INFO).is_file() or any(f'{folder.name}/{name}' not in built for name in sources):
+                folders.append(folder)
         self.assertTrue(folders)
         owners = {}
         for folder in folders:
@@ -290,10 +296,8 @@ class Loader(GameFolder):
         first = next(r['installPath'] for r in rows if isinstance(r, dict) and r.get('listFirst'))
         self.write(self.other.with_name(Path(first).name), b'first')
         replug.install(self.root, [self.dll, self.other])
-        value = replug.install(self.root, [self.other.with_name(Path(first).name)])
+        replug.install(self.root, [self.other.with_name(Path(first).name)])
         self.assertEqual(self.active(), [Path(first).name, 'Other.dll'])
-        self.assertIn('another build', value['notes'][0]['detail'])
-        self.assertTrue(any('another build' in text for text in replug.listing(self.root)['warnings']))
 
     def test_made_file(self):
         script = self.other.with_name('maker.py')

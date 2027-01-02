@@ -27,13 +27,13 @@ def record_native_edits(directory, names, *, stage, details=None, before=()):
         receipt = json.loads(path.read_text(encoding='utf-8'))
         if not names <= set(receipt['outputs']):
             raise FormatError('Edited assets are absent from the native receipt')
-        refreshed = {}
+        refreshed, contents = {}, {}
         for name, expected in receipt['outputs'].items():
             asset_path(name)
             target = root.joinpath(*name.split('/')).resolve()
             if root not in target.parents:
                 raise FormatError('Native edit asset leaves the bundle')
-            raw = target.read_bytes()
+            raw = contents[name] = target.read_bytes()
             current = {'size': len(raw), 'sha256': hashlib.sha256(raw).hexdigest()}
             if name not in names and current != expected:
                 raise FormatError('An undeclared asset changed during native editing: ' + name)
@@ -62,7 +62,7 @@ def record_native_edits(directory, names, *, stage, details=None, before=()):
         # Failed native validation must not publish replacement evidence.
         if receipt.get('target') == 'Apex ' + 'S3':
             receipt['target'] = 'Apex Season 3'
-        validate_bundle(root, receipt=receipt)
+        validate_bundle(root, receipt=receipt, contents=contents)
         encoded = (json.dumps(receipt, indent=2) + '\n').encode()
         temporary = root / ('conversion-' + uuid.uuid4().hex + '.tmp')
         try:

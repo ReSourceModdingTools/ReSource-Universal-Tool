@@ -54,7 +54,7 @@ float response(Effect &fx, float x, bool overview = false)
 std::vector<Effect> sheetEffects;
 String impulsePath;
 Audio impulsePreview;
-std::future<Audio> impulseRead;
+rsr::map::Task<Audio> impulseRead;
 static ImU32 editorColor(const String &name)
 {
     if (name == "Gate" || name == "Waveshaper")
@@ -92,7 +92,7 @@ void plot(Effect &fx, float h, bool mini = false, bool editor = false)
             impulsePreview = {};
             impulsePath = fx.impulse;
             if (!impulsePath.empty())
-                impulseRead = std::async(std::launch::async, Audio::read, impulsePath);
+                impulseRead = rsr::map::map_async(Audio::read, impulsePath);
         }
         const auto &ir = impulsePreview;
         labelAt({pos.x + 8, pos.y + 4}, w - 16, 22,

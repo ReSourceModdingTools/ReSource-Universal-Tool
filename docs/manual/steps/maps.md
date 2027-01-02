@@ -432,5 +432,5 @@ Play your map in the game.
 2. **Game and Mods.** Game is the folder that holds the game program. Mods is where the mod is installed. The line Mod goes to shows the exact folder, so read it before you test.
 3. **Program and Launch options.** Program is the file that starts the game. In Launch options, {map} is replaced by the name of your map.
 4. **Test in game.** This button writes the mod into the folder named above and starts the game.
-5. **What happens.** Test builds the mod, installs it, then waits for the game to load the map. If a step fails, the message says why. Choose the game folder means that the Game row is empty.
+5. **What happens.** Test builds the mod, installs it, then waits for the game to load the map. If a step fails, the message says why. Choose the game folder means that the Game row is empty. That row shows the game chosen in the menu bar, and a folder you pick there counts for all of RUT. A test that runs keeps its game when you choose another.
 6. **The whole loop.** Change the map, test it and repeat. Use Unlit while you work, because it is fast, and Baked for the finished map.

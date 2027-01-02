@@ -165,6 +165,30 @@ void data_is_sound(const rapidjson::Value &data, const std::set<std::string> &ga
         }
     check(wrong.empty(), "not in the installed game:" + wrong);
 }
+// True when this game does not have what the table lists: none of its files, or none of its names in any script.
+// Games differ in both, so such a table is empty by right. With both there, an empty one is a fault of its reader.
+bool game_has_none(const rapidjson::Value &data, const std::string &id, const fs::path &game,
+                   const std::set<std::string> &words)
+{
+    for (const auto &topic : data["topics"].GetArray())
+        for (const auto &page : topic["pages"].GetArray())
+            for (const auto &table : page["tables"].GetArray())
+            {
+                if (table["id"].GetString() != id)
+                    continue;
+                const auto none = [&](const char *key, const auto &there)
+                {
+                    return table.HasMember(key) && table[key].Size() &&
+                           std::none_of(table[key].Begin(), table[key].End(),
+                                        [&](const auto &v) { return there(std::string(v.GetString())); });
+                };
+                std::error_code error;
+                return none("files", [&](const std::string &file)
+                            { return file.find('*') != file.npos || fs::exists(game / file, error); }) ||
+                       none("names", [&](const std::string &name) { return words.contains(lower(name)); });
+            }
+    return false;
+}
 } // namespace
 
 // `copy`: where to write all pages as text; empty writes nothing.
@@ -174,7 +198,8 @@ void test_map_cheat_sheet(const std::filesystem::path &copy = {})
     check(data, "profiles/rebuild/cheat-sheet.json is missing or not valid");
     every_shortcut_is_listed();
     const auto game = map::environment_game_folder();
-    data_is_sound(*data, game.empty() ? std::set<std::string>{} : game_words(game));
+    const auto words = game.empty() ? std::set<std::string>{} : game_words(game);
+    data_is_sound(*data, words);
     auto pages = sheet::shortcut_pages();
     for (auto &page : sheet::reference_pages(game))
         pages.push_back(std::move(page));
@@ -187,7 +212,7 @@ void test_map_cheat_sheet(const std::filesystem::path &copy = {})
         rows += page.rows();
         for (const auto &table : page.tables)
         {
-            if (!game.empty() && table.rows.empty())
+            if (!game.empty() && table.rows.empty() && !game_has_none(*data, table.id, game, words))
                 empty += "\n  " + table.id + ": " + table.missing;
             for (const auto &row : table.rows)
                 check(row.cells.size() == table.columns.size(), table.id + " has a row that doesn't fit its columns");

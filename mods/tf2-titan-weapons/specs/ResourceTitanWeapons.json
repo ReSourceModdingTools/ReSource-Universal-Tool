@@ -80,7 +80,12 @@
 					}
 				}
 			}
-		}
+		},
+		"without": [
+			"melee_titan_punch",
+			"mp_titanability_electric_smoke",
+			"mp_titanability_smoke"
+		]
 	},
 	"scripts": {
 		"overrides/scripts/vscripts/weapons/mp_projectile_titanweapon_rocket_launcher.nut": "mp_projectile_titanweapon_rocket_launcher.json",
@@ -97,8 +102,6 @@
 		"overrides/scripts/vscripts/weapons/mp_titanweapon_rocketeer_rocketstream.nut": "mp_titanweapon_rocketeer_rocketstream.json",
 		"overrides/scripts/vscripts/weapons/mp_titanweapon_sniper.nut": "mp_titanweapon_sniper.json",
 		"overrides/scripts/vscripts/weapons/mp_titanweapon_xo16.nut": "mp_titanweapon_xo16.json",
-		"overrides/scripts/vscripts/weapons/sh_titancore_utility.gnut": "sh_titancore_utility.json",
-		"scripts/vscripts/melee/sh_melee_titan.gnut": "sh_melee_titan.json",
 		"scripts/vscripts/weapons/mp_ability_timeshift.nut": "mp_ability_timeshift.json",
 		"scripts/vscripts/weapons/mp_projectile_cluster_rocket.nut": "mp_projectile_cluster_rocket.json",
 		"scripts/vscripts/weapons/mp_projectile_titanweapon_triple_threat.nut": "mp_projectile_titanweapon_triple_threat.json",
@@ -114,7 +117,6 @@
 		"scripts/vscripts/weapons/mp_titanability_rearm.nut": "mp_titanability_rearm.json",
 		"scripts/vscripts/weapons/mp_titanability_rocketeer_ammo_swap.nut": "mp_titanability_rocketeer_ammo_swap.json",
 		"scripts/vscripts/weapons/mp_titanability_slow_trap.nut": "mp_titanability_slow_trap.json",
-		"scripts/vscripts/weapons/mp_titanability_smoke.nut": "mp_titanability_smoke.json",
 		"scripts/vscripts/weapons/mp_titanability_sonar_pulse.nut": "mp_titanability_sonar_pulse.json",
 		"scripts/vscripts/weapons/mp_titanability_tether_trap.nut": "mp_titanability_tether_trap.json",
 		"scripts/vscripts/weapons/mp_titanability_timeshift.nut": "mp_titanability_timeshift.json",

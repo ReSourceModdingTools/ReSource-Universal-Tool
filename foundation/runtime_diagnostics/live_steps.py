@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 import time
 
-from . import live_game
+from . import live_files, live_game
 from .live_log import FOLDER, SCRIPT_ERROR, Filter, Reader, count_errors, unexpected, wait
 
 FORMAT = 'resource-live-test-v1'
@@ -26,8 +26,7 @@ def _notes(game):
 def note(console, step, result):
     """Remember 1 step of this start of the game."""
     line = json.dumps(dict(started=console.log.header['started'], step=step, result=result), ensure_ascii=False)
-    with _notes(console.game).open('a', encoding='utf-8', newline='\n') as stream:
-        stream.write(line + '\n')
+    live_files.append(_notes(console.game), line + '\n')
 
 
 def noted(game, started):

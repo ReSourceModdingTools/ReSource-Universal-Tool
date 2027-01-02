@@ -37,6 +37,11 @@ def mod_id_error(mod_id):
     return None
 
 
+def mod_id_of(name):
+    """An id the SDK accepts for a name that may have digits: each digit is a letter after a dot, so 2 names never give 1 id."""
+    return ''.join('.' + chr(ord('a') + int(char)) if char in '0123456789' else char for char in name)
+
+
 def normalized_mod_id(mod_id):
     return mod_id.replace('.', '_')
 

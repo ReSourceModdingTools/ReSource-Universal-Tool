@@ -441,7 +441,8 @@ void test_efct_edit()
           "initial particles header view");
     for (const auto &issue : validate(d))
         check(issue.severity < 2, "validate: " + issue.text);
-    for (const auto &[count, severity] : {std::pair{0u, 2}, {0xffffffffu, 2}, {5001u, 1}, {5000u, 0}})
+    // Stock effects hold 0 and fewer, and the game reads them as 1: a warning, and the value stays when saved.
+    for (const auto &[count, severity] : {std::pair{0u, 1}, {0xffffffffu, 1}, {5001u, 1}, {5000u, 0}})
     {
         auto counted = d;
         counted.elements[0].maximum_particles = count;
@@ -450,6 +451,8 @@ void test_efct_edit()
             if (issue.element == 0 && issue.text.find("particles") != std::string::npos && issue.severity > most)
                 most = issue.severity;
         check(most == severity, "issue for the max particles " + std::to_string(count));
+        sync_header(counted.elements[0]);
+        round_trip(counted);
     }
     test_history(d);
     test_child_target();

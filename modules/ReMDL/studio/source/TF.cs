@@ -45,11 +45,11 @@ static partial class StudioCompiler
         byte[] vvd;
         if (corners.Length >= 4096 && parallel)
         {
-            Task<byte[]> topology = Task.Run(() => TfVtx(geometry, distances, asset.StaticProp));
-            Task<byte[]> vertices = Task.Run(() => TfVvd(meshes, corners.Length, distances.Length));
-            Task.WhenAll(topology, vertices).GetAwaiter().GetResult();
-            vtx = topology.Result;
-            vvd = vertices.Result;
+            byte[]? topology = null, vertices = null;
+            SharedCores.Together(() => topology = TfVtx(geometry, distances, asset.StaticProp),
+                () => vertices = TfVvd(meshes, corners.Length, distances.Length));
+            vtx = topology!;
+            vvd = vertices!;
         }
         else
         {
@@ -363,6 +363,10 @@ static partial class StudioCompiler
 
         WriteModelMetadata(asset, 53, size => { mdl.Align(4); return mdl.Reserve(size); },
             mdl.Int, mdl.Vector, mdl.String);
+        // The empty set is already in place above.
+        if (asset.Metadata is { Sets.Count: > 0 })
+            WriteHitboxSets(asset, 53, size => { mdl.Align(4); return mdl.Reserve(size); },
+                mdl.Int, mdl.Vector, mdl.String);
         mdl.Align(4);
         int physicsOffset = 0;
         if (asset.Collision is { } collision)

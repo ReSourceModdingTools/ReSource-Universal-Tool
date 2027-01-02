@@ -561,15 +561,7 @@ bool isolate_document_assets(const Document &source, std::string_view map_name, 
             error.clear();
             return true;
         }
-        options.read_stream = [packages](std::size_t i, const Asset &a, std::uint64_t bytes, bool optional) {
-            need(i < packages.size(), "Isolation stream provider is invalid");
-            return read_asset_stream(packages[i], a, bytes, optional);
-        };
-        options.read_stream_into = [packages](std::size_t i, const Asset &a, std::span<std::uint8_t> out,
-                                              bool optional) {
-            need(i < packages.size(), "Isolation stream provider is invalid");
-            read_asset_stream_into(packages[i], a, out, optional);
-        };
+        read_streams_of(packages, options);
         // A game whose files cannot be read only means that everything is packed.
         try
         {
@@ -1374,7 +1366,7 @@ bsp::CandidateAssetIsolationCallback make_candidate_asset_isolation_callback(
         std::string notice;
         try
         {
-            complete = complete_document_providers(document, snapshot, &notice);
+            complete = without_own_build(complete_document_providers(document, snapshot, &notice), map_name);
         }
         catch (const std::exception &e)
         {

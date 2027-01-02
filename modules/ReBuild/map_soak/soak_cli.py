@@ -377,7 +377,7 @@ def _play(opts, profile, game, root, installed, data, items, plan, mod_files, ou
     extra = ' '.join(profile['launch']['extra_options'])
 
     def begin():
-        return live_game.begin(game, plan['map'], extra, holder=HOLDER, executable=executable.name)
+        return live_game.begin(game, plan['map'], extra, holder=HOLDER, executable=executable.name, apart=opts.apart)
 
     state, skipped = {'game': str(game), 'installs': []}, []
     _narrate(f'{plan["map"]}: {brief["stops"]} stops, {brief["items"]} items, about {brief["estimated_seconds"]} s in the level')
@@ -443,6 +443,7 @@ def parser():
         q.add_argument('--profile', help='JSON merged over soak_profile.json')
         q.add_argument('--set', action='append', default=[], metavar='KEY.PATH=VALUE', help='Change 1 profile value')
         if action == 'run':
+            q.add_argument('--apart', action='store_true', help='Run beside a game of another folder: on a desktop nobody sees, with settings of its own')
             q.add_argument('--executable', help='Game executable relative to the game folder (default: from the game profile)')
             q.add_argument('--crash-explainer', help='Crash explainer script (default: the profile\'s)')
     sub.add_parser('cleanup', help='Remove what an interrupted run left installed')

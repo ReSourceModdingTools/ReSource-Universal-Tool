@@ -13,11 +13,15 @@ each process), so a slow item and a stuck one are told apart. It only reports an
 No work is silent: jobs given to any pool of threads or processes are counted by themselves (see _hook_pools), and while
 nothing else writes a line, the owner says what is at work.
 
+Waste is noticed in every job by itself and written as 'waste' (see _Waste and Waiting): few cores busy for long, the same
+work done again, and waits. Its limits are settings.
+
 Everything is measured: steps, items, jobs of pools and programs. A job ends with a table per type (see Times), also as
 times.json: how many, average, standard deviation, and how far each of the slowest is above the average of its type.
 """
 
 import atexit
+import collections
 import concurrent.futures.process
 import concurrent.futures.thread
 import contextlib
@@ -26,6 +30,7 @@ import itertools
 import json
 import math
 import os
+import pathlib
 import re
 import shutil
 import subprocess
@@ -33,17 +38,20 @@ import sys
 import threading
 import time
 import traceback
+import types
 import weakref
 from pathlib import Path
 
 import rut_paths
 import rut_scratch
+import rut_trace
 
 VARIABLE = 'RUT_JOB_LOG'
 LOG, STATUS = 'job.log', 'status.json'
 TIMES, TIMES_PARTS = 'times.json', 'times.part'
 CANCELLED = 'cancelled'  # an empty file the window leaves when the user stops the job
 KEEP = 'jobLogKeepDays', 'jobLogKeepMegabytes'
+WASTE = 'jobLogFewCores', 'jobLogFewCoresSeconds', 'jobLogWaitSeconds', 'jobLogRepeatSeconds', 'jobLogFollows'
 SCHEMA = 'resource-job-status-v1'
 LOOK = 1.0  # seconds between 2 looks
 QUIET_LOOKS = 5  # looks without any movement before it is written down; the next lines come at double the time
@@ -162,6 +170,9 @@ def another_way():
 def step(name, total=None, done=0):
     """The job begins this part, or is this far in it. total: how many counted items it has."""
     _step.update(name=str(name), total=total, at=done)
+    rut_trace.step(_quoted(name))
+    if _owner is not None:
+        _owner.glance()
     write('step', f'"{_quoted(name)}"' + (f' {total}' if total is not None else '') + (f' ready {done}' if done else ''))
 
 
@@ -186,8 +197,12 @@ class Item:
                 _step['at'] += 1
                 self.number = f" {_step['at']}/{max(_step['total'] or 0, _step['at'])}"
         self.start, self.ended = time.perf_counter(), False
-        write('start', self._head() + (f' {text}' if text else ''))
+        # The same work begun again inside itself, as when a function hands on to itself, is 1 piece of work and not a repeat.
+        self.inner = not counted and any((row.kind, row.name) == (self.kind, self.name) for row in _stack())
+        if not self.inner:
+            write('start', self._head() + (f' {text}' if text else ''))
         _stack().append(self)
+        self.span = rut_trace.begin('item', self.kind, self.name)
 
     def _head(self):
         return f'{self.kind}{self.number} "{self.name}"'
@@ -203,6 +218,11 @@ class Item:
         stack = _stack()
         if self in stack:
             stack.remove(self)
+        rut_trace.end(self.span, problem is not None)
+        if self.inner:
+            if problem is not None:  # The work around it tells of the failure in full, unless it goes on another way.
+                write('warn', f'{self._head()} failed on this way: ' + (str(problem).strip().splitlines() or [type(problem).__name__])[0])
+            return
         took = f' ({seconds(time.perf_counter() - self.start)})'
         if problem is None:
             write('done', self._head() + took + ''.join(' ' + note for note in self.notes))
@@ -430,19 +450,22 @@ def _hook_programs():
         program = args if isinstance(args, (str, bytes)) else os.fspath(args[0])
         self._job_log = [time.perf_counter(), Path(os.fsdecode(program)).name, 'universal_worker.py' in command,
                          next(filter(None, map(_named, [a for a in args[1:] if not os.fspath(a).startswith('-')])), '') if not isinstance(args, (str, bytes)) else '']
+        self._trace = rut_trace.Program(self, self._job_log[1], command, self._job_log[3])
         write('run', f'process {self.pid} {command}', visible=False)
 
     def ended(self):
         if self.returncode is not None and self._job_log and self._job_log[0] is not None:
             began, self._job_log[0] = self._job_log[0], None
             took = time.perf_counter() - began
-            measured('program ' + self._job_log[1], took, self._job_log[3])
+            self._trace.ended(self.returncode)
+            _measure('program ' + self._job_log[1], took, self._job_log[3])
             took = seconds(took)
             write('exit', f'process {self.pid} {self._job_log[1]} exit code {self.returncode} ({took})', visible=False)
 
     def wait(self, *args, **options):
         try:
-            return _popen['wait'](self, *args, **options)
+            with self._trace.wait() if self._job_log else contextlib.nullcontext():
+                return _popen['wait'](self, *args, **options)
         finally:
             ended(self)
 
@@ -452,7 +475,8 @@ def _hook_programs():
         return result
 
     def communicate(self, *args, **options):
-        result = _popen['communicate'](self, *args, **options)
+        with self._trace.wait() if self._job_log else contextlib.nullcontext():
+            result = _popen['communicate'](self, *args, **options)
         if self._job_log and not self._job_log[2]:  # A nested worker writes its own lines.
             for text in result:
                 if not text:
@@ -530,6 +554,11 @@ _times = {}
 
 def measured(kind, took, name=''):
     """A duration for the table of this job, from any thread or worker of it."""
+    rut_trace.past('part', kind, took, str(name))
+    _measure(kind, took, name)
+
+
+def _measure(kind, took, name=''):
     if active():
         with _work_lock:
             _times.setdefault(kind, Times()).add(took, _clean(name)[:200])
@@ -561,10 +590,55 @@ atexit.register(_flush)
 def timed(kind, name=''):
     """Measure a part of a step: `with timed('sound bank', path.name):`."""
     began = time.perf_counter()
+    span = rut_trace.begin('part', kind, str(name))
     try:
         yield
     finally:
-        measured(kind, time.perf_counter() - began, name)
+        rut_trace.end(span)
+        _measure(kind, time.perf_counter() - began, name)
+
+
+class Amount:
+    """How many files and bytes a part went through. Threads can add to it."""
+
+    def __init__(self):
+        self.count, self.bytes = 0, 0
+
+    def add(self, size=0, count=1):
+        with _work_lock:
+            self.count += count
+            self.bytes += size
+
+    def __str__(self):
+        return f'{self.count} files, {self.bytes / 1e6:.1f} MB' if self.count else ''
+
+
+@contextlib.contextmanager
+def part(kind, name):
+    """A step of a longer change, such as the backup of an install: `with part('back up', mod) as amount: amount.add(size)`.
+    It has its own entry with its seconds, files and MB, and as an item a row in the table of the job."""
+    amount = Amount()
+    with item(kind, name) as made:
+        yield amount
+        if text := str(amount):
+            made.note(text)
+
+
+def pool_use(row):
+    """How well a pool used the machine, when it has ended."""
+    text = (f'{row["name"]}: {row["jobs"]} jobs in {seconds(row["seconds"])} ({seconds(row["total"])} in all), {row["side_by_side"]:.1f} side by side (most {row["most"]} of {row["workers"]}), '
+            f'{row["cores"]:.1f} cores used, {seconds(row["mean"])} each, standard deviation {seconds(row["deviation"])}')
+    if row['refusals']:
+        text += f', {seconds(row["held"])} waited for memory ({row["refusals"]} looks)'
+    if row['core_wait'] >= 1:
+        text += f', {seconds(row["core_wait"])} waited for a core'
+    write('use', text)
+
+
+def pool_total(kinds, jobs, workers, worked, idle, cpu):
+    """All kinds of jobs of a pool together, and the time in which it had none."""
+    write('use', f'pool of {workers} workers: {jobs} jobs of {kinds} kind{"s" * (kinds > 1)}, {seconds(worked)} at work and {seconds(idle)} without a job in between, '
+                 f'{cpu / max(worked, 1e-9):.1f} cores used')
 
 
 class _Work:
@@ -583,23 +657,41 @@ class _Work:
 
 
 _work, _work_lock, _beating = {}, threading.Lock(), False
+_beats = 0  # lines about running pools so far
 
 
 def _called(function, args):
     """What a job is: the name of the function that does it. A pool may wrap that one in a method of its own."""
-    while args and callable(args[0]) and (getattr(function, '__self__', None) is not None or function.__name__.startswith('_')):
+    if isinstance(function, types.FunctionType) and 'passes_on' in vars(function):
+        function, args = rut_trace.unwrapped(function, args)
+    while args and callable(args[0]) and (isinstance(function, types.MethodType) or isinstance(function, rut_trace.NAMED) and function.__name__.startswith('_')):
         function, args = args[0], args[1:]
     while isinstance(function, functools.partial):
         # map() of a pool of processes gives its jobs in groups.
         function = function.args[0] if function.func is concurrent.futures.process._process_chunk else function.func
-    parts = getattr(function, '__qualname__', type(function).__name__).split('.')
+    parts = rut_trace.name_of(function).split('.')
     name = next((part for part in reversed(parts) if not part.startswith('<')), parts[-1])
     return name.strip('_').replace('_', ' ')
 
 
+def _about(function, args, options):
+    """The name of a job and what it works on. Whatever object the job is or gets, asking never stops it."""
+    try:
+        name = _called(function, args)
+    except Exception:
+        name = type(function).__name__
+    for value in (*args, *options.values()):
+        try:
+            if works := _named(value):
+                return name, works
+        except Exception:  # this one has no name to tell
+            continue
+    return name, ''
+
+
 def _beat():
     """Every few seconds a line for each pool that still has jobs, until none has."""
-    global _beating
+    global _beating, _beats
     while True:
         time.sleep(BEAT)
         now, lines = time.monotonic(), []
@@ -613,9 +705,11 @@ def _beat():
                     work.told, work.said = work.done, now
                     lines.append(work.line(now))
         for line in lines:
+            _beats += 1
             write('beat', line)
             with quiet(), contextlib.suppress(OSError, ValueError, AttributeError):
                 print(WORKING + line, file=sys.stderr, flush=True)
+            _beats += 1  # before and after: a look may fall in between
     _flush()
 
 
@@ -630,14 +724,20 @@ def _counted(submit):
     @functools.wraps(submit)
     def counted(self, function, /, *args, **kwargs):
         global _beating
-        future = submit(self, function, *args, **kwargs)
-        key = id(self), _called(function, args)
+        name, works = _about(function, args, kwargs)
+        key = id(self), name
+        if rut_trace.on:
+            told = rut_trace.given(function, key[1], works, args, kwargs)
+            future = submit(self, rut_trace.run_job, told, function, *args, **kwargs)
+            future._trace = told and told[0]
+        else:
+            future = submit(self, function, *args, **kwargs)
         with _work_lock:
             work = _work.get(key) or _work.setdefault(key, _Work(self._max_workers, key[1]))
             work.total += 1
             line = _lines.setdefault(self, _Line())
             line.given += 1
-            row = [line.given, time.perf_counter(), next(filter(None, map(_named, (*args, *kwargs.values()))), f'number {work.total}')]
+            row = [line.given, time.perf_counter(), works or f'number {work.total}']
         run = future.set_running_or_notify_cancel
 
         def running():
@@ -657,6 +757,86 @@ def _counted(submit):
     return counted
 
 
+def kept(cache, name, inputs, hit, took=None):
+    """A cache was asked for name. inputs: {what: value or digest} that decide; after a miss the report names the one that changed."""
+    rut_trace.kept(cache, name, inputs, hit, took)
+
+
+class Waiting:
+    """A loop that waits says with this how long and for what, once that is longer than the setting jobLogWaitSeconds.
+
+    what: 'a lock', 'memory', 'a core', ... why: text, or a function that finds it out only when it is said."""
+
+    def __init__(self, what, counted=True):
+        """counted: this thread does nothing else until end()."""
+        self.what, self.began, self.told = what, time.monotonic(), 0.0
+        cause = {'memory': 'memory', 'a core': 'core'}.get(what, 'lock')
+        self.wait = rut_trace.Wait(cause, what) if counted else None
+
+    def look(self, why='', **facts):
+        """facts: numbers of what holds it back, for the report: need, promised and used (bytes), jobs (that run now).
+        Of several looks the one counts at which most was promised and not used."""
+        if facts and self.wait and (not self.wait.facts or facts.get('promised', 0) - facts.get('used', 0) > self.wait.facts.get('promised', 0) - self.wait.facts.get('used', 0)):
+            self.wait.facts = facts
+        if self.wait and not self.wait.holder and time.monotonic() - self.began >= 0.5:
+            self.wait.holder = _because(why)[2:500] or 'not known'
+        took, limit = time.monotonic() - self.began, waste_limits()['jobLogWaitSeconds']
+        if active() and limit is not None and took >= max(limit, 2 * self.told):
+            self.told = took
+            write('waste', f'{self._who()}waits for {self.what} for {seconds(took)}' + _because(why))
+
+    def end(self, why=''):
+        if self.wait:
+            self.wait.end()
+        took = time.monotonic() - self.began
+        if took >= 1:
+            _measure('wait', took, self.what)
+        if self.told:
+            self.told = 0.0
+            write('waste', f'{self._who()}waited for {self.what} for {seconds(took)}' + _because(why))
+        return took
+
+    @staticmethod
+    def _who():
+        items = _stack()
+        return f'{items[-1].kind} "{items[-1].name}" ' if items else ''
+
+
+def _because(why):
+    try:
+        why = why() if callable(why) else why
+    except Exception as problem:  # a reason never fails the work
+        why = f'the reason is not known: {problem}'
+    return f': {why}' if why else ''
+
+
+def holders(path):
+    """The programs that have a file open, as text. Windows tells it through its restart manager."""
+    if os.name != 'nt':
+        return ''
+    import ctypes
+    from ctypes import wintypes
+
+    class Row(ctypes.Structure):
+        _fields_ = [('pid', wintypes.DWORD), ('began', wintypes.FILETIME), ('name', ctypes.c_wchar * 256), ('service', ctypes.c_wchar * 64),
+                    ('kind', ctypes.c_int), ('status', wintypes.DWORD), ('session', wintypes.DWORD), ('restarts', wintypes.BOOL)]
+
+    manager, session = ctypes.WinDLL('rstrtmgr'), wintypes.DWORD()
+    if code := manager.RmStartSession(ctypes.byref(session), 0, ctypes.create_unicode_buffer(33)):
+        return f'Windows does not tell who holds it (error {code})'
+    try:
+        files = (wintypes.LPCWSTR * 1)(os.path.abspath(path))
+        needed, room, reason = wintypes.UINT(), wintypes.UINT(16), wintypes.DWORD()
+        rows = (Row * room.value)()
+        if code := manager.RmRegisterResources(session, 1, files, 0, None, 0, None) or manager.RmGetList(
+                session, ctypes.byref(needed), ctypes.byref(room), rows, ctypes.byref(reason)):
+            return f'Windows does not tell who holds it (error {code})'
+        others = [f'process {row.pid}' + (f' ({row.name})' if row.name else '') for row in rows[: room.value] if row.pid != os.getpid()]
+        return 'held by ' + ', '.join(others) if others else ''
+    finally:
+        manager.RmEndSession(session)
+
+
 class _Line:
     """The jobs of a pool in their order, to know when a free worker took one."""
 
@@ -669,14 +849,14 @@ _lines = weakref.WeakKeyDictionary()
 
 def _named(value):
     """What a job works on, from what it was given."""
-    if isinstance(value, os.PathLike):
-        return Path(value).name
+    if isinstance(value, (pathlib.PurePath, os.DirEntry)):
+        return value.name
     if isinstance(value, str) and value:
         return Path(value).name[:120] if len(value) < 1000 else None
     if isinstance(value, (tuple, list)) and value:
         return next(filter(None, map(_named, value[:4])), None)
     if isinstance(value, dict):
-        return next((_named(value[key]) for key in ('name', 'path', 'source', 'id') if isinstance(value.get(key), (str, os.PathLike))), None)
+        return next((_named(value[key]) for key in ('name', 'path', 'source', 'id') if isinstance(value.get(key), (str, pathlib.PurePath, os.DirEntry))), None)
     return None
 
 
@@ -749,18 +929,33 @@ class _Processes:
             ('GetExitCodeProcess', wintypes.BOOL, [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]),
             ('GetProcessTimes', wintypes.BOOL, [wintypes.HANDLE] + [ctypes.POINTER(ctypes.c_uint64)] * 4),
             ('GetProcessIoCounters', wintypes.BOOL, [wintypes.HANDLE, ctypes.c_void_p]),
+            ('K32GetProcessMemoryInfo', wintypes.BOOL, [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD]),
             ('QueryFullProcessImageNameW', wintypes.BOOL, [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]),
         ):
             function = getattr(k, name)
             function.restype, function.argtypes = result, arguments
         self.open = {}  # pid: handle, kept so that a number that is used again is not mixed up, and for the exit code
-        self.names = {}
+        self.names, self.memory, self.io = {}, {}, {}
         self.job = None
 
     def begin(self):
         job = self.k.CreateJobObjectW(None, None)
         if job and self.k.AssignProcessToJobObject(job, self.k.GetCurrentProcess()):
             self.job = job
+
+    def cpu(self):
+        """CPU seconds of all processes of this job, also of those that came and went between 2 looks. None without a job object."""
+        row = (self.ct.c_uint64 * 6)()
+        if self.job and self.k.QueryInformationJobObject(self.job, 1, row, self.ct.sizeof(row), None):
+            return (row[0] + row[1]) / 1e7
+        return None
+
+    def bytes(self):
+        """Bytes read and written by all processes of this job so far, also by those that are gone."""
+        row = (self.ct.c_uint64 * 12)()
+        if self.job and self.k.QueryInformationJobObject(self.job, 8, row, self.ct.sizeof(row), None):
+            return row[9], row[10]
+        return None, None
 
     def handle(self, pid):
         if pid not in self.open and (handle := self.k.OpenProcess(0x1000, False, pid)):
@@ -794,6 +989,9 @@ class _Processes:
         if not self.k.GetProcessTimes(handle, *map(self.ct.byref, (made, ended, kernel, user))):
             return None
         self.k.GetProcessIoCounters(handle, counters)
+        memory = (self.ct.c_uint64 * 10)(72)
+        self.k.K32GetProcessMemoryInfo(handle, memory, 72)
+        self.memory[pid], self.io[pid] = memory[7], (counters[3], counters[4])  # committed now; read and written
         return (kernel.value + user.value) / 1e7, counters[3] + counters[4]
 
     def gone(self, pid):
@@ -831,8 +1029,10 @@ class State:
     def __init__(self):
         self.steps = {}  # process: name, total, done and start of its step, the newest last
         self.items, self.failed, self.kinds, self.parents, self.programs = {}, [], {}, {}, {}
+        self.begun = {}  # pid: when that program was started
         self.finished = self.lines = 0
         self.times = {}
+        self.again = {}  # (type, name) of each step, item and program: how often it ran, seconds, the longest of them
         self.last = {}  # pid: when it last wrote something
         self.text = self.error = ''
         self._rest = b''
@@ -853,7 +1053,7 @@ class State:
         except ValueError:
             at = now or time.time()
         self.lines += 1
-        if mark in ('still', 'slow', 'moves', 'beat', 'time'):
+        if mark in ('still', 'slow', 'moves', 'beat', 'time', 'use', 'waste'):
             return
         self.last[pid], self.text = at, text
         if mark == 'error' and text[:1].strip():
@@ -874,10 +1074,12 @@ class State:
             if len(words) > 2 and words[1].isdigit():
                 self.parents[int(words[1])] = pid
                 self.programs[int(words[1])] = words[2]
+                self.begun[int(words[1])] = at
         elif mark == 'exit':
             words = text.split(' ', 2)
             if len(words) > 1 and words[1].isdigit():
-                self.programs.pop(int(words[1]), None)
+                if command := self.programs.pop(int(words[1]), None):
+                    self.ran('program', command, at - self.begun.pop(int(words[1]), at))
                 if len(self.steps) > 1:
                     self.steps.pop(int(words[1]), None)  # The step of the process that waited for it goes on.
 
@@ -888,6 +1090,13 @@ class State:
     def end_step(self, pid, at):
         if step := self.steps.pop(pid, None):
             self.times.setdefault('step', Times()).add(max(0.0, at - step['at']), step['name'])
+            self.ran('step', step['name'], at - step['at'])
+
+    def ran(self, kind, name, took):
+        row = self.again.setdefault((kind, name), [0, 0.0, 0.0])
+        row[0] += 1
+        row[1] += max(0.0, took)
+        row[2] = max(row[2], took)
 
     def _item(self, mark, pid, text, at):
         found = _ITEM.match(text)
@@ -913,6 +1122,7 @@ class State:
             row['seconds'] += took
             row['slowest'] = max(row['slowest'], took)
             self.times.setdefault(kind, Times()).add(took, name)
+            self.ran(kind, name, took)
         else:
             row['failed'] += 1
             self.failed.append({'kind': kind, 'name': name, 'pid': pid, 'error': re.sub(r'^\([^)]*\) ?', '', found['rest'] or '')})
@@ -953,6 +1163,129 @@ def _title(tool, args):
     return ' '.join([tool, *(re.split(r'[\\/]', word.rstrip('\\/'))[-1] for word in words)])
 
 
+class _Cores:
+    """How many cores each step kept busy: 1 number per look, so that a step on 1 core shows by itself."""
+
+    def __init__(self):
+        self.step, self.rows, self.before = None, [], None  # rows: seconds and cores of each look of this step
+        self.steps = {}  # step: its rows of all times it ran
+
+    def look(self, step, now, cpu):
+        """The line about the step that ended, if one did."""
+        line = None
+        if step != self.step:
+            line = self.end()
+            self.step = step
+        if cpu is not None:
+            if self.before and now > self.before[0]:
+                took = now - self.before[0]
+                self.rows.append((took, max(0.0, cpu - self.before[1]) / took))
+            self.before = now, cpu
+        return line
+
+    def end(self):
+        rows, self.rows = self.rows, []
+        if not rows:
+            return None
+        self.steps.setdefault(self.step or 'start', []).extend(rows)
+        row = self.summary(rows)
+        return (f'step "{self.step or "start"}": {seconds(row["seconds"])}, {row["cores"]:.1f} of {os.cpu_count()} cores used, '
+                f'standard deviation {row["deviation"]:.1f}, {seconds(row["one_core_seconds"])} of it on 1 core')
+
+    @staticmethod
+    def summary(rows):
+        total = sum(took for took, _ in rows)
+        mean = sum(took * cores for took, cores in rows) / total
+        return {
+            'seconds': round(total, 1),
+            'cores': round(mean, 2),
+            'deviation': round((sum(took * (cores - mean) ** 2 for took, cores in rows) / total) ** 0.5, 2),
+            # Busy, but with no more than 1 thread and the helpers beside it.
+            'one_core_seconds': round(sum(took for took, cores in rows if 0.5 <= cores < 1.5), 1),
+        }
+
+    def all(self):
+        return {step: self.summary(rows) for step, rows in self.steps.items()}
+
+
+def by_time(cores):
+    """All steps, the longest first, with the cores they used: text for the end of the log."""
+    rows = sorted(cores.items(), key=lambda row: -row[1]['seconds'])
+    total = sum(row['seconds'] for _, row in rows) or 1
+    for name, row in rows:
+        yield f'by time: {seconds(row["seconds"])} ({100 * row["seconds"] / total:.0f}%), {row["cores"]:.1f} cores on average, step "{name}"'
+
+
+class _Waste:
+    """What a look at the job finds: few cores busy for long, the same work again, and a program that is waited for and does nothing.
+
+    Each is said once and then at double the time. Nothing is judged while a program of the setting jobLogFollows is part
+    of the job, or the job itself is one: such a job follows what somebody else does."""
+
+    def __init__(self, tool):
+        self.limits, self.tool, self.found = waste_limits(), tool, []
+        self.leaders, self.following = {str(name).casefold() for name in self.limits['jobLogFollows'] or ()}, False
+        self.window, self.took, self.busy = collections.deque(), 0.0, 0.0  # the latest looks: seconds, cores, step
+        self.low, self.told = 0.0, {}  # seconds since few cores are busy; what was said at how many seconds
+
+    def say(self, key, value, line, last=False):
+        """line: a function, so that the text costs something only when it is written. last: the final number is said too."""
+        told = self.told.get(key, 0.0)
+        if value < 2 * told and not (last and value > 1.01 * told):
+            return
+        self.told[key] = value
+        text = line()
+        self.found = [row for row in self.found if row['key'] != key] + [{'key': key, 'seconds': round(value, 1), 'text': text}]
+        write('waste', text)
+
+    def follows(self, names):
+        rows = self.leaders
+        self.following = self.following or self.tool.casefold() in rows or any(name.casefold() in rows for name in names)
+        return self.following
+
+    def cores(self, row, step, doing):
+        few, span = self.limits['jobLogFewCores'], self.limits['jobLogFewCoresSeconds']
+        if few is None or span is None or not row:
+            return
+        took, cores = row
+        self.window.append((took, cores, step or 'start'))
+        self.took, self.busy = self.took + took, self.busy + took * cores
+        while self.window and self.took - self.window[0][0] >= span:
+            old = self.window.popleft()
+            self.took, self.busy = self.took - old[0], self.busy - old[0] * old[1]
+        if self.took < span or self.busy / self.took >= few:
+            if self.low:
+                self.low = 0.0
+                self.told.pop('cores', None)
+            return
+        self.low = self.low + took if self.low else self.took
+
+        def line():
+            spent = collections.Counter()
+            for one, _, name in self.window:
+                spent[name] += one
+            where = ', '.join(f'step "{name}"' + (f' ({seconds(one)})' if len(spent) > 1 else '') for name, one in spent.most_common(3))
+            return (f'fewer than {few:g} cores busy for {seconds(self.low)}, {self.busy / self.took:.1f} of {os.cpu_count()} on average '
+                    f'in the last {seconds(self.took)}: {where}{doing()}')
+
+        self.say('cores', self.low, line)
+
+    def repeats(self, again, last=False):
+        if (limit := self.limits['jobLogRepeatSeconds']) is None:
+            return
+        for (kind, name), (count, total, longest) in again.items():
+            if count > 1 and total - longest >= limit:
+                self.say(f'{kind} {name}', total - longest, lambda: (
+                    f'{kind} "{name}" ran {count} times, {seconds(total)} together, {seconds(total - longest)} more than the longest of them'), last)
+
+    def idle(self, programs, calm):
+        if (limit := self.limits['jobLogWaitSeconds']) is None:
+            return
+        for pid, command in programs.items():
+            if (still := calm(pid)) >= limit:
+                self.say(f'process {pid}', still, lambda: f'waits for process {pid}, which has done nothing for {seconds(still)}: {command}')
+
+
 class _Owner:
     def __init__(self, tool, args):
         self.began, self.clock = time.time(), time.monotonic()
@@ -961,9 +1294,9 @@ class _Owner:
         self.title = _clean(_title(tool, args))
         self.waiting, self.shown, self.finished = [], False, None
         self.state, self.at, self.message = State(), 0, None
-        self.processes = _Processes()
+        self.processes, self.cores, self.waste = _Processes(), _Cores(), _Waste(tool)
         self.birth = self.processes.birth(os.getpid())
-        self.marks, self.moved, self.dead = {}, {}, {}
+        self.marks, self.moved, self.dead, self.looked, self.beats = {}, {}, {}, {}, 0
         self.move, self.reported, self.slow, self.quiet = time.time(), 0.0, {}, {}
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self.run, name='job-log', daemon=True)
@@ -1002,16 +1335,33 @@ class _Owner:
                     self.message = text
                     write('warn', text)
 
+    def glance(self):
+        """The counters of the whole job at this moment, so that a step that is shorter than a look has its own numbers."""
+        with contextlib.suppress(OSError, AttributeError):
+            read, wrote = self.processes.bytes()
+            rut_trace.look(c=self.processes.cpu(), r=read, z=wrote)
+
     def look(self):
         now = time.time()
         pids, me = self.processes.pids(), os.getpid()
+        beats, traced = _beats, self.traced(pids)
         entered = self.processes.used(me)
         self.read(now)
-        for pid in pids:
-            used = entered if pid == me else self.processes.used(pid)
+        if line := self.cores.look(self.state.step, now, self.processes.cpu()):
+            write('use', line)
+        found = {pid: entered if pid == me else self.processes.used(pid) for pid in pids}
+        after, said = self.traced(pids), _beats
+        for pid, used in found.items():
             if used is None:
                 continue
-            before = self.marks.get(pid)
+            before, own = self.marks.get(pid), traced.get(pid, 0)
+            if before and (own != after.get(pid, 0) or pid == me and said != beats):
+                continue  # Its trace or a line about its pools was written during this look: the next look counts both together.
+            used = used[0], used[1] - own  # What a process writes about itself is no work: a stuck one does that too.
+            if pid == me and beats != self.beats:
+                self.beats = beats
+                if before:
+                    self.marks[pid] = before = before[0], used[1], before[2]
             if before is None:
                 self.marks[pid], self.moved[pid] = (*used, now), now
                 continue
@@ -1022,12 +1372,31 @@ class _Owner:
             self.moved[pid] = max(self.moved.get(pid, 0), at)
         self.ended(set(pids), now)
         self.judge(pids, now)
+        self.lost_time(now)
         self.beat(now)
         if self.shown:
             self.status(now)
+        total, seen = self.processes.cpu(), {}
+        for pid in pids:
+            before, io = self.looked.get(pid, (0.0, 0, 0)), self.processes.io.get(pid, (0, 0))
+            if (mark := self.marks.get(pid)) and mark[0] - before[0] >= TICK:
+                seen[pid] = [round(mark[0] - before[0], 2), self.processes.memory.get(pid, 0) >> 20, io[0] - before[1], io[1] - before[2]]
+                self.looked[pid] = (mark[0], *io)
+        read, wrote = self.processes.bytes()
+        rut_trace.look(c=total, m=sum(self.processes.memory.get(pid, 0) for pid in pids) >> 20, r=read, z=wrote, p=seen)
         # What this look itself used is not work of the job.
         left, mark = self.processes.used(me), self.marks[me]
         self.marks[me] = (mark[0] + left[0] - entered[0], mark[1] + left[1] - entered[1], mark[2])
+
+    def traced(self, pids):
+        """{process: bytes of its trace}. Asked of the files themselves: a folder's list learns a new size only when the file is closed."""
+        sizes = {}
+        with contextlib.suppress(OSError), os.scandir(self.folder / rut_trace.FOLDER) as files:
+            for file in files:
+                pid = file.name.split('-')[0]
+                if pid.isdigit() and int(pid) in pids:
+                    sizes[int(pid)] = sizes.get(int(pid), 0) + os.stat(file.path).st_size
+        return sizes
 
     def read(self, now):
         if not self.shown:
@@ -1111,6 +1480,31 @@ class _Owner:
                     )
         self.items, self.alive = items, alive
 
+    def lost_time(self, now):
+        state, waste = self.state, self.waste
+        if not self.shown or waste.follows([self.processes.names.get(pid, '') for pid in self.alive]):
+            return
+
+        def doing():
+            rows = [f'{r["kind"]} "{r["name"]}" for {seconds(now - r["at"])}' for r in self.items[:3]]
+            rows += [f'process {pid} {command}' for pid, command in list(state.programs.items())[:3]]
+            return '. At work: ' + '; '.join(rows) if rows else ''
+
+        def calm(pid):
+            """Seconds without a movement of a program, all that it started, and all whose origin is not known."""
+            return now - max(below[pid], unknown) if pid in below else 0.0
+
+        below, unknown = {}, 0.0
+        for one in self.alive:
+            for above in state.above(one):
+                below[above] = max(below.get(above, 0.0), self.moved[one])
+            if one != os.getpid() and one not in state.parents:
+                unknown = max(unknown, self.moved[one])
+        rows = self.cores.rows
+        waste.cores(rows[-1] if rows else None, state.step, doing)
+        waste.repeats(state.again)
+        waste.idle(state.programs, calm)
+
     latest, still, items, alive = 0.0, 0.0, (), ()
     beaten = 0.0
 
@@ -1162,6 +1556,8 @@ class _Owner:
             'remaining_seconds': None if left is None else round(left),
             'still_seconds': round(self.still, 1),
             'items': running,
+            'cores': self.cores.all(),
+            'waste': [{'seconds': row['seconds'], 'text': row['text']} for row in self.waste.found],
             'finished': state.finished,
             'failed': len(state.failed),
             'failures': state.failed,
@@ -1193,14 +1589,25 @@ class _Owner:
             write('error', _whole(problem), visible=self.shown)
         now = time.time()
         if not self.shown:
+            rut_trace.stop()
             return False
         with contextlib.suppress(OSError):
             for _ in range(2):  # A worker that died or moved again since the last look is in the log too.
                 self.look()
         _flush()
+        rut_trace.stop()
         self.read(now)
-        for step in self.state.steps.values():  # the last one of each process
+        if line := self.cores.end():
+            write('use', line)
+        for pid in list(self.state.steps)[:-1]:  # the last one of each process
+            self.state.end_step(pid, now)
+        for step in self.state.steps.values():  # the last of all stays the step of the job
             self.state.times.setdefault('step', Times()).add(max(0.0, now - step['at']), step['name'])
+            self.state.ran('step', step['name'], now - step['at'])
+        if not self.waste.follows(()):
+            self.waste.repeats(self.state.again, last=True)
+        for line in by_time(self.cores.all()):
+            write('use', line)
         parts = self.folder / TIMES_PARTS
         with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
             for line in parts.read_text(encoding='utf-8').splitlines():
@@ -1210,6 +1617,13 @@ class _Owner:
             for line in time_lines(times):
                 write('time', line)
             _atomic(self.folder / TIMES, {kind: t.summary() for kind, t in times.items()}, last=True)
+        try:
+            import rut_trace_report
+
+            if text := rut_trace_report.finish(self.folder):
+                write('info', text)
+        except Exception as problem:  # A report never fails a job.
+            write('warn', f'there is no report of this job: {problem!r}')
         took = seconds(time.monotonic() - self.clock)
         self.finished = 'failed' if failed else 'done'
         if failed:
@@ -1257,6 +1671,7 @@ def job(tool, args=(), listed=False):
         if not nested:
             owner = _owner = _Owner(tool, [str(a) for a in args])
             os.environ[VARIABLE] = str(owner.folder)
+            rut_trace.start(owner.folder, tool, lambda: owner.shown)
         _hook_programs()
         write('job', _clean(' '.join([tool, *map(str, args)])), visible=listed)
         sys.stdout, sys.stderr = _Tee(sys.stdout, 'out'), _Tee(sys.stderr, 'out')
@@ -1364,14 +1779,21 @@ def _folders():
         return []
 
 
-def rule():
-    """How long logs stay, from the settings; null keeps everything."""
+@functools.lru_cache(maxsize=1)
+def waste_limits():
+    """From when on something is waste, from the settings, read once by each process; null switches that look off."""
+    found = rule(WASTE)
+    return {key: found.get(key) for key in WASTE}
+
+
+def rule(keys=KEEP):
+    """How long logs stay, from the settings; null keeps everything. keys: other settings of this log."""
     value = {}
     try:
         defaults = json.loads((rut_paths.ROOT / 'foundation/profiles/universal-settings-defaults.json').read_text(encoding='utf-8-sig'))
-        value = {key: defaults['settings'][key]['default'] for key in KEEP}
+        value = {key: defaults['settings'][key]['default'] for key in keys}
         user = json.loads(_text(Path(os.environ.get('RUT_SETTINGS', rut_paths.WORKSPACE / 'universal-settings.json'))).lstrip('\ufeff') or '{}')
-        value.update({key: user[key] for key in KEEP if key in user})
+        value.update({key: user[key] for key in keys if key in user})
     except (OSError, ValueError, KeyError):
         pass
     return value
@@ -1387,7 +1809,7 @@ def clear(stopped=lambda: False):
         value = settle(path)
         if value and value['state'] in ('running', 'still') or os.environ.get(VARIABLE) == str(path):
             continue
-        size = sum(f.stat().st_size for f in path.iterdir() if f.is_file())
+        size = sum(f.stat().st_size for f in path.rglob('*') if f.is_file())
         total += size
         old = days is not None and time.time() - path.stat().st_mtime > days * 86400
         if old or megabytes is not None and total > megabytes * 1024 * 1024:
@@ -1437,7 +1859,7 @@ def _build(state):
 
 
 def main(args):
-    """jobs [ID] [--json] [--log] [--last N]: the running and the most recent jobs."""
+    """jobs [ID] [--json] [--log] [--report] [--last N]: the running and the most recent jobs."""
     import argparse
 
     parser = argparse.ArgumentParser(prog='jobs', description='Status of running and recent jobs')
@@ -1445,7 +1867,16 @@ def main(args):
     parser.add_argument('--last', type=int, default=10, help='how many jobs that ended are listed')
     parser.add_argument('--log', action='store_true', help='print the log of the newest listed job')
     parser.add_argument('--json', action='store_true')
+    parser.add_argument('--report', action='store_true', help='where the time of these jobs went and what to repair first, over all of them at once')
+    parser.add_argument('--top', type=int, default=30, help='how many entries of each list of the report are shown; --json has all')
     wanted = parser.parse_args(args)
+    if wanted.report:
+        import rut_trace_report
+
+        folders = [path for path in _folders() if not wanted.id or wanted.id in path.name][: wanted.last]
+        value = rut_trace_report.together(folders)
+        print(json.dumps(value, indent=1) if wanted.json else rut_trace_report.text_of_all(value, wanted.top))
+        return 0
     rows, ended = [], 0
     for path in _folders():
         if wanted.id and wanted.id not in path.name:
@@ -1474,3 +1905,4 @@ def main(args):
 
 if active():  # a worker process of a job
     _hook_programs()
+    rut_trace.start(os.environ[VARIABLE], Path(sys.argv[0] or 'python').name if sys.argv else 'python')

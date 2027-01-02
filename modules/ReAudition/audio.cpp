@@ -1,5 +1,9 @@
+#include "formats/parallel_open.hpp"
 #include "formats/audio.hpp"
 #include "formats/file_stat_cache.hpp"
+#include "formats/loudness.hpp"
+#include "foundation/runtime_settings.hpp"
+#include <atomic>
 #include <map>
 #include <bit>
 #include <cmath>
@@ -13,6 +17,9 @@
 #define NOMINMAX
 #include <windows.h>
 #include <mmsystem.h>
+#include <mmreg.h>
+#include <ks.h>
+#include <ksmedia.h>
 #pragma comment(lib, "winmm.lib")
 
 namespace rsr
@@ -76,41 +83,35 @@ std::string event_json(const Package &p, const Asset &a)
         audio_codec_path().empty()
             ? "Choose a compatible user-owned audio codec DLL to decode this event/source."
             : "Audio routing and source codec are validated on selection; unsupported profiles report their specific reason.";
-    if (raw == stored)
+    const auto packed = v.slice(a.data.offset, stored);
+    const Bytes expanded = raw == stored ? Bytes{} : miles_event_actions(packed.bytes, raw);
+    const View data = raw == stored ? packed : View{expanded};
+    std::size_t at = 0;
+    bool first = true;
+    while (at < data.size())
     {
-        auto data = v.slice(a.data.offset, stored);
-        std::size_t at = 0;
-        bool first = true;
-        while (at < data.size())
+        auto tag = data.u8(at);
+        auto n = miles_v40_action_length(data, at);
+        if (!first)
+            actions += ',';
+        first = false;
+        actions += "{\"tag\":" + std::to_string(tag & 15) + ",\"bytes\":" + std::to_string(n);
+        if (!(tag & 15))
         {
-            auto tag = data.u8(at);
-            auto n = miles_v40_action_length(data, at);
-            if (!first)
-                actions += ',';
-            first = false;
-            actions += "{\"tag\":" + std::to_string(tag & 15) + ",\"bytes\":" + std::to_string(n);
-            if (!(tag & 15))
+            try
             {
-                try
-                {
-                    actions += ",\"source_choices\":" + selectors(data, at, n);
-                }
-                catch (const Error &e)
-                {
-                    actions += ",\"selector_blocker\":" + json_string(e.what());
-                }
+                actions += ",\"source_choices\":" + selectors(data, at, n);
             }
-            actions += '}';
-            at += static_cast<std::size_t>(n);
-            if (tag & 16)
-                break;
+            catch (const Error &e)
+            {
+                actions += ",\"selector_blocker\":" + json_string(e.what());
+            }
         }
+        actions += '}';
+        at += static_cast<std::size_t>(n);
+        if (tag & 16)
+            break;
     }
-    else
-        blocker =
-            audio_codec_path().empty()
-                ? "LZB event expansion and source decoding require the verified user-owned audio/Miles DLL pair."
-                : "Compressed event actions can be expanded through the configured Miles DLL; routing/source codec is checked on selection.";
     actions += ']';
     return "{\"schema\":\"resource-miles-event-v1\",\"name\":" + json_string(a.name) +
            ",\"source_offset\":" + std::to_string(a.header.offset) + ",\"raw_bytes\":" + std::to_string(raw) +
@@ -228,9 +229,9 @@ AudioClip decode_wav(std::span<const std::uint8_t> bytes, std::string_view name)
     }
     if (tag != 1 || bits != 16)
         c.warnings.push_back(
-            "Playback/export converts source samples to signed16 PCM; higher precision is not preserved.");
+            "Converted to 16 bit. The source has a higher precision.");
     if (extended)
-        c.warnings.push_back("WAV channel mask is not used for speaker remapping.");
+        c.warnings.push_back("The speaker assignment of this WAV is not used.");
     shape(c);
     return c;
 }
@@ -367,8 +368,6 @@ void legacy_inventory(Package &p)
             p.assets.push_back(std::move(a));
         }
     }
-    p.warnings.push_back(
-        "Miles v13 exports native event action records and encoded BCF sources. Playback and WAV export use the game's Bink Audio decoder.");
 }
 ExportResult legacy_export(const Package &p, const Asset &a, bool raw)
 {
@@ -404,7 +403,7 @@ ExportResult legacy_export(const Package &p, const Asset &a, bool raw)
         }
         text += "]}";
         out.files.push_back({path + ".event.json", Bytes(text.begin(), text.end())});
-        out.warnings.push_back("Original action references remain relative to the source bank.");
+        out.warnings.push_back("Its actions still refer to the bank it came from.");
         return out;
     }
     if (!a.native_export)
@@ -509,42 +508,44 @@ Package open_audio_package(const fs::path &path)
     auto count = v.u32(0xb0);
     v.require(names, std::uint64_t(count) * 8);
     v.require(strings, 1);
-    for (std::uint64_t i = 0; i < count; ++i)
-    {
-        auto entry = names + i * 8;
-        auto name_at = strings + v.u32(entry);
-        if (name_at < strings)
-            bad("Miles name overflow");
-        auto event_at = events + v.u32(entry + 4);
-        if (event_at < events)
-            bad("Miles event overflow");
-        v.require(event_at, 4);
-        auto raw = v.u16(event_at), stored = v.u16(event_at + 2);
-        if (!raw || !stored || stored > raw)
-            bad("invalid Miles event length");
-        v.require(event_at + 4, stored);
-        Asset a;
-        a.index = p.assets.size();
-        a.guid = event_at;
-        a.type = "miles_event";
-        a.version = 40;
-        a.name = v.cstring(name_at, 1024);
-        a.header = {event_at, 4};
-        a.data = {event_at + 4, stored};
-        a.native_export = true;
-        a.blocker =
-            audio_codec_path().empty()
-                ? "Choose a compatible user-owned audio codec DLL for event/source playback."
-                : "Decoded on selection; unsupported event routing and source codec profiles are reported individually.";
-        p.assets.push_back(std::move(a));
-    }
+    const std::string blocker =
+        audio_codec_path().empty()
+            ? "Choose a compatible user-owned audio codec DLL for event/source playback."
+            : "Decoded on selection; unsupported event routing and source codec profiles are reported individually.";
+    p.assets.resize(count);
+    constexpr std::size_t slice = 1024;
+    parallel_for_budgeted((std::size_t(count) + slice - 1) / slice, {}, 0, [&](std::size_t part) {
+        for (std::size_t i = part * slice; i < std::min<std::size_t>(count, (part + 1) * slice); ++i)
+        {
+            auto entry = names + i * 8;
+            auto name_at = strings + v.u32(entry);
+            if (name_at < strings)
+                bad("Miles name overflow");
+            auto event_at = events + v.u32(entry + 4);
+            if (event_at < events)
+                bad("Miles event overflow");
+            v.require(event_at, 4);
+            auto raw = v.u16(event_at), stored = v.u16(event_at + 2);
+            if (!raw || !stored || stored > raw)
+                bad("invalid Miles event length");
+            v.require(event_at + 4, stored);
+            Asset &a = p.assets[i];
+            a.index = i;
+            a.guid = event_at;
+            a.type = "miles_event";
+            a.version = 40;
+            a.name = v.cstring(name_at, 1024);
+            a.header = {event_at, 4};
+            a.data = {event_at + 4, stored};
+            a.native_export = true;
+            a.blocker = blocker;
+        }
+    });
     for (auto &source : miles_source_assets(p))
     {
         source.index = p.assets.size();
         p.assets.push_back(std::move(source));
     }
-    p.warnings.push_back(
-        "Miles event IDs are exact source offsets, not RPAK GUIDs. Source playback automatically locates a verified game-owned decoder near the bank; unsupported event routing/codecs remain guarded.");
     return p;
 }
 AudioClip legacy_event_clip(const Package &, const Asset &);
@@ -652,11 +653,8 @@ AudioClip legacy_event_clip(const Package &p, const Asset &a)
         bad("this event plays no sound");
     auto out = parts.size() == 1 ? std::move(parts[0].clip) : mix_audio_clips(parts);
     out.name = a.name;
-    out.warnings.push_back(
-        "Event preview mixes 1 variant per play action; native filters, routing gains and controllers are not applied.");
     return out;
 }
-Bytes miles_event_actions(std::span<const std::uint8_t>, std::size_t);
 // An event is silent only when no play action, pool branch or child event can
 // reach a sound source. Anything that cannot be read counts as audible.
 std::vector<bool> audio_silent_events(const Package &p)
@@ -824,7 +822,7 @@ ExportResult export_audio_asset(const Package &p, const Asset &a, bool raw)
         auto bytes = p.view().slice(a.header.offset, a.header.size + a.data.size).bytes;
         out.files.push_back({path + ".miles-event.raw", Bytes(bytes.begin(), bytes.end())});
         out.warnings.push_back(
-            "Lossless encoded event fragment; not a standalone playable sound or full source stream.");
+            "This is the encoded event as it is in the bank. It cannot be played on its own.");
     }
     else
     {
@@ -886,16 +884,36 @@ class AudioPlayer::Impl
         paused = preserve_pause;
         if (first_frame >= frames())
             return;
-        WAVEFORMATEX f{};
+        WAVEFORMATEXTENSIBLE format{};
+        auto &f = format.Format;
         f.wFormatTag = WAVE_FORMAT_PCM;
         f.nChannels = channels;
         f.nSamplesPerSec = rate;
         f.wBitsPerSample = 16;
         f.nBlockAlign = WORD(channels * 2);
         f.nAvgBytesPerSec = rate * f.nBlockAlign;
+        if (channels > 2)
+        {
+            // Windows refuses plain PCM above stereo: it has to be told which speaker each channel belongs to.
+            f.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
+            f.cbSize = sizeof(format) - sizeof(f);
+            format.Samples.wValidBitsPerSample = f.wBitsPerSample;
+            format.dwChannelMask = channels == 3   ? KSAUDIO_SPEAKER_STEREO | SPEAKER_FRONT_CENTER
+                                   : channels == 4 ? KSAUDIO_SPEAKER_QUAD
+                                   : channels == 5 ? KSAUDIO_SPEAKER_QUAD | SPEAKER_FRONT_CENTER
+                                   : channels == 6 ? KSAUDIO_SPEAKER_5POINT1
+                                   : channels == 8 ? KSAUDIO_SPEAKER_7POINT1_SURROUND
+                                                   : KSAUDIO_SPEAKER_DIRECTOUT;
+            format.SubFormat = {0x00000001, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}}; // PCM
+        }
         auto error = waveOutOpen(&device, WAVE_MAPPER, &f, 0, 0, CALLBACK_NULL);
         if (error)
-            bad("Windows PCM output unavailable: " + std::to_string(error));
+        {
+            char reason[MAXERRORLENGTH]{};
+            waveOutGetErrorTextA(error, reason, sizeof reason);
+            bad("Windows cannot play this sound (" + std::to_string(channels) + " channels, " + std::to_string(rate) +
+                " Hz): " + reason);
+        }
         const std::size_t chunk_frames = std::numeric_limits<DWORD>::max() / f.nBlockAlign;
         const std::size_t total = frames() - first_frame;
         headers.resize((total + chunk_frames - 1) / chunk_frames);
@@ -935,14 +953,59 @@ class AudioPlayer::Impl
     }
     ~Impl() { stop(); }
 };
-AudioPlayer::AudioPlayer() : impl_(std::make_unique<Impl>()) {}
+namespace
+{
+float clamp_gain(double gain)
+{
+    return std::isfinite(gain) ? float(std::clamp(gain, 0., 1.)) : 0;
+}
+std::atomic<float> &shared_volume()
+{
+    static std::atomic<float> gain{clamp_gain(runtime_setting("preview_volume", 1))};
+    return gain;
+}
+}
+float preview_volume()
+{
+    return shared_volume();
+}
+void preview_volume(float gain, bool save)
+{
+    shared_volume() = clamp_gain(gain);
+    if (save)
+        save_runtime_setting("preview_volume", shared_volume());
+}
+float preview_level(const AudioClip &c)
+{
+    shape(c);
+    std::vector<float> mono(c.samples.size() / c.channels);
+    int top = 0;
+    for (std::size_t i = 0; i < mono.size() * c.channels; ++i)
+    {
+        const int v = c.samples[i];
+        top = std::max(top, std::abs(v));
+        mono[i / c.channels] += float(v) / 32768 / c.channels;
+    }
+    const double loudness = measure_loudness(mono, int(c.sample_rate), c.duration());
+    if (!top || loudness <= -70) // below the gate of the measure: silence, or too little to compare
+        return 1;
+    const double wanted = std::pow(10, (runtime_setting("preview_loudness_lufs", -23) - loudness) / 20);
+    return float(std::min(wanted, 32767. / top));
+}
+AudioPlayer::AudioPlayer() : impl_(std::make_unique<Impl>())
+{
+    impl_->gain = preview_volume();
+}
 AudioPlayer::~AudioPlayer() = default;
-void AudioPlayer::play(const AudioClip &c)
+void AudioPlayer::play(const AudioClip &c, float level)
 {
     shape(c);
     auto &x = *impl_;
     x.stop();
     x.samples = c.samples;
+    if (level != 1)
+        for (auto &v : x.samples)
+            v = std::int16_t(std::clamp(std::lround(v * level), -32768l, 32767l));
     x.rate = c.sample_rate;
     x.channels = c.channels;
     x.submit(0, false);
@@ -1026,7 +1089,7 @@ float AudioPlayer::volume() const
 }
 void AudioPlayer::volume(float gain)
 {
-    impl_->gain = std::isfinite(gain) ? std::clamp(gain, 0.f, 1.f) : 0;
+    impl_->gain = clamp_gain(gain);
     if (impl_->device)
     {
         auto v = static_cast<DWORD>(impl_->gain * 65535);

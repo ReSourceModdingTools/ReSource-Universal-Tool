@@ -934,6 +934,13 @@ function SourceUI_RandomInt( least, most )
 	return RandomIntRange( SourceUI_Int( least ), SourceUI_Int( most ) + 1 )
 }
 
+// Titanfall 1 gives the length of the sound in seconds, Season 3 a handle of it.
+function SourceUI_EmitUISound( name )
+{
+	EmitUISound( SourceUI_String( name ) )
+	return GetSoundDuration( SourceUI_String( name ) )
+}
+
 function SourceUI_SetXPForLevel( at, xp )
 {
 	level.sourceUI.levels[ at ] <- xp

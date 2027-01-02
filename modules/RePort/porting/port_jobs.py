@@ -1,16 +1,20 @@
 """Cache immutable converter projects before downstream editing and packing."""
 
 from contextlib import contextmanager
+import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import time
-from zipfile import ZipFile, BadZipFile
+from zipfile import ZipFile, ZipInfo, BadZipFile
 
 from batch_work_cache import _atomic, _identity, _lock, _receipt, _sha, held_dds, stage_shared_dds
 from code_version import code_version
 from material_creator import publish_project
+import rut_job_log
 import rut_paths
+import rut_reads
 from rut_archive import unpack
 from rut_scratch import TemporaryDirectory, remove, replace
 
@@ -23,11 +27,27 @@ def fingerprint(files, root):
     return dict(zip((p.relative_to(root).as_posix() for p in files), _ordered_io(_sha, files)))
 
 
+_ASKED = {}  # key: (what it is for, its parts), until project() tells the log
+
+
+def asked(key, name, inputs):
+    """key, and the log can name the part of it that differs when nothing is kept for it. name: the same in each run."""
+    _ASKED[key] = name, inputs
+    return key
+
+
 def converter_version(cache=None):
     """What the conversion of a model or material can reach. Other changes to RUT keep the finished jobs."""
+    version = _converter_version(cache)
+    rut_reads.version('converter', version)
+    return version
+
+
+@rut_reads.unseen
+def _converter_version(cache):
     root = Path(__file__).resolve().parent
     code = [*root.rglob('*.py'), *(root.parents[1] / 'RePackage/packing').glob('*.py')]
-    code += [p for p in Path(rut_paths.__file__).parent.glob('*.py') if p.name != 'rut_job_log.py']  # it only writes the log
+    code += [p for p in Path(rut_paths.__file__).parent.glob('*.py') if p.name not in ('rut_job_log.py', 'rut_trace.py', 'rut_trace_report.py', 'rut_reads.py')]  # they only write down what happens
     core = root / 'porting_core.py'
     version = {'code': code_version([(core, '_material_worker'), (core, '_model_worker')], code, cache and Path(cache) / 'versions')}
     data = (p for name in ('resource_model', 'shader_tool') for p in (root / name).rglob('*'))
@@ -70,6 +90,28 @@ class JobKeys:
 
             self.trees[path] = surface_identity(path)
         return self.trees[path]
+
+    def library_key(self, libraries, profile):
+        """The key of animation files {identity: path} that are converted for several models."""
+        if not self.cache:
+            return None
+        from resource_model.companions import companion_files
+        from resource_model.source_identity import source_identity
+
+        data = dict(
+            version=self.version,
+            action='Convert shared animations',
+            route=min(libraries),
+            libraries={name: [_sha(path), source_identity(path), {file.suffix.casefold(): _sha(file) for file in companion_files(path)}]
+                       for name, path in libraries.items()},
+            profile=profile,
+        )
+        key = _identity('jobs', json.dumps(data, sort_keys=True, default=str).encode())[1]
+        return asked(key, f'{data["action"]} {data["route"]}', data)
+
+    def kept(self, key):
+        """Whether a finished job is there for the key. project() still checks it."""
+        return bool(self.cache and key and (self.cache / 'jobs' / (key + '.json')).is_file())
 
     def key(self, row, index, *, libraries=None):
         if not self.cache or '_preflight_source_key' not in row:
@@ -145,7 +187,8 @@ class JobKeys:
                 template = row['_resolved_target']
                 data['template'] = self.tree(template['assets_root'])
                 data['selected'] = Path(template['material_json']).relative_to(template['assets_root'])
-        return _identity('jobs', json.dumps(data, sort_keys=True, default=str).encode())[1]
+        key = _identity('jobs', json.dumps(data, sort_keys=True, default=str).encode())[1]
+        return asked(key, f'{data["action"]} {data["route"]}', data)
 
 
 MATERIALS = {'Convert material', 'Convert hologram', 'Use target equivalent', 'Resolve map material'}
@@ -159,7 +202,8 @@ def data_key(host, package, options):
 
     package = Path(package).resolve(strict=True)
     beside = sorted(p for p in package.parent.iterdir() if p.suffix == package.suffix)
-    return _identity('jobs', dict(host=state(host), package=str(package), options=list(map(str, options)), files=list(map(state, beside))))[1]
+    inputs = dict(host=state(host), package=str(package), options=list(map(str, options)), files=list(map(state, beside)))
+    return asked(_identity('jobs', inputs)[1], f'data {package}', inputs)
 
 
 @contextmanager
@@ -196,26 +240,117 @@ def rebase(raw, old, new):
     return raw
 
 
-def _store(cache, job, result, temporary):
-    """Keep a finished job. What the shared files of the cache hold already is named, not kept a 2nd time."""
-    shared = {}
-    with ZipFile(temporary, 'w') as archive:
+def lacking(folder, job, result):
+    """The files that a converted job names as its own and that are not in the folder: those of its result and of its build.json.
+
+    A manifest names an asset by the path of its package, and its files have the same name with their own endings."""
+    folder, job = Path(folder), Path(job)
+    files = {p.relative_to(folder).as_posix().casefold() for p in folder.rglob('*') if p.is_file()}
+    stems = {name.rpartition('.')[0] for name in files}
+
+    def own(path):
+        path = Path(path)
+        return path.relative_to(job).as_posix() if path.is_relative_to(job) else None
+
+    named = [own(p) for p in (result.get('files') or () if isinstance(result, dict) else ()) if isinstance(p, str)]
+    missing = {name for name in named if name and name.casefold() not in files}
+    manifest = folder / 'build.json'
+    if manifest.is_file():
+        build = json.loads(manifest.read_bytes())
+        assets = own(build.get('assetsDir') or '')
+        for path in (row['_path'] for row in build.get('files', ()) if row.get('_path')) if assets else ():
+            name = f'{assets}/{path}'.casefold()
+            if name not in files and not (name.endswith('.rpak') and name.removesuffix('.rpak') in stems):
+                missing.add(f'{assets}/{path}')
+    return sorted(missing)
+
+
+def _held_by(cache, before):
+    """{(name, file id): where the cache keeps it} for the files of finished jobs: [(job folder, its key)]."""
+    found = {}
+    for folder, key in before:
+        try:
+            with ZipFile(cache / 'jobs' / (key + '.bin')) as archive:
+                rows = {name: dict(key=key, crc=info.CRC, bytes=info.file_size) for name, info in archive.NameToInfo.items()}
+                rows |= json.loads(archive.read('result.json')).get('held', {})
+            for name, row in rows.items():
+                if name != 'result.json' and (file := Path(folder) / name).is_file():
+                    found[name, file.stat().st_ino] = row
+        except (OSError, BadZipFile, KeyError, ValueError):
+            continue  # That job is not kept, so its files are kept here.
+    return found
+
+
+def _take_held(cache, held, stage):
+    """Write the files that other kept jobs hold."""
+    root = stage.resolve()
+    jobs = {}
+    for name, row in held.items():
+        jobs.setdefault(row['key'], []).append((name, row))
+    for key, rows in jobs.items():
+        with ZipFile(cache / 'jobs' / (key + '.bin')) as archive:
+            for name, row in rows:
+                info, dest = archive.getinfo(name), stage / name
+                if (info.CRC, info.file_size) != (row['crc'], row['bytes']) or not dest.resolve().is_relative_to(root):
+                    raise ValueError('A file that another kept project holds has changed')
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(archive.read(info))  # reading checks the CRC
+        # Used now: cleanup removes what went unused the longest first.
+        os.utime(cache / 'jobs' / (key + '.json'))
+
+
+class _Hashed:
+    """A file that is hashed while it is written, so that nothing has to read it again. It has no tell(): an archive then writes
+    its entries 1 after the other and goes back to none."""
+
+    def __init__(self, stream):
+        self.stream, self.sha, self.flush = stream, hashlib.sha256(), stream.flush
+
+    def write(self, data):
+        self.sha.update(data)
+        return self.stream.write(data)
+
+
+def _store(cache, job, result, temporary, before=()):
+    """Keep a finished job. What the shared files of the cache hold already is named, not kept a 2nd time; so are files that
+    are the same file as one of an earlier job.
+
+    Returns (its digest, the files it names and lacks). A job that lacks one is not kept."""
+    if missing := lacking(job, job, result):
+        return None, missing
+    shared, held, others = {}, {}, _held_by(cache, before)
+    with open(temporary, 'wb', buffering=0) as stream, ZipFile(hashed := _Hashed(stream), 'w') as archive:
         for path in job.rglob('*'):
             name = path.relative_to(job).as_posix()
-            size = path.stat().st_size
-            if path.is_file() and path.suffix.lower() == '.dds' and held_dds(cache, digest := _sha(path), size):
+            info = path.stat()
+            size = info.st_size
+            if others and (row := others.get((name, info.st_ino))) and row['bytes'] == size:
+                held[name] = row
+            elif path.is_file() and path.suffix.lower() == '.dds' and held_dds(cache, digest := _sha(path), size):
                 shared[name] = dict(sha256=digest, bytes=size)
-            else:
+            elif path.is_dir():
                 archive.write(path, name)
-        archive.writestr('result.json', json.dumps(dict(job=str(job), result=result, shared=shared)))
-    return _sha(temporary)
+            else:
+                with path.open('rb') as source, archive.open(ZipInfo.from_file(path, name, strict_timestamps=False), 'w') as target:
+                    shutil.copyfileobj(source, target, 1 << 20)
+        archive.writestr('result.json', json.dumps(dict(job=str(job), result=result, shared=shared, held=held)))
+    return hashed.sha.hexdigest(), []
 
 
-def project(cache, key, job, produce, pool=None):
-    """Stream large jobs to disk. Publish a receipt only after a successful conversion. The pool also writes the cache."""
+def project(cache, key, job, produce, pool=None, before=()):
+    """Stream large jobs to disk. Publish a receipt only after a successful conversion. The pool also writes the cache.
+
+    before: [(job folder, its key)] of the finished jobs whose files this one can share."""
     if not key:
         return produce(), False
-    job = Path(job)
+    began = time.monotonic()
+    name, inputs = _ASKED.pop(key, (Path(job).name, {'key': key}))
+    result, hit = _project(cache, key, Path(job), produce, pool, before)
+    rut_job_log.kept('conversions', name, inputs, hit, time.monotonic() - began)
+    return result, hit
+
+
+def _project(cache, key, job, produce, pool, before):
     folder = cache / 'jobs'
     folder.mkdir(parents=True, exist_ok=True)
     blob = folder / (key + '.bin')
@@ -235,6 +370,7 @@ def project(cache, key, job, produce, pool=None):
                         stage_root = stage.resolve()
                         unpack(archive, stage, lambda name: name != 'result.json',
                                lambda path: (lambda raw: rebase(raw, old, str(job))) if path.suffix == '.json' else None)
+                        _take_held(cache, info.get('held', {}), stage)
                         for name, held in info.get('shared', {}).items():
                             dest = stage / name
                             planned = held_dds(cache, held['sha256'], held['bytes'])
@@ -244,6 +380,9 @@ def project(cache, key, job, produce, pool=None):
                             stage_shared_dds(planned, dest)
                             os.utime(planned['owned'].with_suffix('.json'))  # used now: cleanup removes what went unused the longest first
                         result = json.loads(rebase(json.dumps(info['result']).encode(), old, str(job)))
+                        if missing := lacking(stage, job, result):
+                            rut_job_log.warn(f'{job.name}: the kept conversion lacks {", ".join(missing)}, so it is made again')
+                            raise ValueError('The kept project is not whole')
                 except (BadZipFile, KeyError, ValueError, TypeError, FileNotFoundError):
                     if stage.exists():
                         remove(stage)
@@ -255,8 +394,13 @@ def project(cache, key, job, produce, pool=None):
                 result = produce()
                 with TemporaryDirectory(dir=folder) as temp:
                     temporary = Path(temp) / 'job.bin'
-                    store = (cache, Path(job), result, temporary)
-                    digest = pool.submit(_store, *store).result() if pool else _store(*store)
+                    store = (cache, Path(job), result, temporary, before)
+                    digest, missing = pool.submit(_store, *store).result() if pool else _store(*store)
+                    if missing:
+                        rut_job_log.warn(f'{job.name}: not kept for later, because it names files that it lacks: {", ".join(missing)}')
+                        for path in (receipt, blob):
+                            path.unlink(missing_ok=True)
+                        return result, False
                     replace(temporary, blob)
             record = dict(
                 identity=dict(schema='resource-work-cache-v1', namespace='jobs'),

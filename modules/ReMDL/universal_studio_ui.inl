@@ -23,6 +23,8 @@ const StudioProfileUi studioProfilesUi[] = {
     {"Advanced", "Export BVH", "bvh-export"},
     {"Advanced", "Inspect BVH", "bvh-inspect", "Input file", nullptr, false},
     {"Physics", "Create ragdoll", "ragdoll-create", "Input file", "QC joint options", true, false, true},
+    {"Physics", "Edit physics", "physics-edit", "Model or PHY", nullptr, true, false, false, false, false},
+    {"Physics", "Check physics", "physics-inspect", "Model or PHY", nullptr, false, false, false, false, false},
     {"Models", "Generate QC", "qc"},
     {"QC components", "Create sequence", "sequence-create", "Input file", "QC sequence options", true, false, true,
      true},
@@ -183,12 +185,6 @@ void studio_ui_local_control(std::string &text, const char *id, const char *hint
 }
 #include "universal_studio_workflow.inl"
 /* preview=true builds the command line for display only: dirty QC documents are not saved. */
-// Workers a run may use when none are asked for: the CPUs and free memory the shared job runner would admit.
-unsigned studio_default_workers()
-{
-    const auto byMemory = std::max<std::size_t>(1, rsr::map::map_memory_budget(0) / rsr::map::map_parallel_min_memory);
-    return unsigned(std::min<std::size_t>(std::max(1u, rsr::map::map_available_cpus()), byMemory));
-}
 std::vector<std::string> studio_ui_invocation(State &s, const StudioProfileUi &p, const V &action, bool preview = false)
 {
     std::vector<std::string> result = {"studio"};
@@ -265,8 +261,6 @@ std::vector<std::string> studio_ui_invocation(State &s, const StudioProfileUi &p
                                                 : fs::absolute(path_utf8(working));
             text = path_text(folder / path_utf8(text), false);
         }
-        if (name == "jobs" && text.empty())
-            text = std::to_string(studio_default_workers());
         if (text.empty() || f["options"].Empty())
             continue;
         if (str(f, "kind") == "boolean")
@@ -609,7 +603,7 @@ struct StudioPageUi
     bool running = false;        // 1 of them runs now
     int waiting = 0;
     StudioOutcome outcome = StudioOutcome::none;
-    std::future<size_t> clearing; // removes what a cancelled run left behind
+    rsr::map::Task<size_t> clearing; // removes what a cancelled run left behind
     int runs = 0;
     double lastSeconds = 0;
     std::string runTask, summary;
@@ -630,7 +624,7 @@ struct StudioPageUi
     bool sceneFailed = false, sceneModel = false;
     std::string sceneError;
     std::string previewPath, pendingPath, modelError;
-    std::future<StudioPreviewLoad> pending;
+    rsr::map::Task<StudioPreviewLoad> pending;
     std::shared_ptr<const ModelPreview> model;
     char hud[128]{};
     std::set<std::uint32_t> lods;
@@ -645,7 +639,7 @@ struct StudioPageUi
     const void *scenePackages = nullptr;
     std::vector<StudioSequence> sequences;
     int sequence = -1;
-    std::future<StudioPreviewLoad> sequencePending;
+    rsr::map::Task<StudioPreviewLoad> sequencePending;
     std::string sequenceError;
     // The model whose own sequences were asked for, and the model a running request belongs to when it is that one.
     std::string sequencesRead, sequencesOf;
@@ -1267,7 +1261,7 @@ void studio_finish_run(StudioPageUi &v, const StudioRun &run)
         v.outcome = StudioOutcome::cancelled;
         v.summary = run.label + " cancelled";
         if (run.started && !run.output.empty())
-            v.clearing = std::async(std::launch::async, [base = studio_output_base(run.output), since = run.job->began,
+            v.clearing = rsr::map::map_async([base = studio_output_base(run.output), since = run.job->began,
                                                          before = std::move(v.clearing)]() mutable {
                 return (before.valid() ? before.get() : 0) + studio_clear_run(base, since);
             });
@@ -1638,7 +1632,7 @@ void studio_update_preview(State &s, StudioPageUi &v)
                 if (studio_ends_with(path, ".rseq"))
                     compiled.push_back(path);
         v.pending =
-            std::async(std::launch::async, [path = v.previewPath, python = s.python, compiled]() -> StudioPreviewLoad {
+            rsr::map::map_async([path = v.previewPath, python = s.python, compiled]() -> StudioPreviewLoad {
                 std::error_code ec;
                 if (!fs::is_regular_file(path_utf8(path), ec))
                     throw Error("This file is not there any more. It was moved, renamed or deleted: " + path);

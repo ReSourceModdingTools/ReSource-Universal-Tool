@@ -1,6 +1,7 @@
 // ReSearch frontend translation unit split from imgui_gui.cpp; shared types in imgui_gui_shared.hpp.
 #include "imgui_gui_shared.hpp"
 #include "foundation/source_games.hpp"
+#include "foundation/map_parallel.hpp"
 namespace rsr::ui
 {
 /* S3 notifications: fixed ring of the last 100 notices (toasts and the bell's center). Strings are
@@ -556,7 +557,7 @@ PreviewDescriptor builder_loose_descriptor(const alpha::PreviewBuilder &b)
     descriptor.first_person = b.selection.first_person;
     return descriptor;
 }
-template <class T> bool builder_ready(std::future<T> &job)
+template <class T> bool builder_ready(rsr::map::Task<T> &job)
 {
     return job.valid() && job.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
 }
@@ -649,11 +650,11 @@ void sequences_builder_section(App &a)
         const bool working = b.related.valid() || b.check.valid();
         if (builder_path(a, "Model", b.looseModel, model_filter, L"rmdl", "preview-model") &&
             fs::is_regular_file(path_utf8(b.looseModel)) && !working)
-            b.related = std::async(std::launch::async, [model = path_utf8(b.looseModel)] {
+            b.related = rsr::map::map_async([model = path_utf8(b.looseModel)] {
                 return find_loose_related(model);
             });
         if (ui::secondary_button("Find related files", ui::Icon::Search, {0, 0}, !working && !b.looseModel.empty()))
-            b.related = std::async(std::launch::async, [model = path_utf8(b.looseModel)] {
+            b.related = rsr::map::map_async([model = path_utf8(b.looseModel)] {
                 return find_loose_related(model);
             });
         if (builder_path(a, "Rig", b.looseRig, rig_filter, L"rrig", "preview-rig") &&
@@ -673,7 +674,7 @@ void sequences_builder_section(App &a)
         if (ui::secondary_button("Check files", ui::Icon::None, {0, 0}, !working && !b.looseModel.empty()))
         {
             b.status = "Checking files";
-            b.check = std::async(std::launch::async, [descriptor = builder_loose_descriptor(b)] {
+            b.check = rsr::map::map_async([descriptor = builder_loose_descriptor(b)] {
                 return check_loose_preview(descriptor);
             });
         }
@@ -1455,8 +1456,15 @@ void menu(App &a)
         /* right side: search pill, jobs, bell, gear */
         const float pill = 220 * m.scale, icons = 3 * (m.icon_button + m.space_xs);
         const float log = a.preferences.status_bar ? 0 : m.icon_button + m.space_xs; // else it is in the status bar
+        // The game that is built for is always shown; the search gives way first.
+        const float game = universal_game_choice_width() + m.space_m;
         const float x = ImGui::GetWindowWidth() - pill - icons - log - m.space_l;
-        if (x > ImGui::GetCursorPosX() + m.space_l)
+        const bool room = x - game > ImGui::GetCursorPosX() + m.space_l;
+        ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(),
+                                      room ? x - game : ImGui::GetWindowWidth() - log - m.space_s - game));
+        if (universal_game_choice())
+            open_preferences(3);
+        if (room)
         {
             ImGui::SetCursorPosX(x);
             const float h = ImGui::GetFrameHeight() - m.space_xs * 1.5f;
@@ -1999,14 +2007,13 @@ void pref_category_body(App &a, int category)
     case 3: {
         const auto *host = preference_paths_host();
         // RUT finds the game and Python itself and ships its other tools (slot = index in path_state).
-        constexpr int game_slot = 0, python_slot = 1, blender_slot = 2, oodle_slot = 3, miles_slot = 4;
+        constexpr int python_slot = 1, blender_slot = 2, oodle_slot = 3, miles_slot = 4;
         static_assert(miles_slot < int(std::tuple_size<decltype(sh.path_state)>::value));
         if (ImGui::GetTime() >= sh.path_check)
         {
             sh.path_check = ImGui::GetTime() + 1.0;
             if (host)
             {
-                sh.path_state[game_slot] = path_state(*host->dep("gamePaks"), false);
                 sh.path_state[python_slot] =
                     path_state(host->python->empty() ? *host->python_found : *host->python, false);
             }
@@ -2047,9 +2054,7 @@ void pref_category_body(App &a, int category)
         if (host)
         {
             pref_section("Game");
-            row("Game folder", host->dep("gamePaks"), true, sh.path_state[game_slot],
-                "The folder Apex Season 3 is installed in. RUT finds it itself when it can. Packages, textures and "
-                "materials of the game are read from here.");
+            universal_game_settings([&] { return host->pick(true); });
             source_games_section();
             pref_section("Mods and plugins");
             if (ImGui::Checkbox("Keep a backup of each install", host->backups))
@@ -2512,6 +2517,11 @@ void frame(App &a)
             a.message("The model could not be sent to Blender. The notes under the preview say why.");
     }
     universal_set_research_busy(a.busy, a.loading_packages, a.load_done.load(), a.load_total.load());
+    if (!a.busy)
+    {
+        if (const auto move = universal_take_game_move())
+            follow_game(a, move->first, move->second);
+    }
     if (!a.busy)
     {
         // An empty request still replaces: a map without providers must not keep the previous map's packages.

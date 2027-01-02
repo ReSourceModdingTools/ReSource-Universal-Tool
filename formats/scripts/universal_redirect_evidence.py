@@ -291,8 +291,7 @@ def load(root=None, *, symbols=None, catalog=None, code_constants=None, game_roo
 
 def host_executable():
     """The RUT native host published by the worker, else this install's build."""
-    configured = os.environ.get('RESOURCE_RESEARCH_HOST')
-    return (Path(__file__).resolve().parents[2] / 'build/resource_universal.exe')
+    return rut_paths.HOST
 
 
 def locate_names(names, *, cache=None, host=None):

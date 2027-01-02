@@ -6,7 +6,8 @@
   "order": 80,
   "needs": [
     "core-script-overrides",
-    "asset-limits"
+    "asset-limits",
+    "vmt-materials"
   ],
   "sources": [
     "tf2"

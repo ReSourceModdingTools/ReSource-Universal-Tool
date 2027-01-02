@@ -696,7 +696,7 @@ void save_popup(State &s, Ui &u)
         design.id = u.saveId;
         u.failure.clear();
         u.output = path_text(path_utf8(u.saveFolder) / path_utf8(u.saveId), false);
-        u.preparing = std::async(std::launch::async, prepare_mod, std::move(design), u.library.library, game, u.output);
+        u.preparing = rsr::map::map_async(prepare_mod, std::move(design), u.library.library, game, u.output);
         ImGui::CloseCurrentPopup();
     }
     ImGui::EndPopup();

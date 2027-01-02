@@ -165,7 +165,7 @@ void function PushOpen( entity door, entity soldier, vector inward )
     }
     if ( !IsDoor( door ) )
         return
-    UnlockDoor( door )
+    NpcIntellect_SetDoorLocked( door, false )
     if ( IsDoorOpen( door ) )
         return
     if ( IsCodeDoor( door ) )

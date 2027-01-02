@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <vector>
 
 namespace rsr
@@ -70,8 +71,10 @@ DWORD take_name(const fs::path &from, const fs::path &target)
     return code;
 }
 }
-FileReplacement::FileReplacement(const fs::path &target, std::span<const std::uint8_t> bytes) : target_(target)
+FileReplacement::FileReplacement(const fs::path &target, std::span<const std::uint8_t> bytes, const std::source_location &where)
+    : target_(target)
 {
+    const auto began = std::chrono::steady_clock::now();
     if (target.empty())
         throw Error("Cannot write a file without a name");
     if (target.has_parent_path())
@@ -87,7 +90,7 @@ FileReplacement::FileReplacement(const fs::path &target, std::span<const std::ui
     try
     {
         write_new(temporary, target_, bytes);
-        const auto back = read_file(temporary);
+        const auto back = read_file(temporary, where);
         if (!std::ranges::equal(back, bytes))
             throw Error("Cannot write " + path_text(target_) + ": what was read back differs");
     }
@@ -97,6 +100,9 @@ FileReplacement::FileReplacement(const fs::path &target, std::span<const std::ui
         throw;
     }
     temporary_ = std::move(temporary);
+    if (const auto tell = file_watch.load(std::memory_order_relaxed))
+        tell(FileUse::write, target_, bytes.size(), bytes.size(),
+             std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count(), {}, where);
 }
 FileReplacement::~FileReplacement()
 {
@@ -120,8 +126,8 @@ void FileReplacement::publish()
     }
     temporary_.clear();
 }
-void replace_file(const fs::path &target, std::span<const std::uint8_t> bytes)
+void replace_file(const fs::path &target, std::span<const std::uint8_t> bytes, const std::source_location &where)
 {
-    FileReplacement(target, bytes).publish();
+    FileReplacement(target, bytes, where).publish();
 }
 }

@@ -1,6 +1,8 @@
 // Original exact-effect planning and SDK-supported initialization output.
+#include "formats/package_parts.hpp"
 #include "formats/map_particle_precache.hpp"
 #include "foundation/map_naming.hpp"
+#include "foundation/map_vpk_source.hpp"
 #include "formats/map_asset_isolation_pipeline.hpp"
 #include "formats/efct.hpp"
 #include "formats/material.hpp"
@@ -180,14 +182,48 @@ void compose_mod_scripts(ParticlePrecachePlan &plan, std::string_view match_scri
     plan.files.push_back({"scripts/vscripts/scripts.rson", Bytes(list.begin(), list.end())});
     plan.precache_scripts_ready = true;
 }
+// Which elements of the file play. The file as a whole: all. 1 effect of it (Asset::part): the first element, its
+// children and the effects that take over from them. The other effects of the file have nothing to do with it.
+static std::vector<bool> played_elements(const EfctDefinition &definition, bool one_effect)
+{
+    const auto &elements = definition.elements;
+    std::vector<bool> played(elements.size(), !one_effect);
+    if (!one_effect || elements.empty())
+        return played;
+    std::vector<std::size_t> open{0};
+    const auto reach = [&](std::size_t at) {
+        if (at < elements.size() && !played[at])
+        {
+            played[at] = true;
+            open.push_back(at);
+        }
+    };
+    played[0] = true;
+    while (!open.empty())
+    {
+        const auto &element = elements[open.back()];
+        open.pop_back();
+        for (const auto &child : element.children)
+            reach(child.index);
+        if (!element.fallback.empty())
+            for (std::size_t at = 0; at < elements.size(); ++at)
+                if (lower(elements[at].name) == lower(element.fallback))
+                    reach(at);
+    }
+    return played;
+}
 EfctProviderReferences efct_provider_references(const Package &package, const Asset &asset)
 {
     EfctProviderReferences out;
     auto definition = inspect_efct(package, asset);
     std::set<std::vector<std::string>> materials;
     std::set<std::string> models;
-    for (const auto &element : definition.elements)
+    const auto played = played_elements(definition, asset.part != 0);
+    for (std::size_t at = 0; at < definition.elements.size(); ++at)
     {
+        if (!played[at])
+            continue;
+        const auto &element = definition.elements[at];
         for (const auto &group : element.groups)
             for (const auto &op : group)
                 if (lower(op.name) == "render models" && op.payload.size() >= 256)
@@ -223,7 +259,7 @@ bsp::CandidatePrecacheCallback make_candidate_particle_precache_callback(
         std::string notice;
         try
         {
-            complete = complete_document_providers(document, packages, &notice);
+            complete = without_own_build(complete_document_providers(document, packages, &notice), mapname);
         }
         catch (const std::exception &e)
         {
@@ -310,15 +346,17 @@ bool plan_particle_precache(const Document &document, std::string_view mapname, 
             }
             ++s3packages;
             need(bool(package.storage), "Particle providers require actual decoded S3 RPAK8 packages");
-            assets += package.assets.size();
+            assets += whole_assets(package);
+            const auto divided = divided_assets(package);
             storage += package.storage->size();
             for (std::size_t a = 0; a < package.assets.size(); ++a)
             {
                 auto &asset = package.assets[a];
-                edges += asset.dependencies.size();
-                if (asset.guid)
+                if (!asset.part)
+                    edges += asset.dependencies.size();
+                if (asset.guid && !asset.part)
                     guids[asset.guid].push_back({p, a});
-                if (asset.type == "efct")
+                if (asset.type == "efct" && (asset.part || !divided.contains(a)))
                     names[asset.name].push_back({p, a});
                 if (asset.type == "mdl_")
                 {
@@ -347,6 +385,19 @@ bool plan_particle_precache(const Document &document, std::string_view mapname, 
             if (current)
                 bad[current].push_back(text);
             blockers.insert(std::move(text));
+        };
+        // The chosen game has its own effects as they are and plays them so: a part they name that is nowhere is missing
+        // in the game too. It is told, and is no reason to leave the effect out.
+        std::set<std::string> gaps;
+        const auto own_paks = environment_game_folder() / "paks" / "Win64";
+        const auto missing = [&](const Package &owner, const std::string &effect, const std::string &element,
+                                 std::string text) {
+            std::error_code ec;
+            if (std::filesystem::equivalent(owner.path.parent_path(), own_paks, ec) && !ec)
+                gaps.insert("Element \"" + element + "\" of the game's own effect \"" + effect + "\": " + text +
+                            ". The game plays it without that part.");
+            else
+                block(std::move(text));
         };
         std::vector<std::pair<std::uint64_t, std::string>> pending;
         // Copies of one GUID in several loaded packages are one asset: the shared canonical copy
@@ -492,7 +543,8 @@ bool plan_particle_precache(const Document &document, std::string_view mapname, 
                                 match = materials.find(familyless(key));
                             if (match == materials.end())
                             {
-                                block("Missing material provider for EFCT reference " + element.material);
+                                missing(package, asset.name, element.name,
+                                        "Missing material provider for EFCT reference " + element.material);
                                 continue;
                             }
                             // The bound copy: the exact name, then the element's shader family, then the other
@@ -676,6 +728,7 @@ bool plan_particle_precache(const Document &document, std::string_view mapname, 
             "Generated scripts.rson and ModInit callbacks are standalone-mod output; compose existing module "
             "lists/entrypoints instead of replacing them",
             "CPU particle-preview operator admission is not used as an engine-provider capability test"};
+        result.warnings.insert(result.warnings.end(), gaps.begin(), gaps.end());
         for (const auto &[name, reasons] : withheld)
         {
             std::set<std::string> unique(reasons.begin(), reasons.end());

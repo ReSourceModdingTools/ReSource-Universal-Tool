@@ -11,6 +11,7 @@
 //
 // Header only: no build file change.
 #include <atomic>
+#include "foundation/map_parallel.hpp"
 #include <exception>
 #include <memory>
 #include <optional>
@@ -36,7 +37,7 @@ template <class Key, class Value> class BackgroundLoad
             return false;
         auto next = std::make_shared<Slot>();
         next->result.key = std::move(key);
-        std::thread([next, loader = std::move(loader)]() mutable {
+        rsr::map::Worker([next, loader = std::move(loader)]() mutable {
             try
             {
                 next->result.value.emplace(loader(std::as_const(next->result.key)));

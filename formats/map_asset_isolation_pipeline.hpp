@@ -50,6 +50,11 @@ MapDocumentAssetRoots document_asset_roots(const Document &);
 // saved), otherwise emptied. A call without it leaves the text for the next call that has one.
 std::shared_ptr<const std::vector<Package>> complete_document_providers(
     const Document &, std::shared_ptr<const std::vector<Package>> packages, std::string *notice = nullptr);
+// The packages without those of an earlier build of this map that is installed in the game: a new build replaces them,
+// so they are neither a source nor a definition its private names could collide with. The very same packages come back
+// when none is among them.
+std::shared_ptr<const std::vector<Package>> without_own_build(std::shared_ptr<const std::vector<Package>> packages,
+                                                              std::string_view map_name);
 // The same for effects by name, without a document: the packages an effect draws from (its own, its materials, textures,
 // shaders and models). The very same packages come back when they are complete. Reads the asset index: not on the UI thread.
 std::shared_ptr<const std::vector<Package>> complete_effect_providers(

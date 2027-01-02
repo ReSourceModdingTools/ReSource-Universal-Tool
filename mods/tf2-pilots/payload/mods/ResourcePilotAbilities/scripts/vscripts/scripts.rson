@@ -45,3 +45,9 @@ Scripts:
 [
     ui_resource_pilot_abilities.gnut
 ]
+
+When: "SERVER"
+Scripts:
+[
+    weapons/resource_tf2_execution_events.gnut
+]

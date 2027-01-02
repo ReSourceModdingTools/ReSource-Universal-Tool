@@ -390,7 +390,7 @@ namespace
 class CompilePool
 {
   public:
-    // Shared while any owner lives; the last owner joins the workers.
+    // Shared while any owner lives; the last owner waits for the jobs that run.
     static std::shared_ptr<CompilePool> acquire()
     {
         static std::mutex m;
@@ -404,38 +404,13 @@ class CompilePool
         }
         return pool;
     }
-    CompilePool()
-    {
-        // Affinity-aware CPU count; one core stays with the submitting UI/render thread.
-        const unsigned cpus = std::max(1u, map_available_cpus());
-        const unsigned count = cpus > 2 ? cpus - 1 : 1u;
-        threads_.reserve(count);
-        // A thread that fails to start must not leave joinable threads behind in a throwing constructor
-        // (std::terminate): keep the workers that did start; only fail when none started.
-        for (unsigned i = 0; i < count; ++i)
-        {
-            try
-            {
-                threads_.emplace_back([this] { run(); });
-            }
-            catch (...)
-            {
-                if (threads_.empty())
-                    throw;
-                break;
-            }
-        }
-    }
     ~CompilePool()
     {
         {
             std::lock_guard lock(mutex_);
-            stop_ = true;
             queue_.clear();
         }
-        cv_.notify_all();
-        for (auto &t : threads_)
-            t.join();
+        turns_.close();
     }
     // owner_jobs counts the submitter's unfinished jobs (per canvas readiness); it drops after the result is stored.
     template <class F>
@@ -470,8 +445,8 @@ class CompilePool
                 queue_.push_front(std::move(job));
             else
                 queue_.push_back(std::move(job));
+            turns_.ready(queue_.size(), urgent);
         }
-        cv_.notify_one();
         return future;
     }
     // Moves a queued job to the front (no-op once a worker has taken it).
@@ -486,6 +461,7 @@ class CompilePool
         Job job = std::move(*it);
         queue_.erase(it);
         queue_.push_front(std::move(job));
+        turns_.ready(queue_.size(), true);
     }
     bool pending() const { return pending_.load() > 0; }
 
@@ -532,31 +508,23 @@ class CompilePool
         std::uint64_t id;
         std::function<void()> run;
     };
-    void run()
+    std::function<void()> take()
     {
-        for (;;)
-        {
-            std::function<void()> job;
-            {
-                std::unique_lock lock(mutex_);
-                cv_.wait(lock, [&] { return stop_ || !queue_.empty(); });
-                if (stop_)
-                    return;
-                job = std::move(queue_.front().run);
-                queue_.pop_front();
-            }
-            job();
-        }
+        std::lock_guard lock(mutex_);
+        if (queue_.empty())
+            return {};
+        auto job = std::move(queue_.front().run);
+        queue_.pop_front();
+        turns_.ready(queue_.size());
+        return job;
     }
     std::mutex mutex_, objects_mutex_;
-    std::condition_variable cv_;
     std::deque<Job> queue_;
-    std::vector<std::thread> threads_;
     std::unordered_map<std::string, ComPtr<IUnknown>> objects_;
     std::atomic<int> pending_{0};
     std::atomic<std::uint64_t> busy_us_{0}, done_{0};
     std::uint64_t next_id_ = 0;
-    bool stop_ = false;
+    PoolQueue turns_{[this] { return take(); }}; // last: its jobs use the rest
 };
 
 bool envFlag(const char *name)

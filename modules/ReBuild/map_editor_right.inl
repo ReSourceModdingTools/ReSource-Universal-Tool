@@ -238,6 +238,32 @@ float tool_tile_edge(std::span<const char *const> captions)
         edge = std::max(edge, ImGui::CalcTextSize(caption).x + ImGui::GetStyle().FramePadding.x * 2);
     return edge;
 }
+// The terrain brushes only work on terrain. Without any, the tool says so and makes it here.
+bool offer_terrain(State &s)
+{
+    const auto &terrains = s.editor.document().terrains;
+    if (std::any_of(terrains.begin(), terrains.end(),
+                    [](const TerrainMesh &mesh) { return mesh.kind == TerrainMeshKind::Surface; }))
+        return false;
+    const bool drawing = s.authoring == AuthoringMode::TerrainPaint;
+    if (placing(s))
+        return false;
+    ImGui::TextWrapped("%s", drawing ? "This map has no terrain yet. Drag in the 3D view to draw some, or place a flat piece. The "
+                                       "other terrain brushes need it: they do not work on brushes or models."
+                                     : "This map has no terrain yet. The terrain brushes work only on terrain, not on brushes "
+                                       "or models. Make some first:");
+    if (ImGui::Button("Place flat terrain", {-1, 0}))
+        add_terrain(s);
+    tool_kit::tip("A flat square of terrain follows the cursor. Click to place it, then sculpt and paint it");
+    if (!drawing)
+    {
+        if (ImGui::Button("Draw terrain", {-1, 0}))
+            activate_authoring(s, AuthoringMode::TerrainPaint);
+        tool_kit::tip("Drag in the 3D view to draw new ground");
+    }
+    ImGui::Separator();
+    return true;
+}
 const TerrainMesh *selected_terrain(const State &s)
 {
     if (s.editor.selection().size() != 1)
@@ -390,6 +416,7 @@ void terrain_panel(State &s)
         }
     };
     tk::presets("terrain");
+    offer_terrain(s);
     terrain_tool_tiles(s);
     if (s.sculpt_mode || s.authoring == AuthoringMode::TerrainPaint)
         tool_guide(s);
@@ -2126,6 +2153,12 @@ void vegetation_fill_section(State &s)
     ImGui::PopID();
 }
 
+// The sound page pins its playback row and scrolls the rest itself, so the pane around it must not scroll too.
+ImGuiWindowFlags authoring_scroll(const State &s, ImGuiWindowFlags usual)
+{
+    const bool blend = s.material_paint_mode || s.authoring_page == blend_page;
+    return !blend && s.authoring_page == 4 ? ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse : usual;
+}
 void authoring_panel(State &s, ID3D11Device *device, bool embedded = false)
 {
     namespace ui = panel_ui;
@@ -2397,7 +2430,7 @@ void update_material_names(State &s)
         // before.
         const auto &entities = s.editor.document().entities;
         const std::size_t parts =
-            std::clamp<std::size_t>(entities.size() / 16384, 1, std::max(1u, std::thread::hardware_concurrency()));
+            std::max<std::size_t>(1, entities.size() / 16384);
         std::vector<std::vector<const std::string *>> found(parts);
         parallel_ranges(parts, 1, [&](std::size_t pb, std::size_t pe) {
             for (std::size_t part = pb; part < pe; ++part)
@@ -3184,7 +3217,7 @@ void right_column(State &s, ID3D11Device *device)
     ImGui::PopStyleVar(2);
     ImGui::Separator();
     ImGui::PushID(selected);
-    if (ImGui::BeginChild("map-right-scroll", {0, 0}, false))
+    if (ImGui::BeginChild("map-right-scroll", {0, 0}, false, selected == 2 ? authoring_scroll(s, 0) : 0))
         switch (selected)
         {
         case 0:
@@ -3721,7 +3754,10 @@ void tools_panel(State &s, ID3D11Device *device)
 {
     if (layout_rt.tool_tab != PropTab::Authoring || !(s.material_paint_mode || s.authoring_page == blend_page))
         rsr::ui::section_title(current_tool_category(s, layout_rt.tool_tab).label);
-    if (ImGui::BeginChild("tool-body", {0, 0}, ImGuiChildFlags_None, ImGuiWindowFlags_AlwaysVerticalScrollbar))
+    if (ImGui::BeginChild("tool-body", {0, 0}, ImGuiChildFlags_None,
+                          layout_rt.tool_tab == PropTab::Authoring
+                              ? authoring_scroll(s, ImGuiWindowFlags_AlwaysVerticalScrollbar)
+                              : ImGuiWindowFlags_AlwaysVerticalScrollbar))
         tool_body(s, device);
     ImGui::EndChild();
 } // map_editor_annotations.inl

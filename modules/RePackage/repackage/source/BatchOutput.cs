@@ -8,6 +8,7 @@ internal static class BatchOutput
     private sealed record Pack(string Path, StarMap.WrittenArchive[] Streams, string? StarMapPath, StarMap? StreamCache,
         int Compression, int Workers);
     private const int Page = 4096;
+    private const int PieceSize = 4 << 20;
     private const string StagingName = ".repackage-batch-";
     private const string InUse = FileLock.Suffix;
     private const string Journal = "publish.journal";
@@ -29,31 +30,37 @@ internal static class BatchOutput
         bool cleanup = true;
         try
         {
-            var packs = new List<Pack>();
-            for (int i = 0; i < jobs.Count; i++)
+            var packs = new Pack[jobs.Count];
+            void Stage(int i)
             {
                 var job = jobs[i];
                 string file = Path.Combine(staging, i.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     Path.GetFileName(job.Manifest.OutputPath));
                 var built = job.Builder.WriteStaged(file, job.Manifest.MandatoryStream, job.Manifest.OptionalStream);
-                packs.Add(new Pack(file, built.Archives, built.StarMapPath, job.Builder.StreamCache,
-                    job.Manifest.CompressLevel, job.Manifest.CompressWorkers));
+                packs[i] = new Pack(file, built.Archives, built.StarMapPath, job.Builder.StreamCache,
+                    job.Manifest.CompressLevel, job.Manifest.CompressWorkers);
             }
+            SharedCores.For(jobs.Count, Stage);
 
             var publish = new List<(string Source, string Destination)>();
             var banks = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var blocks = new Dictionary<string, Dictionary<long, StarMap.WrittenBlock>>(StringComparer.OrdinalIgnoreCase);
             var streamGroups = packs.SelectMany(pack => pack.Streams.Select(stream => (Pack: pack, Stream: stream)))
                 .GroupBy(item => Path.GetFileName(item.Stream.Path), StringComparer.OrdinalIgnoreCase);
             foreach (var group in streamGroups)
             {
                 string streamName = group.Key;
+                var written = new Dictionary<long, StarMap.WrittenBlock>();
                 string result = Path.Combine(staging, streamName);
                 bool merged = MergeStreams(result, group.Select(item => item.Stream.Path).ToArray(), out var offsets);
                 foreach (var item in group)
                 {
                     if (merged)
                         UpdateStreamOffsets(item.Pack.Path, streamName, offsets[item.Stream.Path]);
+                    foreach (var (offset, block) in item.Stream.Blocks ?? new Dictionary<long, StarMap.WrittenBlock>())
+                        written[merged ? offsets[item.Stream.Path][offset] : offset] = block;
                 }
+                blocks.Add(streamName, written);
                 banks.Add(streamName, result);
                 publish.Add((result, Path.Combine(directory, streamName)));
             }
@@ -65,10 +72,11 @@ internal static class BatchOutput
                 StarMap[] sources = group.Select(pack => pack.StreamCache).OfType<StarMap>().Distinct().ToArray();
                 StarMap.WrittenArchive[] archives = group.SelectMany(pack => pack.Streams).Select(archive => archive with
                 {
-                    Path = banks[Path.GetFileName(archive.Path)]
+                    Path = banks[Path.GetFileName(archive.Path)],
+                    Blocks = blocks[Path.GetFileName(archive.Path)]
                 }).Distinct().ToArray();
-                StarMap.WriteCache(path, sources, archives, banks.Keys,
-                    group.SelectMany(pack => StarMap.ReadPackageUses(pack.Path)));
+                JobLog.Timed("write " + group.Key, () => StarMap.WriteCache(path, sources, archives, banks.Keys,
+                    group.SelectMany(pack => StarMap.ReadPackageUses(pack.Path))));
                 publish.Add((path, Path.Combine(directory, group.Key)));
             }
             foreach (Pack pack in packs)
@@ -250,78 +258,96 @@ internal static class BatchOutput
             File.Move(inputs[0], output);
             return false;
         }
-        using var shared = new OutputFile(output);
-        using var writer = new BinaryWriter(shared, Encoding.UTF8, leaveOpen: true);
-        var newEntries = new List<Entry>();
-        byte[] buffer = new byte[128 * 1024];
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        var blocks = new Dictionary<(long Size, string Digest), long>();
-        foreach (string input in inputs)
+        var entries = new List<(int Input, Entry Entry)>();
+        var sources = new List<FileStream>();
+        try
         {
-            using var source = new FileStream(input, FileMode.Open, FileAccess.Read);
-            using var reader = new BinaryReader(source, Encoding.UTF8, leaveOpen: true);
-            source.ReadExactly(buffer.AsSpan(0, Page));
-            if (!buffer.AsSpan(0, 4).SequenceEqual("SRPk"u8))
-                throw new InvalidDataException("Invalid STARPAK created in batch staging.");
-            if (shared.Position == 0)
-                shared.Write(buffer.AsSpan(0, Page));
-            source.Position = source.Length - 8;
-            long count = reader.ReadInt64();
-            if (count < 0 || count > (source.Length - Page - 8) / 16)
-                throw new InvalidDataException("Invalid batch STARPAK footer.");
-            long dataEnd = source.Length - 8 - count * 16;
-            source.Position = dataEnd;
-            var ranges = new List<Entry>();
-            for (long i = 0; i < count; i++)
+            byte[] first = new byte[Page];
+            for (int input = 0; input < inputs.Count; input++)
             {
-                long offset = reader.ReadInt64();
-                long size = reader.ReadInt64();
-                if (offset < Page || size <= 0 || (offset | size) % Page != 0 || offset > dataEnd || size > dataEnd - offset)
-                    throw new InvalidDataException("Invalid STARPAK payload range.");
-                ranges.Add(new(offset, size));
-            }
-
-            var remapped = new Dictionary<long, long>();
-            offsets.Add(input, remapped);
-            foreach (Entry entry in ranges)
-            {
-                source.Position = entry.Offset;
-                long left = entry.Size;
-                while (left != 0)
+                // Windows lets only 1 read at a time use a handle that was not opened for side by side reads.
+                var source = new FileStream(inputs[input], FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.Asynchronous);
+                sources.Add(source);
+                using var reader = new BinaryReader(source, Encoding.UTF8, leaveOpen: true);
+                byte[] start = reader.ReadBytes(Page);
+                if (start.Length != Page || !start.AsSpan(0, 4).SequenceEqual("SRPk"u8))
+                    throw new InvalidDataException("Invalid STARPAK created in batch staging.");
+                if (input == 0)
+                    first = start;
+                source.Position = source.Length - 8;
+                long count = reader.ReadInt64();
+                if (count < 0 || count > (source.Length - Page - 8) / 16)
+                    throw new InvalidDataException("Invalid batch STARPAK footer.");
+                long dataEnd = source.Length - 8 - count * 16;
+                source.Position = dataEnd;
+                for (long i = 0; i < count; i++)
                 {
-                    int take = (int)Math.Min(left, buffer.Length);
-                    source.ReadExactly(buffer.AsSpan(0, take));
-                    hash.AppendData(buffer.AsSpan(0, take));
-                    left -= take;
+                    long offset = reader.ReadInt64();
+                    long size = reader.ReadInt64();
+                    if (offset < Page || size <= 0 || (offset | size) % Page != 0 || offset > dataEnd || size > dataEnd - offset)
+                        throw new InvalidDataException("Invalid STARPAK payload range.");
+                    entries.Add((input, new(offset, size)));
                 }
-                var key = (entry.Size, Convert.ToHexString(hash.GetHashAndReset()));
-                if (!blocks.TryGetValue(key, out long location))
+            }
+            string[] digests = new string[entries.Count];
+            SharedCores.For(entries.Count, () => new byte[128 * 1024], (index, buffer) =>
+            {
+                using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                var (input, entry) = entries[index];
+                for (long at = 0; at < entry.Size; at += buffer.Length)
                 {
-                    location = shared.Position;
-                    blocks.Add(key, location);
-                    newEntries.Add(new(location, entry.Size));
-                    source.Position = entry.Offset;
-                    left = entry.Size;
-                    while (left != 0)
+                    var part = buffer.AsSpan(0, (int)Math.Min(buffer.Length, entry.Size - at));
+                    ReadAt(sources[input], part, entry.Offset + at);
+                    hash.AppendData(part);
+                }
+                digests[index] = Convert.ToHexString(hash.GetHashAndReset());
+            });
+            var blocks = new Dictionary<(long Size, string Digest), long>();
+            var placed = new List<(long Offset, long Size)>();
+            var pieces = new List<PiecedFile.Piece>();
+            PiecedFile.Add(pieces, 0, first);
+            long end = Page;
+            foreach (string input in inputs)
+                offsets.Add(input, []);
+            for (int index = 0; index < entries.Count; index++)
+            {
+                var (input, entry) = entries[index];
+                if (!blocks.TryGetValue((entry.Size, digests[index]), out long location))
+                {
+                    location = end;
+                    blocks.Add((entry.Size, digests[index]), location);
+                    placed.Add((location, entry.Size));
+                    FileStream source = sources[input];
+                    for (long at = 0; at < entry.Size; at += PieceSize)
                     {
-                        int take = (int)Math.Min(left, buffer.Length);
-                        source.ReadExactly(buffer.AsSpan(0, take));
-                        shared.Write(buffer.AsSpan(0, take));
-                        left -= take;
+                        long from = entry.Offset + at;
+                        pieces.Add(new(location + at, Math.Min(PieceSize, entry.Size - at), target => ReadAt(source, target, from)));
                     }
+                    end += entry.Size;
                 }
-                remapped.Add(entry.Offset, location);
+                offsets[inputs[input]].Add(entry.Offset, location);
             }
+            byte[] footer = PakBuilder.StreamFooter(placed);
+            PiecedFile.Add(pieces, end, footer);
+            PiecedFile.Write(output, end + footer.Length, pieces);
+            return true;
         }
-        foreach (Entry entry in newEntries)
+        finally
         {
-            writer.Write(entry.Offset);
-            writer.Write(entry.Size);
+            sources.ForEach(source => source.Dispose());
         }
-        writer.Write((long)newEntries.Count);
-        writer.Flush();
-        shared.Flush(true);
-        return true;
+    }
+
+    private static void ReadAt(FileStream source, Span<byte> target, long offset)
+    {
+        while (!target.IsEmpty)
+        {
+            int read = RandomAccess.Read(source.SafeFileHandle, target, offset);
+            if (read == 0)
+                throw new EndOfStreamException($"'{source.Name}' ends inside one of its blocks.");
+            target = target[read..];
+            offset += read;
+        }
     }
 
     private static void UpdateStreamOffsets(string file, string name, Dictionary<long, long> offsets)

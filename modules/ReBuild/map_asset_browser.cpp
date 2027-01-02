@@ -9,6 +9,7 @@
 #include "formats/map_material_names.hpp"
 #include "formats/map_model_thumbnails.hpp"
 #include "engine/ui_hint.hpp"
+#include "modules/ReBuild/map_tool_contents.hpp"
 #include "modules/ReBuild/map_particle_preview.hpp"
 #include "modules/ReBuild/map_tool_images.inc"
 #include "engine/texture_gpu.hpp"
@@ -734,6 +735,8 @@ std::optional<MapAssetSelection> draw_map_asset_browser(ID3D11Device *device, st
             const bool usable = row.tool || (can_use(*entry) && identifier(selection.path) &&
                                              identifier(selection.authoring_path));
             ImGui::TextWrapped("%s", selection.authoring_path.c_str());
+            if (row.tool)
+                ImGui::TextWrapped("%s", tool_about(state.tiles[row.index].name).c_str());
             const bool world_blocked = entry && entry->kind == MapAssetKind::Material &&
                                        selection.kind != MapBrowserAssetKind::Decal &&
                                        !world_material_supported(*entry);
@@ -1228,7 +1231,8 @@ void draw_map_material_browser(std::string &selected, std::span<const std::strin
                             ImGui::TextWrapped("%s", status.blocker.c_str());
                         if (tile.tool)
                         {
-                            ImGui::TextDisabled("Editor only, invisible in game");
+                            if (const auto &about = tool_about(tile.name); !about.empty())
+                                ImGui::TextWrapped("%s", about.c_str());
                             if (tool && !tool->error.empty())
                                 ImGui::TextWrapped("%s", tool->error.c_str());
                         }

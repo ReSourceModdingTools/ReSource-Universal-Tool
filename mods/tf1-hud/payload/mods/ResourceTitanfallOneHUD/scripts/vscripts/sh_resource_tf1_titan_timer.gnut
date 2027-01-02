@@ -60,6 +60,18 @@ void function CodeCallback_ResourceTitanfallOneHUD_ModInit()
 	printt( "[HUD] The Titan timer of Titanfall 1 is on:", GetCurrentPlaylistVarInt( "titan_build_time", 340 ), "s for the first Titan,", GetCurrentPlaylistVarInt( "titan_rebuild_time", 150 ), "s for the next" )
 }
 
+// The mod with the Titans offers the function that lets a player call one. Without it nothing is called.
+void function SetAvailable( entity player )
+{
+	if ( !( "resourceOffers" in getroottable() ) )
+		return
+	table offers = expect table( getroottable()[ "resourceOffers" ] )
+	if ( !( "setTitanAvailable" in offers ) )
+		return
+	foreach ( var offered in expect array( offers[ "setTitanAvailable" ] ) )
+		SafeCallFunction( expect string( offered ), [ "GetEntByIndex( " + player.GetEntIndex() + " )", "true" ] )
+}
+
 void function Build( entity player )
 {
 	player.EndSignal( "OnDestroy" )
@@ -76,7 +88,7 @@ void function Build( entity player )
 		if ( !HasTitan( player ) )
 		{
 			printt( "[HUD] The Titan of", player, "is ready" )
-			SafeCallFunction( "ResourceTF2TitanCall_SetAvailable", [ "GetEntByIndex( " + player.GetEntIndex() + " )", "true" ] )
+			SetAvailable( player )
 		}
 		while ( !HasTitan( player ) )
 			wait CHECK_INTERVAL

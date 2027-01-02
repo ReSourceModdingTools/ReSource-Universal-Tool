@@ -598,6 +598,7 @@ def convert_model(
     allow_physics_omission=False,
     allow_animation_omission=False,
     collision_mapping=None,
+    physics=b'',
     detach_physics=False,
     replacement_material_map=None,
     normal_tangent_profile="packed",
@@ -606,6 +607,7 @@ def convert_model(
 
     Caller may hand animations to the combined converter separately, then opt in
     to leaving those source descriptors out of the geometry-only model output.
+    physics is the PHY of the model, which holds the hulls of every version before 53.
     """
     from .rigs import seed_model54
 
@@ -688,18 +690,18 @@ def convert_model(
     if collision_mapping is not None:
         if not isinstance(collision_mapping, dict):
             raise GeometryError('Collision mapping must be an explicit JSON object')
-        if model.version not in (52, 53):
-            raise GeometryError('Explicit model collision conversion requires Source52 or Source53')
-        from .collision import parse_source53_collision
+        if model.version not in SOURCE_VERSIONS:
+            raise GeometryError('Explicit model collision conversion requires a Source model')
+        from .collision import source_collision
 
-        collision = parse_source53_collision(data, position_tolerance=collision_mapping.get('position_tolerance', 0.0))
+        collision = source_collision(data, physics, position_tolerance=collision_mapping.get('position_tolerance', 0.0))
         if (
             collision_mapping.get('profile') == 'source53-collision-to-s3'
             and collision_mapping.get('semantics') == 'target-native-query'
         ):
-            from .collision_bvh2 import parse_source_bvh2, decode_source_bvh2
+            from .collision_bvh2 import source_faces
 
-            pertri = decode_source_bvh2(parse_source_bvh2(data))
+            pertri = source_faces(data)
             if pertri.present and not pertri.triangles:
                 raise GeometryError(
                     'Empty active BVH2 geometry requires a separately verified native empty-query category'
@@ -846,6 +848,9 @@ def convert_model(
             out, collision_report = bind_model_collision(out, collision, pertri, mapping=collision_mapping)
         else:
             out, collision_report = bind_source_collision(out, collision, mapping=collision_mapping)
+        from .package_collision import with_bone_follower
+
+        out = with_bone_follower(out)
         report['collision_conversion'] = collision_report
         if collision_report.get('warnings'):
             report['warnings'].extend(collision_report['warnings'])

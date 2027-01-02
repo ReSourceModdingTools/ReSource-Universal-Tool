@@ -3,6 +3,8 @@
 #include "formats/rpak.hpp"
 #include "formats/scratch.hpp"
 #include "foundation/job_log.hpp"
+#include "foundation/map_parallel.hpp"
+#include "foundation/load_trace.hpp"
 #include "foundation/map_pak_lists.hpp"
 #include "foundation/publish_rename.hpp"
 #include "foundation/runtime_settings.hpp"
@@ -13,6 +15,7 @@
 #include <format>
 #include <fstream>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <set>
 
@@ -88,12 +91,15 @@ void run_packer(const fs::path &packer, const std::wstring &arguments)
     CloseHandle(std::exchange(write.value, nullptr));
     std::string text;
     char part[4096];
-    for (DWORD count = 0; ReadFile(read.value, part, sizeof part, &count, nullptr) && count;)
     {
-        text.append(part, count);
-        job_log::beat();
+        const map::PermitPause pause; // the core belongs to the program now
+        for (DWORD count = 0; ReadFile(read.value, part, sizeof part, &count, nullptr) && count;)
+        {
+            text.append(part, count);
+            job_log::beat();
+        }
+        WaitForSingleObject(program.value, INFINITE);
     }
-    WaitForSingleObject(program.value, INFINITE);
     DWORD code = 1;
     GetExitCodeProcess(program.value, &code);
     if (!code)
@@ -330,6 +336,45 @@ fs::path save_package_copy(const EditedPackage &edited, const fs::path &folder)
     unchanged(edited);
     return save_flattened_rpak_chain(edited.result, folder, "_patched_");
 }
+bool game_opens(const fs::path &package)
+{
+    std::error_code ec;
+    const auto folder = package.parent_path();
+    auto file = folder / catalogue_file;
+    // A dedicated server has its own package folder and reads the list of the game beside it.
+    for (fs::directory_iterator it(folder.parent_path(), ec), end; !ec && !fs::exists(file) && it != end; it.increment(ec))
+        if (fs::exists(it->path() / catalogue_file))
+            file = it->path() / catalogue_file;
+    if (!fs::is_regular_file(file, ec))
+        return true;
+    static std::mutex mutex;
+    static std::map<fs::path, std::pair<fs::file_time_type, std::optional<Catalogue>>> read;
+    std::lock_guard lock(mutex);
+    const auto time = fs::last_write_time(file, ec);
+    auto known = read.find(file);
+    if (known == read.end() || known->second.first != time)
+    {
+        std::optional<Catalogue> list;
+        try
+        {
+            list = read_catalogue(file);
+        }
+        catch (const std::exception &error)
+        {
+            load_trace("rpak: the patch list " + path_text(file) + " cannot be read: " + error.what());
+        }
+        known = read.insert_or_assign(file, std::pair{time, std::move(list)}).first;
+    }
+    const auto &list = known->second.second;
+    if (!list)
+        return true;
+    unsigned long number = 0;
+    auto family = package_family_name(package, &number);
+    const auto entry = list->newest.find(lower(path_text(fs::path(family + L".rpak"))));
+    const unsigned long opened = entry == list->newest.end() ? 0 : entry->second;
+    return number == opened ||
+           !fs::exists(folder / (opened ? std::format(L"{}({:02}).rpak", family, opened) : family + L".rpak"), ec);
+}
 bool game_package_folder(const fs::path &folder)
 {
     std::error_code ec;
@@ -422,7 +467,7 @@ fs::path game_of_mod(const fs::path &folder)
 }
 bool loads_after_mods(const fs::path &package, const fs::path &folder)
 {
-    auto family = lower(path_text(fs::path(package_family(package)).filename()));
+    auto family = lower(path_text(package_family_name(package)));
     if (family == first_level)
         return false;
     std::set<fs::path> roots;

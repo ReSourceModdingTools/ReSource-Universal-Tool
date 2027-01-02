@@ -15,6 +15,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+import package_listings  # noqa: E402
 import rut_scratch  # noqa: E402
 
 sys.path.append(str(Path(__file__).with_name('shader_tool') / 'converter-prototype'))
@@ -75,7 +76,7 @@ class Installed:
                     self.paks[str((Path(mod['path']) / tf2port.redeploy.PAKS_DIR / PLATFORM / row['file']).resolve())] = mod['id']
         self.unread = []
         self.assets = self._list(tools, self.paks)
-        self.stock = self._list(tools, map(str, sorted((self.game / 'paks' / PLATFORM).glob('*.rpak'))))
+        self.stock = self._list(tools, map(str, package_listings.opened(self.game / 'paks' / PLATFORM)))
         self.known = {key(row['guid']): row for rows in (self.stock, self.assets) for row in rows if row.get('guid')}
 
     def _list(self, tools, paks):
@@ -104,7 +105,7 @@ def exported(tools, wanted, folder, *options):
         for at in range(0, len(guids), COMMAND_GUIDS):
             jobs.append((package, [*(a for g in guids[at:at + COMMAND_GUIDS] for a in ('--guid', f'{g:016x}')), *options]))
     out, failed = [], []
-    with ProgramPool() as pool:
+    with ProgramPool(name='export') as pool:
         running = {pool.submit(_export, tools, package, args, Path(folder) / f'{at:05}'): package for at, (package, args) in enumerate(jobs)}
         for job in as_completed(running):
             try:

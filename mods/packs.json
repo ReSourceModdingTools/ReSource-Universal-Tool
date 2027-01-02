@@ -2,12 +2,14 @@
   "format": "resource-mod-packs-v1",
   "author": "ReSource",
   "version": "1.0.0",
-  "leave_out": ["*.bak", "*.before-*", "banks.shared.rson"],
+  "leave_out": ["*.bak", "*.before-*", "banks.shared.rson", "game_files.zip"],
+  "game_assets": "game-assets",
   "combine": [
     {"files": "paks/*/preload.rson", "how": "arrays"},
     {"files": "resource_requirements.json", "how": "json"},
     {"files": "resource_material_models.txt", "how": "lines"}
   ],
+  "while_playing": ["scripts/audio/banks.rson"],
   "one_per_mod": ["scripts/audio/banks.rson", "scripts/levels/settings/*", "mods/*/scripts/levels/settings/*", "vpk/enable.txt"],
   "packs": [
     {
@@ -20,6 +22,7 @@
         {"bundled": "tf2-fonts"},
         {"bundled": "hud-elements"},
         {"bundled": "tf2-hud-parts"},
+        {"bundled": "titan-basics"},
         {"bundled": "tf2-titan-weapons"},
         {"bundled": "titan-systems"},
         {"mod": "ResourceNpcIntellect", "label": "NPC Intellect scripts"},

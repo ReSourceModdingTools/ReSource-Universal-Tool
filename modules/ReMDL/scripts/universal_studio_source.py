@@ -108,21 +108,21 @@ def _surfaces(source, engine):
     return numbers, bases
 
 
-def _collision_mapping(source):
-    """(how RePort converts the collision inside a Titanfall model, notes), or (None, []) for a model without one.
+def _collision_mapping(source, physics=None):
+    """(how RePort converts the collision of a Source or Titanfall model, notes), or (None, []) for a model without one.
 
     A triangle names its surface by number, or by 0 for the surface of the model. Every game numbers its surfaces in
     its own way, so the files get the name; Compile looks up the number in the list of the game it is for."""
+    from resource_model.collision import physics_file, source_collision
     from resource_model.collision_bvh2 import decode_source_bvh2, parse_source_bvh2
     from resource_model.input_files import read_input
 
     data = read_input(source)
-    if struct.unpack_from('<i', data, 4)[0] != 52:
-        return None, []  # Source has all collision in the .phy.
     tree = decode_source_bvh2(parse_source_bvh2(data))
-    if not tree.present:
+    hulls = source_collision(data, read_input(physics) if physics else physics_file(source, data))
+    if not tree.present and not hulls.sections:
         return None, []
-    listed, _ = _surfaces(source, 'titanfall2')
+    listed = _surfaces(source, 'titanfall2')[0] if tree.present else {}
     names, unnamed = {}, []
     for number in sorted({triangle.surface_result for triangle in tree.triangles}):
         if number == 0:
@@ -142,8 +142,9 @@ def _collision_mapping(source):
         'profile': 'source53-collision-to-s3',
         'semantics': 'target-native-query',
         'group_flags': 0,
-        'position_tolerance': 0,
-        'surfaces': {name: {'flags': 0, 'surface_id': 0} for name in names.values()},
+        'position_tolerance': 0.001,
+        'surfaces': {name: {'flags': 0, 'surface_id': 0}
+                     for name in (*names.values(), *(binding.surface.decode('utf-8') for binding in hulls.bindings))},
         'pertri_surface_names': names,
     }, notes
 
@@ -160,8 +161,8 @@ def _source_model(source, physics):
     if animations_only:
         outputs, manifest = convert_rig_bundle(source)
     else:
-        mapping, notes = _collision_mapping(source)
-        outputs, manifest = convert_bundle(source, omit_physics=True, collision_mapping=mapping)
+        mapping, notes = _collision_mapping(source, physics)
+        outputs, manifest = convert_bundle(source, omit_physics=True, physics=physics, collision_mapping=mapping)
     rig = next(data for path, data in outputs.items() if path.endswith('.rrig'))
     rows = sorted(manifest['sequences'], key=lambda row: row['sequence_identity'])
     model = bytearray(rig if animations_only else outputs[manifest['model']])

@@ -9,16 +9,16 @@ global function ResourceTF2Cloak_ShowLook
 
 void function ResourceTF2Cloak_RegisterNetworking()
 {
-    ScriptRegisterNetworkedVariable( "resourceTF2Cloak", SNDC_PLAYER_GLOBAL, SNVT_BOOL, false )
+    ScriptRegisterNetworkedVariable( "resourceTF2Cloak", SNDC_PLAYER_GLOBAL, SNVT_BIG_INT, 0 ) // a whole number: a game can fill the 8 yes-or-no places and the 32 small number places of a player itself
 #if CLIENT
-    RegisterNetworkedVariableChangeCallback_bool( "resourceTF2Cloak", ResourceTF2Cloak_OnChanged )
+    RegisterNetworkedVariableChangeCallback_int( "resourceTF2Cloak", ResourceTF2Cloak_OnChanged )
 #endif
 }
 
 #if SERVER
 bool function ResourceTF2Cloak_IsOn( entity player )
 {
-    return IsValid( player ) && player.IsPlayer() && player.GetPlayerNetBool( "resourceTF2Cloak" )
+    return IsValid( player ) && player.IsPlayer() && player.GetPlayerNetInt( "resourceTF2Cloak" ) != 0
 }
 
 // Runs from the start of a cloak to the end of its fade out, or until another cloak starts.
@@ -31,11 +31,11 @@ void function ResourceTF2Cloak_ShowLook( entity player )
         function() : ( player )
         {
             if ( IsValid( player ) )
-                player.SetPlayerNetBool( "resourceTF2Cloak", false )
+                player.SetPlayerNetInt( "resourceTF2Cloak", 0 )
         }
     )
 
-    player.SetPlayerNetBool( "resourceTF2Cloak", true )
+    player.SetPlayerNetInt( "resourceTF2Cloak", 1 )
     while ( player.GetCloakEndTime() > Time() )
         WaitFrame()
     wait 1.0 // The longest fade out.
@@ -43,9 +43,9 @@ void function ResourceTF2Cloak_ShowLook( entity player )
 #endif
 
 #if CLIENT
-void function ResourceTF2Cloak_OnChanged( entity player, bool old, bool new, bool actuallyChanged )
+void function ResourceTF2Cloak_OnChanged( entity player, int old, int new, bool actuallyChanged )
 {
     if ( IsValid( player ) )
-        ResourceMaterial_SetCloakLook( player, new )
+        ResourceMaterial_SetCloakLook( player, new != 0 )
 }
 #endif

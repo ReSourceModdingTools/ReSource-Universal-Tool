@@ -5,6 +5,7 @@
 #include <format>
 #include <fstream>
 #include "foundation/guid.hpp"
+#include "foundation/map_parallel.hpp"
 namespace rsr
 {
 namespace igui
@@ -953,7 +954,7 @@ struct ViewConfigState
     std::weak_ptr<const Snapshot> rpak_data;
     fs::path loose;
     char search[128]{};
-    std::jthread scan; // last member: stopped and joined before the state it writes is destroyed
+    rsr::map::StopWorker scan; // last member: stopped and joined before the state it writes is destroyed
 };
 namespace
 {
@@ -1381,7 +1382,7 @@ void view_config_source(App &a)
             v.scan_read = 0;
             v.scan_total = 0;
             v.scan_data = a.data;
-            v.scan = std::jthread([&v, data = a.data](std::stop_token stop) {
+            v.scan = rsr::map::StopWorker([&v, data = a.data](std::stop_token stop) {
                 auto result = scan_view_configs(*data, stop, v.scan_read, v.scan_total);
                 std::scoped_lock lock(v.mutex);
                 v.scanned = std::move(result);
@@ -2650,7 +2651,8 @@ void info_actions(App &a, Ref ref)
         if (ui::secondary_button("Edit in ReIgnite", ui::Icon::ReIgnite))
         {
             const auto &package = a.data->packages[efct->package];
-            universal_edit_efct(path_text(package.path, false), hex64(package.assets[efct->asset].guid));
+            universal_edit_efct(path_text(package.path, false), hex64(package.assets[efct->asset].guid),
+                                package.assets[efct->asset].part);
         }
         hint("Edit this effect in ReIgnite, with its materials and child effects.");
     }

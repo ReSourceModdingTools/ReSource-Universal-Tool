@@ -1,3 +1,4 @@
+#include "modules/ReBuild/map_parallel.hpp"
 #include "formats/rb_triggers_io.hpp"
 #include "foundation/job_log.hpp"
 #include "formats/map_entity_io.hpp"
@@ -2080,19 +2081,10 @@ std::shared_ptr<const Document> Editor::reader_snapshot()
     }
     auto copy_range = [](auto &to, const auto &from) {
         to.resize(from.size());
-        const std::size_t n = from.size(),
-                          parts = std::clamp<std::size_t>(n / 4096, 1, std::max(1u, std::thread::hardware_concurrency()));
-        std::vector<std::thread> workers;
-        for (std::size_t p = 1; p < parts; ++p)
-            workers.emplace_back([&, p, place = rsr::job_log::here] {
-                const rsr::job_log::Bind bound(place);
-                for (std::size_t i = n * p / parts; i < n * (p + 1) / parts; ++i)
-                    to[i] = from[i];
-            });
-        for (std::size_t i = 0; i < n / parts; ++i)
-            to[i] = from[i];
-        for (auto &w : workers)
-            w.join();
+        parallel::parallel_ranges(from.size(), 4096, [&](std::size_t begin, std::size_t end) {
+            for (std::size_t i = begin; i < end; ++i)
+                to[i] = from[i];
+        });
     };
     bool full = mirror_full_ || !mirror_;
     if (!full)

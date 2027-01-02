@@ -1,0 +1,9 @@
+When: "SERVER || CLIENT"
+Scripts:
+[
+    sh_resource_titan_basics_assets.gnut
+    weapons/sh_resource_tf2_titan_core.gnut
+    melee/sh_melee_titan.gnut
+    weapons/mp_titanability_smoke.nut
+    weapons/sh_resource_titan_basics_init.gnut
+]

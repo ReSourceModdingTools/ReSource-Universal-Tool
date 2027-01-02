@@ -1137,7 +1137,7 @@ static partial class StudioCompiler
                 string[] batch = order.Skip(next).Take(jobs).ToArray();
                 next += batch.Length;
                 var results = new (ParsedSmd? Parsed, ExceptionDispatchInfo? Error)[batch.Length];
-                Parallel.For(0, batch.Length, new ParallelOptions { MaxDegreeOfParallelism = jobs }, index =>
+                SharedCores.For(batch.Length, index =>
                 {
                     try { results[index] = (ReadSmdSource(batch[index], false, 1), null); }
                     catch (Exception error) { results[index] = (null, ExceptionDispatchInfo.Capture(error)); }

@@ -1164,11 +1164,17 @@ struct PkUi
     unsigned long long texRev = 0;
     std::string texName;
     bool registered = false, removeAfterList = false;
+    bool listOpen = false; /* a list was started or opened, so its page stays open while it is empty */
 };
 PkUi &pk()
 {
     static PkUi u;
     return u;
+}
+/* the start page; the tutorials point at it whenever the list is empty */
+bool pk_start_shown()
+{
+    return pk().rows.empty() && (!pk().listOpen || pui::tutorial::g_live);
 }
 bool pk_is_manifest(const std::string &path)
 {
@@ -1376,7 +1382,7 @@ void pk_scan_start(const std::string &root, bool sync)
     if (sync)
         pk_scan_run(*job);
     else
-        std::thread([job] {
+        rsr::map::Worker([job] {
             const rsr::job_log::Job log("packing", "find the files in " + job->root);
             pk_scan_run(*job);
         }).detach();
@@ -2109,6 +2115,7 @@ void pk_sync_session()
     if (workerAction == "open" || workerAction == "new")
     {
         clearSelection();
+        u.listOpen = true;
         u.folder = -1;
         u.folderPath.clear();
         u.filter[0] = 0;
@@ -3199,7 +3206,7 @@ void form(const fs::path &)
     const float h = std::max(100.f, avail.y);
     /* nothing to list or inspect yet: the start page has the whole width. A failed action keeps the panels, which say why;
        a tutorial points at them. */
-    if (u.rows.empty() && !pk_action_failed() && !pui::tutorial::g_live)
+    if (pk_start_shown() && !pk_action_failed() && !pui::tutorial::g_live)
     {
         ImGui::BeginChild("pk-centre", {0, h}, ImGuiChildFlags_None,
                           ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);

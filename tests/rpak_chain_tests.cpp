@@ -1,3 +1,6 @@
+#include "formats/parallel_open.hpp"
+#include "foundation/demand_image.hpp"
+#include "formats/asset_locator.hpp"
 #include "formats/rpak_chain.hpp"
 #include <bit>
 #include <atomic>
@@ -293,12 +296,89 @@ void test_next_patch(const fs::path &folder, unsigned version)
     }
 }
 }
+// The index of Titanfall 2 read its packages 7 times over, on 1 core, while the games left less memory free than the
+// reserve. Each file is read once, for its own table and for all patches of its family, whatever is free.
+void test_family_read_once(const fs::path &folder, std::vector<fs::path> roots)
+{
+    const auto paks = folder / "paks";
+    fs::create_directories(paks);
+    auto [base, top] = fixture();
+    base = encoded_literal(base); // packed, or its own table would be read from a mapping
+    put(top, 136, base.size(), 8);
+    std::uint64_t stored = 0;
+    for (const std::string family : {"one", "two", "three"})
+    {
+        write(paks / (family + ".rpak"), base);
+        write(paks / (family + "(01).rpak"), top);
+    }
+    roots.push_back(paks);
+    std::size_t files = 0;
+    for (const auto &root : roots)
+        for (const auto &entry : fs::directory_iterator(root))
+        {
+            stored += entry.file_size();
+            ++files;
+        }
+    static constexpr auto reserve_name = "RESOURCE_UNIVERSAL_RAM_RESERVE_MIB";
+    struct Reserve
+    {
+        std::string before;
+        Reserve()
+        {
+            if (const auto value = std::getenv(reserve_name))
+                before = value;
+        }
+        ~Reserve()
+        {
+            _putenv_s(reserve_name, before.c_str());
+        }
+    } reserve;
+    for (const auto *mib : {"1", "1000000000"}) // nearly all of the memory for jobs, and nothing
+    {
+        _putenv_s(reserve_name, mib);
+        LocatorScanOptions options;
+        options.kept_tables = folder / (std::string("kept") + mib);
+        fs::create_directories(options.kept_tables);
+        const auto before = package_bytes_read();
+        AssetLocator locator(folder / (std::string(mib) + ".cache"));
+        const auto progress = locator.scan(roots, options);
+        const auto bytes = package_bytes_read() - before;
+        check(progress.indexed == files && progress.errors.empty(), "a package family is not indexed whole");
+        check(bytes == stored, std::format("the packages were read {} times over, {} of {} bytes, reserve {} MiB",
+                                           double(bytes) / double(stored), bytes, stored, mib)
+                                   .c_str());
+        check(progress.resident == 0, "the scan keeps memory reserved after its last package");
+        check(locator.find_guid(0xabc).candidates.size() >= 6, "an asset of a package family is missing in the index");
+    }
+}
+// Only the memory that is free holds packages back: a fixed 1 GiB let 2 of half that size run at once on any PC.
+void test_open_side_by_side()
+{
+    const auto most = [](std::size_t count, std::uint64_t cost) {
+        std::atomic_size_t now{0}, top{0};
+        parallel_for_budgeted(count, [&](std::size_t) { return cost; }, parallel_package_budget, [&](std::size_t) {
+            top = std::max(top.load(), ++now);
+            const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+            while (top < count && std::chrono::steady_clock::now() < end && cost < (1ull << 33))
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            --now;
+        });
+        return top.load();
+    };
+    const auto free = available_physical_memory();
+    const std::size_t count = std::min<std::uint64_t>({map::map_available_cpus(), 8, free / (1ull << 31)});
+    if (count > 2)
+        check(most(count, 1ull << 29) == count, "packages wait for each other although memory is free");
+    check(most(4, UINT64_MAX / 8) == 1, "packages larger than the free memory are open at once");
+}
 void test_rpak_chain()
 {
+    test_open_side_by_side();
     {
         Temp chains;
         test_next_patch(chains.path / "8", 8);
         test_next_patch(chains.path / "7", 7);
+        test_family_read_once(chains.path, {chains.path / "8", chains.path / "7"});
     }
     Temp temp;
     const auto base_path = temp.path / "chain.rpak", top_path = temp.path / "chain(01).rpak";
@@ -313,6 +393,29 @@ void test_rpak_chain()
           "in-memory reconstruction/dependency order");
     check(chain.operations == 2 && chain.inputs[0].source_header[80] == 1,
           "command accounting/source header retention");
+    {
+        // 612 patches of Titanfall 2 were built whole, 46 GB, to list their tables.
+        PackageListScope lists;
+        auto listed = reconstruct_rpak_chain(top_path, {}, false);
+        check(listed.image.empty() && listed.listed, "who lists a patch does not build its image");
+        check(std::ranges::equal(chain_storage(listed)->span(), expected), "a listed patch reads like the whole one");
+        const Bytes one(1000 * 1000, 1), two(3000 * 1000, 2);
+        const DemandImage parts(one.size() + two.size(), {{0, one.data(), one.size()}, {one.size(), two.data(), two.size()}}, {});
+        const auto all = parts.span();
+        const DemandImage inner(1000, {{0, all.data() + one.size() - 500, 1000}}, {});
+        std::uint8_t few[2]{};
+        ImageReader(inner.span()).copy(499, few, 2);
+        check(few[0] == 1 && few[1] == 2 && !inner.filled_bytes() && !parts.filled_bytes(),
+              "the check of the pointers makes no part, also of an image made from another");
+        check(parts.filled_bytes() == 0 && all[one.size()] == 2 && parts.filled_bytes() == DemandImage::part,
+              "only the part that is read is made");
+        std::atomic_size_t wrong = 0;
+        parallel_for_budgeted(64, {}, parallel_package_budget, [&](std::size_t) {
+            for (std::size_t i = 0; i < all.size(); i += 4096)
+                wrong += all[i] != (i < one.size() ? 1 : 2);
+        });
+        check(!wrong && parts.filled_bytes() == all.size(), "every thread reads complete parts, and each is made once");
+    }
     const auto saved = save_flattened_rpak_chain(chain, temp.path / "output");
     check(read_file(saved) == expected && read_file(base_path) == base && read_file(top_path) == top,
           "fresh publication/source preservation");
@@ -322,6 +425,32 @@ void test_rpak_chain()
     rejects([&] { save_flattened_rpak_chain(chain, temp.path / "changed"); }, "changed source accepted");
     check(!fs::exists(temp.path / "changed"), "changed source published artifacts");
     write(base_path, base);
+    {
+        // A patch beside another version of its file: its own table is still there to list.
+        auto newer = base;
+        newer.resize(newer.size() + 8);
+        put(newer, 24, newer.size(), 8);
+        put(newer, 48, newer.size(), 8);
+        write(base_path, newer);
+        std::string cause;
+        try
+        {
+            (void)reconstruct_rpak_chain(top_path);
+        }
+        catch (const ChainMismatch &error)
+        {
+            cause = error.what();
+        }
+        check(cause.find("chain.rpak") != cause.npos && cause.find(std::to_string(base.size())) != cause.npos &&
+                  cause.find(std::to_string(newer.size())) != cause.npos,
+              "a patch for another file says which and the sizes");
+        const auto table = open_patch_table(top_path, cause);
+        check(table.assets.size() == 1 && table.assets[0].guid == 0xabc && table.assets[0].type == "test" &&
+                  table.assets[0].version == 1 && !table.assets[0].native_export && table.assets[0].blocker == cause &&
+                  table.storage_encoding == patch_table_only,
+              "the table of a patch for another file");
+        write(base_path, base);
+    }
     chain.image.back() ^= 1;
     rejects([&] { save_flattened_rpak_chain(chain, temp.path / "image-change"); },
             "modified reconstructed image accepted");
@@ -335,7 +464,7 @@ void test_rpak_chain()
         check(newest_patches(several) == std::vector<fs::path>{"a/common(11).rpak", "b/common.rpak", "a/common_mp(03).rpak",
                                                               "a/name (x).rpak", "a/name.rpak"},
               "only the newest patch of each package is opened");
-        check(package_memory_cost(top_path) == (base.size() + top.size()) * 3, "a patch holds its whole family");
+        check(package_memory_cost(top_path) == (base.size() + top.size()) * 2, "a patch holds its whole family");
         ChainDecodeCache family(1024 * 1024, packages);
         ChainDecodeScope family_scope(family);
         check(family.reading_order() == std::vector<std::size_t>{0, 2, 1}, "a patch family is read together");

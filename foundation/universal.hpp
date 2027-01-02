@@ -1,10 +1,16 @@
 #pragma once
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <vector>
 #include <functional>
 #include <memory>
+#include <utility>
 struct ID3D11Device;
+namespace rsr::target_games
+{
+struct Target;
+}
 namespace rsr
 {
 bool universal_command(const std::vector<std::string> &args);
@@ -77,7 +83,8 @@ void universal_rui_packages(std::shared_ptr<const std::vector<Package>> packages
 void universal_decompile_rui(const std::string &package, const std::string &asset);
 // ReSearch -> ReIgnite handoff: package path + asset GUID (hex) resolved in the shared
 // ReSearch package set (universal_rui_packages).
-void universal_edit_efct(const std::string &package, const std::string &asset_guid);
+// part: Asset::part, the effect of a particle file that is shown first.
+void universal_edit_efct(const std::string &package, const std::string &asset_guid, std::uint32_t part = 0);
 // UI-thread completion hooks for native producers which do not use the worker.
 void universal_record_outputs(const std::string &module, const std::string &action,
                               const std::vector<std::string> &inputs, const std::vector<std::string> &outputs,
@@ -91,13 +98,31 @@ bool universal_game_assets_wanted(); // asked this frame or the previous one
 bool universal_append_map_providers();
 std::string universal_pick_game_install();
 void universal_save_game_install(std::string path);
+// The game that is built for (foundation/target_game.hpp): chooses it with its own folder, which is found by itself. False
+// when it is not installed; it is the chosen one all the same.
+bool universal_choose_game(std::string_view id);
+void universal_keep_game_folder(const std::string &path); // remembers it for the game it holds; changes no choice
+std::string universal_game_folder(const target_games::Target &game); // its saved folder, else the installed game
+std::string universal_find_game(const target_games::Target &game);   // the installed game
+std::string universal_game_label(); // name of the game that counts here
+// Once a frame: follows a choice made in another window of RUT, and takes a chosen game that was installed meanwhile.
+void universal_follow_game();
+// The folder of the game before and of the game now, once after each change.
+std::optional<std::pair<std::filesystem::path, std::filesystem::path>> universal_take_game_move();
+// The choice in the menu bar: what it takes of the width, and the control. True: the folders are asked for.
+float universal_game_choice_width();
+// Once a frame while a project or map is open: asks what to do when it was made for another game than the chosen one.
+// `file` is the JSON file that remembers it, `what` its name in a sentence ("project"), `changed` runs after it was changed.
+void universal_ask_game_of(const std::filesystem::path &file, const char *what, const std::function<void()> &changed);
+bool universal_game_choice();
+void universal_game_settings(const std::function<std::string()> &pick_folder); // its rows on the Settings page
 // Finds and saves the game folder when none is saved or the saved one is gone. Every start does this first.
 void universal_find_game_install();
 // setup [--game FOLDER] [--python FILE]: checks and saves them, then shows what RUT uses.
 int universal_setup(const std::vector<std::string> &args);
 // Asks for the game folder when none is saved and none is found on this PC. Drawn before the next window is placed.
 void universal_game_folder_prompt();
-// chosen: also the folders the user chose for the source games.
+// chosen: of the chosen game only its folder, and also the folders the user chose for the source games.
 std::vector<std::string> universal_game_candidates(bool chosen = true);
 void universal_queue_map_providers(std::vector<std::string> paths);
 // nullopt: nothing queued; a (possibly empty) list: mount exactly these providers (replace unless appending).

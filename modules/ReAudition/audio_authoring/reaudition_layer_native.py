@@ -139,7 +139,7 @@ class LayerGates:
 
     def identity(self, core, voice, group, source, layer):
         event_index = U16.from_address(voice + 0xB2).value
-        metadata = P.from_address(core + 0x8C8).value + event_index * 0x20
+        metadata = P.from_address(core + self.runtime['core_event_rows']).value + event_index * 0x20
         count = U64.from_address(metadata).value
         streams = P.from_address(metadata + 8).value
         action = P.from_address(voice + 0x10).value
@@ -162,7 +162,7 @@ class LayerGates:
             if cursor == action:
                 name = c.string_at(P.from_address(stream).value).decode('ascii')
                 slot = c.c_uint8.from_address(source + 0x13).value
-                bank = P.from_address(P.from_address(core + 0xBD0).value + 8 * slot).value
+                bank = P.from_address(P.from_address(core + self.runtime['core_banks']).value + 8 * slot).value
                 reference = U32.from_address(source).value
                 if reference & 0x80000000:
                     return None

@@ -34,13 +34,14 @@ struct Checked
 struct Store
 {
     Index index;
-    std::future<Index> indexing;
+    rsr::map::Task<Index> indexing;
     bool stale = false;
+    fs::path game, indexed; // the chosen game folder, and the one the index was made for
     int shown = kScripts;
     con::Options options;
     std::map<fs::path, std::size_t> open; // kind of each file asked for
     Checked checked;
-    std::future<Checked> checking;
+    rsr::map::Task<Checked> checking;
 };
 Store &store()
 {
@@ -72,7 +73,8 @@ void start_index(Ui &u)
         return;
     }
     s.stale = false;
-    s.indexing = std::async(std::launch::async, [folder = u.workspace, files = u.files] {
+    s.indexed = s.game;
+    s.indexing = rsr::map::map_async([folder = u.workspace, files = u.files, game = s.game] {
         Index out;
         const auto &profile = kinds::profile();
         out.counts.assign(profile.kinds.size(), 0);
@@ -84,8 +86,8 @@ void start_index(Ui &u)
             }
         out.files = files;
         const auto all = sq::scan(folder, true); // plugin and mod tables count whatever the list shows
-        out.scripts = std::make_shared<api::Catalog>(api::build(all));
-        out.console = std::make_shared<con::Catalog>(con::build(all));
+        out.scripts = std::make_shared<api::Catalog>(api::build(all, game));
+        out.console = std::make_shared<con::Catalog>(con::build(all, game));
         auto conditions = std::make_shared<std::vector<api::ScriptCondition>>();
         for (const auto &f : all)
             if (_wcsicmp(f.filename().c_str(), L"scripts.rson") == 0)
@@ -187,9 +189,12 @@ std::vector<Note> check(const fs::path &path, const std::string &text, const kin
             notes.push_back({h.first, h.last, h.line, h.severity == con::Severity::Warning, std::move(h.message)});
     return notes;
 }
-void poll_checks(Ui &u)
+void poll_checks(Ui &u, const fs::path &game)
 {
     auto &s = store();
+    s.game = game;
+    if (s.game != s.indexed && !u.files.empty() && !s.indexing.valid())
+        start_index(u); // another game has other functions and ConVars
     if (skit::ready(s.indexing))
     {
         try
@@ -223,7 +228,7 @@ void poll_checks(Ui &u)
     const auto &c = s.checked;
     if (c.path == d->doc.path && c.options == s.options && c.scripts == s.index.scripts && c.text == d->doc.text)
         return;
-    s.checking = std::async(std::launch::async, [path = d->doc.path, text = d->doc.text, kind = *kind,
+    s.checking = rsr::map::map_async([path = d->doc.path, text = d->doc.text, kind = *kind,
                                                  index = Index{s.index.scripts, s.index.console, s.index.conditions, {}, {}, {}},
                                                  options = s.options] {
         Checked out{path, text, options, index.scripts, {}};

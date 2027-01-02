@@ -13,11 +13,14 @@ public sealed class StarMap
 
     private sealed record Archive(string Reference, bool Optional);
     private readonly record struct Block(Archive Archive, long Offset);
-    private readonly record struct Digest(ulong Low, ulong High);
+    internal readonly record struct Digest(ulong Low, ulong High);
     private readonly record struct Key(bool Optional, long Size, Digest Hash);
     private readonly record struct CacheEntry(Archive Archive, long Offset, long Size, Digest Hash);
     private sealed record ArchiveIndex(long Length, DateTime WriteTimeUtc, Dictionary<long, long> Entries);
-    internal readonly record struct WrittenArchive(string Reference, string Path, bool Optional);
+    internal readonly record struct WrittenBlock(long Size, Digest Hash);
+    // Blocks: what was written at each offset, when it is known. Without it the file is read.
+    internal readonly record struct WrittenArchive(string Reference, string Path, bool Optional,
+        IReadOnlyDictionary<long, WrittenBlock>? Blocks = null);
     internal readonly record struct StreamUse(string Reference, bool Optional, long Offset);
     internal readonly record struct Hit(string Reference, long Offset);
 
@@ -189,14 +192,19 @@ public sealed class StarMap
         foreach (var group in written.GroupBy(archive => archive.Path, StringComparer.OrdinalIgnoreCase))
         {
             Archive[] routeAliases = group.Select(archive => new Archive(archive.Reference, archive.Optional)).Distinct().ToArray();
-            using FileStream archive = File.OpenRead(group.Key);
+            // Windows lets only 1 read at a time use a handle that was not opened for side by side reads.
+            using var archive = new FileStream(group.Key, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.Asynchronous);
             KeyValuePair<long, long>[] entries = ReadArchiveIndex(archive).OrderBy(pair => pair.Key).ToArray();
             var digests = new Digest[entries.Length];
-            Parallel.For(0, entries.Length, () => new byte[128 * 1024], (index, _, buffer) =>
+            var known = new Dictionary<long, WrittenBlock>();
+            foreach (var blocks in group.Select(written => written.Blocks).OfType<IReadOnlyDictionary<long, WrittenBlock>>())
+                foreach (var (offset, block) in blocks)
+                    known[offset] = block;
+            SharedCores.For(entries.Length, () => new byte[128 * 1024], (index, buffer) =>
             {
-                digests[index] = HashBlock(archive.SafeFileHandle, entries[index].Key, entries[index].Value, buffer);
-                return buffer;
-            }, _ => { });
+                digests[index] = known.TryGetValue(entries[index].Key, out WrittenBlock block) && block.Size == entries[index].Value
+                    ? block.Hash : HashBlock(archive.SafeFileHandle, entries[index].Key, entries[index].Value, buffer);
+            });
             for (int index = 0; index < entries.Length; index++)
                 foreach (Archive reference in routeAliases)
                     all.Add(new CacheEntry(reference, entries[index].Key, entries[index].Value, digests[index]));
@@ -266,10 +274,9 @@ public sealed class StarMap
 
     private static string Leaf(string reference) => reference[(reference.LastIndexOf('\\') + 1)..];
 
-    internal Hit? Find(byte[] payload, bool optional, Func<string, bool> canUse)
+    internal Hit? Find(byte[] payload, Digest digest, bool optional, Func<string, bool> canUse)
     {
         long paddedLength = Align(payload.Length);
-        Digest digest = HashPayload(payload, paddedLength);
         if (!blocks.TryGetValue(new Key(optional, paddedLength, digest), out List<Block>? matches))
             return null;
         foreach (Block candidate in matches)
@@ -400,8 +407,10 @@ public sealed class StarMap
         return hash.Finish((ulong)count);
     }
 
-    private static Digest HashPayload(ReadOnlySpan<byte> payload, long paddedLength)
+    // As it lies in a STARPAK: filled up with zeros to the next 4 KiB.
+    internal static Digest HashPayload(ReadOnlySpan<byte> payload)
     {
+        long paddedLength = Align(payload.Length);
         int alignedLength = payload.Length & ~15;
         var hash = new Murmur128();
         hash.Add(payload[..alignedLength]);

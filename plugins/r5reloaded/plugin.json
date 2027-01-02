@@ -1,0 +1,9 @@
+{
+  "format": "resource-plugin-info-v1",
+  "label": "R5 Reloaded Engine",
+  "about": "Gives R5 Reloaded what mods made with RUT need from the engine: no crash when a zipline disappears or when a server with players in it changes the playlist or when a player joins another server after a level of his own, room for 65,535 cosmetic items, as many network variables as the scripts register, the playlists and start settings of mods, and the script functions for debug boxes, bots, colored chat lines and server passwords. Each fix does nothing in a game that already has it.",
+  "files": [
+    "ResourceR5Reloaded.dll"
+  ],
+  "binaries": "plugins/r5reloaded"
+}

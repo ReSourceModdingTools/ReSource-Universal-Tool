@@ -276,11 +276,20 @@ static partial class StudioCompiler
             integer(field,m.Followers.Count);integer(field+4,list);
             for(int i=0;i<m.Followers.Count;++i)integer(list+4*i,bones[m.Followers[i]]);
         }
-        if(m.Sets.Count==0)return;
-        int sets=reserve(checked(m.Sets.Count*12)),stride=version==54?44:68;
-        integer(176,m.Sets.Count);integer(180,sets);
-        for(int i=0;i<m.Sets.Count;++i){
-            var set=m.Sets[i]; int start=sets+12*i,boxes=reserve(checked(stride*set.Boxes.Count));
+    }
+
+    // The engine takes set 0 at the offset without a look at the number of sets. A model without one gives it
+    // its own file header as the set, so a model with no hitboxes still has 1 set, which is empty.
+    private static void WriteHitboxSets(StudioAsset asset, int version, Func<int,int> reserve,
+        Action<int,int> integer, Action<int,Vector3> vector, Func<string,int> text)
+    {
+        IReadOnlyList<QcHitboxSet> authored=asset.Metadata?.Sets is {Count:>0} own?own:[new("default",[])];
+        var bones=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
+        for(int i=0;i<asset.Bones.Length;++i)bones.TryAdd(asset.Bones[i].Name,i);
+        int sets=reserve(checked(authored.Count*12)),stride=version==54?44:68;
+        integer(176,authored.Count);integer(180,sets);
+        for(int i=0;i<authored.Count;++i){
+            var set=authored[i]; int start=sets+12*i,boxes=reserve(checked(stride*set.Boxes.Count));
             integer(start,text(set.Name)-start);integer(start+4,set.Boxes.Count);integer(start+8,boxes-start);
             for(int j=0;j<set.Boxes.Count;++j){
                 var box=set.Boxes[j];int row=boxes+j*stride;

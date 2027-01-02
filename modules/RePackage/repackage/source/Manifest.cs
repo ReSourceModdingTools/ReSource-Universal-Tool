@@ -227,14 +227,16 @@ internal sealed class BuildManifest
     {
         var folders = declared.Select(input => input.Resolve(input.Path)).GroupBy(path => Path.GetDirectoryName(path)!,
             path => Path.GetFileNameWithoutExtension(path), StringComparer.OrdinalIgnoreCase);
-        string[] sources = folders.AsParallel().SelectMany(folder =>
+        var sources = new System.Collections.Concurrent.ConcurrentBag<string>();
+        SharedCores.ForEach(folders, folder =>
         {
             var stems = folder.ToHashSet(StringComparer.OrdinalIgnoreCase);
-            return Directory.Exists(folder.Key)
-                ? Directory.EnumerateFiles(folder.Key).Where(file => stems.Contains(Path.GetFileNameWithoutExtension(file)))
-                : [];
-        }).ToArray();
-        Parallel.ForEach(sources, file =>
+            if (Directory.Exists(folder.Key))
+                foreach (string file in Directory.EnumerateFiles(folder.Key))
+                    if (stems.Contains(Path.GetFileNameWithoutExtension(file)))
+                        sources.Add(file);
+        });
+        SharedCores.ForEach(sources, file =>
         {
             try
             {
@@ -413,7 +415,7 @@ internal sealed class BuildManifest
     internal IReadOnlyList<AssetInput> Plan()
     {
         // Planning and encoding both need the material files: every core reads them once.
-        Parallel.ForEach(declared.Where(input => input.Type == "matl"), RenderAssets.PrepareMaterial);
+        SharedCores.ForEach(declared.Where(input => input.Type == "matl"), RenderAssets.PrepareMaterial);
         // An explicitly declared stage owns its GUID before embedded MSW stages are visited.
         foreach (AssetInput input in declared.OrderBy(input => input.Type == "shdr" ? 0 : 1))
             Visit(input);

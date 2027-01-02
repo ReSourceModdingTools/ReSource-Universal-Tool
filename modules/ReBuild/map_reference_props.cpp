@@ -2,6 +2,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include "foundation/map_parallel.hpp"
 #include "map_reference_props.hpp"
 
 #include "map_reference_exhibits.hpp"
@@ -17,7 +18,6 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
-#include <execution>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -520,7 +520,7 @@ void read_models(std::shared_ptr<Search> out, std::shared_ptr<const AssetLocator
                 out->absent.insert(shorts[i]);
         std::mutex mutex;
         const auto shared = ReferencePackages::shared();
-        std::for_each(std::execution::par, holders.begin(), holders.end(), [&](const auto &holder) {
+        map_parallel_each(holders, [&](const auto &holder) {
             for (const auto i : holder.second)
                 try
                 {
@@ -582,7 +582,7 @@ bool ready()
         if (!index)
             return !r.why.empty();
         r.search = std::make_shared<Search>();
-        std::thread(read_models, r.search, index).detach();
+        rsr::map::Worker(read_models, r.search, index).detach();
     }
     return r.search->done;
 }

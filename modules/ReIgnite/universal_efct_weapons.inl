@@ -120,8 +120,7 @@ void scan_weapons(const State &st)
             h.scanError.clear();
             weapons::begin_scan(h.scan, args);
             weapons::add_scan_files(h.scan, args);
-            h.scanning = std::async(std::launch::async,
-                                    [python = st.python, args = std::move(args)] { return skit::run(python, args); });
+            h.scanning = rsr::map::map_async([python = st.python, args = std::move(args)] { return skit::run(python, args); });
         }
     }
     if (h.scanning.valid())
@@ -138,7 +137,7 @@ Held::Load &weapon_load(const Weapon &w, const std::string &ref)
     auto &h = held();
     auto &load = h.loads[w.root + "\n" + ref];
     if (!load.job.valid())
-        load.job = std::async(std::launch::async, [ref, file = weapons::model_file(ref, {w.root, h.game}), set = h.set] {
+        load.job = rsr::map::map_async([ref, file = weapons::model_file(ref, {w.root, h.game}), set = h.set] {
                        return weapons::load_model("reignite", ref, file, set);
                    }).share();
     return load;
@@ -155,7 +154,7 @@ const MaterialPreviewRequest *weapon_picture(const Weapon &w)
             // 1 more per frame, and no more at once than the processor runs threads; the chosen one goes first.
             const auto busy = std::ranges::count_if(h.loads, [](const auto &l) { return !skit::ready(l.second.job); });
             if (!h.job.valid() && h.started != ImGui::GetFrameCount() &&
-                std::size_t(busy) < std::max(1u, std::thread::hardware_concurrency()))
+                std::size_t(busy) < rsr::map::map_available_cpus())
             {
                 h.started = ImGui::GetFrameCount();
                 weapon_load(w, ref);
@@ -205,7 +204,7 @@ void hold_model(const Held::Model &m)
     h.weapon.reset();
     h.guid = m.asset->guid;
     h.error.clear();
-    h.job = std::async(std::launch::async, [set = h.listed, package = m.package, asset = m.asset] {
+    h.job = rsr::map::map_async([set = h.listed, package = m.package, asset = m.asset] {
                 weapons::ModelLoad out;
                 out.packs = set;
                 out.guid = asset->guid;

@@ -369,14 +369,12 @@ void run_prepared_batch(State &s)
                     value(s, field) = path_text(destination, false);
                 if (name == "target" && s.page == StudioPage && value(s, field).empty())
                     value(s, field) = str(field, "defaultTarget");
+                // Every asset of a list may use all cores: what runs side by side shares them while it runs, and the
+                // last ones at work get those that the others no longer need.
                 if (name == "workers")
-                    value(s, field) = pendingCount > 1 ? "1" : "auto";
-                // A lone asset gets every logical core; batches parallelize across assets instead.
-                if (name == "jobs" && (pendingCount > 1 || value(s, field).empty()))
-                    value(s, field) =
-                        pendingCount > 1 ? "1" : std::to_string(std::max(1u, std::thread::hardware_concurrency()));
+                    value(s, field) = "auto";
                 if (name == "executor")
-                    value(s, field) = pendingCount > 1 ? "serial" : "process";
+                    value(s, field) = "process";
             }
             std::vector<std::string> args;
             if (s.page == StudioPage)

@@ -13,9 +13,11 @@ import collections
 import csv
 import json
 
+import package_listings
 import port_packages as packages
 import rut_pack_time
 import rut_paths
+import rut_scratch
 
 
 def _run(args, work, log, emit, cancel):
@@ -54,9 +56,17 @@ def is_export_receipt(path):
 
 
 def _inventory(host, inputs, work, emit, cancel):
+    work = Path(rut_scratch.make('inventory-', work))  # several lists are made side by side
     path = work / 'inventory.json'
     _run([host, 'list', *inputs, '--list', path], work, work / 'inventory.log', emit, cancel)
     return _json(path, 'resource-explorer-inventory-v1')['assets']
+
+
+def _source_inventory(host, inputs, work, emit, cancel):
+    """The same of source packages. An RPAK is listed once, until it changes, whatever asks for it next."""
+    if any(path.suffix.casefold() != '.rpak' for path in inputs):
+        return _inventory(host, inputs, work, emit, cancel)
+    return package_listings.listed(host, inputs, lambda lacking: _inventory(host, lacking, work, emit, cancel))
 
 
 def _providers(rows, inputs):
@@ -247,7 +257,7 @@ def extract(host, inputs, guids, output_dir, emit=None, cancel=None, inventory=N
     with packages._short_workspace() as work:
         rows = inventory
         if not rows or any('dependencies' not in row for row in rows):
-            rows = _inventory(host, inputs, work, emit, cancel)
+            rows = _source_inventory(host, inputs, work, emit, cancel)
         lookup, places, shared = _providers(rows, inputs)
         for value in values:
             if value not in lookup:
@@ -305,7 +315,8 @@ def extract(host, inputs, guids, output_dir, emit=None, cancel=None, inventory=N
             textures = pool.submit(copy_context().run, normalize_textures, staged, report['assets'])
             report['materialInterchange'] = normalize_materials(staged, report['assets'])
             report['textureInterchange'] = textures.result()
-        packages.hash_ahead(packages.tree_files(staged))
+        changed = (*report['textureInterchange'], *report['materialInterchange'])
+        packages.hash_ahead(packages.tree_files(staged), {staged / c['path']: c['interchangeSha256'] for c in changed})
         evidence = _evidence(report, staged.resolve(), output)
         reports = staged / '.port-reports'
         reports.mkdir(exist_ok=True)

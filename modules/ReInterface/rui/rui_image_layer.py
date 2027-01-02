@@ -340,37 +340,99 @@ def append_layer(manifest, sections, guid, relocations, layer):
     return asset_path_guid(f'ui/{layer.name}.rpak'), rebased
 
 
-def callback_owner(project, callback):
-    """Reuse the stock module or retain the custom donor package and module."""
+OWNER_SOURCE = r"""// The original callback of the widget: only from the adapter that lies beside this DLL, never from a module of the game with the
+// same export. Games have widgets of the same name with other data. The adapter reports in the console what it cannot load.
+struct CallbackOwner
+{
+    FARPROC found = nullptr;
+    bool asked = false;
+
+    FARPROC find(const wchar_t *module, const char *exportName)
+    {
+        if (asked)
+            return found;
+        asked = true;
+        static wchar_t file[32768];
+        HMODULE own = nullptr;
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           reinterpret_cast<const wchar_t *>(&file), &own);
+        DWORD folder = GetModuleFileNameW(own, file, ARRAYSIZE(file));
+        while (folder && file[folder - 1] != L'\\' && file[folder - 1] != L'/')
+            --folder;
+        if (!folder || folder + lstrlenW(module) >= ARRAYSIZE(file))
+            return nullptr;
+        lstrcpyW(file + folder, module);
+        if (const HMODULE program = LoadLibraryExW(file, nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32))
+            found = GetProcAddress(program, exportName);
+        return found;
+    }
+};
+"""
+
+
+def module_exports(dll):
     from native_analysis import Image
 
+    return {item['name'] for item in Image(dll).inventory()['exports'] if not item['forwarder']}
+
+
+def callback_owner(project, callback):
+    """(package, DLL) that the project was read from: the DLL holds the original callback of exactly this version of the widget."""
     provenance = project.get('source')
     donor = Path(provenance) if isinstance(provenance, str) and provenance else None
-    stock_module = {'ui': 'ui.dll', 'ui.decoded': 'ui.dll', 'ui_core': 'ui_core.dll', 'ui_core.decoded': 'ui_core.dll'}
-    stem = donor.stem.lower() if donor else ''
-    if stem in stock_module:
-        _require(callback is None, 'The stock widget uses the game’s callback module automatically.')
-    if stem in stock_module or (
-        callback is None and not (project.get('source_flags', 0) & 1 or project.get('with_callback_module'))
-    ):
-        module = stock_module.get(stem, 'ui.dll')
-        dll = donor.with_name(module) if donor else None
-        owner_package = None
+    if callback is not None:
+        callback = callback.resolve(strict=True)
+        if callback.with_suffix('.rpak').is_file():
+            donor = callback.with_suffix('.rpak')
+        choices = [callback]
     else:
-        if callback is not None:
-            callback = callback.resolve(strict=True)
-            candidate = callback.with_suffix('.rpak')
-            if candidate.is_file():
-                donor = candidate
-        if donor is None or not donor.is_file():
-            raise ValueError('Locate the original module-enabled RPAK beside its callback DLL.')
-        dll = callback or donor.with_suffix('.dll')
-        _require(dll.is_file(), f'Locate the original callback DLL for {donor.name}.')
-        module, owner_package = donor.with_suffix('.dll').name, donor
-    if dll and dll.is_file():
-        exports = {item['name'] for item in Image(dll).inventory()['exports']}
-        _require(project['name'] in exports, f'{dll.name} does not export the original widget callback.')
-    return module, owner_package, dll if owner_package else None
+        if donor is None or not donor.parent.is_dir():
+            raise ValueError(f'The RPAK that this RUI was read from is missing: {donor}. Open the RUI from the game again.')
+        # A game can keep the callbacks in the DLL of another package. The name most like that of the package comes first.
+        stem = donor.stem.lower()
+        choices = sorted(
+            donor.parent.glob('*.dll'), key=lambda dll: (-len(os.path.commonprefix([stem, dll.stem.lower()])), len(dll.stem), dll.name)
+        )
+    dll = next((dll for dll in choices if project['name'] in module_exports(dll)), None)
+    if dll is None:
+        raise ValueError(f'No DLL beside {donor.name if donor else callback} has the original callback of {project["name"]}.')
+    return donor, dll
+
+
+def neighbours(dll):
+    """The DLLs beside this one that it names, and those that they name: what an adapter loads when it runs."""
+    found, left = [], [Path(dll)]
+    while left:
+        current = left.pop()
+        for name in re.findall(rb'(?:[A-Za-z0-9_.-]\0)+\.\0d\0l\0l\0', current.read_bytes(), re.IGNORECASE):
+            other = current.with_name(name.decode('utf-16-le'))
+            if other.is_file() and other != Path(dll) and other not in found:
+                found.append(other)
+                left.append(other)
+    return found
+
+
+def bring_program(project, callback, target, adapter, export):
+    """Put the program of the widget into the folder target, and an adapter DLL that runs it under the name export.
+    Gives the package to load with it, or None when the program stands alone, as those of the games do."""
+    from native_analysis import Image
+    from rui_adapter import write_adapter
+    from rui_retail_bridge import adapter_widget, install_program
+
+    donor, dll = callback_owner(project, callback)
+    package = None
+    if Image(dll).inventory()['imports']:
+        program, package = dict(module=dll.name, exports=module_exports(dll)), donor
+        for file in (dll, *neighbours(dll)):
+            if not (target / file.name).exists():
+                shutil.copyfile(file, target / file.name)
+    else:
+        program = install_program(dll, target)
+    jobs = project['render_jobs']
+    offsets = [job['offset'] for job in jobs['jobs']] + [jobs['bytes_consumed']]
+    row = dict(project, name=export, retail_conversion=dict(source_name=project['name'], job_offsets=[(at, at) for at in offsets]))
+    write_adapter(adapter, [adapter_widget(row, program, source_profile='classic-s3-v39')])
+    return package, program['module']
 
 
 def canvas_layout(project_path, project, rows):
@@ -497,6 +559,7 @@ def build_image_layers(
     control,
     images,
     work,
+    target,
     image_defaults,
     *,
     anchor_job=-1,
@@ -536,8 +599,8 @@ def build_image_layers(
         'Select PNG files for the new native image layers.',
     )
     _require(math.isfinite(opacity) and 0 < opacity <= 1, 'Image opacity must be greater than 0 and at most 1.')
-    module, donor_package, donor_dll = callback_owner(project, callback)
-    digest = hashlib.sha256(f'rui-image-v6:{anchor_job}:{opacity}:{module}'.encode())
+    owner = hashlib.sha256(callback_owner(project, callback)[1].read_bytes()).hexdigest()
+    digest = hashlib.sha256(f'rui-image-v7:{anchor_job}:{opacity}:{owner}'.encode())
     if canvas:
         digest.update(b':canvas')
     if motion or timelines:
@@ -595,14 +658,17 @@ def build_image_layers(
             f'    store(values, {layer.zero}, 0.0f);\n'
             f'    store(values, {layer.mask}, UINT32_MAX);\n'
         )
+    program = name + '_program.dll'
+    donor_package, module = bring_program(project, callback, target, target / program, project['name'])
     before, after = motion_callback(layer)
     runtime = ''
     if timelines:
         runtime = timeline_runtime(timelines, motion_arguments)
         before = '    sample_motion(globals, values);'
     substitutions = {
+        'RUI_CALLBACK_OWNER': OWNER_SOURCE,
         'RUI_EXPORT_NAME': name,
-        'RUI_DONOR_MODULE': 'L' + json.dumps(module),
+        'RUI_DONOR_MODULE': 'L' + json.dumps(program),
         'RUI_DONOR_MAIN': json.dumps(project['name']),
         'RUI_DONOR_HIDDEN': json.dumps(project['name'] + '__hidden'),
         'RUI_IMAGE_BINDINGS': rows,
@@ -638,7 +704,7 @@ def build_image_layers(
         report['motion_layers'] = [t.index + 1 for t in timelines]
         report['motion_arguments'] = motion_arguments
     report['weapon_ui_route'] = report['widget_route']
-    return rpak, atlas_rpak, report, donor_package, donor_dll
+    return rpak, atlas_rpak, report, donor_package
 
 
 def timeline_runtime(timelines, arguments=None):

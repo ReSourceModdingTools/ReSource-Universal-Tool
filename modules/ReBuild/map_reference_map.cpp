@@ -3,6 +3,7 @@
 // resolved from the installed game (loaded catalog first, then the shared installed asset index) by property or
 // capability. Data that needs a catalog is resolved on a background worker; reference_map_poll applies it on the
 // editing thread, so start_map never blocks the UI.
+#include "foundation/map_parallel.hpp"
 #include "engine/ui_thumbnails.hpp"
 #include "foundation/job_log.hpp"
 #include "formats/map_material_tiling.hpp"
@@ -61,7 +62,6 @@
 #include <algorithm>
 #include <charconv>
 #include <optional>
-#include <execution>
 #include <atomic>
 #include <cstdio>
 #include <cmath>
@@ -797,7 +797,7 @@ std::vector<MaterialRow> gather_materials(std::span<const Package> context, cons
     std::set<std::uint64_t> passes; // materials that are only a pass of another one
     // The materials are read side by side: 1 package holds most of them.
     std::vector<std::optional<MaterialPreviewInfo>> read(pkg.assets.size());
-    std::for_each(std::execution::par, pkg.assets.begin(), pkg.assets.end(), [&](const Asset &a) {
+    map_parallel_each(pkg.assets, [&](const Asset &a) {
         if (a.type == "matl" && !stop.stop_requested())
             try
             {
@@ -979,7 +979,7 @@ std::vector<ModelRow> read_models(const ScanInput &in, const Package &pkg, const
     for (const auto &asset : pkg.assets)
         if (asset.type == "mdl_" && (!names || names->count(rsr::lower(asset.name))))
             rows.push_back({&asset});
-    std::for_each(std::execution::par, rows.begin(), rows.end(), [&](ModelRow &row) {
+    map_parallel_each(rows, [&](ModelRow &row) {
         if (!stop.stop_requested())
             try
             {
@@ -1142,10 +1142,10 @@ void run_scan(std::stop_token stop, ScanInput in, std::shared_ptr<ScanResult> ou
     // Audio and sky read other files than the package scan and fill their own fields, so the 3 run side by side.
     const auto packages = ReferencePackages::shared();
     std::set<fs::path> loaded_paths;
-    std::jthread audio_worker, sky_worker, model_worker; // last: joined before what they use goes
+    rsr::map::StopWorker audio_worker, sky_worker, model_worker; // last: joined before what they use goes
     try
     {
-        audio_worker = std::jthread([&, place = rsr::job_log::here] {
+        audio_worker = rsr::map::StopWorker([&, place = rsr::job_log::here] {
             const rsr::job_log::Bind bound(place);
             const rsr::job_log::Item task("task", "audio events", false, false);
             // Audio events of the installed game banks (blocking reader, so it runs here).
@@ -1268,7 +1268,7 @@ void run_scan(std::stop_token stop, ScanInput in, std::shared_ptr<ScanResult> ou
             }
             rsr::load_trace("reference map: audio events chosen");
         });
-        sky_worker = std::jthread([&, place = rsr::job_log::here] {
+        sky_worker = rsr::map::StopWorker([&, place = rsr::job_log::here] {
             const rsr::job_log::Bind bound(place);
             const rsr::job_log::Item task("task", "skies", false, false);
             try
@@ -1296,7 +1296,7 @@ void run_scan(std::stop_token stop, ScanInput in, std::shared_ptr<ScanResult> ou
                          (in.index ? "ready" : "unavailable (" + in.index_why + ")");
         // Models: the loaded packages, then every other package of the game the shared asset index knows. Packages are
         // read several at a time and judged in order, so the choice does not depend on which is read first.
-        model_worker = std::jthread([&, loaded, place = rsr::job_log::here] {
+        model_worker = rsr::map::StopWorker([&, loaded, place = rsr::job_log::here] {
             const rsr::job_log::Bind bound(place);
             const rsr::job_log::Item task("task", "models", false, false);
             try
@@ -1317,7 +1317,7 @@ void run_scan(std::stop_token stop, ScanInput in, std::shared_ptr<ScanResult> ou
                     std::vector<std::pair<const fs::path *, const std::set<std::string> *>> order;
                     for (const auto &[path, names] : held)
                         order.push_back({&path, &names});
-                    const std::size_t together = std::max(1u, std::thread::hardware_concurrency());
+                    const std::size_t together = map_available_cpus();
                     for (std::size_t first = 0; first < order.size() && !stop.stop_requested() && !models_done(in, r);
                          first += together)
                     {
@@ -1327,7 +1327,7 @@ void run_scan(std::stop_token stop, ScanInput in, std::shared_ptr<ScanResult> ou
                             std::vector<ModelRow> rows;
                         };
                         std::vector<Read> batch(std::min(together, order.size() - first));
-                        std::for_each(std::execution::par, batch.begin(), batch.end(), [&](Read &x) {
+                        map_parallel_each(batch, [&](Read &x) {
                             try
                             {
                                 const auto &[path, names] = order[first + std::size_t(&x - batch.data())];
@@ -1375,29 +1375,23 @@ void run_scan(std::stop_token stop, ScanInput in, std::shared_ptr<ScanResult> ou
             const ui::TextureDecodeSession decoder;
             ShaderCuts cuts(in.index);
             std::vector<std::vector<MaterialRow>> found(sources.size());
-            std::atomic_size_t next{};
-            {
-                std::vector<std::jthread> readers;
-                const auto count = std::min<std::size_t>(sources.size(), std::max(1u, std::thread::hardware_concurrency()));
-                for (std::size_t n = 0; n < count; ++n)
-                    readers.emplace_back([&, place = rsr::job_log::here] {
-                        const rsr::job_log::Bind bound(place);
-                        for (std::size_t at; !stop.stop_requested() && (at = next++) < sources.size();)
-                            try
-                            {
-                                if (sources[at].open)
-                                    found[at] = gather_materials(loaded, *sources[at].open, true, world, wanted, cuts, stop);
-                                else
-                                {
-                                    const auto own = packages->open(sources[at].path);
-                                    found[at] = gather_materials(*own, own->front(), false, world, wanted, cuts, stop);
-                                }
-                            }
-                            catch (const std::exception &)
-                            {
-                            }
-                    });
-            }
+            map_parallel_each(sources, [&](const Source &source) {
+                auto &rows = found[std::size_t(&source - sources.data())];
+                if (!stop.stop_requested())
+                    try
+                    {
+                        if (source.open)
+                            rows = gather_materials(loaded, *source.open, true, world, wanted, cuts, stop);
+                        else
+                        {
+                            const auto own = packages->open(source.path);
+                            rows = gather_materials(*own, own->front(), false, world, wanted, cuts, stop);
+                        }
+                    }
+                    catch (const std::exception &)
+                    {
+                    }
+            });
             if (stop.stop_requested())
                 return;
             std::vector<MaterialRow> rows;
@@ -1446,7 +1440,7 @@ struct Session
         std::string item{}; // set on the label of an item with ground of its own
     };
     std::vector<Panel> panels;
-    std::jthread measuring;          // reads the models of the finished map
+    rsr::map::StopWorker measuring;          // reads the models of the finished map
     std::shared_ptr<std::map<std::string, ReferenceMapReport::ModelSize>> sizes; // its result
     std::shared_ptr<std::atomic_bool> measured;
     std::set<std::string> labelled;  // items that have theirs
@@ -1455,7 +1449,7 @@ struct Session
     std::shared_ptr<ScanResult> result = std::make_shared<ScanResult>();
     std::shared_ptr<std::mutex> mutex = std::make_shared<std::mutex>();
     std::shared_ptr<std::atomic_bool> done = std::make_shared<std::atomic_bool>(false);
-    std::jthread worker;
+    rsr::map::StopWorker worker;
 };
 Session &session()
 {
@@ -1723,7 +1717,7 @@ bool models_measured(Session &s, const Document &d)
             return false; // loading
         s.sizes = std::make_shared<std::map<std::string, ReferenceMapReport::ModelSize>>();
         s.measured = std::make_shared<std::atomic_bool>(false);
-        s.measuring = std::jthread([names = std::vector<std::string>(names.begin(), names.end()), index,
+        s.measuring = rsr::map::StopWorker([names = std::vector<std::string>(names.begin(), names.end()), index,
                                     loaded = map_assets_packages(), out = s.sizes,
                                     done = s.measured](std::stop_token stop) {
             std::map<std::filesystem::path, std::set<std::string>> wanted; // 1 package is opened once
@@ -2792,7 +2786,7 @@ bool reference_map_poll(Editor &editor)
             }
             std::sort(in.capabilities.begin(), in.capabilities.end(),
                       [](const auto &a, const auto &b) { return capability_order(a) < capability_order(b); });
-            s.worker = std::jthread(run_scan, std::move(in), s.result, s.mutex, s.done);
+            s.worker = rsr::map::StopWorker(run_scan, std::move(in), s.result, s.mutex, s.done);
             s.scan_started = true;
         }
     }

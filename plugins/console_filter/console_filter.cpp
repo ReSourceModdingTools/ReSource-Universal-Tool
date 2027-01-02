@@ -5,7 +5,9 @@
 #include "plugin.hpp"
 #include "rules.hpp"
 #include "sink.hpp"
+#include "../../foundation/sdk_sources.hpp"
 
+#include <algorithm>
 #include <charconv>
 #include <mutex>
 
@@ -45,20 +47,16 @@ template <class... Args> void say(void (*print)(const char*, ...), const char* f
     t_own = before;
 }
 
-// The part of the line between the time and the message, such as "Native(A):", from the SDK's own tables.
-const char* source_name(eDLL_T context)
+// The part of the line between the time and the message, such as "Native(A):", from the tables of the SDK that runs.
+const sdk_sources::Names& sources()
 {
-    const char* name = nullptr;
-    if (context >= eDLL_T::SCRIPT_SERVER && context <= eDLL_T::SCRIPT_UI)
-        name = s_ScriptAnsiColor[static_cast<int>(context) - static_cast<int>(eDLL_T::SCRIPT_SERVER)];
-    else if (context >= eDLL_T::SERVER && context < eDLL_T::COMMON)
-        name = s_DllAnsiColor[static_cast<int>(context)];
-    return name ? name + s_AnsiColorTextSize : "";
+    static const sdk_sources::Names names = sdk_sources::read(plugin::host().sdk);
+    return names;
 }
 
 std::string line_text(eDLL_T context, const char* format, va_list args)
 {
-    std::string out = source_name(context);
+    std::string out = sources().of(static_cast<int>(context));
     va_list copy;
     va_copy(copy, args);
     const int size = std::vsnprintf(nullptr, 0, format, copy);
@@ -122,7 +120,7 @@ void print_probe(const char* format, ...)
     va_list args;
     va_start(args, format);
     plugin::host().plugins->CoreMsgV(static_cast<int>(LogType_t::LOG_INFO),
-                                     static_cast<int>(LogLevel_t::LEVEL_DISK_ONLY), static_cast<int>(eDLL_T::COMMON),
+                                     static_cast<int>(LogLevel_t::LEVEL_DISK_ONLY), (std::max)(sources().common, 0),
                                      "sdk", format, args, 0, nullptr);
     va_end(args);
 }

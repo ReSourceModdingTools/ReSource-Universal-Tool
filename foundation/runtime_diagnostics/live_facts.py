@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 import re
 
-from . import live_events, live_fields
+from . import live_events, live_fields, live_files
 from .live_log import FOLDER
 
 NAMES = 'names.json'
@@ -36,7 +36,7 @@ def learn_names(console, plan, started):
             known[enum] = one['value']
         else:
             bad.append(f'The names of {enum}: {one["why"]}')
-    path.write_text(json.dumps(dict(started=started, names=known)), encoding='utf-8')
+    live_files.write(path, json.dumps(dict(started=started, names=known)))
     return bad
 
 

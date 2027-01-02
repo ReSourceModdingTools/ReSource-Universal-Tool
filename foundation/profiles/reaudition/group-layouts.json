@@ -1,0 +1,41 @@
+{
+ "about": "The head of a group of a play in sound banks of version 0x28, per build of the sound library. No field of a bank states the build, so the head is measured in the game's own bank: bytes of a group - region * its byte at regions - stop * its byte at stops. Read by modules/ReAudition/audio_authoring/bank_states.py. common: up to here every head is the same but for the fields. fields: name: [offset, bytes]; a field one layout lacks is written as its fill (else 0), and a value it cannot take is reported by the name of the field. curves: the field whose bits say which values of the head are expressions. A new build of the library is a new entry. Measured 2027-01-02 over every play of both stock banks (research/r5r-tests/map/miles.md).",
+ "regions": "0x08",
+ "stops": "0x09",
+ "region": "0x24",
+ "stop": "0x20",
+ "layouts": [
+  {
+   "head": "0x50",
+   "seen_in": [
+    "10.0.62.0"
+   ],
+   "fields": {
+    "flags_a": ["0x0D", 1],
+    "switch_ref": ["0x0E", 2],
+    "number": ["0x10", 1],
+    "flags_b": ["0x11", 1]
+   }
+  },
+  {
+   "head": "0x58",
+   "seen_in": [
+    "10.0.62.0.RSPN27"
+   ],
+   "fields": {
+    "number": ["0x0D", 1],
+    "flags_a": ["0x0E", 1],
+    "unread_0f": ["0x0F", 1],
+    "switch_ref": ["0x10", 2],
+    "flags_b": ["0x12", 2],
+    "angle": ["0x50", 4],
+    "spread": ["0x54", 4]
+   },
+   "fill": {
+    "unread_0f": 1
+   }
+  }
+ ],
+ "common": "0x50",
+ "curves": "flags_b"
+}

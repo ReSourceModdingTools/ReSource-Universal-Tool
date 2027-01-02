@@ -1,6 +1,7 @@
 // Sky presets for every installed map (see rsr/map_sky_presets.hpp).
 #include "modules/ReBuild/map_sky_presets.hpp"
 #include "foundation/runtime_settings.hpp"
+#include "foundation/map_parallel.hpp"
 #include "foundation/runtime_settings.hpp"
 #include "foundation/rb_entity_schema_s3.hpp"
 #include "foundation/core.hpp"
@@ -385,7 +386,7 @@ struct Service
     std::atomic<std::uint64_t> revision{1};
     std::atomic<bool> started{}, running{};
     std::atomic<std::size_t> done{}, total{};
-    std::jthread thread;
+    rsr::map::StopWorker thread;
 };
 // Never destroyed: the reader may be mid-map at exit, and the statics it uses (catalogs, packages) can already be
 // gone then, so the process ends it instead of a join during static destruction.
@@ -760,7 +761,7 @@ void map_sky_presets_request()
     auto &s = service();
     bool expected = false;
     if (s.started.compare_exchange_strong(expected, true))
-        s.thread = std::jthread([](std::stop_token stop) { run(stop); });
+        s.thread = rsr::map::StopWorker([](std::stop_token stop) { run(stop); });
 }
 std::uint64_t map_sky_presets_revision()
 {

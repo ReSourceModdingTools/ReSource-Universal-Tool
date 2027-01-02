@@ -1,4 +1,6 @@
 #include "formats/structured.hpp"
+#include <charconv>
+#include <tuple>
 #include <bit>
 #include <cmath>
 #include <iomanip>
@@ -62,9 +64,8 @@ struct Reader
         float f = std::bit_cast<float>(v.u32(at));
         if (!std::isfinite(f))
             fail("nonfinite value");
-        std::ostringstream s;
-        s << std::setprecision(9) << f;
-        return s.str();
+        char out[32];
+        return {out, std::to_chars(out, std::end(out), f, std::chars_format::general, 9).ptr};
     }
     std::string number(U at) { return std::to_string(std::bit_cast<std::int32_t>(v.u32(at))); }
     std::string tree(U at, unsigned depth)
@@ -313,9 +314,8 @@ struct Reader
             const auto value = std::bit_cast<double>(v.u64(at));
             if (!std::isfinite(value))
                 fail("nonfinite value");
-            std::ostringstream s;
-            s << std::setprecision(17) << value;
-            auto text = s.str();
+            char out[40];
+            std::string text(out, std::to_chars(out, std::end(out), value, std::chars_format::general, 17).ptr);
             return text.find_first_of(".e") == std::string::npos ? text + ".0" : text;
         }
         default:
@@ -411,7 +411,8 @@ bool structured_type(std::string_view type)
 {
     return type == "stgs" || type == "stlt" || type == "wepn" || type == "impa" || type == "rson";
 }
-StructuredPreview preview_structured(std::span<const Package> loaded, const Package &p, const Asset &a)
+StructuredPreview preview_structured(std::span<const Package> loaded, const Package &p, const Asset &a,
+                                     const FindLayout &find)
 {
     if (p.format != "rpak" || !structured_type(a.type))
         fail("unsupported package/asset type");
@@ -445,13 +446,16 @@ StructuredPreview preview_structured(std::span<const Package> loaded, const Pack
         auto guid = r.v.u64(h);
         const Asset *layout = nullptr;
         const Package *layoutPackage = &p;
-        for (const auto &x : p.assets)
-            if (x.guid == guid)
-            {
-                layout = &x;
-                break;
-            }
-        if (!layout)
+        if (find)
+            std::tie(layoutPackage, layout) = find(guid);
+        else
+            for (const auto &x : p.assets)
+                if (x.guid == guid)
+                {
+                    layout = &x;
+                    break;
+                }
+        if (!layout && !find)
             for (const auto &candidate : loaded)
             {
                 for (const auto &x : candidate.assets)

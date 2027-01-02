@@ -1,3 +1,4 @@
+#include "formats/package_parts.hpp"
 #include "formats/file_stat_cache.hpp"
 #include "formats/rpak_resident_models.hpp"
 #include "formats/map_asset_isolation.hpp"
@@ -265,7 +266,7 @@ Layout layout(const Package &p)
     check_header(v);
     need(v.u16(80) == 0 && v.u32(100) == 0 && v.u32(104) == 0, "Isolation does not admit patch/external metadata");
     const U ns = v.u16(76), np = v.u16(78), nr = v.u32(84), na = v.u32(88), ng = v.u32(92);
-    need(na == p.assets.size() && np == p.segments.size(), "Isolation metadata count mismatch");
+    need(na == whole_assets(p) && np == p.segments.size(), "Isolation metadata count mismatch");
     U segments = 128 + U(v.u16(72)) + v.u16(74), pages = segments + ns * 16, relocs = pages + np * 12,
       assets = relocs + nr * 8, guids = assets + na * 80;
     v.require(guids, ng * 8);
@@ -314,7 +315,7 @@ std::shared_ptr<const Layout> shared_layout(const Package &p, const std::string 
         return a.file_offset == b.file_offset && a.size == b.size;
     };
     const auto same = [&](const Entry &e) {
-        return e.assets == p.assets.size() && e.segments.size() == p.segments.size() &&
+        return e.assets == whole_assets(p) && e.segments.size() == p.segments.size() &&
                std::equal(e.segments.begin(), e.segments.end(), p.segments.begin(), same_page);
     };
     {
@@ -328,7 +329,7 @@ std::shared_ptr<const Layout> shared_layout(const Package &p, const std::string 
     auto read = std::make_shared<const Layout>(layout(p));
     std::lock_guard lock(mutex);
     std::erase_if(kept, [](const auto &entry) { return entry.second.storage.expired(); });
-    kept.insert_or_assign(sha256, Entry{p.storage, p.segments, p.assets.size(), read});
+    kept.insert_or_assign(sha256, Entry{p.storage, p.segments, whole_assets(p), read});
     return read;
 }
 // What a package holds as the owner of private names, without the time it was written at. Kept by its whole hash, so each
@@ -1959,6 +1960,26 @@ struct Builder
         if (!root_rotations.empty())
             sort_renamed_sequences();
     }
+    // The packed texture starts at the largest mip the game has: its header says so, and nothing streams the rest.
+    void drop_optional_mips(std::size_t i, U bytes)
+    {
+        const auto n = nodes[i];
+        const auto &a = packages[n.package].assets[n.asset];
+        auto &head = blocks[heads[i]].bytes;
+        const View v{head};
+        const unsigned mips = v.u8(29), width = v.u16(16), height = v.u16(18), depth = v.u16(20);
+        put(head, 16, std::max(1u, width >> mips), 2);
+        put(head, 18, std::max(1u, height >> mips), 2);
+        if (depth)
+            put(head, 20, std::max(1u, depth >> mips), 2);
+        put(head, 24, v.u32(24) - bytes, 4);
+        put(head, 29, 0, 1);
+        asset_notes.push_back(
+            {{n.package, a.guid},
+             "Texture \"" + a.name + "\" is packed at " + std::to_string(std::max(1u, width >> mips)) + " x " +
+                 std::to_string(std::max(1u, height >> mips)) + " instead of " + std::to_string(width) + " x " +
+                 std::to_string(height) + ", because this game does not have the file with the larger size."});
+    }
     U add_stream(std::size_t pi, const Asset &a, U count, bool opt, bool root_bound_vg = false,
                  Bytes *resident = nullptr)
     {
@@ -2448,8 +2469,9 @@ struct Builder
         }
         else if (a.type == "txtr")
         {
-            need(take_prepared(i, &Prepared::blocker, [&] { return rpak_texture_blocker(p, a); }).empty(),
-                 "Source texture does not satisfy native S3 allocation profile");
+            const auto blocker = take_prepared(i, &Prepared::blocker, [&] { return rpak_texture_blocker(p, a); });
+            if (!blocker.empty())
+                throw Error("its texture cannot be read: " + blocker);
             allowed_guids.insert({n.package, h});
             put(blocks[heads[i]].bytes, 0, identities[i].private_guid, 8);
             if (registered(n.package, h + 8))
@@ -2473,7 +2495,9 @@ struct Builder
                 mandatory[i] = add_stream(n.package, a, regular, false);
             else
                 need(a.streaming_offset == UINT64_MAX, "Texture has unexplained mandatory stream handle");
-            if (opt)
+            if (opt && resident + regular && o.optional_absent && o.optional_absent(n.package, a))
+                drop_optional_mips(i, opt);
+            else if (opt)
                 optional[i] = add_stream(n.package, a, opt, true);
             else
                 need(a.optional_streaming_offset == UINT64_MAX, "Texture has unexplained optional stream handle");
@@ -2892,6 +2916,28 @@ std::string share_streams(MapAssetIsolationResult &next, const GameStreams *game
     return out + ']';
 }
 } // namespace
+bool optional_stream_absent(const Package &p, const Asset &a)
+{
+    const auto slot = std::size_t(a.optional_streaming_offset & 4095);
+    if (a.optional_streaming_offset == UINT64_MAX || slot >= p.optional_streaming_paths.size())
+        return false;
+    std::error_code failed;
+    return !fs::exists(cached_streaming_companion(p.path, p.optional_streaming_paths[slot]), failed) && !failed;
+}
+void read_streams_of(std::span<const Package> packages, MapAssetIsolationOptions &o)
+{
+    o.read_stream = [packages](std::size_t i, const Asset &a, std::uint64_t bytes, bool optional) {
+        need(i < packages.size(), "Isolation stream provider is outside the loaded packages");
+        return read_asset_stream(packages[i], a, bytes, optional);
+    };
+    o.read_stream_into = [packages](std::size_t i, const Asset &a, std::span<std::uint8_t> out, bool optional) {
+        need(i < packages.size(), "Isolation stream provider is outside the loaded packages");
+        read_asset_stream_into(packages[i], a, out, optional);
+    };
+    o.optional_absent = [packages](std::size_t i, const Asset &a) {
+        return i < packages.size() && optional_stream_absent(packages[i], a);
+    };
+}
 std::set<std::uint64_t> models_without_static_materials(
     std::span<const Package> packages, const std::set<std::uint64_t> &models,
     const std::function<Bytes(std::size_t, const Asset &, std::uint64_t, bool)> &read_stream)
@@ -3106,7 +3152,7 @@ bool revise_native_package(std::span<const Package> packages, const MapAssetIsol
             }
         auto o = options;
         o.roots.clear();
-        for (const auto &a : packages[0].assets)
+        for (const auto &a : std::span(packages[0].assets).first(whole_assets(packages[0])))
             o.roots.push_back({0, a.guid});
         Builder b{packages, o, &revision};
         b.graph();
@@ -3206,7 +3252,7 @@ bool revise_native_package(std::span<const Package> packages, const MapAssetIsol
         // parsing intentionally leaves SHDR/SHDS names unresolved and retains TXTR
         // header names, whereas native inventory normalizes these to their GUID route.
         auto parsed = parse_normalized_rpak(path_utf8(next.files[0].path), next.files[0].bytes);
-        for (const auto &old_asset : packages[0].assets)
+        for (const auto &old_asset : std::span(packages[0].assets).first(whole_assets(packages[0])))
         {
             auto it = std::find_if(parsed.assets.begin(), parsed.assets.end(),
                                    [&](const auto &a) { return a.guid == old_asset.guid; });
@@ -3282,7 +3328,7 @@ bool validate_map_asset_isolation(const MapAssetIsolationResult &input, std::str
         check_header(View{files.at(pfile.path)});
         auto p = !mappings.empty() && mappings[0] ? parse_normalized_rpak_metadata(path_utf8(pfile.path), mappings[0])
                                                   : parse_normalized_rpak_metadata(path_utf8(pfile.path), pfile.bytes);
-        need(p.assets.size() == input.identities.size(), "Isolation identity inventory differs from native output");
+        need(whole_assets(p) == input.identities.size(), "Isolation identity inventory differs from native output");
         auto stream_file = [&](const std::string &path) {
             auto route = checked_relative(path);
             auto root = route.parent_path();
@@ -3360,13 +3406,13 @@ bool validate_map_asset_isolation(const MapAssetIsolationResult &input, std::str
         {
             auto v = p.view();
             U table = 128 + U(v.u16(72)) + v.u16(74) + U(v.u16(76)) * 16 + U(v.u16(78)) * 12 + U(v.u32(84)) * 8;
-            U relations = table + U(p.assets.size()) * 80 + U(v.u32(92)) * 8;
+            U relations = table + U(whole_assets(p)) * 80 + U(v.u32(92)) * 8;
             std::map<U, std::size_t> index;
-            for (std::size_t i = 0; i < p.assets.size(); ++i)
+            for (std::size_t i = 0; i < whole_assets(p); ++i)
                 index.emplace(p.assets[i].guid, i);
-            std::vector<std::set<std::size_t>> users(p.assets.size());
-            std::vector<unsigned> pending(p.assets.size());
-            for (std::size_t user = 0; user < p.assets.size(); ++user)
+            std::vector<std::set<std::size_t>> users(whole_assets(p));
+            std::vector<unsigned> pending(whole_assets(p));
+            for (std::size_t user = 0; user < whole_assets(p); ++user)
             {
                 std::set<std::size_t> providers;
                 for (U guid : p.assets[user].dependencies)
@@ -3383,7 +3429,7 @@ bool validate_map_asset_isolation(const MapAssetIsolationResult &input, std::str
                 for (auto provider : providers)
                     users[provider].insert(user);
             }
-            for (std::size_t i = 0; i < p.assets.size(); ++i)
+            for (std::size_t i = 0; i < whole_assets(p); ++i)
             {
                 auto row = table + U(i) * 80;
                 auto start = v.u32(row + 52), count = v.u32(row + 60);
@@ -3402,11 +3448,11 @@ bool validate_map_asset_isolation(const MapAssetIsolationResult &input, std::str
                 for (auto user : users[ready[at]])
                     if (--pending[user] == 0)
                         ready.push_back(user);
-            need(ready.size() == p.assets.size(), "Isolated dependency cycle cannot reach native ready state");
+            need(ready.size() == whole_assets(p), "Isolated dependency cycle cannot reach native ready state");
         }
         // Each asset is checked on its own against tables that are complete by now, so the assets are checked on all
         // workers. The failure reported is that of the first asset in order, as when they were checked one by one.
-        map_parallel_for_ordered(p.assets.size(), {}, [&](std::size_t i) {
+        map_parallel_for_ordered(whole_assets(p), {}, [&](std::size_t i) {
             auto &a = p.assets[i];
             auto &x = input.identities[i];
             need(a.guid == x.private_guid && a.type == x.type && !old.contains(a.guid),

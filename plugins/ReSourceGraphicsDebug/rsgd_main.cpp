@@ -22,6 +22,7 @@
 #include "rsgd_compare.hpp"
 #include "engine_profile.hpp"
 #include "../../foundation/plugin_output.hpp"
+#include "../../foundation/game_code.hpp"
 #include "../../foundation/runtime_diagnostics/sources/RSCPUD/rscpud_panel.hpp"
 using Microsoft::WRL::ComPtr;
 namespace fs = std::filesystem;
@@ -123,11 +124,11 @@ void Log(const std::string &s, plugin_output::Level level = plugin_output::Level
 {
     status = s;
     plugin_output::say(level, s);
-    std::ofstream(output / "status.txt", std::ios::app) << s << '\n';
+    std::ofstream(plugin_output::own_file(output / "status.txt"), std::ios::app) << s << '\n';
 }
 void Save()
 {
-    std::ofstream(output / "settings.json")
+    std::ofstream(plugin_output::own_file(output / "settings.json"))
         << "{\"frames\":" << frameCount << ",\"cadence\":" << cadence << ",\"delayMs\":" << delayMs
         << ",\"payloadMiB\":" << payloadMiB << ",\"eventLimit\":" << eventLimit << "}";
 }
@@ -159,7 +160,7 @@ void Finish()
     internal = true;
     rsgd::EndCapture();
     if (device)
-        std::ofstream(latest / "device-status.json")
+        std::ofstream(plugin_output::own_file(latest / "device-status.json"))
             << "{\"deviceRemovedReason\":" << device->GetDeviceRemovedReason()
             << ",\"featureLevel\":" << unsigned(device->GetFeatureLevel()) << "}";
     internal = false;
@@ -655,7 +656,7 @@ HRESULT STDMETHODCALLTYPE Present(IDXGISwapChain *s, UINT interval, UINT flags)
             rsgd::BeginFrame(sampled);
             LARGE_INTEGER selected{};
             QueryPerformanceCounter(&selected);
-            std::ofstream(latest / "frames.jsonl", std::ios::app)
+            std::ofstream(plugin_output::own_file(latest / "frames.jsonl"), std::ios::app)
                 << "{\"sample\":" << sampled << ",\"presentOrdinal\":" << frame << ",\"qpc\":" << selected.QuadPart
                 << ",\"tickMs\":" << GetTickCount64() << "}\n";
             internal = false;
@@ -725,17 +726,6 @@ DWORD WINAPI Start(void *)
         fs::create_directories(output);
         Load();
         QueryPerformanceFrequency(&frequency);
-        wchar_t dll[32768]{};
-        GetModuleFileNameW(self, dll, 32768);
-        // RSCPUD is a part of the same pack, or a DLL of its own in a folder beside this one.
-        const auto inPack = reinterpret_cast<bool (*)(const wchar_t *)>(GetProcAddress(self, "ResourcePackRuns"));
-        auto cpuPath = fs::path(dll).parent_path() / "RSGD/RSCPUD.dll";
-        if (inPack && inPack(L"RSCPUD.dll"))
-            cpu = self;
-        else if (fs::exists(cpuPath))
-            cpu = LoadLibraryW(cpuPath.c_str());
-        if (!cpu)
-            plugin_output::warn("No CPU captures: RSCPUD is switched off, missing or cannot be loaded");
         Log("Waiting for the game D3D11 runtime; software bootstrap only");
         for (unsigned i = 0; i < 1200 && !GetModuleHandleW(L"d3d11.dll"); ++i)
             Sleep(100);
@@ -744,6 +734,20 @@ DWORD WINAPI Start(void *)
             Log("Game D3D11 runtime unavailable; no graphics hooks installed", plugin_output::Level::warn);
             return 0;
         }
+        wchar_t dll[32768]{};
+        GetModuleFileNameW(self, dll, 32768);
+        // RSCPUD is a part of the same pack, a plugin of its own that runs already, or a DLL in a folder beside this one.
+        // Asked only now: all plugins are loaded before the game starts its D3D11 runtime.
+        const auto inPack = reinterpret_cast<bool (*)(const wchar_t *)>(GetProcAddress(self, "ResourcePackRuns"));
+        auto cpuPath = fs::path(dll).parent_path() / "RSGD/RSCPUD.dll";
+        if (inPack && inPack(L"RSCPUD.dll"))
+            cpu = self;
+        else if (HMODULE running = GetModuleHandleW(L"RSCPUD.dll"))
+            cpu = running;
+        else if (fs::exists(cpuPath))
+            cpu = LoadLibraryW(cpuPath.c_str());
+        if (!cpu)
+            plugin_output::warn("No CPU captures: RSCPUD is switched off, missing or cannot be loaded");
         WNDCLASSW wc{};
         wc.lpfnWndProc = DefWindowProcW;
         wc.hInstance = self;
@@ -836,6 +840,11 @@ bool Begin()
     if (started.exchange(true))
         return true;
     plugin_output::start("ReSourceGraphicsDebug");
+    if (!game_code::draws())
+    {
+        plugin_output::not_needed("a dedicated server draws nothing");
+        return false;
+    }
     plugin_output::value("frames", [] { return std::to_string(frame); });
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
                             reinterpret_cast<LPCWSTR>(&Begin), &self))

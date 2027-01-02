@@ -1,6 +1,7 @@
 // Adapts our authored Alpha DrawPakScriptSearch/DrawScriptSearch controls and
 // virtualized results. Uses the existing decoded-script search implementation.
 #include "formats/imgui_script_search.hpp"
+#include "foundation/map_parallel.hpp"
 #include "formats/script_search.hpp"
 #include <imgui.h>
 #include <misc/cpp/imgui_stdlib.h>
@@ -31,7 +32,7 @@ struct ImGuiScriptSearchPanel::Impl
         std::string error;
     };
     std::shared_ptr<Job> job;
-    std::thread worker;
+    rsr::map::Worker worker;
     ~Impl()
     {
         if (job)
@@ -78,7 +79,7 @@ struct ImGuiScriptSearchPanel::Impl
         result_packages = {};
         try
         {
-            worker = std::thread([fresh, options] {
+            worker = rsr::map::Worker([fresh, options] {
                 try
                 {
                     auto input = fresh->packages;

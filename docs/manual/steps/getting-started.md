@@ -23,12 +23,12 @@ From the downloaded ZIP to a window that knows your game.
 1. **What you need.** Windows 10 or 11, 64 bit, with a Direct3D 11 driver, and your own copy of the game. Python and .NET are in the ZIP.
 2. **Extract everything.** Extract the whole ZIP into a folder that you can write to. Keep its folders together: the program needs the others.
 3. **Start it.** Open `RUT/build/resource_universal.exe`.
-4. **The game.** RUT looks for the game itself, and asks only when it does not find it. Then choose the folder of the game. You can change it later in Settings, on the page Paths. See [Settings: game and tool paths](projects-and-settings.md#settings-game-and-tool-paths).
+4. **The game.** RUT looks for the game itself, and asks only when it does not find it. Then choose the folder of the game. With R5 Reloaded and R5 Valkyrie on your computer, choose the one you build for in the menu bar at the top. You can change the folders later in Settings, on the page Paths. See [Settings: game and tool paths](projects-and-settings.md#settings-game-and-tool-paths).
 5. **The first start takes longer.** RUT reads the files of the game once, in the background. The status bar shows how far it is, and you can work meanwhile. Later starts read only what is new or changed.
 6. **Where your work is.** RUT makes a folder beside its own, with the same name and the word Workspace behind it. It holds your settings, projects, logs and finished work. If RUT cannot write there, the folder is in your local app data.
 7. **Extra programs.** Blender, Ghidra with JDK 21 or newer, RenderDoc and Nsight Systems are optional. Only the jobs that use them need them.
 
-Without the window, `resource_universal.exe setup --game FOLDER` sets the game. See [Command line](../command-line.md).
+Without the window, `resource_universal.exe setup --game FOLDER` sets the game. A name works too: `setup --game r5r`. See [Command line](../command-line.md).
 
 ## The home page
 

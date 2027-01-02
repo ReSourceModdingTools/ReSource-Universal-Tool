@@ -252,11 +252,21 @@ def build(job):
     def made(name):
         return titan_impacts.made(systems, files.text(f'{titan_npcs.SETTINGS}{name}.txt'))
 
-    base = values_of(ai_data.required([job.game], *(f'{titan_npcs.SETTINGS}npc_titan.txt').rsplit('/', 1)).read_text(encoding='utf-8-sig'))
+    basis = f'{titan_npcs.SETTINGS}npc_titan.txt'
+    own_basis = ai_data.find_file([job.game], *basis.rsplit('/', 1))
+    base = values_of(own_basis.read_text(encoding='utf-8-sig') if own_basis else files.text(basis))
     for row in rows:
         write(types / f'{row["type"]}.txt', npc_type(row, senses, made, base, routes, classes))
         if dashes(effects.get(row['chassis'], {})):
             write(types / f'{row["type"]}{DASH}.txt', dash_type(row, made))
+
+    def first_body(text):
+        """The common type of every Titan needs a body and a class that are there: those of the first Titan."""
+        text = titan_npcs._with_body(files.text(basis), rows[0]['settings']['global']['bodymodel'])
+        text = titan_npcs.CLASS.sub(lambda m: f'{m[1]}"{rows[0]["id"]}"', text)
+        return titan_npcs.convert(text, routes, classes, label)
+
+    npc_mods.base_types(job.game, folder, lambda route: files.text(route) if route.casefold() in files.names else None, first_body, job.report)
     npc_mods.add_types(job.game, folder)
 
     write(folder / 'overrides' / WEAPON.format(RULES['every_titan']['coreAbility']), core(files.text, known))

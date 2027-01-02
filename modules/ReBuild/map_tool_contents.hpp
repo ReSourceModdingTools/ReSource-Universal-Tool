@@ -15,6 +15,8 @@ struct ToolContents
 };
 // Null for every material that collides as a solid.
 const ToolContents *tool_contents(std::string_view material);
+// What a tool surface does in a compiled map and how it is used, in plain words. Empty when the profile says nothing.
+const std::string &tool_about(std::string_view material);
 struct StairRules
 {
     std::string ramp_material; // empty when the profile is missing or its material is not a clip

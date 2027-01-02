@@ -8,6 +8,9 @@
 namespace rsr::map
 {
 std::filesystem::path normalize_game_install(std::filesystem::path root);
+// The packages (names without .rpak, sorted) that the modules of an installed game load by themselves beside those its
+// program names: each SDK build adds its own. Read from the files of the game, and again when they change.
+std::vector<std::string> game_module_paks(const std::filesystem::path &game);
 std::filesystem::path environment_game_folder();
 // The folders the user chose for the source games (foundation/source_games.hpp), as the settings file has them now.
 std::vector<std::filesystem::path> chosen_source_folders();

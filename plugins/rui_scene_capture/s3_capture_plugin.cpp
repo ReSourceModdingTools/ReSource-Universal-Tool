@@ -1,22 +1,19 @@
 
 #include "scene_share.hpp"
-#include "foundation/plugin_output.hpp"
-#include <bcrypt.h>
+#include "foundation/game_code.hpp"
 #include <shellapi.h>
 #include <array>
 #include <atomic>
 #include <cstdio>
 #include <cwchar>
-#pragma comment(lib, "bcrypt.lib")
 #pragma comment(lib, "shell32.lib")
 
 namespace
 {
+#include "game_code.inl"
 using Draw = void (*)(std::uint16_t, std::uint8_t);
 using ResolveTargets = void (*)(const void *, std::uint8_t, const void **, const void **, const void **, const void **);
 
-// Exact executable ABI of the running renderer.
-constexpr char expectedHash[] = "40e5bc721cd50341dfce0e7d32419f21d722d56ac2f46f00c83e08f4c1d3955f";
 constexpr std::uintptr_t drawDispatch = 0xd410a38;
 constexpr std::uintptr_t drawEntry = 0x2fe1c0;
 constexpr std::uintptr_t immediateContext = 0xd3f7f10;
@@ -53,51 +50,12 @@ bool developer_session()
 
 bool matching_image()
 {
-    wchar_t path[32768];
-    const auto length = GetModuleFileNameW(nullptr, path, ARRAYSIZE(path));
-    if (!length || length >= ARRAYSIZE(path))
-        return false;
-    const auto *name = std::wcsrchr(path, L'\\');
-    if (!name || _wcsicmp(name + 1, L"r5apex.exe") != 0)
+    if (!game_code::draws())
     {
-        plugin_output::log("Nothing to do: this program is not the game's client");
+        plugin_output::not_needed("a dedicated server draws no interface");
         return false;
     }
-    FILE *file = nullptr;
-    if (_wfopen_s(&file, path, L"rb") != 0 || !file)
-        return false;
-    BCRYPT_ALG_HANDLE algorithm = nullptr;
-    BCRYPT_HASH_HANDLE hash = nullptr;
-    std::array<unsigned char, 32> digest{};
-    bool good = BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) >= 0 &&
-                BCryptCreateHash(algorithm, &hash, nullptr, 0, nullptr, 0, 0) >= 0;
-    std::array<unsigned char, 65536> bytes{};
-    while (good)
-    {
-        const auto size = fread(bytes.data(), 1, bytes.size(), file);
-        if (!size)
-            break;
-        good = BCryptHashData(hash, bytes.data(), static_cast<ULONG>(size), 0) >= 0;
-    }
-    good = good && !ferror(file) && BCryptFinishHash(hash, digest.data(), static_cast<ULONG>(digest.size()), 0) >= 0;
-    if (hash)
-        BCryptDestroyHash(hash);
-    if (algorithm)
-        BCryptCloseAlgorithmProvider(algorithm, 0);
-    fclose(file);
-    if (!good)
-    {
-        plugin_output::warn("Not started: the game's file could not be read to check its version");
-        return false;
-    }
-    constexpr char hex[] = "0123456789abcdef";
-    std::string found;
-    for (const auto byte : digest)
-        found += {hex[byte >> 4], hex[byte & 15]};
-    if (found != expectedHash)
-        plugin_output::warn("Not started: another build of the game. SHA-256 expected %s, found %s", expectedHash,
-                            found.c_str());
-    return found == expectedHash;
+    return game_code::known(nullptr, GameCode);
 }
 
 void draw(std::uint16_t group, std::uint8_t buffer)
@@ -170,7 +128,7 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
     plugin_output::start("ResourceRuiCapture");
     if (!developer_session())
     {
-        plugin_output::log("Not needed: the game runs without -offline, and without -dev with -developer");
+        plugin_output::not_needed("the game runs without -offline, and without -dev with -developer");
         return false;
     }
     if (!matching_image() || initialization)

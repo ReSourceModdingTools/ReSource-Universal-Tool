@@ -63,11 +63,10 @@ struct MapBuildSettings
     float nav_slope = map::NavMeshOptions{}.max_slope_degrees;
     unsigned jump_type{}, drop_type{};
 };
-// Live test: build a mod, install it into <game_root>/mods, launch the game on the map.
+// Live test: build a mod, install it into the chosen game, launch the game on the map.
 struct MapLiveTestSettings
 {
-    std::filesystem::path game_root; // folder that owns mods/; empty uses the default install
-    std::filesystem::path mods_folder; // where the mod is installed; empty uses <game>/mods
+    std::filesystem::path mods_folder; // where the mod is installed; empty, or in another game than the chosen one: <game>/mods
     std::string executable = "r5apex.exe";
     std::string launch_arguments = "+map {map}"; // {map} is the built map name
 };

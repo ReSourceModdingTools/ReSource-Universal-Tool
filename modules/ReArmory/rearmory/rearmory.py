@@ -935,7 +935,13 @@ def _chain_files(config, folders, seen=None):
     return seen
 
 
-def import_weapon(config, project, folders=None, scripts=None, namespace=None, weapon=None, source_profile=PROJECT["default_source_profile"]):
+def source_profile_of(config):
+    """The profile of the game a weapon file comes from: a file inside a game that loads weapons of this format is its own."""
+    own = any((folder / PROJECT["game_weapons_folder"]).is_dir() for folder in Path(config).resolve().parents)
+    return PROJECT["game_source_profile" if own else "default_source_profile"]
+
+
+def import_weapon(config, project, folders=None, scripts=None, namespace=None, weapon=None, source_profile=None):
     """Copy a (TF|2) weapon configuration, its #base chain and callback scripts into a new project."""
     config = Path(config).resolve()
     folders = list(folders or []) or [config.parent]
@@ -970,7 +976,7 @@ def import_weapon(config, project, folders=None, scripts=None, namespace=None, w
     for file in script_files:
         text = Path(file).read_text(encoding="utf-8-sig", errors="replace")
         globals_ += [g for g in re.findall(SCRIPTS["global_function_pattern"], text) if g not in callbacks]
-    manifest = _manifest(weapon, namespace, source_profile, str(config))
+    manifest = _manifest(weapon, namespace, source_profile or source_profile_of(config), str(config))
     manifest["request"]["source_scripts"] = copied
     if springs := next((path for folder in folders if (path := Path(folder) / PROJECT["springs"]).is_file()), None):
         # The weapon names its view kick spring; the port compares it with the one of the target game.
@@ -1015,8 +1021,8 @@ def _tables():
     return weapon_tables
 
 
-def export_mod(project, output, emit=None, cancel=None):
-    """Assemble an installable mod through the shared weapon port. Output must be a fresh folder."""
+def export_mod(project, output, emit=None, cancel=None, game=None):
+    """Assemble an installable mod through the shared weapon port. Output must be a fresh folder; game: the game it is for."""
     from weapon_port import assemble_weapon
 
     output = assert_safe_target(output)
@@ -1027,13 +1033,20 @@ def export_mod(project, output, emit=None, cancel=None):
         raise ValueError("Fix the weapon tables first: " + "; ".join(broken))
     manifest = project_info(project)["manifest"]
     request = dict(manifest["request"], source_config=manifest["config"])
+    if game:
+        request["target_game"] = str(Path(game).resolve())
+    origin = manifest.get("source_profile")
+    if manifest.get("imported_from") and source_profile_of(manifest["imported_from"]) == PROJECT["game_source_profile"]:
+        origin = PROJECT["game_source_profile"]  # also a project from before the profile was read from the file's place
+    if origin == PROJECT["game_source_profile"]:
+        request["source_is_target"] = True
     request_file = project / PROJECT["export_request_file"]
     request_file.write_text(json.dumps(request, indent=2), encoding="utf-8")
     report = assemble_weapon(request_file, output, emit=emit, cancel=cancel)
     text, _ = read_config(project / manifest["config"])
     report["bases_required_in_target"] = [b["name"] for b in _bases(text, [])]
     report["request"] = str(request_file)
-    report["weapon_tables"] = tables.finish_export(project, output, request.get("mod_id", request["namespace"]))
+    report["weapon_tables"] = tables.finish_export(project, output, report["mod_id"])
     return report
 
 
@@ -1564,7 +1577,7 @@ def discover(roots, cache=None, skip=(), progress=_quiet):
     files in mod folders, and the weapon scripts of every directory VPK found there (one row per distinct entry, with
     the packages that hold it). Read only; package entries are copied into cache.
     Files whose size and modification time match a remembered verdict are not opened again."""
-    from concurrent.futures import ThreadPoolExecutor
+    from universal_resources import file_threads
 
     cache = Path(cache) if cache else TOOL / DISCOVERY["cache_folder"]
     skip = {os.path.normcase(Path(p).resolve()) for p in (*skip, cache)}
@@ -1597,7 +1610,7 @@ def discover(roots, cache=None, skip=(), progress=_quiet):
         return "weapon" if kind == "text" and _weapon_text(file) is not None else kind
 
     if pending:
-        with ThreadPoolExecutor() as pool:
+        with file_threads() as pool:
             for done, (index, kind) in enumerate(zip(pending, pool.map(check, pending)), 1):
                 kinds[index] = kind
                 progress("Checking files", done, len(pending))

@@ -2,6 +2,7 @@
 // Binary-format research credit: r-ex/rexx, rika and Valve IVP disk declarations.
 // No unchanged stock collision decoder/exporter implementation is incorporated.
 #include "formats/collision.hpp"
+#include "formats/studio_model.hpp"
 #include <bit>
 #include <cmath>
 #include <set>
@@ -407,9 +408,9 @@ U model_pointer(const Package &package, U field, U size)
 }
 ModelStudio model_studio(const Package &package, const Asset &asset)
 {
-    if (package.format != "rpak" || asset.type != "mdl_" || asset.version != 10 || asset.header.size != 120 ||
+    if (package.format != "rpak" || !native_model_header(asset) ||
         asset.index >= package.assets.size() || package.assets[asset.index].guid != asset.guid)
-        bad("model collision requires an owned S3 mdl_ v10/header120");
+        bad("model collision requires an owned S3 mdl_ v9 or v10/header120");
     const auto studio = model_pointer(package, asset.header.offset, 536);
     const auto &segment = package.segments[package.view().u32(asset.header.offset)];
     return {studio, segment.file_offset + segment.size};

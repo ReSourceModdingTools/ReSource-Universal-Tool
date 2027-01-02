@@ -42,6 +42,11 @@ struct
 	entity target = null // whose health is shown
 	float hintNext = 0.0 // for the level, not for each life
 	int hintUses = 0
+	float flickerStart = 0.0
+	float flickerPause = 0.0
+	float flickerTime = 0.0
+	float flickerLow = 1.0
+	int flickers = 0
 } file
 
 void function ClientCodeCallback_ResourceTitanfallOneHUD_ModInit()
@@ -70,6 +75,40 @@ bool function IsHudWanted( entity player )
 	// A level without a match stays in the first state.
 	int state = GetGameState()
 	return state == eGameState.WaitingForCustomStart || ( state >= eGameState.Playing && state <= eGameState.Epilogue )
+}
+
+// How much noise an EMP puts on the cockpit, 0 to 1. Not every game has the function of the cockpit script for it.
+float function EmpNoise( entity cockpit )
+{
+	const float FADE = 1.5
+	var emp = cockpit.s.empInfo
+	float duration = ResourceHud_Number( emp.duration )
+	float passed = Time() - ResourceHud_Number( emp.startTime )
+	if ( passed < duration - FADE )
+		return 1.0
+	if ( passed > duration )
+	{
+		file.flickers = 0
+		return GraphCapped( passed, duration, duration + FADE, 1.0, 0.0 )
+	}
+	// It flickers before it fades.
+	if ( file.flickerStart == 0.0 )
+	{
+		file.flickerStart = Time()
+		file.flickerPause = file.flickers == 0 ? RandomFloatRange( 0.5, 1.5 ) : RandomFloat( 0.5 )
+		file.flickerTime = RandomFloatRange( 0.1, 0.4 )
+		file.flickerLow = RandomFloatRange( 0.4, 0.9 )
+		file.flickers++
+	}
+	float flicker = Time() - file.flickerStart
+	float half = file.flickerTime / 2.0
+	if ( flicker > file.flickerPause + file.flickerTime )
+		file.flickerStart = 0.0
+	if ( flicker < file.flickerPause )
+		return 1.0
+	if ( flicker < file.flickerPause + half )
+		return GraphCapped( flicker, 0.0, half, 1.0, file.flickerLow )
+	return GraphCapped( flicker, half, file.flickerTime, file.flickerLow, 1.0 )
 }
 
 // It opens from a line, and closes the other way around.
@@ -107,7 +146,7 @@ void function ResourceTF1HUD_Screen( entity player, entity cockpit )
 			down = EaseOut( GraphCapped( passed, 0.0, duration / 2.0, 1.0, 0.01 ) )
 		}
 		// Only the cockpit of a Titan has the noise of an EMP.
-		float alpha = "empInfo" in cockpit.s ? 1.0 - ResourceHud_Number( TitanCockpit_EMPFadeScale( cockpit ) ) : 1.0
+		float alpha = "empInfo" in cockpit.s ? 1.0 - EmpNoise( cockpit ) : 1.0
 		foreach ( string screen in screens )
 		{
 			ResourceHud_SetScreenOpen( screen, across, down )

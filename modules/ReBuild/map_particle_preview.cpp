@@ -5,6 +5,7 @@
 #include "engine/scene_view.hpp"
 #include "imgui.h"
 #include "foundation/resource_pool.hpp"
+#include "foundation/map_parallel.hpp"
 #include "modules/ReBuild/map_number_fields.hpp"
 #include "engine/preview_canvas_input.hpp"
 #include <wrl/client.h>
@@ -70,7 +71,7 @@ struct Tile
         std::optional<EffectShot> shot;
     };
     std::stop_source leave; // ends its wait for the shared job budget
-    std::future<View> measured;
+    rsr::map::Task<View> measured;
     double fullest = 0;
     ~Tile()
     {
@@ -138,7 +139,7 @@ MapParticleTile map_particle_tile(ID3D11Device *device, std::string_view name, u
                 return out;
             }
             if (!t.measured.valid())
-                t.measured = std::async(std::launch::async, [snapshot, cancel = t.leave.get_token()] {
+                t.measured = rsr::map::map_async([snapshot, cancel = t.leave.get_token()] {
                     NativeResourceRequest request;
                     request.cancel = cancel;
                     const NativeResourceLease lease(request);

@@ -41,6 +41,7 @@ from pathlib import Path
 import re
 import shutil
 import struct
+import time
 import zipfile
 import zlib
 
@@ -48,6 +49,7 @@ import bc7_blocks
 import recolor_native as native
 from code_version import code_version
 import material_identity
+import rut_job_log
 from port_vtf_atlas import decode_frame
 from porting_core import inspect_still_vtf, shader_module
 from resource_model.concurrency import worker_pool
@@ -1359,8 +1361,10 @@ def recolor_kept(version, cache, root, rules, variant, name, triangles, output, 
     store = shader_module('batch_work_cache')
     bound, made_from = recolor_source(root, rules, variant, name, triangles, suffix)
     bound['version'] = version
+    began, missed = time.monotonic(), []
 
     def make():
+        missed.append(True)
         made = recolor_material(root, rules, variant, name, triangles, output, suffix)
         packed = io.BytesIO()
         with zipfile.ZipFile(packed, 'w', zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
@@ -1371,6 +1375,7 @@ def recolor_kept(version, cache, root, rules, variant, name, triangles, output, 
 
     with store.worker_scope(cache):
         kept = store.cached_bytes('recolor', json.dumps(bound, sort_keys=True).encode(), make)
+    rut_job_log.kept('recolored materials', f'{variant} {name}{suffix}', bound, not missed, time.monotonic() - began)
     with zipfile.ZipFile(io.BytesIO(kept)) as archive:
         for entry in archive.namelist():
             if entry.startswith('files/') and not (path := Path(output) / entry.removeprefix('files/')).exists():

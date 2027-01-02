@@ -8,6 +8,7 @@
     <Version>0.3.0</Version>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <!-- RUT ships the .NET runtime in build/dotnet; an installed one is only used when that folder is missing. -->
@@ -15,6 +16,6 @@
     <AppHostRelativeDotNet>../../../../build/dotnet</AppHostRelativeDotNet>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="*.cs" />
+    <Compile Include="*.cs;..\..\..\..\foundation\SharedCores.cs" />
   </ItemGroup>
 </Project>

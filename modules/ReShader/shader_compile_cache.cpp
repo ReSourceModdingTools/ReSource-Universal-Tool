@@ -1,3 +1,4 @@
+#include "foundation/map_parallel.hpp"
 #include "foundation/background.hpp"
 #include "engine/shader_compile_cache.hpp"
 #include "foundation/publish_rename.hpp"
@@ -12,7 +13,6 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
-#include <execution>
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -237,7 +237,7 @@ class Store
 
     void start_index()
     {
-        std::call_once(started_, [this] { indexer_ = std::thread([this] { index(); }); });
+        std::call_once(started_, [this] { indexer_ = rsr::map::Worker([this] { index(); }); });
     }
 
     // Returns the bytecode, or null when this caller must produce it (then publish()).
@@ -354,7 +354,7 @@ class Store
             }
         }
         // Parallel reads: file opens dominate (scanners), not bandwidth.
-        std::for_each(std::execution::par, load.begin(), load.end(), [&](const File *f) {
+        map::map_parallel_each(load, [&](const File *f) {
             {
                 std::lock_guard lock(mutex_);
                 if (stop_)
@@ -412,7 +412,7 @@ class Store
     std::condition_variable cv_;
     std::unordered_map<std::string, Slot> slots_;
     std::once_flag started_;
-    std::thread indexer_;
+    rsr::map::Worker indexer_;
     bool stop_ = false;
 };
 

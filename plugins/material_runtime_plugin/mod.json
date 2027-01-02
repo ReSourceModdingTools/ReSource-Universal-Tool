@@ -7,5 +7,11 @@
   "order": 60,
   "plugins": [
     "material_runtime_plugin"
-  ]
+  ],
+  "usedBy": {
+    "files": [
+      "resource_material_models.txt",
+      "resource_material_contracts.json"
+    ]
+  }
 }

@@ -439,7 +439,7 @@ void draw_loading_screen(const State &s, ID3D11Device *device)
         loading_worker.stop();
         auto cancel = std::make_shared<std::atomic<bool>>(false);
         loading_worker.cancel = cancel;
-        loading_worker.thread = std::thread([job, icon, cancel, paths = std::move(paths), name = ls.title,
+        loading_worker.thread = rsr::map::Worker([job, icon, cancel, paths = std::move(paths), name = ls.title,
                                              source = ls.source] {
             // Shared job state: both results always complete, whatever the decoders throw.
             rb_jobs::JobState state;

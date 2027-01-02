@@ -417,7 +417,7 @@ std::vector<EfctNativeDraw::Model> State::loadedEffectModels(const std::vector<E
             if (effectLoader->missing({item}).empty())
                 ready.push_back(item);
         if (!effectLoading->exchange(true))
-            map::parallel::RangePool::get().post([loader = effectLoader, loading = effectLoading, missing = std::move(missing)] {
+            map::map_parallel_post([loader = effectLoader, loading = effectLoading, missing = std::move(missing)] {
                 try
                 {
                     preview_studio::StudioCube::prepare();

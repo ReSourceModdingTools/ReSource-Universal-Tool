@@ -8,9 +8,12 @@ import os
 from pathlib import Path
 import re
 import sys
+import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_job_log  # noqa: E402
 import rut_paths  # noqa: E402
+import rut_reads  # noqa: E402
 
 PORTING = rut_paths.ROOT / 'modules/RePort/porting'
 if str(PORTING) not in sys.path:
@@ -39,10 +42,13 @@ def _imported(file):
 def _version(roots):
     from code_version import code_version
 
-    files = sorted(set().union(*(_imported(file) for file, _ in roots)))
-    # Following the code takes longer than some of the work, so its version is kept for the same files.
-    same = [[Path(file).name, name] for file, name in roots], [[path.name, digest(path.read_bytes())] for path in files]
-    return _cached('sound-code', same, lambda: code_version(roots, files).encode()).decode()
+    with rut_reads.quiet():
+        files = sorted(set().union(*(_imported(file) for file, _ in roots)))
+        # Following the code takes longer than some of the work, so its version is kept for the same files.
+        same = [[Path(file).name, name] for file, name in roots], [[path.name, digest(path.read_bytes())] for path in files]
+        version = _cached('sound-code', same, lambda: code_version(roots, files).encode()).decode()
+    rut_reads.reached(roots, files, version)
+    return version
 
 
 def _cached(kind, bound, make):
@@ -69,4 +75,14 @@ def kept(kind, roots, bound, make):
     roots: (file, name) of the functions that do the work. bound: everything else the result depends on, as JSON.
     """
     bound = [_version(tuple(roots)), marshal.version, sys.version, bound]
-    return marshal.loads(_cached(kind, bound, lambda: marshal.dumps(make())))
+    began, made = time.monotonic(), []
+
+    def produce():
+        made.append(True)
+        return marshal.dumps(make())
+
+    value = marshal.loads(_cached(kind, bound, produce))
+    # What the sounds are is in their digests, so the same one has the same name and only the code can differ.
+    rut_job_log.kept(kind, hashlib.sha256(json.dumps(bound[3], sort_keys=True).encode()).hexdigest()[:16],
+                     {'code': bound[0], 'format': bound[1], 'python': bound[2]}, not made, time.monotonic() - began)
+    return value

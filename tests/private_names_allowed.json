@@ -21,6 +21,8 @@
       ],
       "allowed": {
         "a working folder, a temporary file or a file set aside, gone or replaced when the step is done": {
+          "foundation/scripts/rut_reads.py": 1,
+          "modules/ReDeploy/scripts/bundled_made.py": 1,
           "app/scripts/native_perf_capture.py": 2,
           "app/scripts/tfc_resume.py": 1,
           "app/scripts/universal_cleanup.py": 4,
@@ -45,8 +47,10 @@
           "modules/RePort/porting/resource_model/bundle.py": 1,
           "modules/RePort/porting/resource_model/receipts.py": 1,
           "modules/RePort/porting/resource_model/surface_cache.py": 2,
-          "modules/RePort/porting/shader_tool/converter-prototype/batch_work_cache.py": 1,
-          "plugins/build_plugin.ps1": 1
+          "plugins/build_plugin.ps1": 1,
+          "app/tools/build_objects.py": 1,
+          "foundation/runtime_diagnostics/live_files.py": 1,
+          "modules/RePort/porting/shader_tool/converter-prototype/batch_work_cache.py": 1
         },
         "the folder or file of 1 run and its reports; what the run makes is named without it": {
           "app/scripts/universal_pipeline.py": 1,
@@ -57,14 +61,15 @@
         },
         "the ID of a job, a row or a backup in the records of this PC": {
           "formats/scripts/universal_project.py": 6,
-          "foundation/scripts/universal_transactions.py": 2
+          "foundation/scripts/universal_transactions.py": 3
         },
         "a session or a request between 2 programs on this PC": {
           "app/scripts/native_nsight.py": 1,
           "app/scripts/native_runtime.py": 2,
           "foundation/blender_import_script.inl": 1,
           "foundation/runtime_diagnostics/live_console.py": 1,
-          "modules/ReBuild/map_blender_bridge.cpp": 1
+          "modules/ReBuild/map_blender_bridge.cpp": 1,
+          "foundation/runtime_diagnostics/live_watch.py": 1
         },
         "the random choice of a sound while it is played": {
           "modules/ReAudition/animation_audio.cpp": 1,
@@ -86,8 +91,7 @@
       ],
       "allowed": {
         "the key of a value kept in memory, never written": {
-          "blender/resource_weapon_rig_tools/rig_export.py": 1,
-          "modules/RePort/porting/shader_tool/converter-prototype/batch_work_cache.py": 1
+          "blender/resource_weapon_rig_tools/rig_export.py": 1
         }
       }
     },
@@ -114,12 +118,14 @@
           "modules/ReBuild/map_bsp_container.cpp": 1,
           "modules/ReBuild/map_bsp_job.cpp": 1,
           "modules/ReBuild/map_mod_package.cpp": 1,
-          "modules/ReBuild/map_trigger_files.cpp": 1
+          "modules/ReBuild/map_trigger_files.cpp": 1,
+          "foundation/runtime_diagnostics/live_files.py": 1,
+          "foundation/scripts/rut_reads.py": 1
         },
         "the folder or file of 1 run and its reports; what the run makes is named without it": {
           "foundation/report_materials_ui.inl": 3,
           "foundation/runtime_diagnostics/live_look.py": 1,
-          "foundation/runtime_diagnostics/runtime_diagnostics.py": 1,
+          "foundation/runtime_diagnostics/runtime_diagnostics.py": 2,
           "modules/Project/universal_project.cpp": 3,
           "modules/ReBuild/map_soak/soak_cli.py": 1,
           "modules/ReEngineer/scripts/native_investigation.py": 1,
@@ -131,7 +137,9 @@
           "plugins/ReSourceGraphicsDebug/rsgd_main.cpp": 2,
           "plugins/npc_intellect/debugger/debugger_module.cpp": 1,
           "plugins/npc_intellect/remains/ragdoll_log_module.cpp": 1,
-          "plugins/rscpud/rscpud.cpp": 1
+          "plugins/rscpud/rscpud.cpp": 1,
+          "foundation/job_log_trace.cpp": 1,
+          "foundation/scripts/rut_trace.py": 2
         },
         "the ID of a job, a row or a backup in the records of this PC": {
           "app/scripts/native_evidence.py": 1,
@@ -141,7 +149,7 @@
         },
         "a session, a request or a share of memory between programs on this PC": {
           "app/scripts/universal_resources.py": 2,
-          "engine/resource_pool.cpp": 2,
+          "engine/resource_pool.cpp": 3,
           "engine/ui_drive.cpp": 1,
           "engine/ui_drive_run.cpp": 2,
           "formats/game_session.cpp": 2,
@@ -149,7 +157,9 @@
           "foundation/runtime_diagnostics/live_cli.py": 2,
           "modules/ReEngineer/universal_reengineer.cpp": 1,
           "modules/RePort/porting/resource_model/concurrency.py": 2,
-          "plugins/ResourceRuntime/src/sdk_adapter.cpp": 1
+          "plugins/ResourceRuntime/src/sdk_adapter.cpp": 1,
+          "modules/RePort/porting/resource_model/job_memory.py": 5,
+          "foundation/scripts/rut_paths.py": 1
         },
         "a date, a time or a process that is shown or logged": {
           "foundation/plugin_output.cpp": 1,
@@ -157,7 +167,8 @@
           "foundation/scripts/rut_job_log.py": 4,
           "modules/ReDeploy/redeploy_yard.inl": 1,
           "modules/ReDeploy/scripts/installed_map.py": 1,
-          "plugins/ReSourceGraphicsDebug/engine_profile.hpp": 1
+          "plugins/ReSourceGraphicsDebug/engine_profile.hpp": 1,
+          "modules/ReDeploy/scripts/universal_redeploy.py": 1
         },
         "the button for another seed; the seed is saved with the tool and everything is made from it": {
           "modules/ReBuild/map_editor_right.inl": 2

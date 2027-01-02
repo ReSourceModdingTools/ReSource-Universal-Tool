@@ -14,6 +14,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts
 import rut_job_log  # noqa: E402
 import rut_paths  # noqa: E402
 
+rut_paths.bootstrap()
+from universal_resources import program_jobs, python_jobs  # noqa: E402
+
 from rui_adapter import write_adapter
 from rui_atlas_port import build_atlas_recipe, compact_atlas_recipes, consolidate_atlas_recipes
 from rui_consolidate import consolidate_packages
@@ -37,9 +40,8 @@ IMAGE_ARGUMENT = ARGUMENT_TYPES.index('Image')
 
 
 def retail_projects(source, selected, output, decoder):
-    """Decode the package once for the whole batch and retain source evidence."""
-    from rui_preview_bindings import collect_preview_bindings
-
+    """(widget, project) of each. The package is decoded once for the whole batch, and its source is noted."""
+    rows = []
     with open_native_package(source, decoder) as (package, flags):
         catalog = native_catalog(package)
         index = native_index(package, catalog)
@@ -47,11 +49,29 @@ def retail_projects(source, selected, output, decoder):
         for widget in selected:
             sections, report = extract_native(package, widget, catalog, index)
             report.update(source=str(source), source_flags=flags, decoded_sha256=digest)
-            try:
-                report['preview_bindings'] = collect_preview_bindings(source, sections, report)
-            except Exception as error:
-                report['preview_binding_error'] = str(error)
-            yield widget, write_native_project(output / widget, sections, report)
+            rows.append((source, output / widget, sections, report))
+    return list(zip(selected, python_jobs(_retail_project, rows)))
+
+
+def _retail_project(row):
+    from rui_preview_bindings import collect_preview_bindings
+
+    source, folder, sections, report = row
+    try:
+        report['preview_bindings'] = collect_preview_bindings(source, sections, report)
+    except Exception as error:
+        report['preview_binding_error'] = str(error)
+    return write_native_project(folder, sections, report)
+
+
+def _target_project(row):
+    control, folder, name, options = row
+    return convert_layout(control, folder, name, **options)
+
+
+def _packed_project(row):
+    control, output, name, defaults = row
+    return recompile_project(control, output, private_name=name, with_module=True, image_defaults=defaults)['guid']
 
 
 def private_name(prefix, widget, guid, digest):
@@ -176,8 +196,9 @@ def pack_atlases(recipes, output, name):
         manifests += group
     tool = HOME / 'modules/RePackage/repackage/bin/RePackage.Port.dll'
     command = [DOTNET, tool] if tool.exists() else [tool.with_name('RePackage.exe')]
-    names = []
-    for index, manifest in enumerate(map(Path, manifests)):
+
+    def pack(job):
+        index, manifest = job
         document = json.loads(manifest.read_text())
         document.update(name=f'{name}_images_{index}', outputDir=str(paks))
         document['files'][0]['_path'] = f'ui_image/atlases/{name}_images_{index}.rpak'
@@ -186,10 +207,13 @@ def pack_atlases(recipes, output, name):
             [str(part) for part in (*command, manifest)], capture_output=True, text=True, errors='replace',
             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
         )
-        names.append(document['name'] + '.rpak')
-        if packed.returncode or not (paks / names[-1]).is_file():
+        pak = document['name'] + '.rpak'
+        if packed.returncode or not (paks / pak).is_file():
             raise ValueError((packed.stderr + packed.stdout)[-4000:] or 'The atlas could not be packed.')
-    return names
+        return pak
+
+    with program_jobs('pack atlas') as pool:
+        return list(pool.map(pack, enumerate(map(Path, manifests))))
 
 
 def default_images(project):
@@ -259,20 +283,18 @@ def convert_universal(
     (output / 'widgets').mkdir()
     wanted, in_text = set(additional_images), set()
     widgets = []
-    widget_paks = []
-    projects = []
+    originals, layouts = [], []
     for widget, retail in retail_projects(source, selected, output / 'projects/retail', decoder):
         if not re.fullmatch(r'[A-Za-z0-9_]+', widget):
             raise ValueError('Retail callback export is not a supported C identifier.')
         own_name = private_name(name, widget, retail['guid'], retail['decoded_sha256'])
         names = list(dict.fromkeys([own_name, *(also_named or {}).get(widget, ())]))
-        for index, each in enumerate(names):
-            project = convert_layout(
-                Path(retail['project']), output / 'projects/s3' / widget / str(index), each, faces=faces, **(layout_options or {}).get(widget, {})
-            )
-            projects.append(project)
-            if not index:
-                converted = project
+        originals.append((widget, retail, own_name, names, len(layouts)))
+        options = {'faces': faces, **(layout_options or {}).get(widget, {})}
+        layouts += [(Path(retail['project']), output / 'projects/s3' / widget / str(index), each, options) for index, each in enumerate(names)]
+    projects = python_jobs(_target_project, layouts)
+    for widget, retail, own_name, names, first in originals:
+        converted = projects[first]
         bindings = retail.get('preview_bindings', {})
         wanted.update(bindings.get('images', {}).values())
         wanted.update(bindings.get('image_dependencies', []))
@@ -307,7 +329,7 @@ def convert_universal(
     }
     # The game itself looks up the default of an image argument, without the adapter: it needs the new name.
     blank_defaults = {}
-    guids = {}
+    packages = []
     for project in projects:
         renamed = {}
         for offset, argument, image in default_images(project):
@@ -317,11 +339,9 @@ def convert_universal(
                 renamed[str(offset)] = ''
                 blank_defaults.setdefault(image, set()).add(f'{project["retail_conversion"]["source_name"]}.{argument}')
         each = project['name']
-        packed = recompile_project(
-            Path(project['project']), output / 'widgets' / (each + '.rpak'), private_name=each, with_module=True, image_defaults=renamed
-        )
-        widget_paks.append(output / 'widgets' / (each + '.rpak'))
-        guids[each] = packed['guid']
+        packages.append((Path(project['project']), output / 'widgets' / (each + '.rpak'), each, renamed))
+    widget_paks = [row[1] for row in packages]
+    guids = dict(zip((row[2] for row in packages), python_jobs(_packed_project, packages)))
     for row in widgets:
         row['guid'] = guids[row['name']]
     # Imported sprite identities stay private even when no target installation

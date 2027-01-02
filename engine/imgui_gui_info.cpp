@@ -1,5 +1,6 @@
 // ReSearch frontend translation unit split from imgui_gui.cpp; shared types in imgui_gui_shared.hpp.
 #include "imgui_gui_shared.hpp"
+#include "foundation/map_parallel.hpp"
 namespace rsr
 {
 namespace igui
@@ -926,7 +927,7 @@ void start_sequence_types(App &a, SequenceTypes &s)
     const unsigned bones = unsigned(rig.bones.size());
     auto job = std::make_shared<SequenceTypeJob>();
     s.job = job;
-    std::thread([job, data = a.data, refs = std::move(refs), bones] {
+    rsr::map::Worker([job, data = a.data, refs = std::move(refs), bones] {
         for (const auto &[key, ref] : refs)
         {
             if (job->cancel)

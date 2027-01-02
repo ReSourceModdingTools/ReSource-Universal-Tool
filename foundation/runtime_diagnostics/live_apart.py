@@ -63,11 +63,14 @@ class Apart:
 
     def __init__(self, rule, saved_games):
         self.rule = rule
-        ports = {name: free_port() for name in rule['ports']}
-        self.tag = f'{next(iter(ports.values())):04x}'
-        self.arguments, self.desktop = rule['arguments'].format(**ports), 'rut' + self.tag
         self.saved = Path(saved_games) / rule['settingsParent']
-        self.names = {name: (name[: len(name) - 4] + self.tag) for name in rule['settingsFolders']}
+        while True:  # Windows can give a port again whose earlier start is still being put away
+            ports = {name: free_port() for name in rule['ports']}
+            self.tag = f'{next(iter(ports.values())):04x}'
+            self.names = {name: (name[: len(name) - 4] + self.tag) for name in rule['settingsFolders']}
+            if not any((self.saved / name).exists() for name in self.names.values()):
+                break
+        self.arguments, self.desktop = rule['arguments'].format(**ports), 'rut' + self.tag
 
     def folders(self):
         """The settings folders of this start, deleted after it."""

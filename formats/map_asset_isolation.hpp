@@ -68,6 +68,9 @@ struct MapAssetIsolationOptions
     // The same reader writing into memory the isolation owns (the place of the stream in the output file), so the
     // bytes are not copied a second time. It fills all of the span or throws. Without it read_stream is used.
     std::function<void(std::size_t, const Asset &, std::span<std::uint8_t>, bool)> read_stream_into;
+    // True when the file with the optional mips of a texture is not in the game. The game then shows the largest mip it
+    // has, and the packed copy starts there too. Without it every optional mip is read.
+    std::function<bool(std::size_t, const Asset &)> optional_absent;
     // The game the package is made for. Streamed data it already stores is read from its own files instead of being
     // packed again; null packs everything.
     std::shared_ptr<const GameStreams> game_streams;
@@ -109,6 +112,12 @@ struct MapAssetIsolationResult
 // (MapAssetIsolationOptions::dropped).
 bool isolate_map_assets(std::span<const Package>, const MapAssetIsolationOptions &, MapAssetIsolationResult &,
                         std::string &error);
+// True when the file with the optional mips of this texture is not in the game (optional_absent of a provider that
+// reads the files of a game).
+bool optional_stream_absent(const Package &, const Asset &);
+// Sets every reader of streamed data above to read the files of the game the packages are from. The one way to do it:
+// a reader set by hand can miss one of them. The packages must outlive the options.
+void read_streams_of(std::span<const Package>, MapAssetIsolationOptions &);
 // Those of the given models whose static-prop version (MapAssetIsolationOptions::static_prop_models) cannot be drawn:
 // without its weights the mesh needs a rigid material, and no loaded package has the rigid version of one it uses.
 // Models that are static props already, or cannot be read, are not returned (isolation reports the latter).

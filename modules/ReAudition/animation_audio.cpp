@@ -2,6 +2,7 @@
 // contract. Stock Miles/RSX/miniaudio code is not incorporated; native sources
 // are decoded by this application's original optional-codec adapter.
 #include "formats/animation_audio.hpp"
+#include "foundation/map_parallel.hpp"
 #include <algorithm>
 #include <cmath>
 #include <future>
@@ -101,7 +102,7 @@ class AnimationAudioPlayer::Impl
     };
     std::vector<Voice> voices;
     std::mt19937 random{std::random_device{}()};
-    std::future<Prepared> task;
+    rsr::map::Task<Prepared> task;
     std::shared_ptr<Package> bank;
     fs::path bank_path;
     std::string key, loading_key;
@@ -190,7 +191,7 @@ bool AnimationAudioPlayer::prepare(std::string desired, const fs::path &path,
     if (!x.have_ready && !x.task.valid())
     {
         x.loading_key = x.key;
-        x.task = std::async(std::launch::async, [&x, path, cues] {
+        x.task = rsr::map::map_async([&x, path, cues] {
             Prepared result;
             try
             {

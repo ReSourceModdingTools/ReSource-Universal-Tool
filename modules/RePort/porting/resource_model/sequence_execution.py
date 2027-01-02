@@ -1,6 +1,6 @@
 """Bounded original per-sequence execution for standalone model/library jobs."""
 
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import as_completed
 from .animations import (
     convert_model_sequences,
     model_sequence_names,
@@ -8,6 +8,7 @@ from .animations import (
     event_policy_name,
 )
 from .concurrency import discard_pool, process_pool, resolve_execution
+from .ready_jobs import threads
 from .binary import FormatError, Reader
 import math
 from .format_profiles import studio, studio_shift_from
@@ -109,10 +110,7 @@ def execute_sequences(
     width = (len(labels) + settings['workers'] - 1) // settings['workers']
     chunks = [list(range(start, min(start + width, len(labels)))) for start in range(0, len(labels), width)]
     if settings['backend'] == 'thread':
-        pool, shared = (
-            ThreadPoolExecutor(max_workers=settings['workers'], thread_name_prefix='resource-sequence'),
-            False,
-        )
+        pool, shared = threads(settings['workers']), False
     else:
         pool, shared = process_pool(settings['workers'])
     futures = {}

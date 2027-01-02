@@ -2,7 +2,7 @@
 
 [Back to the contents](../README.md)
 
-The 265 functions of the game's scripts that let your script be told when something happens. You pass them a function of your own. Where the declaration shows what your function must take, copy that exactly. How to use them is in [Reacting to events](../script-functions.md#reacting-to-events).
+The 265 functions of the game's scripts that let your script be told when something happens. You pass them a function of your own. Where the declaration shows what your function must take, copy that exactly. How to use them is in [Reacting to events](../script-functions.md#reacting-to-events). A line with "not in R5 Reloaded" works in R5 Valkyrie only.
 
 ## CLIENT
 
@@ -23,9 +23,9 @@ The 265 functions of the game's scripts that let your script be told when someth
 - `void function AddCallback_OnBleedoutStarted( void functionref(entity,float) func )`
 - `void function AddCallback_OnClientScriptInit( void functionref( entity ) callbackFunc )`
 - `void function AddCallback_OnEnumStaticPropRui( bool functionref( StaticPropRui staticPropRuiInfo ) func )`
-- `void function AddCallback_OnFindFullMapAimEntity( entity functionref( vector, float ) targetCallback, bool functionref( entity ) actionCallback )`
+- `void function AddCallback_OnFindFullMapAimEntity( entity functionref( vector, float ) targetCallback, bool functionref( entity ) actionCallback )` (not in R5 Reloaded)
 - `void function AddCallback_OnInitWeaponStatusRuis( void functionref( entity ) func )`
-- `void function AddCallback_OnLocalPlayerUnitframeInit( void functionref(entity, var) func )`
+- `void function AddCallback_OnLocalPlayerUnitframeInit( void functionref(entity, var) func )` (not in R5 Reloaded)
 - `void function AddCallback_OnPetTitanChanged( void functionref( entity ) callbackFunc )`
 - `void function AddCallback_OnPetTitanModeChanged( void functionref( entity ) callbackFunc )`
 - `void function AddCallback_OnPlayerConsumableInventoryChanged( void functionref( entity ) callbackFunc )`
@@ -37,7 +37,7 @@ The 265 functions of the game's scripts that let your script be told when someth
 - `void function AddCallback_OnSettingsUpdated( void functionref() callbackFunc )`
 - `void function AddCallback_OnSquadMuteChanged( void functionref() cb )`
 - `void function AddCallback_OnStaticPropRUICreated( void functionref( StaticPropRui, var ) callbackFunc )`
-- `void function AddCallback_OnTeammateUnitframeInit( void functionref(entity, var) func )`
+- `void function AddCallback_OnTeammateUnitframeInit( void functionref(entity, var) func )` (not in R5 Reloaded)
 - `void function AddCallback_OnTeamUnitFrameCreated( void functionref(int) callbackFunc )`
 - `void function AddCallback_OnTeamUnitFrameDestroyed( void functionref(int) callbackFunc )`
 - `void function AddCallback_OnUpdateShowButtonHints( void functionref( bool ) func )`
@@ -100,7 +100,7 @@ The 265 functions of the game's scripts that let your script be told when someth
 - `void function AddCallback_OnDeathBoxSpawned( void functionref( entity player, entity attacker, int damageSourceID ) callbackFunc )`
 - `void function AddCallback_OnGetBestObserverTarget( entity functionref( entity player, bool reverse) callbackFunc )`
 - `void function AddCallback_OnLeaveMatch( void functionref(entity) func )`
-- `void function AddCallback_OnMapEditorPropSpawned( void functionref(entity, vector, vector) func )`
+- `void function AddCallback_OnMapEditorPropSpawned( void functionref(entity, vector, vector) func )` (not in R5 Reloaded)
 - `void function AddCallback_OnNPCKilled( void functionref( entity victim, entity attacker, var damageInfo ) callbackFunc )`
 - `void function AddCallback_OnPilotBecomesTitan( void functionref( entity pilot, entity npc_titan ) callbackFunc )`
 - `void function AddCallback_OnPlayerAssist( void functionref( entity attacker, entity victim ) callbackFunc )`
@@ -181,7 +181,7 @@ The 265 functions of the game's scripts that let your script be told when someth
 - `void function AddCallback_EntitiesDidLoad( EntitiesDidLoadCallbackType callback )`
 - `void function AddCallback_LocalPlayerPickedUpLoot( void functionref( entity , LootData , int ) func )`
 - `void function AddCallback_OnAbortDialogue( void functionref( string abortedDialogueLine ) cb )`
-- `void function AddCallback_OnBuildMenuOptions( void functionref( array<CommsMenuOptionData>, int ) callback )`
+- `void function AddCallback_OnBuildMenuOptions( void functionref( array<CommsMenuOptionData>, int ) callback )` (not in R5 Reloaded)
 - `void function AddCallback_OnCodeDoorBroken( void functionref(entity,entity,vector,var) func )`
 - `void function AddCallback_OnCommsMenuStateChanged( void functionref(bool) func )`
 - `void function AddCallback_OnDialoguePopupCreated( void functionref() cb )`
@@ -196,7 +196,7 @@ The 265 functions of the game's scripts that let your script be told when someth
 - `void function AddCallback_OnLeaveDroneView( void functionref() cb )`
 - `void function AddCallback_OnNetworkRegistration( void functionref() func )`
 - `void function AddCallback_OnPartyUpdated( void functionref() callbackFunc )`
-- `void function AddCallback_OnPassThrough( void functionref( entity owner, entity hitEnt, vector hitPos ) func )`
+- `void function AddCallback_OnPassThrough( void functionref( entity owner, entity hitEnt, vector hitPos ) func )` (not in R5 Reloaded)
 - `void function AddCallback_OnPlayerAddWeaponMod( void functionref( entity, entity, string ) callbackFunc )`
 - `void function AddCallback_OnPlayerChangedTeam( void functionref( entity player, int oldTeam, int newTeam ) func )`
 - `void function AddCallback_OnPlayerMatchStateChanged( void functionref( entity, int, int ) func )`
@@ -205,8 +205,8 @@ The 265 functions of the game's scripts that let your script be told when someth
 - `void function AddCallback_OnPlayerZoomOut( void functionref( entity player ) func )`
 - `void function AddCallback_OnRecallDrone( void functionref() cb )`
 - `function AddCallback_OnSatchelPlanted( callbackFunc )`
-- `void function AddCallback_OnSpiderEggDamaged( SpiderEggData eggData, void functionref( entity, var ) callbackFunc )`
-- `void function AddCallback_OnSpiderEggKilled( SpiderEggData eggData, void functionref( entity, var ) callbackFunc )`
+- `void function AddCallback_OnSpiderEggDamaged( SpiderEggData eggData, void functionref( entity, var ) callbackFunc )` (not in R5 Reloaded)
+- `void function AddCallback_OnSpiderEggKilled( SpiderEggData eggData, void functionref( entity, var ) callbackFunc )` (not in R5 Reloaded)
 - `void function AddCallback_OnSurvivalDeathFieldStageChanged( void functionref( int stage, float nextCircleStartTime ) callback )`
 - `void function AddCallback_OnUseButtonPressed( entity player, void functionref( entity ) callbackFunc )`
 - `void function AddCallback_OnUseButtonReleased( entity player, void functionref( entity ) callbackFunc )`
@@ -246,7 +246,7 @@ The 265 functions of the game's scripts that let your script be told when someth
 - `void function AddCallback_OnCharacterSelectMenuClosed( void functionref() callbackFunc )`
 - `void function AddCallback_OnCharacterSelectMenuOpened( void functionref() callbackFunc )`
 - `void function AddCallback_OnItemFlavorRegistered( int itemType, OnItemFlavorRegisteredCallbackType cb )`
-- `void function AddCallback_OnLootDatatablesLoaded( void functionref() callback )`
+- `void function AddCallback_OnLootDatatablesLoaded( void functionref() callback )` (not in R5 Reloaded)
 - `void function AddCallback_OnPassiveChanged( int passive, void functionref( entity, int, bool, bool ) callback )`
 - `void function AddCallback_OnPersistentDataReady( OnPersistentDataReadyCallbackType cb )`
 - `void function AddCallback_OnPingCreatedByAnyPlayer( void functionref( entity, int, entity, vector, entity ) func )`
@@ -278,8 +278,8 @@ The 265 functions of the game's scripts that let your script be told when someth
 - `void function AddUICallback_KeyBindSet( void functionref( string, string ) callbackFunc )`
 - `void function AddUICallback_LevelLoadingFinished( void functionref() callback )`
 - `void function AddUICallback_LevelShutdown( void functionref() callback )`
-- `void function AddUICallback_OnDevMenuLoaded( void functionref() callback )`
-- `void function AddUICallback_OnInitMenus( void functionref() callbackFunc )`
+- `void function AddUICallback_OnDevMenuLoaded( void functionref() callback )` (not in R5 Reloaded)
+- `void function AddUICallback_OnInitMenus( void functionref() callbackFunc )` (not in R5 Reloaded)
 - `void function AddUICallback_OnLevelInit( void functionref() callbackFunc )`
 - `void function AddUICallback_OnResolutionChanged( void functionref() callbackFunc )`
 - `void function AddUICallback_UIShutdown( void functionref() callbackFunc )`

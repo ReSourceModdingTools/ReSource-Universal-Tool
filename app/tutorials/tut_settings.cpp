@@ -46,9 +46,9 @@ RSR_TUTORIAL("settings.start", "settings", "Start here: set up RUT", "Find any o
         .press("settings.category.Paths");
 
     t.step("The game folder",
-           "This is the folder where the game is installed. RUT looks for it when it starts. Click the folder "
-           "icon at the right to choose it, or type the path. A path you set now is reset when the tutorial ends, so "
-           "set it again afterwards to keep it.")
+           "RUT builds for the marked game and finds its folder when it starts. Click the folder icon at the right to "
+           "choose a folder yourself. You can also choose the game in the menu bar at the top. A choice you make now is "
+           "reset when the tutorial ends, so make it again afterwards to keep it.")
         .open("settings.page", "Paths")
         .target("settings.path.Game folder")
         .missing(kOnPaths);
@@ -344,8 +344,9 @@ RSR_TUTORIAL("settings.paths", "settings", "Game and tool paths", "What each pat
         .missing(kInList);
 
     t.step("Game folder",
-           "Choose the folder where the game is installed. Its paks folder, or the Win64 folder inside paks, also works. "
-           "RUT finds it by itself in most cases. It cannot show game assets without a game on this computer.")
+           "Mark the game that you build for. Each game keeps its own folder, which RUT finds by itself in most cases. "
+           "All of RUT follows the choice at once. When that game is not on this computer, RUT never uses the files of "
+           "another game in its place.")
         .open("settings.page", "Paths")
         .target("settings.path.Game folder")
         .missing(kOnPaths);

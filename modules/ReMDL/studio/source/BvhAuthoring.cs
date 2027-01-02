@@ -19,7 +19,8 @@ static partial class StudioCompiler
         if (bones.Length == 0)
             throw new FormatException("Apex BVH needs a model skeleton.");
         int surface = 0, contents = 1;
-        short main = 0, trace = -1, flags = 0;
+        short main = 0, flags = 0;
+        short? trace = null;
         string surfaceName = "";
         byte[]? masks = null;
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -50,7 +51,7 @@ static partial class StudioCompiler
                 default: throw new FormatException($"Unsupported Apex BVH option: {option}");
             }
         }
-        return new StudioApexBvh(mesh.Corners, surface, contents, main, trace, flags, surfaceName, masks);
+        return new StudioApexBvh(mesh.Corners, surface, contents, main, trace ?? main, flags, surfaceName, masks);
     }
 
     private static byte[] ReadBvhMasks(string path, int count)
@@ -78,6 +79,9 @@ static partial class StudioCompiler
         if (asset.EmbeddedBvh is not null)
             throw new FormatException("--bvh cannot override an explicit $apexbvh surface.");
         Corner[] sourceCorners;
+        if (source == "collision")
+            return asset.Collision is { Hulls.Length: > 0 } ? AddAuthoredCollision(asset, "The model")
+                : throw new FormatException("--bvh collision needs a $collisionmodel or $collisionjoints in the QC.");
         if (source == "render")
         {
             sourceCorners = asset.BodyGroups is null ? asset.Corners
@@ -87,20 +91,18 @@ static partial class StudioCompiler
                 throw new FormatException(
                     "Render-derived Apex BVH requires rigid root-weighted geometry. Use --bvh bones or an explicit $apexbvh surface.");
         }
-        else if (source == "collision")
-        {
-            if (asset.Collision is not { Ragdoll: null } physics)
-                throw new FormatException("Collision-derived Apex BVH requires authored rigid PHY hulls.");
-            sourceCorners = physics.Hulls.SelectMany(hull => hull.Indices.Select(index =>
-                new Corner(hull.Vertices[index], Vector3.UnitZ, Vector2.Zero, "collision"))).ToArray();
-        }
         else
         {
-            throw new FormatException("--bvh must be render, collision or bones.");
+            throw new FormatException("--bvh must be render, collision, bones or none.");
         }
         if (sourceCorners.Length == 0)
             throw new FormatException("No triangles available for Apex BVH generation.");
-        return asset with { EmbeddedBvh = new StudioApexBvh(sourceCorners) };
+        var metadata = asset.Metadata ?? new QcModelMetadata();
+        return asset with
+        {
+            EmbeddedBvh = new StudioApexBvh(sourceCorners, Contents: metadata.Contents, TraceGroup: 0,
+                SurfaceName: metadata.Surface.Equals("default", StringComparison.OrdinalIgnoreCase) ? "" : metadata.Surface)
+        };
     }
 
     private static void ExportBvh(string input, string output, bool asJson)

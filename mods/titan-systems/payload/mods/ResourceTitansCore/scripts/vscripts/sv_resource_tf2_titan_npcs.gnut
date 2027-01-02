@@ -6,6 +6,7 @@ global function ResourceTF2Titan_CreateBubbleShield
 global function ResourceTF2Titan_CreateBattery
 global function ResourceTF2Titan_GiveFriendlyRodeoPlayerProtection
 global function ResourceTF2Titan_Spawn
+global function ResourceTF2Titan_CanBeNpc
 global function ResourceTF2Titan_WarnOfTitanfall
 global function ResourceTF2Titan_TitansThatHit
 global function ResourceTF2Titan_EnemyTeam
@@ -57,6 +58,7 @@ entity function ResourceTF2Titan_CreateBubbleShield( int team, vector origin, ve
 	dome.kv.CollisionGroup = TRACE_COLLISION_GROUP_BLOCK_WEAPONS // blocks bullets and projectiles, but no players and NPCs
 	dome.SetBlocksRadiusDamage( true )
 	DispatchSpawn( dome )
+	dome.Highlight_Enable() // a sonar can only highlight what was made ready at its creation
 	dome.Hide()
 	SetTeam( dome, team )
 
@@ -214,6 +216,39 @@ void function ResourceTF2Titan_GiveFriendlyRodeoPlayerProtection( entity titan )
 	entity rider = GetRodeoPilot( titan )
 	if ( IsValid( rider ) && rider.GetTeam() == titan.GetTeam() )
 		rider.kv.PassDamageToParent = true
+}
+
+// Whether this game can make an NPC of this Titan class: the NPC types its settings name must be in the game's own
+// list of NPC types (scripts/aisettings/classes.txt). A type the list lacks cannot be read, and an NPC made of it
+// stands there without a mind. The game has no question for "is this type known", only the read that fails.
+bool function ResourceTF2Titan_CanBeNpc( asset settings )
+{
+	if ( settings == $"" )
+	{
+		printt( "[Titan NPC] ERROR: no Titan class was given" )
+		return false
+	}
+
+	int named = 0
+	foreach ( string key in [ "sp_aiSettingsFile", GetAISettingsStringForMode() ] )
+	{
+		string type = GetGlobalSettingsString( settings, key )
+		if ( type == "" )
+			continue
+		named++
+		try
+		{
+			Dev_GetAISettingByKeyField_Global( type, "BehaviorSelector" )
+		}
+		catch ( error )
+		{
+			printt( "[Titan NPC] ERROR: " + settings + " (" + key + ") needs the NPC type " + type + ", which this game does not have: scripts/aisettings/" + type + ".txt is missing, is not named in scripts/aisettings/classes.txt, or its behavior is not in scripts/aibehavior/behaviors.txt. The game says: " + string( error ) )
+			return false
+		}
+	}
+	if ( named == 0 )
+		printt( "[Titan NPC] ERROR: " + settings + " names no NPC type (sp_aiSettingsFile, " + GetAISettingsStringForMode() + ")" )
+	return named > 0
 }
 
 // A Titan of this class with its own loadout and NPC type, ready to fight. As in Titanfall 2, a Titan that belongs to

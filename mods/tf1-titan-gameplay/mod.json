@@ -7,7 +7,9 @@
   "needs": [
     "tf1-titans",
     "tf1-weapons",
-    "titan-systems"
+    "titan-systems",
+    "tf2-hud-parts",
+    "core-script-overrides"
   ],
   "sources": [
     "tf1",

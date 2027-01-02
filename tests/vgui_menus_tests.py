@@ -267,9 +267,9 @@ class TheMod(unittest.TestCase):
         ways = json.loads((MOD / 'menus.json').read_text(encoding='utf-8'))['ways_out']['buttons']
         self.assertTrue([w for w in ways if w['off'] and not w['inLevel']])
 
-    def test_it_needs_no_other_game_and_no_other_mod(self):
+    def test_it_needs_no_other_game_and_only_the_plugin_that_gives_scripts_to_mods(self):
         mod = json.loads((MOD / 'mod.json').read_text(encoding='utf-8'))
-        self.assertEqual((mod['sources'], mod['needs']), (['tf1'], []))
+        self.assertEqual((mod['sources'], mod['needs']), (['tf1'], ['core-script-overrides']))
 
 
 if __name__ == '__main__':

@@ -4,9 +4,15 @@
   "about": "The menus of Titanfall 1 with their own scripts, pictures, fonts and texts: main menu, lobby, Pilot and Titan loadouts, burn cards, challenges, stats, options and the menu in a match. They show Titanfall 1's own lists. Season 3's menus stay until you set `tf1_menus all` in the console, and come back with `tf1_menus \"\"`, also while the game runs. Pressing Back 4 times quickly always leads out. Only the player who wants these menus needs it. It is made from your Titanfall 1 and needs no other mod.",
   "category": "titanfall2",
   "order": 26,
-  "needs": [],
-  "sources": ["tf1"],
-  "mods": ["ResourceTitanfallOneMenus"],
+  "needs": [
+    "core-script-overrides"
+  ],
+  "sources": [
+    "tf1"
+  ],
+  "mods": [
+    "ResourceTitanfallOneMenus"
+  ],
   "payload": "payload",
   "recipe": "recipe.py",
   "plugins": [

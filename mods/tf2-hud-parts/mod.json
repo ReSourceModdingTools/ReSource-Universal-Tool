@@ -7,6 +7,7 @@
   "needs": ["tf2-fonts"],
   "sources": ["tf2"],
   "mods": ["ResourceTitanfallHudParts"],
+  "holds": ["hud-parts.json"],
   "payload": "payload",
   "recipe": "recipe.py"
 }

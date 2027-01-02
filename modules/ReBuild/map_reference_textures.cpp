@@ -1,6 +1,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include "foundation/map_parallel.hpp"
 #include "map_reference_exhibits.hpp"
 #include "foundation/job_log.hpp"
 #include "foundation/load_trace.hpp"
@@ -22,7 +23,6 @@
 #include "foundation/rb_profile.hpp"
 #include "formats/rpak.hpp"
 
-#include <execution>
 #include <d3d11shader.h>
 #include <d3dcompiler.h>
 #include <wrl/client.h>
@@ -514,7 +514,7 @@ void read_package(std::span<const Package> context, const Package &pkg, bool loa
     std::set<std::uint64_t> passes; // materials that are only a pass of another one
     // The materials are read side by side: 1 package holds most of them.
     std::vector<std::optional<MaterialPreviewInfo>> read(pkg.assets.size());
-    std::for_each(std::execution::par, pkg.assets.begin(), pkg.assets.end(), [&](const Asset &a) {
+    map_parallel_each(pkg.assets, [&](const Asset &a) {
         if (a.type == "matl")
             try
             {
@@ -561,7 +561,7 @@ void read_package(std::span<const Package> context, const Package &pkg, bool loa
     for (const auto &[asset, info] : infos)
         if (usable(*asset, info))
             sets.insert(info.shader_set);
-    std::for_each(std::execution::par, sets.begin(), sets.end(), [&](std::uint64_t set) {
+    map_parallel_each(sets, [&](std::uint64_t set) {
         try
         {
             shaders.motion(context, set); // kept for the rows below
@@ -685,30 +685,22 @@ void search(std::shared_ptr<Found> out, std::shared_ptr<const std::vector<Packag
         std::vector<Part> parts(sources.size());
         const auto packages = ReferencePackages::shared();
         Shaders shaders(index, open);
-        std::atomic_size_t next{};
-        {
-            std::vector<std::jthread> readers;
-            const auto count = std::min<std::size_t>(sources.size(), std::max(1u, std::thread::hardware_concurrency()));
-            for (std::size_t n = 0; n < count; ++n)
-                readers.emplace_back([&, place = rsr::job_log::here] {
-                    const rsr::job_log::Bind bound(place);
-                    for (std::size_t at; (at = next++) < sources.size();)
-                        try
-                        {
-                            auto &p = parts[at];
-                            if (const auto *pkg = sources[at].first)
-                                read_package(open, *pkg, true, world, shaders, p.rows, p.sheets, p.effects);
-                            else
-                            {
-                                const auto own = packages->open(sources[at].second);
-                                read_package(*own, own->front(), false, world, shaders, p.rows, p.sheets, p.effects);
-                            }
-                        }
-                        catch (const std::exception &)
-                        {
-                        }
-                });
-        }
+        map_parallel_each(sources, [&](const auto &source) {
+            try
+            {
+                auto &p = parts[std::size_t(&source - sources.data())];
+                if (const auto *pkg = source.first)
+                    read_package(open, *pkg, true, world, shaders, p.rows, p.sheets, p.effects);
+                else
+                {
+                    const auto own = packages->open(source.second);
+                    read_package(*own, own->front(), false, world, shaders, p.rows, p.sheets, p.effects);
+                }
+            }
+            catch (const std::exception &)
+            {
+            }
+        });
         rsr::load_trace("reference textures: " + std::to_string(sources.size()) + " packages read");
         Part all;
         for (auto &p : parts)
@@ -726,7 +718,7 @@ void search(std::shared_ptr<Found> out, std::shared_ptr<const std::vector<Packag
                                    [&](const auto &n) { return all.sheets.count(n) > 0; });
             });
         });
-        std::for_each(std::execution::par, all.effects.begin(), all.effects.end(), [&](Effect &e) {
+        map_parallel_each(all.effects, [&](Effect &e) {
             try
             {
                 std::shared_ptr<const std::vector<Package>> own;
@@ -795,7 +787,7 @@ bool ready()
         if (!index && why.empty())
             return false; // loading
         r.found = std::make_shared<Found>();
-        std::thread(search, r.found, map_assets_packages(), std::move(index)).detach();
+        rsr::map::Worker(search, r.found, map_assets_packages(), std::move(index)).detach();
     }
     return r.found->done;
 }
@@ -1022,5 +1014,9 @@ std::vector<std::string> reference_textures_check(const Document &d)
             bad("does not use " + made.asset);
     }
     return out;
+}
+std::string_view reference_absent_material()
+{
+    return kNotInstalled;
 }
 } // namespace rsr::map

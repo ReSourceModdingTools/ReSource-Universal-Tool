@@ -416,7 +416,7 @@ MixPlan previewPlan()
     return plan(sourceRoutes[previewClip().file], channels, gains);
 }
 Audio processed;
-std::future<Audio> rendering;
+rsr::map::Task<Audio> rendering;
 String submitted, readyKey;
 unsigned generation = 0;
 bool localPreview() const
@@ -587,7 +587,7 @@ void updatePreview()
         if (key != submitted)
         {
             submitted = key;
-            rendering = std::async(std::launch::async, &MixPlan::apply, previewPlan(), audio, previewClip(), normalize);
+            rendering = rsr::map::map_async(&MixPlan::apply, previewPlan(), audio, previewClip(), normalize);
         }
     }
     peak = 0;

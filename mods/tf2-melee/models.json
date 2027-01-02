@@ -12,7 +12,7 @@
   },
   {
     "name": "mdl/weapons/kunai/ptpov_resource_kunai_held.rmdl",
-    "from": "mdl/weapons/kunai/ptpov_kunai.rmdl",
+    "from": "models/weapons/kunai/ptpov_kunai.mdl",
     "like": "mdl/Weapons/kunai/ptpov_kunai_wraith.rmdl",
     "rig": "animrig/weapons/kunai/ptpov_kunai_wraith.rrig"
   }

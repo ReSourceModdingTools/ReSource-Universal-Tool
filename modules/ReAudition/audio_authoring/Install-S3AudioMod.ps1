@@ -10,17 +10,16 @@ if (Get-Process -Name r5apex -ErrorAction SilentlyContinue) {
     throw 'Close Apex before staging or restoring audio files.'
 }
 
+$expected = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'audio-mod.json') -Raw | ConvertFrom-Json
 if (-not $InstallRoot) {
-    # Discover S3 installs from the launcher library; require a choice when ambiguous.
-    $library = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\R5VLibrary'
-    $found = @(Get-ChildItem -LiteralPath $library -Directory -ErrorAction SilentlyContinue |
-        Where-Object { (Test-Path -LiteralPath (Join-Path $_.FullName 'r5apex.exe')) -and (Test-Path -LiteralPath (Join-Path $_.FullName 'audio\ship')) })
-    if ($found.Count -ne 1) { throw "Pass -InstallRoot: found $($found.Count) S3 installations with r5apex.exe and audio\ship." }
-    $InstallRoot = $found[0].FullName
+    # The package is made for 1 game: the folder it was made from, written into audio-mod.json.
+    $InstallRoot = [string]$expected.install
+    if (-not $InstallRoot -or -not (Test-Path -LiteralPath (Join-Path $InstallRoot 'audio\ship'))) {
+        throw "Pass -InstallRoot: the game this package was made for is not at '$InstallRoot'."
+    }
 }
 $root = (Resolve-Path -LiteralPath $InstallRoot).Path
 $recordPath = Join-Path $BackupDirectory 'deployment.json'
-$expected = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'audio-mod.json') -Raw | ConvertFrom-Json
 $modId = [string]$expected.modId
 if ($modId -cnotmatch '^ReSource\.Audio\.[a-z][a-z_.]*$') { throw 'Invalid package mod ID.' }
 $modRelative = "mods\$modId"

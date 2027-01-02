@@ -75,28 +75,73 @@ inline void ticket(const std::string &head, const std::string &fact, const std::
 {
     ticket(head, fact, name, 0, [](ImVec2, ImVec2) {});
 }
-/* A flat dark row with a picture and 1 or 2 lines of light text; the accent when it is the selected one. It is 1 item, so the
-   caller can ask ImGui about it and hang drag and drop on it. */
+/* How high row() is with these texts: `height` or more, so that a long name stands whole on several lines. */
+inline float row_height(const std::string &name, const std::string &note, float w, float height)
+{
+    const float s = sc(), room = w - height * s - 20 * s;
+    const auto lines = wrap(type(Face::Body, 18), name, room, true).size() +
+                       (note.empty() ? 0 : wrap(type(Face::Body, 16), note, room, true).size());
+    return std::max(height * s, 22 * s * float(lines) + 20 * s);
+}
+/* A flat dark row with a picture, a name and a note in light text, each on as many lines as it needs; the accent when it is
+   the selected one. It is 1 item, so the caller can ask ImGui about it and hang drag and drop on it. */
 template <class Picture>
 inline bool row(const char *id, const std::string &name, const std::string &note, bool selected, float height,
                 Picture &&picture)
 {
-    const float s = sc(), h = height * s;
-    const ImVec2 a = ImGui::GetCursorScreenPos(), b{a.x + ImGui::GetContentRegionAvail().x, a.y + h};
+    const float s = sc(), side = height * s, w = ImGui::GetContentRegionAvail().x, room = w - side - 20 * s,
+                h = row_height(name, note, w, height);
+    const ImVec2 a = ImGui::GetCursorScreenPos(), b{a.x + w, a.y + h};
     const bool hit = area(id, a, b);
     const bool hovered = ImGui::IsItemHovered();
     fill(a, b, selected ? accent() : kPanel);
-    fill(a, {a.x + h, b.y}, kDark);
-    picture(a, ImVec2{a.x + h, b.y});
+    fill(a, {a.x + side, b.y}, kDark);
+    const ImVec2 p{a.x, a.y + std::round((h - side) * .5f)};
+    picture(p, ImVec2{p.x + side, p.y + side});
     const auto body = type(Face::Body, 18), under = type(Face::Body, 16);
-    const float x = a.x + h + 12 * s, lines = note.empty() ? 22 * s : 44 * s, top = a.y + (h - lines) * .5f;
-    text_within(body, {x, top}, 22 * s, b.x - 8 * s, selected ? kInkOnAccent : kPanelText, name);
-    if (!note.empty())
-        text_within(under, {x, top + 22 * s}, 22 * s, b.x - 8 * s, selected ? kDimOnAccent : kPanelDim, note);
+    const auto names = wrap(body, name, room, true), notes = wrap(under, note, room, true);
+    const float x = a.x + side + 12 * s;
+    float y = a.y + (h - 22 * s * float(names.size() + notes.size())) * .5f;
+    for (const auto &line : names)
+        text(body, {x, y}, 22 * s, selected ? kInkOnAccent : kPanelText, line), y += 22 * s;
+    for (const auto &line : notes)
+        text(under, {x, y}, 22 * s, selected ? kDimOnAccent : kPanelDim, line), y += 22 * s;
     if (hovered)
         dl()->AddRect(a, b, rgb(0xffffff, 150), 0, 0, 2 * s);
     return hit;
 }
+/* A list of row()s of different heights that draws only the ones in view. `version` changes with the list. */
+struct Rows
+{
+    std::vector<float> tops; // and the end of the list
+    std::uint64_t version = 0;
+    float width = 0, scale = 0;
+    template <class Text, class Draw>
+    void draw(size_t count, std::uint64_t now, float height, float gap, Text &&texts, Draw &&each)
+    {
+        const float w = ImGui::GetContentRegionAvail().x;
+        if (tops.size() != count + 1 || version != now || width != w || scale != sc())
+        {
+            version = now, width = w, scale = sc();
+            tops.assign(1, 0.f);
+            for (size_t i = 0; i < count; ++i)
+            {
+                const auto [name, note] = texts(i);
+                tops.push_back(tops.back() + row_height(name, note, w, height) + gap);
+            }
+        }
+        const ImVec2 start = ImGui::GetCursorPos();
+        const float from = ImGui::GetScrollY() - start.y, to = from + ImGui::GetWindowHeight();
+        size_t i = size_t(std::upper_bound(tops.begin(), tops.end(), from) - tops.begin());
+        for (i = i ? i - 1 : 0; i < count && tops[i] < to; ++i)
+        {
+            ImGui::SetCursorPos({start.x, start.y + tops[i]});
+            each(i);
+        }
+        ImGui::SetCursorPos(start);
+        ImGui::Dummy({1, std::max(0.f, tops.back() - gap)});
+    }
+};
 /* A picture above a flat dark strip with its name and a short fact at the right; the strip takes the accent and the card
    a white outline when it is the selected one. It is 1 item, like row(). */
 template <class Picture>

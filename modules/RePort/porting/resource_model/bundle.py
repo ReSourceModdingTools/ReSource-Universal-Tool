@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -16,7 +17,7 @@ from .binary import FormatError
 from .identity import asset_guid
 from .identity import material_guid
 from .companions import GEOMETRY
-from .model import convert_model, parse_model, embedded_companions
+from .model import SOURCE_VERSIONS, convert_model, parse_model, embedded_companions
 from .rigs import seed_model54, attach_sequences, engine_sequence_order, parse_skeleton
 from .input_files import read_input
 from .format_profiles import limit
@@ -103,6 +104,7 @@ def convert_bundle(
     material_map=None,
     adapt_slide=False,
     native_physics=None,
+    physics=None,
     workers=1,
     backend=None,
     preserve_compatible_physics=False,
@@ -127,15 +129,14 @@ def convert_bundle(
     if surface_manifest is not None or surface_cache is not None:
         if collision_mapping is not None:
             raise FormatError('Choose an explicit collision mapping or a target surface catalog, not both')
-        if metadata.version not in (52, 53):
-            raise FormatError('Automatic target surface mapping requires Source52 or Source53 collision geometry')
-        from .collision import parse_source53_collision
-        from .surface_catalog import collision_mapping_from_catalog
-        from .collision_bvh2 import parse_source_bvh2, decode_source_bvh2, collision_mapping_for_target_query
+        if metadata.version not in SOURCE_VERSIONS:
+            raise FormatError('Automatic target surface mapping requires the collision of a Source model')
+        from .collision import physics_file, source_collision
+        from .collision_bvh2 import collision_mapping_for_target_query, source_faces
         from .project_surfaces import _load_catalogs
 
-        collision = parse_source53_collision(data, position_tolerance=collision_tolerance)
-        pertri = decode_source_bvh2(parse_source_bvh2(data))
+        collision = source_collision(data, read_input(physics) if physics else physics_file(source, data), position_tolerance=collision_tolerance)
+        pertri = source_faces(data)
         if not collision.sections and not pertri.present:
             raise FormatError('Target surface catalog was supplied but the source has no referenced collision geometry')
         catalog = _load_catalogs(
@@ -144,18 +145,13 @@ def convert_bundle(
             source_surface_manifest=source_surface_manifest,
             source_surface_cache=source_surface_cache,
         )
-        if pertri.present:
-            collision_mapping = collision_mapping_for_target_query(
-                collision,
-                pertri,
-                catalog,
-                position_tolerance=collision_tolerance,
-                source_catalog=catalog.get('source_catalog'),
-            )
-        else:
-            collision_mapping = collision_mapping_from_catalog(
-                collision, catalog, position_tolerance=collision_tolerance
-            )
+        collision_mapping = collision_mapping_for_target_query(
+            collision,
+            pertri,
+            catalog,
+            position_tolerance=collision_tolerance,
+            source_catalog=catalog.get('source_catalog'),
+        )
     elif source_surface_manifest is not None or source_surface_cache is not None:
         raise FormatError('Source surface proof requires a selected target surface manifest or cache')
     name = asset_path(asset_name or f'mdl/{source.stem}.rmdl')
@@ -166,7 +162,7 @@ def convert_bundle(
         raise FormatError('Choose physics preservation or omission, not both')
     embedded_physics = embedded_companions(data).get('physics', b'')
     native_physics_data = read_input(native_physics) if native_physics is not None else None
-    physics = source.with_suffix('.phy')
+    physics = Path(physics or source.with_suffix('.phy'))
     physics_data = b''
     if physics.is_file():
         physics_data = read_input(physics)
@@ -184,14 +180,17 @@ def convert_bundle(
         )
     keeps_ragdoll = omit_physics and native_physics is None and native_physics_data is not None
     physics_profile = 'apex-s3-phy20-id1'
+    bound_physics_data, ragdoll_form_problem = native_physics_data, None
     if native_physics_data is not None:
-        from .physics import inspect_physics
+        from .physics import inspect_physics, native_jointed_physics
 
         selected = inspect_physics(native_physics_data, expected_checksum=metadata.checksum)
         if selected['profile'] == 'valve-phy16-id0-vphy256':
             if not (preserve_compatible_physics or keeps_ragdoll):
                 raise FormatError('Valve physics requires the explicit verified S3 compatibility preservation policy')
-            physics_profile = 'apex-s3-compatible-valve-vphy256'
+            bound_physics_data, physics_profile, ragdoll_form_problem = native_jointed_physics(
+                native_physics_data, checksum=metadata.checksum
+            )
     if physics_data and physics_data != native_physics_data and not omit_physics:
         raise FormatError('External PHY requires explicit compatibility preservation or --omit-physics')
     companions = {}
@@ -274,6 +273,7 @@ def convert_bundle(
         **companions,
         **material_options,
         collision_mapping=collision_mapping,
+        physics=physics_data or embedded_physics,
         normal_tangent_profile=normal_tangent_profile,
         allow_physics_omission=omit_physics,
         detach_physics=bool(embedded_physics and embedded_physics == native_physics_data),
@@ -291,7 +291,7 @@ def convert_bundle(
         if native_physics is not None:
             physics_path = Path(native_physics)
             inputs[str(physics_path.resolve())] = hashlib.sha256(native_physics_data).hexdigest()
-        bound, payload, physics_report = bind_s3_physics(model, native_physics_data, source_profile=physics_profile)
+        bound, payload, physics_report = bind_s3_physics(model, bound_physics_data, source_profile=physics_profile)
         outputs[name] = bound
         outputs[name[:-5] + '.phy'] = payload
         from .reporting import physics_summary
@@ -332,6 +332,8 @@ def convert_bundle(
     report['event_policy'] = event_policy
     report['ragdoll_kept'] = keeps_ragdoll
     report['ragdoll_problem'] = ragdoll_problem
+    report['ragdoll_form_problem'] = ragdoll_form_problem
+    report['ragdoll_native_form'] = bound_physics_data is not native_physics_data
     report['external_physics_omitted'] = bool(physics_data) and physics_data != native_physics_data
     if native_physics_data is not None:
         report['physics_binding_policy'] = (
@@ -380,8 +382,12 @@ def convert_bundle(
     return outputs, manifest
 
 
-def publish_bundle(outputs, destination):
-    """Publish a complete new directory, preserving inherited Windows access."""
+def publish_bundle(outputs, destination, held=None):
+    """Publish a complete new directory, preserving inherited Windows access.
+
+    held: {output: file} of bytes that were just read from a finished project. That file gets a second name instead of a copy.
+    A converted file is replaced when it changes, never written into, so the projects stay independent."""
+    held = held or {}
     destination = Path(destination).absolute()
     if destination.exists():
         raise FormatError('Output directory already exists; choose a new directory')
@@ -392,6 +398,12 @@ def publish_bundle(outputs, destination):
         for relative, raw in outputs.items():
             path = stage.joinpath(*asset_path(relative).split('/'))
             path.parent.mkdir(parents=True, exist_ok=True)
+            if relative in held:
+                try:
+                    os.link(held[relative], path)
+                    continue
+                except OSError:
+                    pass  # A drive without hard links, or a file with as many names as it can have.
             path.write_bytes(raw)
         if destination.exists():
             raise FormatError('Output destination appeared during conversion')

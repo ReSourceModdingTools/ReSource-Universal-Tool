@@ -238,7 +238,8 @@ std::string bin_option(const Entity &e, const GameplayPreset *preset, std::strin
             return v;
     return {};
 }
-void lower_bin_script_output(const Document &document, std::map<std::string, std::string> &shipped_code,
+void lower_bin_script_output(const Document &document, const Catalog *catalog,
+                             std::map<std::string, std::string> &shipped_code,
                              std::map<std::string, std::string> &shipped_start)
 {
     std::string calls;
@@ -266,7 +267,12 @@ void lower_bin_script_output(const Document &document, std::map<std::string, std
     }
     if (calls.empty())
         return;
-    shipped_code["SERVER"] += std::string(lower_bin_shared) + std::string(lower_bin_server);
+    std::string server(lower_bin_server);
+    // The mark is for the game's own readers of it (Loba's shop). A game without them has no such entity member.
+    constexpr std::string_view mark = "        loot.e.isSecretLoot = true\n";
+    if (catalog && !catalog->words.contains("isSecretLoot"))
+        server.erase(server.find(mark), mark.size());
+    shipped_code["SERVER"] += std::string(lower_bin_shared) + server;
     shipped_code["CLIENT"] += std::string(lower_bin_shared) + std::string(lower_bin_client);
     shipped_start["SERVER"] += calls + "    Survival_AddCallback_OnLootbinOpened( ResourceMap_LowerBinOpened )\n"
                                        "    AddCallback_EntitiesDidLoad( ResourceMap_LinkLowerBins )\n";

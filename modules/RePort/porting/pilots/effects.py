@@ -44,7 +44,9 @@ def needs(document):
 
 
 def bind(document, materials, models):
-    """Point the effects at the converted assets. materials {source route: (name, [asset route])}, models {source path: route}."""
+    """Point the effects at the converted assets. materials {source route: (name, [asset route])}, models {source path: route}.
+
+    A model without a route (None) keeps its source name and is no dependency: a game that waits for an asset that is in no pak ends."""
     # Effects share operations, and a rewritten name is not found again: every effect gets operations of its own.
     document = json.loads(json.dumps(document))
     materials = {reference_name(k, 'material'): v for k, v in materials.items()}
@@ -75,8 +77,9 @@ def bind(document, materials, models):
             for operation in (o for kind in ('initializers', 'operators', 'renderers', 'emitters', 'forces', 'constraints') for o in element[kind]):
                 if operation['name'].casefold() == 'render models':
                     route = models[reference_name(bytes.fromhex(operation['payloadHex'])[:256].split(b'\0')[0].decode(), 'model')]
-                    text_field(operation, route)
-                    used.add(asset_guid(route))
+                    if route:
+                        text_field(operation, route)
+                        used.add(asset_guid(route))
                 for field in operation.get('payloadStrings', []):
                     if field['value'] and (new := material(field['value'])) != field['value']:
                         field['value'] = new

@@ -208,7 +208,7 @@ static partial class StudioCompiler
                 if (jobs > 1)
                 {
                     var errors = new FormatException?[count];
-                    Parallel.For(0, count, new ParallelOptions { MaxDegreeOfParallelism = jobs }, index =>
+                    SharedCores.For(count, index =>
                     {
                         try { ReadWeightedTriangle(batch, 4 * index, block, 3 * index, byId); }
                         catch (FormatException error) { errors[index] = error; }

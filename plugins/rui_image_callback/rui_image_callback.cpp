@@ -19,10 +19,13 @@ struct Binding
 
 static const Binding images[] = {RUI_IMAGE_BINDINGS};
 
-static Callback original(const char *exportName)
+RUI_CALLBACK_OWNER
+
+static CallbackOwner mainOwner, hiddenOwner;
+
+static Callback original(CallbackOwner &owner, const char *exportName)
 {
-    const HMODULE module = GetModuleHandleW(RUI_DONOR_MODULE);
-    return module ? reinterpret_cast<Callback>(GetProcAddress(module, exportName)) : nullptr;
+    return reinterpret_cast<Callback>(owner.find(RUI_DONOR_MODULE, exportName));
 }
 
 template <class T> static void store(char *values, unsigned offset, T value)
@@ -45,7 +48,7 @@ extern "C" __declspec(dllexport) void RUI_EXPORT_NAME(void *api, void *globals, 
         return;
 
     const auto utilities = static_cast<void *const *>(api);
-    const auto donor = original(RUI_DONOR_MAIN);
+    const auto donor = original(mainOwner, RUI_DONOR_MAIN);
     if (!donor)
     {
         reinterpret_cast<HideWidget>(utilities[1])(instance);
@@ -69,6 +72,6 @@ extern "C" __declspec(dllexport) void RUI_EXPORT_NAME(void *api, void *globals, 
 
 extern "C" __declspec(dllexport) void RUI_EXPORT_NAME__hidden(void *api, void *globals, void *instance, char *values)
 {
-    if (const auto donor = original(RUI_DONOR_HIDDEN))
+    if (const auto donor = original(hiddenOwner, RUI_DONOR_HIDDEN))
         donor(api, globals, instance, values);
 }

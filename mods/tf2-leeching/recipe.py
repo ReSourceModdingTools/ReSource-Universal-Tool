@@ -15,9 +15,14 @@ HERE = Path(__file__).resolve().parent
 FOLDER = 'mods/ReSourceSpectreLeeching'
 
 
+def scripts(job):
+    """Changes the scripts of the game. RUT also runs it by itself before an install, to find what does not fit."""
+    npc_mods.edit_scripts(job.game, job.output / FOLDER, HERE / 'edits/scripts.json')
+
+
 def build(job):
     folder = job.output / FOLDER
-    npc_mods.edit_scripts(job.game, folder, HERE / 'edits/scripts.json')
+    scripts(job)
     (folder / 'mod.vdf').write_text(mod_files.mod_vdf({
         'author': 'ReSource',
         'name': 'Titanfall 2 Spectre Leeching',

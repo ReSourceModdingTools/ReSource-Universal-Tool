@@ -156,7 +156,7 @@ void draw_map_editor_menu()
             if (!s.retail_maps_job.valid()) // the scan reads every map VPK directory: keep it off the UI thread
             {
                 s.retail_maps.clear();
-                s.retail_maps_job = std::async(std::launch::async, [] {
+                s.retail_maps_job = rsr::map::map_async([] {
                     std::pair<std::vector<map::RetailMapVpk>, std::string> result;
                     result.first = map::list_retail_apex_maps(result.second);
                     return result;

@@ -3,11 +3,16 @@
 #include "modules/RePort/recolor_kernels.hpp"
 #include "formats/bc_decode.hpp"
 #include "formats/parallel_open.hpp"
+#include "foundation/load_trace.hpp"
+#include "foundation/map_parallel_sort.hpp"
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <mutex>
 #include <numeric>
 #include <span>
 #include <string>
@@ -940,8 +945,17 @@ Reply pieces(const std::vector<Bytes> &parts)
     u32 used = 0;
     Bytes out(2 * width * height);
     auto *label = reinterpret_cast<u16 *>(out.data.get());
-    std::fill_n(label, width * height, u16(0));
     const auto inside = [](i64 v, i64 size) { return std::size_t(v >= 0 && v < size ? v : (v % size + size) % size); };
+    struct Shape // a triangle and the rows it covers, which can go over the edge of the texture
+    {
+        double p[3][2]; // _covered
+        i64 top, bottom;
+        u16 number;
+    };
+    std::vector<Shape> shapes(triangles);
+    // A later triangle writes over an earlier one: every band of rows takes its triangles in their order.
+    const std::size_t band = 32, bands = (height + band - 1) / band;
+    std::vector<std::vector<u32>> shapes_of(bands);
     for (std::size_t t = 0; t < triangles; ++t)
     {
         u32 &number = numbers[find(corner[t])];
@@ -949,43 +963,84 @@ Reply pieces(const std::vector<Bytes> &parts)
             number = ++used;
         if (number > UINT16_MAX)
             throw Error("More UV pieces than a label can number");
-        const auto put = [&](i64 x, i64 y) {
-            label[inside(y, i64(height)) * width + inside(x, i64(width))] = u16(number);
-        };
-        double p[3][2]; // _covered
+        auto &[p, top, bottom, own] = shapes[t];
+        own = u16(number);
         for (int k = 0; k < 3; ++k)
             p[k][0] = uvs[6 * t + 2 * k] * w - 0.5, p[k][1] = uvs[6 * t + 2 * k + 1] * h - 0.5;
-        const double area = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[1][1] - p[0][1]) * (p[2][0] - p[0][0]);
-        for (const auto &c : p)
-            put(i64(rounded(c[0])), i64(rounded(c[1])));
-        if (std::fabs(area) < 1e-9)
-            continue;
-        const double top = lower_of(lower_of(p[0][1], p[1][1]), p[2][1]),
-                     bottom = higher_of(higher_of(p[0][1], p[1][1]), p[2][1]);
-        for (auto y = i64(std::ceil(top)); y <= i64(std::floor(bottom)); ++y)
+        // The rows of the corners are rounded and can be 1 outside the rows between them.
+        top = i64(std::floor(lower_of(lower_of(p[0][1], p[1][1]), p[2][1])));
+        bottom = i64(std::ceil(higher_of(higher_of(p[0][1], p[1][1]), p[2][1])));
+        const auto count = std::size_t(std::min(bottom - top + 1, i64(height)));
+        const auto first = inside(top, i64(height));
+        std::size_t last = SIZE_MAX;
+        for (std::size_t n = 0; n < count;)
         {
-            bool any = false;
-            double from = 0, to = 0;
-            for (int k = 0; k < 3; ++k)
-            {
-                const auto &a = p[k], &b = p[(k + 1) % 3];
-                if (a[1] == b[1] || double(y) < lower_of(a[1], b[1]) || double(y) > higher_of(a[1], b[1]))
-                    continue;
-                const double hit = a[0] + (b[0] - a[0]) * (double(y) - a[1]) / (b[1] - a[1]);
-                from = any ? lower_of(from, hit) : hit, to = any ? higher_of(to, hit) : hit, any = true;
-            }
-            if (any)
-                for (auto x = i64(std::ceil(from)); x <= i64(std::floor(to)); ++x)
-                    put(x, y);
+            const auto row = (first + n) % height;
+            if (const auto at = row / band; at != last && (shapes_of[at].empty() || shapes_of[at].back() != t))
+                shapes_of[at].push_back(u32(t)), last = at;
+            n += std::min(band - row % band, height - row);
         }
     }
+    rows(height, band, [&](std::size_t begin, std::size_t end) {
+        std::fill(label + begin * width, label + end * width, u16(0));
+        for (const u32 t : shapes_of[begin / band])
+        {
+            const auto &[p, highest, lowest, number] = shapes[t];
+            for (const auto &c : p)
+                if (const auto row = inside(i64(rounded(c[1])), i64(height)); row >= begin && row < end)
+                    label[row * width + inside(i64(rounded(c[0])), i64(width))] = number;
+            const double area =
+                (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[1][1] - p[0][1]) * (p[2][0] - p[0][0]);
+            if (std::fabs(area) < 1e-9)
+                continue;
+            const auto top = i64(std::ceil(lower_of(lower_of(p[0][1], p[1][1]), p[2][1]))),
+                       bottom = i64(std::floor(higher_of(higher_of(p[0][1], p[1][1]), p[2][1])));
+            for (auto y = top; y <= bottom; ++y)
+            {
+                const auto row = inside(y, i64(height));
+                if (row < begin || row >= end)
+                { // on to the next row of this band
+                    y += i64((begin + height - row) % height) - 1;
+                    continue;
+                }
+                bool any = false;
+                double from = 0, to = 0;
+                for (int k = 0; k < 3; ++k)
+                {
+                    const auto &a = p[k], &b = p[(k + 1) % 3];
+                    if (a[1] == b[1] || double(y) < lower_of(a[1], b[1]) || double(y) > higher_of(a[1], b[1]))
+                        continue;
+                    const double hit = a[0] + (b[0] - a[0]) * (double(y) - a[1]) / (b[1] - a[1]);
+                    from = any ? lower_of(from, hit) : hit, to = any ? higher_of(to, hit) : hit, any = true;
+                }
+                if (!any)
+                    continue;
+                const auto left = i64(std::ceil(from)), right = i64(std::floor(to));
+                u16 *line = label + row * width;
+                if (left >= 0 && right < i64(width))
+                {
+                    if (left <= right)
+                        std::fill(line + left, line + right + 1, number);
+                }
+                else
+                    for (auto x = left; x <= right; ++x)
+                        line[inside(x, i64(width))] = number;
+            }
+        }
+    });
     std::vector<u32> edge, following;
     // Only a texel beside a free one can give its number away; the others would only be looked at.
-    for (std::size_t y = 0, i = 0; y < height; ++y)
-        for (std::size_t x = 0; x < width; ++x, ++i)
-            if (label[i] && ((x && !label[i - 1]) || (x + 1 < width && !label[i + 1]) || (y && !label[i - width]) ||
-                             (y + 1 < height && !label[i + width])))
-                edge.push_back(u32(i));
+    std::vector<std::vector<u32>> edges(bands);
+    rows(height, band, [&](std::size_t begin, std::size_t end) {
+        auto &own = edges[begin / band];
+        for (std::size_t y = begin, i = begin * width; y < end; ++y)
+            for (std::size_t x = 0; x < width; ++x, ++i)
+                if (label[i] && ((x && !label[i - 1]) || (x + 1 < width && !label[i + 1]) || (y && !label[i - width]) ||
+                                 (y + 1 < height && !label[i + width])))
+                    own.push_back(u32(i));
+    });
+    for (const auto &own : edges)
+        edge.insert(edge.end(), own.begin(), own.end());
     while (!edge.empty())
     {
         following.clear();
@@ -1307,12 +1362,7 @@ Reply shares(const std::vector<Bytes> &parts) // _areas and the mix of every tex
         });
     }
     // The colors of every strip, then 1 list for all in the order of the texels.
-    struct Strip
-    {
-        Numbers known;
-        Mixed mixes;
-    };
-    std::vector<Strip> found(strips);
+    std::vector<Numbers> found(strips);
     rows(height, strip, [&](std::size_t from, std::size_t to) {
         auto &own = found[from / strip];
         Color last{~u64(0), ~u64(0)};
@@ -1332,14 +1382,41 @@ Reply shares(const std::vector<Bytes> &parts) // _areas and the mix of every tex
                                                            x * soft_size.width / width] & 0xFFFFFF;
                 const Color color{u64(reflection) << 24 | (smooth[i] & 0xFFFFFF), u64(area) << 6 | shine};
                 if (color != last)
-                    same = own.known.of(color) + 1, last = color;
+                    same = own.of(color) + 1, last = color;
                 number[i] = same;
             }
-        for (const auto &color : own.known.colors) // weight_of
+    });
+    Numbers colors;
+    std::vector<std::vector<u32>> finals(strips);
+    for (std::size_t s = 0; s < strips; ++s)
+    {
+        finals[s].reserve(found[s].colors.size());
+        for (const auto &color : found[s].colors)
+            finals[s].push_back(colors.of(color));
+        found[s] = {};
+    }
+    // The mix of every color once, however many strips have it; a slice numbers its own mixes first.
+    constexpr std::size_t slice = 1 << 12;
+    struct Slice
+    {
+        Mixed mixes;                                       // those that are new in the slice, in their order
+        std::vector<std::string> names;                    // what tells them apart
+        std::unordered_map<std::string, u32> same;
+    };
+    std::vector<Slice> slices((colors.colors.size() + slice - 1) / slice);
+    std::vector<u32> mix_of(colors.colors.size()); // color -> mix, of its slice until they are joined
+    rows(colors.colors.size(), slice, [&](std::size_t from, std::size_t to) {
+        auto &own = slices[from / slice];
+        std::string text;
+        std::vector<u32> bits;
+        std::vector<double> weights;
+        for (auto i = from; i < to; ++i) // weight_of
         {
+            const auto &color = colors.colors[i];
             const Lab lab = to_lab(u32(color.colors & 0xFFFFFF));
             const auto &set = sets[std::size_t(color.place >> 6)];
             double left = 1.0;
+            bits.clear(), weights.clear();
             for (auto bit = rules.size(); bit-- > 0;)
                 if (set[bit] && left > 0)
                 {
@@ -1350,41 +1427,41 @@ Reply shares(const std::vector<Bytes> &parts) // _areas and the mix of every tex
                     if (w != 0 && rule.shine.on)
                         w *= rule.shine.weight(to_lab(u32(color.colors >> 24)));
                     if (w > 0.004)
-                        own.mixes.bits.push_back(u32(bit)), own.mixes.weights.push_back(w), left -= w;
+                        bits.push_back(u32(bit)), weights.push_back(w), left -= w;
                 }
-            own.mixes.ends.push_back(u32(own.mixes.bits.size()));
+            text.assign(reinterpret_cast<const char *>(bits.data()), bits.size() * sizeof(u32));
+            text.append(reinterpret_cast<const char *>(weights.data()), weights.size() * sizeof(double));
+            const auto [at, fresh] = own.same.try_emplace(text, u32(own.names.size()));
+            if (fresh)
+            {
+                own.names.push_back(text);
+                own.mixes.bits.insert(own.mixes.bits.end(), bits.begin(), bits.end());
+                own.mixes.weights.insert(own.mixes.weights.end(), weights.begin(), weights.end());
+                own.mixes.ends.push_back(u32(own.mixes.bits.size()));
+            }
+            mix_of[i] = at->second;
         }
     });
-    Numbers colors;
-    std::vector<u32> mix_of; // color -> mix
     Mixed mixes;
     mixes.ends.push_back(0); // mix 0 is no part at all
     std::unordered_map<std::string, u32> same{{std::string(), 0}};
-    std::vector<std::vector<u32>> finals(strips);
-    std::string text;
-    for (std::size_t s = 0; s < strips; ++s)
+    std::vector<std::vector<u32>> joined(slices.size());
+    for (std::size_t s = 0; s < slices.size(); ++s)
     {
-        const auto &own = found[s];
+        auto &own = slices[s];
         u32 begin = 0;
-        for (std::size_t i = 0; i < own.known.colors.size(); ++i)
+        for (std::size_t i = 0; i < own.names.size(); ++i)
         {
-            const u32 end = own.mixes.ends[i], color = colors.of(own.known.colors[i]);
-            if (color == mix_of.size())
+            const u32 end = own.mixes.ends[i];
+            const auto [at, fresh] = same.try_emplace(std::move(own.names[i]), u32(mixes.ends.size()));
+            if (fresh)
             {
-                text.assign(reinterpret_cast<const char *>(own.mixes.bits.data() + begin), (end - begin) * sizeof(u32));
-                text.append(reinterpret_cast<const char *>(own.mixes.weights.data() + begin),
-                            (end - begin) * sizeof(double));
-                const auto [at, fresh] = same.try_emplace(text, u32(mixes.ends.size()));
-                if (fresh)
-                {
-                    mixes.bits.insert(mixes.bits.end(), own.mixes.bits.begin() + begin, own.mixes.bits.begin() + end);
-                    mixes.weights.insert(mixes.weights.end(), own.mixes.weights.begin() + begin,
-                                         own.mixes.weights.begin() + end);
-                    mixes.ends.push_back(u32(mixes.bits.size()));
-                }
-                mix_of.push_back(at->second);
+                mixes.bits.insert(mixes.bits.end(), own.mixes.bits.begin() + begin, own.mixes.bits.begin() + end);
+                mixes.weights.insert(mixes.weights.end(), own.mixes.weights.begin() + begin,
+                                     own.mixes.weights.begin() + end);
+                mixes.ends.push_back(u32(mixes.bits.size()));
             }
-            finals[s].push_back(mix_of[color]);
+            joined[s].push_back(at->second);
             begin = end;
         }
     }
@@ -1392,7 +1469,10 @@ Reply shares(const std::vector<Bytes> &parts) // _areas and the mix of every tex
         const auto &own = finals[from / strip];
         for (auto i = from * width; i < to * width; ++i)
             if (number[i])
-                number[i] = own[number[i] - 1];
+            {
+                const u32 color = own[number[i] - 1];
+                number[i] = joined[color / slice][mix_of[color]];
+            }
     });
     Reply reply;
     add_numbers(reply, number, mixes.ends.size() - 1);
@@ -1435,6 +1515,53 @@ struct Counted
     Lab lab;
     u32 count;
 };
+constexpr std::size_t slice_sorted = 1 << 14; // colors that 1 worker sorts at least
+
+// A count for every color there is. The tables are kept between requests: a new one costs its 64 MiB of cleared pages,
+// more time than counting a texture takes. Who gives a table back has cleared what it counted.
+class ColorCounts
+{
+  public:
+    static constexpr std::size_t colors = std::size_t(1) << 24;
+    using Table = std::unique_ptr<std::atomic<u32>[], decltype(&std::free)>;
+    ColorCounts()
+    {
+        {
+            std::lock_guard lock(mutex());
+            if (!kept().empty())
+                table = std::move(kept().back()), kept().pop_back();
+        }
+        if (!table)
+        {
+            table.reset(static_cast<std::atomic<u32> *>(std::calloc(colors, sizeof(std::atomic<u32>))));
+            if (!table)
+                throw std::bad_alloc();
+            load_trace("recolor: count table made");
+        }
+    }
+    ~ColorCounts()
+    {
+        if (!clean)
+            return; // stopped by an error: not fit for the next
+        std::lock_guard lock(mutex());
+        kept().push_back(std::move(table));
+    }
+    std::atomic<u32> &operator[](u32 color) { return table[color]; }
+    bool clean = true;
+
+  private:
+    Table table{nullptr, &std::free};
+    static std::mutex &mutex()
+    {
+        static std::mutex one;
+        return one;
+    }
+    static std::vector<Table> &kept()
+    {
+        static std::vector<Table> tables;
+        return tables;
+    }
+};
 
 Reply spreads(const std::vector<Bytes> &parts) // _count and Spread, for every group of parts
 {
@@ -1452,7 +1579,7 @@ Reply spreads(const std::vector<Bytes> &parts) // _count and Spread, for every g
     expect(pixels.size(), texels);
     const Shares shares(parts, 2, texels);
     std::vector<std::vector<double>> found(groups);
-    constexpr std::size_t colors = std::size_t(1) << 24;
+    constexpr std::size_t colors = ColorCounts::colors;
     parallel_for_budgeted(groups, [](std::size_t) { return colors * sizeof(u32); }, 8 * colors * sizeof(u32), [&](std::size_t group) {
         std::vector<u8> chosen(shares.ends.size());
         for (std::size_t mix = 0; mix < chosen.size(); ++mix)
@@ -1466,16 +1593,42 @@ Reply spreads(const std::vector<Bytes> &parts) // _count and Spread, for every g
                     own.add(shares.weights[i]);
             chosen[mix] = own.value() > 0.5;
         }
-        std::vector<u32> counts(colors), seen;
-        for (std::size_t i = 0; i < texels; ++i)
-            if (chosen[shares[i]])
-                if (const u32 v = pixels[i] & 0xFFFFFF; !counts[v]++)
-                    seen.push_back(v);
-        std::vector<Counted> list;
-        list.reserve(seen.size());
-        for (const u32 v : seen)
-            list.push_back({to_lab(v), counts[v]});
-        std::sort(list.begin(), list.end(), [](const Counted &x, const Counted &y) {
+        ColorCounts counts;
+        counts.clean = false;
+        constexpr std::size_t part = 1 << 17;
+        std::vector<std::vector<u32>> seen((texels + part - 1) / part);
+        rows(texels, part, [&](std::size_t from, std::size_t to) {
+            auto &own = seen[from / part];
+            for (auto i = from; i < to;)
+            {
+                if (!chosen[shares[i]])
+                {
+                    ++i;
+                    continue;
+                }
+                const u32 v = pixels[i] & 0xFFFFFF;
+                u32 run = 1; // texels beside each other are often of 1 color
+                while (++i < to && (pixels[i] & 0xFFFFFF) == v && chosen[shares[i]])
+                    ++run;
+                if (!counts[v].fetch_add(run, std::memory_order_relaxed))
+                    own.push_back(v);
+            }
+        });
+        std::vector<std::size_t> starts(seen.size() + 1);
+        for (std::size_t s = 0; s < seen.size(); ++s)
+            starts[s + 1] = starts[s] + seen[s].size();
+        std::vector<Counted> list(starts.back());
+        rows(seen.size(), 1, [&](std::size_t s, std::size_t) {
+            auto at = starts[s];
+            for (const u32 v : seen[s])
+                list[at++] = {to_lab(v), counts[v].exchange(0, std::memory_order_relaxed)};
+        });
+        counts.clean = true;
+        map::ParallelOptions options;
+        options.memory_budget_bytes = map::map_parallel_max_memory;
+        options.bytes_per_worker = 1;
+        options.workers = (list.size() + slice_sorted - 1) / slice_sorted;
+        map::map_parallel_sort(list.begin(), list.end(), options, [](const Counted &x, const Counted &y) {
             return x.lab.l != y.lab.l   ? x.lab.l < y.lab.l
                    : x.lab.a != y.lab.a ? x.lab.a < y.lab.a
                    : x.lab.b != y.lab.b ? x.lab.b < y.lab.b

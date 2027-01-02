@@ -33,7 +33,7 @@ All 276 classes that ReBuild knows, with 1 line each. Some do nothing in Season 
 | `env_soundscape_triggerable` | Soundscape enabled by a trigger |
 | `env_sprite` | Camera-facing sprite or glow |
 | `env_sprite_oriented` | Sprite with a fixed orientation |
-| `env_sun` | Marker only. For sunlight place light_environment |
+| `env_sun` | Does nothing in Season 3. For the sun use light_environment. Kept so that maps that have one can still be opened and edited |
 | `env_wind` | Wind that moves trees, particles and cloth |
 
 ## Classes that start with func
@@ -134,7 +134,7 @@ All 276 classes that ReBuild knows, with 1 line each. Some do nothing in Season 
 |---|---|
 | `light` | Shines in all directions from one point. Use light_spot for a cone, light_environment for the sun. Set color, intensity and distance. Baked into the map when the Build panel has Lighting on Baked |
 | `light_dynamic` | Light that can change at runtime. Set distance and _light, otherwise it stays dark |
-| `light_environment` | Sun and sky light for the whole map. The preview uses the first one. Set direction, color and ambient. Its shadows are baked when the Build panel has Lighting on Baked |
+| `light_environment` | The sun and sky light of the map. Place 1 anywhere. Only its direction counts, not where it stands: turn it to move the sun across the sky. Pitch is the height of the sun, yaw is the side it shines from. Set color, brightness and ambient (the sky light) in Properties. If there are more, the preview uses the first one. Shadows are baked when the Build panel has Lighting on Baked |
 | `light_probe_volume` | Volume on a moving func_brush, such as a train car, that keeps models inside lit as they were at the start. Set parentname to the name of the func_brush. Needs a build with Baked lighting |
 | `light_spot` | Shines a cone in one direction. Turn it to aim, set the cone angles,. color, intensity and distance. Baked into the map when the Build panel has Lighting on Baked |
 
@@ -223,9 +223,9 @@ All 276 classes that ReBuild knows, with 1 line each. Some do nothing in Season 
 | `prop_door` | Animated door |
 | `prop_droppod` | Drop pod model |
 | `prop_dynamic` | Model that can animate, move or toggle |
-| `prop_dynamic_lightweight` | Cheap dynamic model |
+| `prop_dynamic_lightweight` | Like prop_dynamic but costs players less. For decoration and simple loops. Why it is cheaper: the game can skip smoothing its animation, changes to its animation and its ragdoll. Drawbacks: its animation can look less smooth or not follow what a script plays. Use prop_dynamic for props that scripts animate |
 | `prop_dynamic_override` | Dynamic model allowing any model |
-| `prop_exfil_panel` | Exfiltration panel |
+| `prop_exfil_panel` | Apex's own exfiltration panel. The game's scripts remove it at level start. It only stays in a map when a script of your own mode keeps and uses it |
 | `prop_physics` | Model simulated with physics |
 | `prop_physics_override` | Physics model allowing any model |
 | `prop_refuel_pump` | Refuel pump prop |

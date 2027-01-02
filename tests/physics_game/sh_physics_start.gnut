@@ -1,0 +1,15 @@
+#if SERVER
+global function CodeCallback_rut_physics_range_ModInit
+void function CodeCallback_rut_physics_range_ModInit()
+{
+	PhysRange_Init()
+	ShPhysRange_Precache()
+}
+#endif
+#if CLIENT
+global function ClientCodeCallback_rut_physics_range_ModInit
+void function ClientCodeCallback_rut_physics_range_ModInit()
+{
+	ShPhysRange_Precache()
+}
+#endif

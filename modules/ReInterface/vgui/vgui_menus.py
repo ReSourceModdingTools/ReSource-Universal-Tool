@@ -562,7 +562,7 @@ def port_menus(tools, files, data, game, work, mod, report=print):
         rut_job_log.step(f'{name}: {len(result.parts.get(name, ()))} parts')
     scripts = None
     try:
-        scripts = vgui_script_port.port_scripts(files, data, converter, menus, mod, report)
+        scripts = vgui_script_port.port_scripts(files, data, converter, menus, mod, report, game)
     except (ValueError, OSError, KeyError, StopIteration) as error:
         result.problem(f'The scripts could not be translated: {error!r}. The mod has the layouts only', data['scripts_first'])
 

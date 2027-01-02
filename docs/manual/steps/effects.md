@@ -113,9 +113,9 @@ Where a particle's picture comes from and how to load real ones.
 3. **When a material is missing.** Click the preview notes in the bar at the bottom. The notes say which material was not found in the loaded packages. The placeholder is only for the preview and is never saved.
 4. **Loaded packages.** Choose Packages in the File menu. To show real materials, ReIgnite needs the package that holds them. Packages in the File menu opens the list of loaded packages.
 5. **Add RPak.** Add RPak asks for a package file and loads it for viewing. The file is only read. If you added none here and ReSearch already has packages open, ReIgnite uses those. You do not need to click anything now.
-6. **Load the game's shared materials.** Many effects use materials from common.rpak, a package that comes with the game. With this on, ReIgnite loads it for you when it can find the game folder. Without the game there is nothing to load.
+6. **Load the game's shared materials.** Many effects use materials from common.rpak, a package that comes with the game. With this on, ReIgnite loads it for you from the game that is chosen in the menu bar. Without that game there is nothing to load.
 7. **Clear.** Clear removes the packages you added here from the list. The files stay on your disk.
-8. **Open an effect from a package.** In the File menu, Open from loaded packages lists every effect in the loaded packages. Search by name, select one and click Open. Add to this file puts it beside the effect you have open. Open PCF of TF|2 converts particle files of Titanfall 2 to a new RPAK and opens it.
+8. **Open an effect from a package.** In the File menu, Open from loaded packages lists every effect in the loaded packages. Search by name, select one and click Open. Add to this file puts it beside the effect you have open. Open PCF of TF|2 converts particle files of Titanfall 2 to a mod with the effects and the materials and models that they draw, and opens the effects. The log names what no game on this PC has.
 
 ## Judge it in the preview
 

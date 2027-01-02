@@ -3,14 +3,17 @@
 // so map-editor header edits no longer recompile it; wmain stays in main.cpp.
 #include "engine/ui_kit.hpp"
 #include "foundation/close_questions.hpp"
+#include "foundation/target_game.hpp"
 #include "foundation/steady_space.hpp"
 #include "foundation/load_trace.hpp"
+#include "foundation/part_version.hpp"
 #include "foundation/local_folder.hpp"
 #include "foundation/map_vpk_source.hpp"
 #include "engine/ui_thumbnails.hpp"
 #include "engine/ui_command_palette.hpp"
 #include "formats/parallel_open.hpp"
 #include "formats/bc_decode.hpp"
+#include <format>
 #include <charconv>
 #include "formats/file_stat_cache.hpp"
 #include "formats/game_material_packages.hpp"
@@ -124,7 +127,7 @@ struct Options
     std::string primary_package;
     std::set<std::uint64_t> guids;
     std::map<std::uint64_t, std::size_t> guid_inputs; // --guid ID@N: only the Nth input, counted from 1, supplies it
-    unsigned threads = std::max(1u, std::thread::hardware_concurrency());
+    unsigned threads = map::map_available_cpus();
     std::optional<double> sample_time;
     std::uint32_t seed = 0;
     bool all = false, raw = false, dependencies = false, dds = false, payloads = false;
@@ -475,7 +478,8 @@ Options parse(const std::vector<std::string> &args)
         "list",        "inspect",         "plan",        "export",      "validate",   "capabilities", "self-test",
         "texture",     "material-report", "efct-report", "efct-export", "efct-probe", "efct-new",     "efct-pack",
         "efct-unpack", "efct-templates",  "patch",       "flatten",     "index",      "locate",       "help",       "water-materials",
-        "water-library", "wrap-pak",      "dedupe-streams", "animation-roots", "material-references"};
+        "water-library", "wrap-pak",      "dedupe-streams", "animation-roots", "material-references", "packages",
+        "part-versions"};
     bool asked_help = args[0] == "help";
     if (commands.contains(args[0]))
         o.command = args[at++];
@@ -720,7 +724,7 @@ Options parse(const std::vector<std::string> &args)
                 throw Error("Invalid worker count");
             // 0 = auto: the default of one worker per hardware thread (then the CPU budget clamp below).
             const auto n = std::stoul(v);
-            o.threads = n ? static_cast<unsigned>(n) : std::max(1u, std::thread::hardware_concurrency());
+            o.threads = n ? static_cast<unsigned>(n) : map::map_available_cpus();
         }
         else if (a == "--sample-time")
         {
@@ -806,33 +810,8 @@ Options parse(const std::vector<std::string> &args)
         throw Error("Output format must be json, csv, txt or guids");
     if (o.dep_format != "adjlist")
         throw Error("Dependency format must be adjlist");
-    // The shared worker supplies its cooperative CPU grant to native children.
-    // Also respect the current process affinity for standalone native commands.
-    unsigned capacity = std::max(1u, std::thread::hardware_concurrency());
-    DWORD_PTR processMask = 0, systemMask = 0;
-    if (GetProcessAffinityMask(GetCurrentProcess(), &processMask, &systemMask))
-    {
-        unsigned bits = 0;
-        for (auto mask = processMask; mask; mask >>= 1)
-            bits += unsigned(mask & 1);
-        if (bits)
-            capacity = std::min(capacity, bits);
-    }
-    char inherited[16]{};
-    const DWORD length = GetEnvironmentVariableA("RESOURCE_UNIVERSAL_CPU_LIMIT", inherited, DWORD(sizeof(inherited)));
-    if (length)
-    {
-        if (length >= sizeof(inherited))
-            throw Error("Inherited CPU budget is too long");
-        const std::string text(inherited, length);
-        if (text.find_first_not_of("0123456789") != std::string::npos)
-            throw Error("Invalid inherited CPU budget");
-        const auto limit = std::stoul(text);
-        if (!limit)
-            throw Error("Inherited CPU budget must be positive");
-        capacity = std::min(capacity, unsigned(limit));
-    }
-    o.threads = std::min(o.threads, capacity);
+    // No more than the user allows, or than the affinity of this process.
+    o.threads = std::min(o.threads, native_cpu_limit());
     // Files without anything to do with them: a mistyped command, or 1 that this build does not have.
     if (o.command == "help" && !asked_help && !o.inputs.empty())
         throw Error("Unknown command: " + o.inputs.front() + ". Use help for the list");
@@ -911,31 +890,34 @@ struct Ref
     std::size_t package, asset;
     auto operator<=>(const Ref &) const = default;
 };
+// Into a string and not a stream: every stream takes the lock of the locale, which all cores would wait for.
+void append_asset_json(std::string &s, const Package &p, const Asset &a)
+{
+    const auto id = [&](std::uint64_t guid) { s.append("\"0x").append(hex64(guid)) += '"'; };
+    s.append("{\"index\":").append(std::to_string(a.index)).append(",\"guid\":");
+    p.format == "rpak" ? id(a.guid) : void(s += "null");
+    s.append(",\"name\":").append(json_string(a.name)).append(",\"type\":").append(json_string(a.type));
+    s.append(",\"version\":").append(std::to_string(a.version));
+    s.append(",\"package\":").append(json_string(path_text(p.path, false)));
+    s.append(",\"nativeExport\":").append(a.native_export ? "true" : "false");
+    s.append(",\"blocker\":").append(json_string(a.blocker)).append(",\"dependencies\":[");
+    bool comma = false;
+    const auto next = [&] {
+        if (comma)
+            s += ',';
+        comma = true;
+    };
+    for (const auto guid : a.dependencies)
+        next(), id(guid);
+    for (const auto &name : a.dependency_names)
+        next(), s += json_string(name);
+    s += "]}";
+}
 std::string asset_json(const Package &p, const Asset &a)
 {
-    std::ostringstream s;
-    s << "{\"index\":" << a.index << ",\"guid\":" << (p.format == "rpak" ? json_string("0x" + hex64(a.guid)) : "null")
-      << ",\"name\":" << json_string(a.name) << ",\"type\":" << json_string(a.type) << ",\"version\":" << a.version
-      << ",\"package\":" << json_string(path_text(p.path, false))
-      << ",\"nativeExport\":" << (a.native_export ? "true" : "false") << ",\"blocker\":" << json_string(a.blocker)
-      << ",\"dependencies\":[";
-    bool comma = false;
-    for (auto id : a.dependencies)
-    {
-        if (comma)
-            s << ',';
-        comma = true;
-        s << json_string("0x" + hex64(id));
-    }
-    for (const auto &name : a.dependency_names)
-    {
-        if (comma)
-            s << ',';
-        comma = true;
-        s << json_string(name);
-    }
-    s << "]}";
-    return s.str();
+    std::string text;
+    append_asset_json(text, p, a);
+    return text;
 }
 std::string csv(std::string_view text)
 {
@@ -1077,33 +1059,51 @@ std::uint64_t listed_memory_cost(const fs::path &path)
         return package_file_cost(path);
     }
 }
+// The rows of a list, made by slices side by side and joined in their order.
+template <class Row> void append_rows(std::string &text, std::size_t count, Row &&row)
+{
+    constexpr std::size_t slice = 512;
+    std::vector<std::string> made((count + slice - 1) / slice);
+    parallel_for_budgeted(made.size(), {}, 0, [&](std::size_t i) {
+        for (auto at = i * slice; at < std::min(count, (i + 1) * slice); ++at)
+            row(made[i], at);
+    });
+    std::vector<std::size_t> starts(made.size() + 1, text.size());
+    for (std::size_t i = 0; i < made.size(); ++i)
+        starts[i + 1] = starts[i] + made[i].size();
+    text.resize(starts.back());
+    parallel_for_budgeted(made.size(), {}, 0, [&](std::size_t i) {
+        std::ranges::copy(made[i], text.begin() + std::ptrdiff_t(starts[i]));
+        std::string().swap(made[i]);
+    });
+}
 std::string inventory_text(const std::vector<Package> &packages, const std::vector<Ref> &selected, bool as_csv,
                            const std::string &missing = {})
 {
-    std::ostringstream out;
-    if (as_csv)
-        out << "type,guid,file_name,asset_name\r\n";
-    else
-        out << "{\"schema\":\"resource-explorer-inventory-v1\",\"assets\":[";
-    bool comma = false;
-    for (auto ref : selected)
-    {
-        const auto &p = packages[ref.package];
-        const auto &a = p.assets[ref.asset];
+    std::string out = as_csv ? "type,guid,file_name,asset_name\r\n"
+                             : "{\"schema\":\"resource-explorer-inventory-v1\",\"assets\":[";
+    append_rows(out, selected.size(), [&](std::string &text, std::size_t i) {
+        const auto &p = packages[selected[i].package];
+        const auto &a = p.assets[selected[i].asset];
         if (as_csv)
-            out << csv(a.type) << ',' << csv(p.format == "rpak" ? "0x" + hex64(a.guid) : "") << ','
-                << csv(path_text(p.path.filename())) << ',' << csv(a.name) << "\r\n";
+            text += csv(a.type) + ',' + csv(p.format == "rpak" ? "0x" + hex64(a.guid) : "") + ',' +
+                    csv(path_text(p.path.filename())) + ',' + csv(a.name) + "\r\n";
         else
-        {
-            if (comma)
-                out << ',';
-            comma = true;
-            out << asset_json(p, a);
-        }
-    }
+            append_asset_json(i ? text += ',' : text, p, a);
+    });
     if (!as_csv)
-        out << "],\"count\":" << selected.size() << missing << '}';
-    return out.str();
+        out += "],\"count\":" + std::to_string(selected.size()) + missing + '}';
+    return out;
+}
+// The packages of a list of which only the asset table can be read, each with its cause; nothing without one.
+std::string tables_only(const std::vector<Package> &packages)
+{
+    std::string text;
+    for (const auto &package : packages)
+        if (package.storage_encoding == patch_table_only)
+            text += std::string(text.empty() ? ",\"tables_only\":[" : ",") + "{\"package\":" + json_string(path_text(package.path, false)) +
+                    ",\"cause\":" + json_string(package.warnings.front()) + '}';
+    return text.empty() ? text : text + ']';
 }
 std::string selected_inventory_text(const std::vector<Package> &packages, const std::vector<Ref> &selected,
                                     const Options &options, const std::string &missing = {})
@@ -1112,21 +1112,19 @@ std::string selected_inventory_text(const std::vector<Package> &packages, const 
         return inventory_text(packages, selected, false, missing);
     if (options.list_format == "csv" && !options.legacy_cli)
         return inventory_text(packages, selected, true);
-    std::ostringstream out;
+    std::string out;
     if (options.list_format == "csv")
-        out << "type,guid,file_name,asset_name\n";
-    for (std::size_t i = 0; i < selected.size(); ++i)
-    {
-        auto ref = selected[i];
-        const auto &p = packages[ref.package];
-        const auto &a = p.assets[ref.asset];
+        out = "type,guid,file_name,asset_name\n";
+    append_rows(out, selected.size(), [&](std::string &text, std::size_t i) {
+        const auto &p = packages[selected[i].package];
+        const auto &a = p.assets[selected[i].asset];
         if (options.list_format == "csv")
-            out << a.type << ',' << std::hex << a.guid << std::dec << ',' << path_text(p.path.filename()) << ',';
-        out << a.name;
+            text += a.type + ',' + std::format("{:x}", a.guid) + ',' + path_text(p.path.filename()) + ',';
+        text += a.name;
         if (i + 1 < selected.size())
-            out << '\n';
-    }
-    return out.str();
+            text += '\n';
+    });
+    return out;
 }
 std::string dependency_adjacency(const std::vector<Package> &packages, const std::vector<Ref> &selected)
 {
@@ -1274,6 +1272,7 @@ void self_test()
     check_family("rpak-chain", test_rpak_chain);
     check_family("process-lock", test_process_lock);
     check_family("close-questions", test_close_questions);
+    check_family("target-game", test_target_game);
     check_family("map-transform-panel", map::test_map_geometry_transform_ui);
     check_family("steady-space", test_steady_space);
     check_family("stream-dedup", test_stream_dedup);
@@ -1334,9 +1333,178 @@ void self_test()
 }
 #include "foundation/auto_export_dependencies.inl"
 
+namespace
+{
+// The packages of a command in the order of its inputs, each unpacked and checked on its own.
+std::vector<Package> open_packages(const Options &o, InputFailures &unread)
+{
+    std::vector<Package> packages;
+    std::vector<fs::path> paths;
+    for (const auto &input : o.inputs)
+        paths.push_back(path_utf8(input));
+    std::vector<std::optional<Package>> opened(paths.size());
+    // Listing prints the asset tables only, so the contents of a package go as soon as its table is read.
+    const bool listing = o.command == "list" || o.command == "inspect";
+    const bool independent = listing || o.command == "validate";
+    // A validation without payloads reads each package whole, and after that asks for its tables alone as well.
+    const bool releasing = listing || (o.command == "validate" && !o.payloads);
+    std::vector<ReleasedPackage> released(releasing ? paths.size() : 0);
+    KeptContents contents(available_physical_memory() / 8);
+    // Revisions of 1 package are rebuilt from the same files: each file is unpacked once for all of them.
+    ChainDecodeCache chain_cache(available_physical_memory() / 3, paths);
+    const auto &order = chain_cache.reading_order();
+    // An export of named assets or types alone looks only into those. What may add others needs to know all.
+    std::set<std::string, std::less<>> wanted_types;
+    for (const auto &type : o.types)
+        wanted_types.insert(lower(type));
+    const PackageWantScope::Wanted wanted = [&](const Asset &asset) {
+        return (o.guids.empty() || o.guids.contains(asset.guid)) &&
+               (wanted_types.empty() || wanted_types.contains(lower(asset.type)));
+    };
+    const bool chosen = (o.command == "export" || o.command == "plan") && !o.auto_dependencies && !o.dependencies &&
+                        !o.rig_sequences && !o.material_textures && o.model_format == "native" &&
+                        o.type_formats.empty() && (!o.guids.empty() || !o.types.empty());
+    parallel_for_budgeted(
+        paths.size(),
+        [&](std::size_t at) {
+            const auto &path = paths[order[at]];
+            return listing ? listed_memory_cost(path) : package_file_cost(path);
+        },
+        parallel_package_budget,
+        [&](std::size_t at) {
+            const auto i = order[at];
+            ChainDecodeScope chain_scope(chain_cache);
+            const PackageWantScope want_scope(chosen ? &wanted : nullptr);
+            const auto &path = paths[i];
+            const auto open = [&] {
+                auto header = read_range(path, 0, std::min<std::uint64_t>(16, fs::file_size(path)));
+                View view{header};
+                if (view.size() >= 4 && view.u32(0) == 0x6b615052)
+                    try
+                    {
+                        opened[i] = listing ? open_rpak_mapped(path) : open_rpak(path);
+                    }
+                    catch (const ChainMismatch &mismatch)
+                    {
+                        if (!listing)
+                            throw;
+                        opened[i] = open_patch_table(path, mismatch.what());
+                    }
+                else if (view.size() >= 4 && view.u32(0) == 0x55aa1234)
+                    opened[i] = open_vpk(path);
+                else if (view.size() >= 4 && (view.u32(0) == 0x46464952 || view.u32(0) == 0x43424e4b))
+                    opened[i] = open_audio_package(path);
+                else
+                    throw Error("Unrecognized package signature: " + o.inputs[i]);
+                if (releasing)
+                    released[i] = release_contents(*opened[i], &contents);
+            };
+            if (!independent)
+                open();
+            else if (!unread.guard(i, open))
+            { // Its place stays, because selections name packages by their number.
+                opened[i].emplace();
+                opened[i]->path = path;
+                opened[i]->storage = make_storage({});
+            }
+            chain_cache.finished(path);
+        },
+        o.threads);
+    unread.require_any();
+    packages.reserve(opened.size());
+    for (auto &package : opened)
+        packages.push_back(std::move(*package));
+    load_trace("packages open");
+    if (releasing)
+        refresh_released_eligibility(packages, released, [&](const fs::path &path) { return listing ? open_rpak_mapped(path) : open_rpak(path); });
+    else
+        refresh_contextual_eligibility(packages);
+    return packages;
+}
+// The assets that the options ask for, of the primary package alone when there is one.
+std::vector<Ref> selected_assets(const Options &o, const std::vector<Package> &packages, std::optional<std::size_t> primary)
+{
+    std::vector<Ref> roots;
+    // Filters are normalized once, not per asset.
+    std::set<std::string, std::less<>> type_filter, exact_filter;
+    for (const auto &type : o.types)
+        type_filter.insert(lower(type));
+    for (const auto &name : o.exact_names)
+        exact_filter.insert(lower(name));
+    std::vector<std::string> name_patterns;
+    for (const auto &pattern : o.names)
+        name_patterns.push_back(match_key(pattern));
+    for (std::size_t p = 0; p < packages.size(); ++p)
+        if (!primary || p == *primary)
+            for (std::size_t a = 0; a < packages[p].assets.size(); ++a)
+            {
+                const auto &asset = packages[p].assets[a];
+                // An effect inside a particle file is listed, and taken when it is asked for by name; everything
+                // else takes the file, which holds it.
+                if (asset.part && o.command != "list" && name_patterns.empty() && exact_filter.empty())
+                    continue;
+                if (!o.guids.empty() && (packages[p].format != "rpak" || !o.guids.contains(asset.guid)))
+                    continue;
+                if (const auto only = o.guid_inputs.find(asset.guid);
+                    only != o.guid_inputs.end() && packages[p].format == "rpak" && only->second != p)
+                    continue;
+                if (!type_filter.empty() && !type_filter.contains(lower(asset.type)))
+                    continue;
+                if (!name_patterns.empty())
+                {
+                    const auto key = match_key(asset.name);
+                    if (std::none_of(name_patterns.begin(), name_patterns.end(),
+                                     [&](const auto &pattern) { return match_normalized(pattern, key); }))
+                        continue;
+                }
+                if (!exact_filter.empty() && !exact_filter.contains(lower(asset.name)))
+                    continue;
+                roots.push_back({p, a});
+            }
+    return roots;
+}
+// GUIDs and types stand in the package tables, so nothing behind the tables is unpacked for them.
+int list_guids(const Options &o)
+{
+    std::vector<std::string> rows(o.inputs.size()), types;
+    InputFailures unread(o.inputs);
+    for (const auto &type : o.types)
+        types.push_back(lower(type));
+    parallel_for_budgeted(
+        rows.size(), [&](std::size_t i) { return listed_memory_cost(path_utf8(o.inputs[i])); },
+        parallel_package_budget,
+        [&](std::size_t i) {
+            unread.guard(i, [&] {
+                const auto path = path_utf8(o.inputs[i]);
+                const auto file = path_text(path.filename());
+                std::string found;
+                for (const auto &[guid, type] : rpak_asset_ids(path))
+                    if (o.types.empty() || std::find(types.begin(), types.end(), type) != types.end())
+                        found += type + ",0x" + hex64(guid) + ',' + file + '\n';
+                rows[i] = std::move(found);
+            });
+        },
+        o.threads);
+    unread.require_any();
+    std::string text = "type,guid,file_name\n";
+    for (const auto &row : rows)
+        text += row;
+    if (!o.list_file.empty())
+        write_inventory_output(o, path_utf8(o.list_file), text);
+    std::cout << text;
+    return unread.report();
+}
+}
+RUT_VERSIONED_PART(list, (const void *)open_packages, (const void *)selected_assets, (const void *)selected_inventory_text,
+                   (const void *)tables_only, (const void *)list_guids);
 int run(Options o)
 {
     const auto started = std::chrono::steady_clock::now();
+    if (o.command == "part-versions") // of the parts whose results are kept between runs
+    {
+        std::cout << part_versions() << '\n';
+        return 0;
+    }
     if (o.command == "version")
     {
         std::cout << version << '\n';
@@ -1387,6 +1555,7 @@ int run(Options o)
                "  animation-roots PACKAGE... --guid RIG (animations that lost the rotation of the root bone)\n"
                "  setup [--game FOLDER] [--python FILE] (only when RUT did not find them itself)\n"
                "  index [FOLDER_OR_PACKAGE...] [--cache FILE] [--threads N] (the game folder is indexed by itself)\n"
+               "  packages FOLDER... (the RPAKs in these folders that the game opens, without the files of older patches)\n"
                "  material-references [--report FILE] (1 game material for each shader type and shader set)\n"
                "  locate [--cache FILE] --guid "
                    "HEX|--name-exact NAME\n  efct-probe COMMON EFFECTS --out NEW_JSONL [--effect-package N] "
@@ -1527,6 +1696,21 @@ int run(Options o)
             std::cout << result.str() << '\n';
         return 0;
     }
+    if (o.command == "packages")
+    {
+        if (o.inputs.empty())
+            throw Error("packages requires a folder");
+        for (const auto &input : o.inputs)
+        {
+            std::set<fs::path> found;
+            for (const auto &entry : fs::directory_iterator(path_utf8(input)))
+                if (entry.is_regular_file() && lower(path_text(entry.path().extension())) == ".rpak" && game_opens(entry.path()))
+                    found.insert(entry.path());
+            for (const auto &package : found)
+                std::cout << path_text(package) << '\n';
+        }
+        return 0;
+    }
     if (o.command == "index" || o.command == "locate")
     {
         const auto installed = installed_asset_index_file();
@@ -1555,7 +1739,9 @@ int run(Options o)
             LocatorScanOptions options;
             options.workers = o.threads;
             auto progress = locator.scan(roots, options);
-            locator.save();
+            // What was read from the file and not changed since is in it already.
+            if (const auto why = locator.persist(); !why.empty())
+                throw Error(why);
             auto stats = locator.stats();
             result << "{\"schema\":\"resource-locator-index-v1\",\"passed\":" << (progress.rejected ? "false" : "true")
                    << ",\"packages\":" << stats.packages << ",\"assets\":" << stats.assets
@@ -1566,6 +1752,9 @@ int run(Options o)
                     result << ',';
                 result << json_string(progress.errors[i]);
             }
+            result << "],\"outdated\":[";
+            for (std::size_t i = 0; i < progress.outdated.size(); ++i)
+                result << (i ? "," : "") << json_string(progress.outdated[i]);
             result << "]}";
             if (!o.report.empty())
                 text_file(path_utf8(o.report), result.str());
@@ -1647,26 +1836,33 @@ int run(Options o)
                     if (pick != c.end())
                         want[pick->source.package].push_back(g);
                 }
-                std::vector<std::pair<fs::path, std::future<Package>>> jobs;
+                std::vector<fs::path> jobs;
                 for (const auto &[path, ids] : want)
                     if (!opened.count(path))
-                        jobs.emplace_back(path, std::async(std::launch::async, [path] {
-                                /* the closure reads only asset tables (GUIDs, types, dependencies): an RPAK opens
-                                   metadata-only, mapped when uncompressed, without the per-asset inspection pass */
-                                const auto head = read_range(path, 0, std::min<std::uint64_t>(4, fs::file_size(path)));
-                                return head.size() == 4 && View{head}.u32(0) == 0x6b615052
-                                           ? rsr::open_rpak_metadata(path)
-                                           : rsr::map::open_package_file(path);
-                            }));
-                for (auto &[path, job] : jobs)
-                    try
-                    {
-                        opened[path] = std::make_shared<const Package>(job.get());
-                    }
-                    catch (const std::exception &)
-                    {
-                        failed.insert(path);
-                    }
+                        jobs.push_back(path);
+                std::vector<std::shared_ptr<const Package>> read(jobs.size());
+                parallel_for_budgeted(
+                    jobs.size(), [&](std::size_t i) { return listed_memory_cost(jobs[i]); }, parallel_package_budget,
+                    [&](std::size_t i) {
+                        try
+                        {
+                            /* the closure reads only asset tables (GUIDs, types, dependencies): an RPAK opens
+                               metadata-only, mapped when uncompressed, without the per-asset inspection pass */
+                            const auto &path = jobs[i];
+                            const auto head = read_range(path, 0, std::min<std::uint64_t>(4, fs::file_size(path)));
+                            read[i] = std::make_shared<const Package>(head.size() == 4 && View{head}.u32(0) == 0x6b615052
+                                                                          ? rsr::open_rpak_metadata(path)
+                                                                          : rsr::map::open_package_file(path));
+                        }
+                        catch (const std::exception &)
+                        { /* another copy next round */
+                        }
+                    });
+                for (std::size_t i = 0; i < jobs.size(); ++i)
+                    if (read[i])
+                        opened[jobs[i]] = std::move(read[i]);
+                    else
+                        failed.insert(jobs[i]);
                 std::vector<std::uint64_t> next;
                 for (const auto &[path, ids] : want)
                 {
@@ -1910,35 +2106,7 @@ int run(Options o)
         return 0;
     }
     if (o.command == "list" && o.list_format == "guids")
-    { // GUIDs and types stand in the package tables, so nothing behind the tables is unpacked for them.
-        std::vector<std::string> rows(o.inputs.size()), types;
-        InputFailures unread(o.inputs);
-        for (const auto &type : o.types)
-            types.push_back(lower(type));
-        parallel_for_budgeted(
-            rows.size(), [&](std::size_t i) { return listed_memory_cost(path_utf8(o.inputs[i])); },
-            available_physical_memory() / 8,
-            [&](std::size_t i) {
-                unread.guard(i, [&] {
-                    const auto path = path_utf8(o.inputs[i]);
-                    const auto file = path_text(path.filename());
-                    std::string found;
-                    for (const auto &[guid, type] : rpak_asset_ids(path))
-                        if (o.types.empty() || std::find(types.begin(), types.end(), type) != types.end())
-                            found += type + ",0x" + hex64(guid) + ',' + file + '\n';
-                    rows[i] = std::move(found);
-                });
-            },
-            o.threads);
-        unread.require_any();
-        std::string text = "type,guid,file_name\n";
-        for (const auto &row : rows)
-            text += row;
-        if (!o.list_file.empty())
-            write_inventory_output(o, path_utf8(o.list_file), text);
-        std::cout << text;
-        return unread.report();
-    }
+        return list_guids(o);
     std::vector<Package> packages;
     // What reads packages for their own sake goes on without one that cannot be read, and names it at the end. An export
     // or a plan needs all of them: a missing package would only show as missing dependencies.
@@ -1954,66 +2122,7 @@ int run(Options o)
     std::optional<CompanionReadScope> companion_reads;
     if (o.command == "export" || o.command == "plan" || o.command == "validate")
         companion_reads.emplace();
-    { // Packages decode in parallel (bounded by CPU and in-flight bytes); results keep input order.
-        std::vector<fs::path> paths;
-        for (const auto &input : o.inputs)
-            paths.push_back(path_utf8(input));
-        std::vector<std::optional<Package>> opened(paths.size());
-        // Listing prints the asset tables only, so the contents of a package go as soon as its table is read.
-        const bool listing = o.command == "list" || o.command == "inspect";
-        const bool independent = listing || o.command == "validate";
-        std::vector<ReleasedPackage> released(listing ? paths.size() : 0);
-        // Revisions of 1 package are rebuilt from the same files: each file is unpacked once for all of them.
-        ChainDecodeCache chain_cache(available_physical_memory() / 3, paths);
-        const auto &order = chain_cache.reading_order();
-        parallel_for_budgeted(
-            paths.size(),
-            [&](std::size_t at) {
-                const auto &path = paths[order[at]];
-                return listing ? listed_memory_cost(path) : package_file_cost(path);
-            },
-            // A list gives everything back, so what it holds at once is a small share of the memory that is free: other
-            // lists, builds and the game run beside it.
-            listing ? available_physical_memory() / 8 : parallel_package_budget,
-            [&](std::size_t at) {
-                const auto i = order[at];
-                ChainDecodeScope chain_scope(chain_cache);
-                const auto &path = paths[i];
-                const auto open = [&] {
-                    auto header = read_range(path, 0, std::min<std::uint64_t>(16, fs::file_size(path)));
-                    View view{header};
-                    if (view.size() >= 4 && view.u32(0) == 0x6b615052)
-                        opened[i] = listing ? open_rpak_mapped(path) : open_rpak(path);
-                    else if (view.size() >= 4 && view.u32(0) == 0x55aa1234)
-                        opened[i] = open_vpk(path);
-                    else if (view.size() >= 4 && (view.u32(0) == 0x46464952 || view.u32(0) == 0x43424e4b))
-                        opened[i] = open_audio_package(path);
-                    else
-                        throw Error("Unrecognized package signature: " + o.inputs[i]);
-                    if (listing)
-                        released[i] = release_contents(*opened[i]);
-                };
-                if (!independent)
-                    open();
-                else if (!unread.guard(i, open))
-                { // Its place stays, because selections name packages by their number.
-                    opened[i].emplace();
-                    opened[i]->path = path;
-                    opened[i]->storage = make_storage({});
-                }
-                chain_cache.finished(path);
-            },
-            o.threads);
-        unread.require_any();
-        packages.reserve(opened.size());
-        for (auto &package : opened)
-            packages.push_back(std::move(*package));
-        load_trace("packages open");
-        if (listing)
-            refresh_released_eligibility(packages, released, open_rpak_mapped);
-        else
-            refresh_contextual_eligibility(packages);
-    }
+    packages = open_packages(o, unread);
     load_trace("packages checked together");
     std::vector<Ref> roots;
     std::optional<std::size_t> primary;
@@ -2030,39 +2139,7 @@ int run(Options o)
         if (!primary)
             throw Error("Primary package must be one of the explicit inputs");
     }
-    { // Filters are normalized once, not per asset.
-        std::set<std::string, std::less<>> type_filter, exact_filter;
-        for (const auto &type : o.types)
-            type_filter.insert(lower(type));
-        for (const auto &name : o.exact_names)
-            exact_filter.insert(lower(name));
-        std::vector<std::string> name_patterns;
-        for (const auto &pattern : o.names)
-            name_patterns.push_back(match_key(pattern));
-        for (std::size_t p = 0; p < packages.size(); ++p)
-            if (!primary || p == *primary)
-                for (std::size_t a = 0; a < packages[p].assets.size(); ++a)
-                {
-                    const auto &asset = packages[p].assets[a];
-                    if (!o.guids.empty() && (packages[p].format != "rpak" || !o.guids.contains(asset.guid)))
-                        continue;
-                    if (const auto only = o.guid_inputs.find(asset.guid);
-                        only != o.guid_inputs.end() && packages[p].format == "rpak" && only->second != p)
-                        continue;
-                    if (!type_filter.empty() && !type_filter.contains(lower(asset.type)))
-                        continue;
-                    if (!name_patterns.empty())
-                    {
-                        const auto key = match_key(asset.name);
-                        if (std::none_of(name_patterns.begin(), name_patterns.end(),
-                                         [&](const auto &pattern) { return match_normalized(pattern, key); }))
-                            continue;
-                    }
-                    if (!exact_filter.empty() && !exact_filter.contains(lower(asset.name)))
-                        continue;
-                    roots.push_back({p, a});
-                }
-    }
+    roots = selected_assets(o, packages, primary);
     if (!o.dep_file.empty())
         write_inventory_output(o, path_utf8(o.dep_file), dependency_adjacency(packages, roots));
     if (o.command == "efct-probe")
@@ -2140,55 +2217,52 @@ int run(Options o)
         for (const auto &package : packages)
             for (const auto &asset : package.assets)
             {
+                if (asset.part)
+                    continue;
                 ++assets;
                 if (asset.native_export)
                     ++native;
             }
-        std::atomic_size_t cursor{0}, crc_checked{0}, ranges_checked{0};
+        std::atomic_size_t crc_checked{0}, ranges_checked{0};
         std::mutex validation_mutex;
         std::vector<std::string> failures;
         if (o.payloads)
         {
             const NativeResourceLease resources(NativeResourceRequest{o.threads, 0});
-            std::vector<std::jthread> jobs;
-            for (std::size_t t = 0; t < std::min<std::size_t>(o.threads, roots.size()); ++t)
-                jobs.emplace_back([&] {
+            parallel_for_budgeted(
+                roots.size(), {}, UINT64_MAX,
+                [&](std::size_t i) {
                     const NativeResourceLease::Member member(resources);
-                    for (;;)
+                    auto ref = roots[i];
+                    const auto &package = packages[ref.package];
+                    const auto &asset = package.assets[ref.asset];
+                    if (!asset.native_export)
+                        return;
+                    try
                     {
-                        auto i = cursor.fetch_add(1);
-                        if (i >= roots.size())
-                            return;
-                        auto ref = roots[i];
-                        const auto &package = packages[ref.package];
-                        const auto &asset = package.assets[ref.asset];
-                        if (!asset.native_export)
-                            continue;
-                        try
+                        if (package.format == "rpak")
                         {
-                            if (package.format == "rpak")
-                            {
-                                (void)export_contextual_rpak(packages, package, asset, false);
-                                ++ranges_checked;
-                            }
-                            else if (package.format == "audio")
-                            {
-                                (void)export_audio_asset(package, asset);
-                                ++ranges_checked;
-                            }
-                            else
-                            {
-                                (void)export_vpk(package, asset, false);
-                                ++crc_checked;
-                            }
+                            (void)export_contextual_rpak(packages, package, asset, false);
+                            ++ranges_checked;
                         }
-                        catch (const std::exception &e)
+                        else if (package.format == "audio")
                         {
-                            std::scoped_lock lock(validation_mutex);
-                            failures.push_back(e.what());
+                            (void)export_audio_asset(package, asset);
+                            ++ranges_checked;
+                        }
+                        else
+                        {
+                            (void)export_vpk(package, asset, false);
+                            ++crc_checked;
                         }
                     }
-                });
+                    catch (const std::exception &e)
+                    {
+                        std::scoped_lock lock(validation_mutex);
+                        failures.push_back(e.what());
+                    }
+                },
+                o.threads);
         }
         for (const auto &[input, cause] : unread.all())
             failures.push_back(input + ": " + cause);
@@ -2216,7 +2290,7 @@ int run(Options o)
     }
     if (o.command == "list" || o.command == "inspect")
     {
-        auto text = selected_inventory_text(packages, roots, o, unread.json());
+        auto text = selected_inventory_text(packages, roots, o, tables_only(packages) + unread.json());
         if (!o.list_file.empty())
             write_inventory_output(o, path_utf8(o.list_file), text);
         std::cout << text << '\n';
@@ -2276,7 +2350,7 @@ int run(Options o)
             {
                 // Explicit inputs keep every provider; discovered packages only fill keys nothing provides yet.
                 const auto &asset = packages[p].assets[a];
-                if (packages[p].format == "rpak" && asset.guid)
+                if (packages[p].format == "rpak" && asset.guid && !asset.part)
                     if (auto [slot, inserted] = by_guid.try_emplace(asset.guid);
                         inserted || p < explicit_package_count)
                         slot->second.push_back({p, a});
@@ -2383,12 +2457,17 @@ int run(Options o)
     plan << "{\"schema\":\"resource-explorer-plan-v1\",\"roots\":" << roots.size()
          << ",\"selected\":" << selected.size() << ",\"raw\":" << (o.raw ? "true" : "false") << ",\"blocked\":[";
     std::size_t blocked = 0;
+    const auto no_exporter = [&](const Ref &ref) {
+        const auto &p = packages[ref.package];
+        const auto &a = p.assets[ref.asset];
+        return !o.raw && !a.native_export && !sequence_contexts.contains(ref) &&
+               !(selected_model_format(o, a) != "native" && interchange_asset(p, a));
+    };
     for (auto ref : selected)
     {
         const auto &p = packages[ref.package];
         const auto &a = p.assets[ref.asset];
-        if (!o.raw && !a.native_export && !sequence_contexts.contains(ref) &&
-            !(selected_model_format(o, a) != "native" && interchange_asset(p, a)))
+        if (no_exporter(ref))
         {
             if (comma)
                 plan << ',';
@@ -2422,7 +2501,9 @@ int run(Options o)
         std::cout << plan.str() << '\n';
         return blocked || !missing.empty() ? 2 : 0;
     }
-    if (blocked || !missing.empty())
+    // What has no exporter or is missing is named in the result; the other assets are exported.
+    const bool incomplete = blocked || !missing.empty();
+    if (blocked == selected.size())
     {
         std::cout << plan.str() << '\n';
         std::ostringstream reason;
@@ -2432,8 +2513,7 @@ int run(Options o)
         for (auto ref : selected)
         {
             const auto &asset = packages[ref.package].assets[ref.asset];
-            if (!o.raw && !asset.native_export && !sequence_contexts.contains(ref) &&
-                !(selected_model_format(o, asset) != "native" && interchange_asset(packages[ref.package], asset)))
+            if (no_exporter(ref))
             {
                 if (shown++ < 6)
                     reason << "\n" << asset.name << ": " << asset.blocker;
@@ -2563,11 +2643,22 @@ int run(Options o)
             }
         }
     }
+    std::vector<std::uint8_t> skipped(selected.size(), 0);
+    std::vector<std::string> skip_reasons(selected.size());
     std::vector<ExportDedupInput> dedup_inputs;
+    std::vector<std::size_t> exportable; // the place in selected of each input
     dedup_inputs.reserve(selected.size());
-    for (auto ref : selected)
+    for (std::size_t i = 0; i < selected.size(); ++i)
     {
+        const auto ref = selected[i];
         const auto &asset = packages[ref.package].assets[ref.asset];
+        if (no_exporter(ref))
+        {
+            skipped[i] = 1;
+            skip_reasons[i] = std::string(export_failed_prefix) + asset.blocker;
+            continue;
+        }
+        exportable.push_back(i);
         TextureExportOptions texture;
         const bool requested = selected_texture_options(o, asset, texture);
         auto number = [](const std::optional<unsigned> &value) {
@@ -2582,13 +2673,22 @@ int run(Options o)
                                number(texture.slice);
         dedup_inputs.push_back({ref.package, ref.asset, std::move(identity)});
     }
-    const auto dedup = plan_export_dedup(packages, dedup_inputs);
-    if (!dedup.passed())
+    auto dedup = plan_export_dedup(packages, dedup_inputs);
+    for (auto &group : dedup.groups)
     {
-        std::string failures = "Conflicting duplicate asset inputs:";
-        for (const auto &conflict : dedup.conflicts)
-            failures += "\n" + conflict.reason;
-        throw Error(failures);
+        group.canonical_input = exportable[group.canonical_input];
+        for (auto &input : group.input_indices)
+            input = exportable[input];
+    }
+    for (auto &conflict : dedup.conflicts)
+    {
+        conflict.first_input = exportable[conflict.first_input];
+        conflict.second_input = exportable[conflict.second_input];
+        skipped[conflict.second_input] = 1;
+        skip_reasons[conflict.second_input] =
+            std::string(export_failed_prefix) + "The one in " +
+            path_text(packages[selected[conflict.first_input].package].path.filename()) + " was exported, not the one in " +
+            path_text(packages[selected[conflict.second_input].package].path.filename()) + ": " + conflict.reason;
     }
     std::vector<std::size_t> producer_inputs;
     for (const auto &group : dedup.groups)
@@ -2600,125 +2700,133 @@ int run(Options o)
         if (const auto &p = packages[selected[i].package]; p.format == "rpak")
             if (const auto &a = p.assets[selected[i].asset]; !a.name.empty())
                 named[{a.type, lower(a.name)}].insert(a.guid);
+    std::vector<std::string> folders(selected.size()); // of assets whose files would have the names of another one's
+    {
+        std::vector<std::size_t> of;
+        std::vector<std::pair<std::string, std::uint64_t>> by_last_part;
+        for (const auto i : producer_inputs)
+        {
+            const auto &p = packages[selected[i].package];
+            const auto &a = p.assets[selected[i].asset];
+            if (!a.name.empty() && !sequence_contexts.contains(selected[i]) && selected_model_format(o, a) != "native" && interchange_asset(p, a))
+                of.push_back(i), by_last_part.push_back({a.name, a.guid});
+        }
+        const auto found = folders_of_shared_names(by_last_part);
+        for (std::size_t at = 0; at < of.size(); ++at)
+            folders[of[at]] = found[at];
+    }
     std::atomic_size_t completed{0};
     std::vector<std::vector<std::string>> generated_files(selected.size());
-    std::vector<std::uint8_t> skipped(selected.size(), 0);
-    std::vector<std::string> skip_reasons(selected.size());
     std::atomic_uint64_t staged_bytes{0};
-    std::atomic_size_t next{0};
     std::atomic_bool failed{false};
     std::mutex error_mutex;
     std::string error;
     const NativeResourceLease resources(NativeResourceRequest{o.threads, 0});
-    std::vector<std::jthread> workers;
-    for (std::size_t n = 0; n < std::min<std::size_t>(o.threads, producer_inputs.size()); ++n)
-        workers.emplace_back([&] {
-            struct TextureWorkerCleanup
-            {
-                ~TextureWorkerCleanup() { release_texture_export_thread_resources(); }
-            } cleanup;
+    // Each thread of the pool keeps its texture decoder for the next textures.
+    parallel_for_budgeted(
+        producer_inputs.size(), {}, UINT64_MAX,
+        [&](std::size_t producer) {
+            if (failed)
+                return;
             const NativeResourceLease::Member member(resources);
-            while (!failed)
+            const auto i = producer_inputs[producer];
+            // Progress counts every finished producer (staged, skipped or failed) so the final line always prints.
+            struct ProgressOnExit
             {
-                const auto producer = next.fetch_add(1);
-                if (producer >= producer_inputs.size())
-                    break;
-                const auto i = producer_inputs[producer];
-                // Progress counts every finished producer (staged, skipped or failed) so the final line always prints.
-                struct ProgressOnExit
+                std::atomic_size_t &completed;
+                std::mutex &mutex;
+                std::size_t total;
+                ~ProgressOnExit()
                 {
-                    std::atomic_size_t &completed;
-                    std::mutex &mutex;
-                    std::size_t total;
-                    ~ProgressOnExit()
+                    const auto done = ++completed;
+                    if (done % 32 == 0 || done == total)
                     {
-                        const auto done = ++completed;
-                        if (done % 32 == 0 || done == total)
+                        std::lock_guard lock(mutex);
+                        std::cerr << "Processed " << done << "/" << total << " assets\n";
+                    }
+                }
+            } progress_on_exit{completed, error_mutex, producer_inputs.size()};
+            try
+            {
+                auto ref = selected[i];
+                const auto &p = packages[ref.package];
+                const auto &a = p.assets[ref.asset];
+                TextureExportOptions texture_options;
+                const auto model_format = selected_model_format(o, a);
+                ExportResult result;
+                if (auto context = sequence_contexts.find(ref); context != sequence_contexts.end())
+                {
+                    if (context->second.skipped_unbound)
+                    {
+                        skipped[i] = 1;
+                        skip_reasons[i] = context->second.reason;
+                        return;
+                    }
+                    result = export_sequence_data(packages, p, a).output;
+                }
+                else
+                    result = ((p.format == "rpak" && a.type == "txtr") ||
+                              (is_vpk_package(p) && (lower(a.type) == "vtf" || lower(a.type) == "dds"))) &&
+                                     selected_texture_options(o, a, texture_options)
+                                 ? export_texture_asset_options(p, a, texture_options)
+                             : model_format != "native" && interchange_asset(p, a)
+                                 ? interchange_export(packages, interchange_rigs, p, a, model_format,
+                                                      BlenderTransferOptions{false, o.model_lod, o.model_skin})
+                             : p.format == "rpak"  ? export_contextual_rpak(packages, p, a, o.raw)
+                             : p.format == "audio" ? export_audio_asset(p, a, o.raw)
+                                                   : export_vpk(p, a, o.raw);
+                if (result.files.empty())
+                    throw Error("Exporter produced no files");
+                if (o.dds && !o.raw)
+                    for (auto &file : result.files)
+                        if (lower(path_text(path_utf8(file.path).extension())) == ".vtf")
                         {
-                            std::lock_guard lock(mutex);
-                            std::cerr << "Processed " << done << "/" << total << " assets\n";
+                            auto converted = export_vtf_dds(
+                                file.bytes, path_text(path_utf8(file.path).replace_extension(".dds")));
+                            if (converted.files.size() != 1)
+                                throw Error("DDS conversion did not produce one file");
+                            result.warnings.insert(result.warnings.end(), converted.warnings.begin(),
+                                                   converted.warnings.end());
+                            file = std::move(converted.files.front());
                         }
-                    }
-                } progress_on_exit{completed, error_mutex, producer_inputs.size()};
-                try
+                if (const auto same = named.find({a.type, lower(a.name)});
+                    same != named.end() && same->second.size() > 1 && string_to_guid(a.name) != a.guid)
+                    name_files_by_guid(result, a.name, a.guid);
+                if (!folders[i].empty())
+                    for (auto &file : result.files)
+                        file.path = folders[i] + '/' + file.path;
+                for (const auto &file : result.files)
+                    generated_files[i].push_back(path_text(checked_relative(file.path)));
+                std::uint64_t produced = 0;
+                for (const auto &file : result.files)
                 {
-                    auto ref = selected[i];
-                    const auto &p = packages[ref.package];
-                    const auto &a = p.assets[ref.asset];
-                    TextureExportOptions texture_options;
-                    const auto model_format = selected_model_format(o, a);
-                    ExportResult result;
-                    if (auto context = sequence_contexts.find(ref); context != sequence_contexts.end())
-                    {
-                        if (context->second.skipped_unbound)
-                        {
-                            skipped[i] = 1;
-                            skip_reasons[i] = context->second.reason;
-                            continue;
-                        }
-                        result = export_sequence_data(packages, p, a).output;
-                    }
-                    else
-                        result = ((p.format == "rpak" && a.type == "txtr") ||
-                                  (is_vpk_package(p) && (lower(a.type) == "vtf" || lower(a.type) == "dds"))) &&
-                                         selected_texture_options(o, a, texture_options)
-                                     ? export_texture_asset_options(p, a, texture_options)
-                                 : model_format != "native" && interchange_asset(p, a)
-                                     ? interchange_export(packages, interchange_rigs, p, a, model_format,
-                                                          BlenderTransferOptions{false, o.model_lod, o.model_skin})
-                                 : p.format == "rpak"  ? export_contextual_rpak(packages, p, a, o.raw)
-                                 : p.format == "audio" ? export_audio_asset(p, a, o.raw)
-                                                       : export_vpk(p, a, o.raw);
-                    if (result.files.empty())
-                        throw Error("Exporter produced no files");
-                    if (o.dds && !o.raw)
-                        for (auto &file : result.files)
-                            if (lower(path_text(path_utf8(file.path).extension())) == ".vtf")
-                            {
-                                auto converted = export_vtf_dds(
-                                    file.bytes, path_text(path_utf8(file.path).replace_extension(".dds")));
-                                if (converted.files.size() != 1)
-                                    throw Error("DDS conversion did not produce one file");
-                                result.warnings.insert(result.warnings.end(), converted.warnings.begin(),
-                                                       converted.warnings.end());
-                                file = std::move(converted.files.front());
-                            }
-                    if (const auto same = named.find({a.type, lower(a.name)});
-                        same != named.end() && same->second.size() > 1 && string_to_guid(a.name) != a.guid)
-                        name_files_by_guid(result, a.name, a.guid);
-                    for (const auto &file : result.files)
-                        generated_files[i].push_back(path_text(checked_relative(file.path)));
-                    std::uint64_t produced = 0;
-                    for (const auto &file : result.files)
-                    {
-                        if (file.bytes.size() > o.export_byte_limit - produced)
-                            throw ExportLimitError("Export size limit exceeded; no files were published");
-                        produced += file.bytes.size();
-                    }
-                    const auto previous = staged_bytes.fetch_add(produced);
-                    if (previous > o.export_byte_limit || produced > o.export_byte_limit - previous)
-                        throw ExportLimitError("Export size limit exceeded; staged files will be removed");
-                    staging.accept(std::move(result));
+                    if (file.bytes.size() > o.export_byte_limit - produced)
+                        throw ExportLimitError("Export size limit exceeded; no files were published");
+                    produced += file.bytes.size();
                 }
-                catch (const ExportLimitError &e)
-                {
-                    std::scoped_lock lock(error_mutex);
-                    if (!failed.exchange(true))
-                    {
-                        const auto ref = selected[i];
-                        error = packages[ref.package].assets[ref.asset].name + ": " + e.what();
-                    }
-                    break;
-                }
-                catch (const std::exception &e)
-                {
-                    generated_files[i].clear();
-                    skipped[i] = 1;
-                    skip_reasons[i] = std::string(export_failed_prefix) + e.what();
-                }
+                const auto previous = staged_bytes.fetch_add(produced);
+                if (previous > o.export_byte_limit || produced > o.export_byte_limit - previous)
+                    throw ExportLimitError("Export size limit exceeded; staged files will be removed");
+                staging.accept(std::move(result));
             }
-        });
-    workers.clear();
+            catch (const ExportLimitError &e)
+            {
+                std::scoped_lock lock(error_mutex);
+                if (!failed.exchange(true))
+                {
+                    const auto ref = selected[i];
+                    error = packages[ref.package].assets[ref.asset].name + ": " + e.what();
+                }
+                return;
+            }
+            catch (const std::exception &e)
+            {
+                generated_files[i].clear();
+                skipped[i] = 1;
+                skip_reasons[i] = std::string(export_failed_prefix) + e.what();
+            }
+        },
+        o.threads);
     if (failed)
         throw Error(error);
     const auto export_failure = [&](std::size_t i) -> std::optional<std::string_view> {
@@ -2812,6 +2920,8 @@ int run(Options o)
             const auto ref = selected[i];
             warnings.insert("Skipped " + packages[ref.package].assets[ref.asset].name + ": " + std::string(*reason));
         }
+    for (const auto &name : missing)
+        warnings.insert("Missing: " + name + ". No open package has it.");
     for (const auto &warning : warnings)
     {
         if (comma)
@@ -2823,7 +2933,8 @@ int run(Options o)
     report << "],\"automaticDependencies\":" << auto_dependencies.json()
            << ",\"exportScope\":" << json_string(export_scope) << ",\"limits\":" << export_limits.str()
            << ",\"rootCount\":" << roots.size() << ",\"exportedAssetCount\":" << selected.size() - skipped_count
-           << ",\"skippedAssetCount\":" << skipped_count
+           << ",\"skippedAssetCount\":" << skipped_count << ",\"missingDependencyCount\":" << missing.size()
+           << ",\"complete\":" << (incomplete || !dedup.conflicts.empty() ? "false" : "true")
            << ",\"producerCount\":" << dedup.groups.size() << ",\"deduplicatedAssetCount\":" << dedup.aliases
            << ",\"dedupBytesHashed\":" << dedup.bytes_hashed << ",\"uniqueFileCount\":" << files.size()
            << ",\"elapsedSeconds\":"
@@ -2840,7 +2951,7 @@ int run(Options o)
     if (!o.list_file.empty())
         write_inventory_output(o, path_utf8(o.list_file), selected_inventory_text(packages, roots, o));
     std::cout << report.str() << '\n';
-    return 0;
+    return incomplete || !dedup.conflicts.empty() ? 2 : 0;
 }
 }
 namespace rsr

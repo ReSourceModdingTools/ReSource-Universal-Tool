@@ -288,9 +288,11 @@ AuxiliaryDocument inspect_auxiliary(const Package &p, const Asset &a)
             throw Error("SUBT requires version0/header24");
         U count = v.u32(h + 4);
         auto entries = r.ptr(h + 8, count * 8), strings = r.tail(h + 16);
+        // The asset has no name of its own. The package's name serves while it is the only one in there.
         d.name = path_text(p.path.stem());
-        if (d.name.empty())
-            d.name = "0x" + hex64(a.guid);
+        const auto same = std::count_if(p.assets.begin(), p.assets.end(), [&](auto &other) { return other.type == a.type; });
+        if (d.name.empty() || same > 1)
+            d.name += (d.name.empty() ? "0x" : "_0x") + hex64(a.guid);
         d.columns = {"hash", "subtitle"};
         for (U i = 0; i < count; ++i)
         {

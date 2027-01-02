@@ -82,7 +82,8 @@ internal static class PakCompression
         writer.Write((byte)0xC0);
         writer.Write((byte)0x38);
         writer.Write((ulong)contentSize);
-        int parallelism = workers == 0 ? Environment.ProcessorCount : Math.Min(workers, Environment.ProcessorCount);
+        // What 1 package asks for holds for that package alone; the others of the run keep all cores.
+        int parallelism = workers > 0 ? Math.Min(workers, SharedCores.Count) : SharedCores.Count;
         int runThreshold = level <= 0 ? 48 : Math.Max(12, 36 - level);
         byte[] history = [];
         while (contentSize != 0)
@@ -101,7 +102,7 @@ internal static class PakCompression
             if (count == 1)
                 result[0] = EncodeChunk(history, source[0], runThreshold, level, contentSize == 0);
             else
-                Parallel.For(0, count, new ParallelOptions { MaxDegreeOfParallelism = parallelism }, i =>
+                SharedCores.For(count, i =>
                     result[i] = EncodeChunk(Before(i), source[i], runThreshold, level, contentSize == 0 && i == count - 1));
             foreach (byte[] chunk in result)
                 writer.Write(chunk);

@@ -14,6 +14,7 @@
 //    segment sizes and file sizes are fixed, and the result is written uncompressed (flags 0).
 #include "modules/ReIgnite/efct_rpak_patch.hpp"
 #include "formats/efct_edit.hpp"
+#include "formats/package_parts.hpp"
 #include "formats/rpak.hpp"
 #include "formats/rpak_chain.hpp"
 #include "formats/rpak_codec.hpp"
@@ -249,7 +250,7 @@ Bytes patch_rpak_image(Bytes image, std::span<const EfctDefinition> definitions,
         if (!plans[i].added)
             plan_of[plans[i].asset] = i;
     }
-    for (const auto &a : src.assets)
+    for (const auto &a : std::span(src.assets).first(whole_assets(src)))
         if (const auto found = plan_of.find(a.index); found != plan_of.end())
             order_for_registration(ordered[found->second], registered);
         else
@@ -315,7 +316,7 @@ Bytes patch_rpak_image(Bytes image, std::span<const EfctDefinition> definitions,
         std::sort(relocs.begin(), relocs.end());
     else if (inserted_old)
         result.warnings.push_back("source pointer descriptors were unsorted; head descriptors appended");
-    require(relocs.size() <= 0xffffffffULL && src.assets.size() + added <= 0xffffffffULL, "table count overflow");
+    require(relocs.size() <= 0xffffffffULL && whole_assets(src) + added <= 0xffffffffULL, "table count overflow");
 
     // Assemble: header/paths/segments/pages(+new) | relocs | assets(+new) | guids | dependents | page data(+new).
     Bytes out;
@@ -465,7 +466,7 @@ std::vector<std::string> other_assets(const fs::path &package, std::span<const s
 {
     std::vector<std::string> out;
     for (const auto &a : open_rpak_metadata(package).assets)
-        if (a.type != "efct" || std::ranges::find(effects, a.guid) == effects.end())
+        if (!a.part && (a.type != "efct" || std::ranges::find(effects, a.guid) == effects.end()))
             out.push_back(a.type + " " + (a.name.empty() ? guid_text(a.guid) : a.name));
     return out;
 }
@@ -539,7 +540,7 @@ int efct_encode_check(const fs::path &source)
     const auto started = std::chrono::steady_clock::now();
     for (const auto &a : pkg.assets)
     {
-        if (a.type != "efct")
+        if (a.type != "efct" || a.part)
             continue;
         ++total;
         std::set<std::string> found;
@@ -827,7 +828,10 @@ void test_efct_rpak_patch()
     const auto patched = patch_rpak_image(source, definitions, {}, &result);
     check(result.replaced.size() == 1 && result.added.size() == 1, "replace/add bookkeeping");
     const auto after = parse_normalized_rpak_metadata("patched.rpak", patched);
-    check(after.assets.size() == 2 && after.segments.size() == 5, "patched tables");
+    // The package holds 2 effect files; each is listed once itself and once more for each effect in it, after them.
+    check(whole_assets(after) == 2 && after.segments.size() == 5, "patched tables");
+    check(after.assets.size() == 2 + edited.elements.size() + extra.elements.size() && divided_assets(after).size() == 2,
+          "the effects of a patched package are not listed by name");
     const auto back = inspect_efct(after, after.assets.at(0));
     check(back.name == edited.name && back.elements.size() == 2 && back.elements[1].maximum_particles == 77,
           "edited scalar round trip");

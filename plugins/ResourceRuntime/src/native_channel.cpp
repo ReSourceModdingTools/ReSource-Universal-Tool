@@ -4,6 +4,7 @@
 #include "native_channel.h"
 #include "runtime_profiles.h"
 #include "foundation/plugin_output.hpp"
+#include "foundation/game_code.hpp"
 #include <bcrypt.h>
 #include <algorithm>
 #include <array>
@@ -187,6 +188,12 @@ bool Initialize(void* sdkModule) {
     const auto off = [&](const char* reason) {
         profile = reason; plugin_output::hook_failed("connection_start", entryPoint, reason); return false;
     };
+    // A dedicated server has no client, so its client state is never made: it only answers the connections of its players.
+    if (!game_code::draws()) {
+        profile = "s3-native-channel-v1 (dedicated server)";
+        plugin_output::line("channel", {{"profile", profile}, {"client", "not needed"}});
+        active = true; return true;
+    }
     // Runs on every build: activation depends only on structural discovery succeeding, never on file hashes.
     const auto executable = GetModuleHandleW(nullptr);
     const auto sdk = static_cast<HMODULE>(sdkModule);

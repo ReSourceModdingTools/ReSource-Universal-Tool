@@ -227,6 +227,16 @@ entities --class "prop_*" --near 1 --radius 500 --keys --first 10
 4. **Keep the view still.** `--still` holds the players while the pictures are taken. `--slow 0.1` runs the game at a tenth of its speed. Both are put back afterwards.
 5. **Look closer.** `--area X Y WIDTH HEIGHT` compares only this part at full size. `look.png` shows the largest changed area before and after, `sheet.png` the whole pictures with the changed parts marked.
 
+### A picture at every step of a test
+
+A test that writes a line at each step gets a picture at each one. Start this beside the game that `start --follow` runs:
+
+```
+step-pictures --game apex --game-root "FOLDER OF THE GAME" --log follow.txt --pattern "my step" --output pictures
+```
+
+`follow.txt` is the file the output of `start --follow` goes to. Each new line that matches gets a picture with the time and the step in its name; `steps.jsonl` lists them. A picture that fails is told, and the next step gets its own. `contact-sheet pictures` puts all of them on 1 page.
+
 ## When something fails
 
 - **A part of the answer.** A field, log or picture that does not work is named under `notRead` or `pictures.failed` with the reason. The rest of the answer still comes.
@@ -263,6 +273,8 @@ The answer also has the status of the job: step, progress, items at work, failur
 
 2. **Save what you did.** `record` shows what was sent to this game and what came back, and `record --save test.json` keeps it.
 3. **Play it again.** `replay test.json` runs the steps and says which of them gave something else. `--exact` also compares values and output.
+
+**Measure what something has to do.** `scenario titan-call` calls a Titan and tells when it lands, stands up, thinks for itself and fires. When a step does not come, it shows the state of the Titan: animation, enemy, player, weapon and waiting scripts. `scenario` without a name lists all scenarios, `--with NAME=VALUE` sets their values, and `--learn FILE.json` keeps the times of a good run for comparison. Your mod can bring its own scenarios in its `live-test.json`.
 
 ## Add your own fields and logs
 

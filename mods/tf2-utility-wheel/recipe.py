@@ -32,8 +32,13 @@ def icons(aliases):
     ))
 
 
+def scripts(job):
+    """Changes the scripts of the game. RUT also runs it by itself before an install, to find what does not fit."""
+    npc_mods.edit_scripts(job.game, job.output / FOLDER, HERE / 'edits/scripts.json')
+
+
 def build(job):
     folder = job.output / FOLDER
-    npc_mods.edit_scripts(job.game, folder, HERE / 'edits/scripts.json')
+    scripts(job)
     aliases = rui_hud.installed(job.game)['image_aliases']
     (folder / 'scripts/vscripts' / ICONS).write_text(icons(aliases), encoding='utf-8', newline='\n')

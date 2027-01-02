@@ -1,8 +1,12 @@
 // Small jobs for tests/job_log_tests.py, which reads what they leave in the logs folder of RUT_WORKSPACE.
 #include "foundation/job_log.hpp"
 #include "foundation/map_parallel.hpp"
+#include "foundation/core.hpp"
+#include "foundation/replace_file.hpp"
 #include <atomic>
 #include <chrono>
+#include <filesystem>
+#include <future>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -180,6 +184,52 @@ int run_job_log_case(const std::string &name)
             program.ended(0);
             CloseHandle(process.hThread);
             CloseHandle(process.hProcess);
+        });
+    else if (name == "trace") // planted wastes, for the report of where the time went
+        jl::run("rebuild", "planted", {}, [] {
+            const auto file = std::filesystem::temp_directory_path() / ("rut-trace-" + std::to_string(GetCurrentProcessId()) + ".bin");
+            jl::step("files");
+            replace_file(file, Bytes(8 << 20, 7));
+            for (int n = 0; n < 3; ++n)
+                sha256_hex(read_file(file)); // READS
+            std::error_code ec;
+            std::filesystem::remove(file, ec);
+            jl::step("alone");
+            toil(1.5);
+            jl::step("loop");
+            map::map_parallel_for(8, {}, [](std::size_t i) { toil(i ? .2 : 1.2); });
+            jl::step("wait");
+            {
+                jl::Waited waited("memory", "memory for a model"); // WAITS
+                waited.held_by("another job");
+                waited.facts(1e9, 2e10, 1e8, 5);
+                rest(.7);
+            }
+            auto task = std::async(std::launch::async, jl::carried([] { rest(.4); }));
+            jl::result_of(task);
+            jl::step("programs");
+            for (int n = 0; n < 2; ++n)
+            {
+                STARTUPINFOW start{sizeof start};
+                PROCESS_INFORMATION process{};
+                wchar_t command[] = L"cmd.exe /c ping -n 2 127.0.0.1 >nul";
+                if (!CreateProcessW(nullptr, command, nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &start, &process))
+                    throw std::runtime_error("cmd.exe did not start");
+                jl::Program program(process.dwProcessId, "cmd.exe /c ping"); // RUNS
+                WaitForSingleObject(process.hProcess, INFINITE);
+                program.ended(0);
+                CloseHandle(process.hThread);
+                CloseHandle(process.hProcess);
+            }
+        });
+    else if (name == "trace-cost") // what 1 item costs, for a comparison with RUT_JOB_TRACE=0
+        jl::run("rebuild", "small items", {}, [] {
+            jl::step("items");
+            const auto began = std::chrono::steady_clock::now();
+            for (int n = 0; n < 200000; ++n)
+                jl::item("thing", "small", [] {}, false);
+            const std::chrono::duration<double, std::micro> took = std::chrono::steady_clock::now() - began;
+            jl::info("1 item costs " + std::to_string(took.count() / 200000) + " us");
         });
     else if (name == "threads") // helpers keep the place of the job; without a job nothing is written
     {

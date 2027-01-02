@@ -8,7 +8,6 @@ its arguments, its fonts and all its images arrive. A reason starts with its kin
 
 import argparse
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -21,10 +20,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts
 import rut_paths  # noqa: E402
 
 rut_paths.bootstrap()
+import target_games  # noqa: E402
 import package_listings  # noqa: E402
 from rui_fonts import face_slots  # noqa: E402
 from rui_retail_bridge import adapter_widget, install_program  # noqa: E402
-from rui_retail_converter import HOME, atlas_catalog, run_json, sprite_source  # noqa: E402
+from rui_retail_converter import HOME, atlas_catalog, sprite_source  # noqa: E402
 from rui_retail_layout import convert_layout  # noqa: E402
 from rui_pack import recompile_project  # noqa: E402
 from rui_unpack import extract_native, native_catalog, native_index, open_native_package, write_native_project  # noqa: E402
@@ -41,18 +41,14 @@ def revision(path):
 
 def packages(folder, kind, unread):
     """The packages below a folder that hold assets of this type, the newest revision first. unread gets {package: cause}."""
-    def listed(path):
-        try:
-            rows = package_listings.listed(DECODER, [path], lambda paths: package_listings.assets(run_json([DECODER, 'list', *paths, '--format', 'json'])))
-        except (OSError, RuntimeError, ValueError) as error:
-            if not any(revision(p)[0] == path.stem for p in path.parent.glob(path.stem + '(*).rpak')):
-                unread[str(path)] = str(error)
-            return False  # Only the numbered file of a patched package can be read, and it has everything.
-        return any(row['type'].strip('\0 ') == kind for row in rows)
-
     paths = sorted(Path(folder).rglob('*.rpak'), key=lambda p: (revision(p)[0], -revision(p)[1]))
-    with ThreadPoolExecutor() as pool:
-        return [p for p, has in zip(paths, pool.map(listed, paths)) if has]
+    resolved, failed = {path.resolve(): path for path in paths}, {}
+    rows = package_listings.listed(DECODER, paths, package_listings.reader(DECODER), failed=failed)
+    for path, cause in failed.items():
+        if not any(revision(p)[0] == path.stem for p in path.parent.glob(path.stem + '(*).rpak')):
+            unread[str(resolved[path])] = cause  # Only the numbered file of a patched package can be read, and it has everything.
+    found = {row['package'] for row in rows if row['type'].strip('\0 ') == kind}
+    return [path for real, path in resolved.items() if str(real) in found]
 
 
 def widgets(paths, unread):
@@ -126,7 +122,7 @@ def run(source, game, out, workers=None):
             programs[path] = install_program(path.with_suffix('.dll'), out / 'programs')
         except Exception as error:  # noqa: BLE001
             rows += [(name, [f'program: {type(error).__name__}: {error}'], {}) for name, owner in found.items() if owner == path]
-    fonts, stock = packages(source, 'font', unread), sorted((game / 'paks/Win64').glob('ui*.rpak'))
+    fonts, stock = packages(source, 'font', unread), package_listings.opened(game / 'paks/Win64', 'ui*.rpak')
     faces = {}  # the place of every font that the game can get
     for path in fonts:
         try:
@@ -169,10 +165,11 @@ def run(source, game, out, workers=None):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--source', type=Path, required=True)
-    parser.add_argument('--game', type=Path, required=True)
+    parser.add_argument('--game', help='the Season 3 folder, else the game chosen in RUT')
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--workers', type=int)
     options = parser.parse_args(argv)
+    options.game = target_games.required(options.game)
     report = run(options.source, options.game, options.out, options.workers)
     print(json.dumps({key: report[key] for key in ('total', 'converted', 'failed', 'reasons', 'unread')}, indent=1))
 

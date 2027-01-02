@@ -6,9 +6,8 @@
   "order": 94,
   "needs": [
     "core-script-overrides",
-    "dev-menu",
     "repaint-companion",
-    "tf2-titan-weapons",
+    "titan-basics",
     "vmt-materials"
   ],
   "sources": [

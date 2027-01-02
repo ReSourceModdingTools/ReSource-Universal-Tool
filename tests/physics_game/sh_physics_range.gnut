@@ -1,0 +1,29 @@
+global function ShPhysRange_Precache
+global struct PhysRow
+{
+	string kind
+	string thing
+	string act
+	asset model = $""
+	asset pad = $""
+	vector padAngles
+	vector padMove
+	vector throwBy
+	float height = 150.0
+}
+
+// Everything that a row needs loaded, on both sides.
+void function ShPhysRange_Precache()
+{
+	foreach ( PhysRow row in PhysRows_Get() )
+	{
+		if ( row.model != $"" )
+			PrecacheModel( row.model )
+		if ( row.pad != $"" )
+			PrecacheModel( row.pad )
+		#if SERVER
+		if ( row.kind == "projectile" || row.kind == "weapon" )
+			PrecacheWeapon( row.thing )
+		#endif
+	}
+}

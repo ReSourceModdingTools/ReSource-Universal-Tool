@@ -13,9 +13,11 @@ import struct
 class _OrderedIndex(list):
     """Insertion-ordered unique list with O(1) index lookup for hashable rows."""
 
-    def __init__(self):
-        super().__init__()
+    def __init__(self, kept=()):
+        super().__init__(kept)
         self._at = {}
+        for index, value in enumerate(self):
+            self._at.setdefault(value, index)
 
     def add(self, value):
         index = self._at.get(value)
@@ -27,6 +29,45 @@ class _OrderedIndex(list):
 
 class BVHError(ValueError):
     pass
+
+
+@dataclass(frozen=True)
+class KeptTable:
+    """The collision a finished model has already: new trees go behind its own, which keep their bytes."""
+
+    raw: bytes
+    trees: int
+    contents: tuple
+    surfaces: tuple
+    solid: int
+    shot: int
+    bones: tuple
+
+
+def kept_table(model):
+    """The collision block of a finished Season 3 model, or None."""
+    base, solid, shot = struct.unpack_from('<i2h', model, 532)
+    if not base:
+        return None
+    raw = bytes(model[base:])
+    masks_at, surfaces_at, names_at, trees = struct.unpack_from('<4i', raw)
+    if not 16 + 32 * trees <= masks_at <= surfaces_at <= names_at <= len(raw) or trees < 1:
+        raise BVHError('The collision of the model is damaged')
+    surfaces = []
+    for at in range(surfaces_at, names_at - 7, 8):
+        flags, identity, mask, name = struct.unpack_from('<hBBi', raw, at)
+        begin = names_at + name
+        surfaces.append(SurfaceProperty(flags, identity, mask, raw[begin : raw.index(b'\0', begin)]))
+    count, bone_at = struct.unpack_from('<2i', model, 160)
+    return KeptTable(
+        raw,
+        trees,
+        struct.unpack_from(f'<{(surfaces_at - masks_at) // 4}I', raw, masks_at),
+        tuple(surfaces),
+        solid,
+        shot,
+        tuple(struct.unpack_from('<i', model, bone_at + 184 * bone + 180)[0] for bone in range(count)),
+    )
 
 
 @dataclass(frozen=True)
@@ -782,20 +823,24 @@ def decode_convex_leaf(data, offset=0):
     }
 
 
-def encode_bvh_table(trees, *, contents, surfaces):
+def encode_bvh_table(trees, *, contents, surfaces, kept=None):
     """Serialize explicit native group/contents/surface metadata and streams.
 
     Surface flags/IDs are required caller inputs, not guessed from source names.
     Model trace-category and bone bindings remain a separate operation.
+    kept: a KeptTable whose trees come first. contents and surfaces then start with its own.
     """
     trees = tuple(trees)
+    first = kept.trees if kept else 0
     contents = tuple(contents)
     surfaces = tuple(surfaces)
-    if not 1 <= len(trees) <= 32767 or not 1 <= len(contents) <= 256 or not 1 <= len(surfaces) <= 4096:
+    if kept and (contents[: len(kept.contents)] != kept.contents or surfaces[: len(kept.surfaces)] != kept.surfaces):
+        raise BVHError('The tables must start with those of the collision that is kept')
+    if not 1 <= len(trees) <= 32767 - first or not 1 <= len(contents) <= 256 or not 1 <= len(surfaces) <= 4096:
         raise BVHError('Native group/contents/surface table count exceeds supported bounds')
     if any(type(x) is not int or not 0 <= x <= 0xFFFFFFFF for x in contents):
         raise BVHError('Native contents masks require unsigned32 values')
-    out = bytearray(16 + 32 * len(trees))
+    out = bytearray(16 + 32 * (first + len(trees)))
     contents_at = len(out)
     out.extend(struct.pack('<' + 'I' * len(contents), *contents))
     surface_at = len(out)
@@ -822,7 +867,16 @@ def encode_bvh_table(trees, *, contents, surfaces):
     def aligned(alignment):
         out.extend(bytes((-len(out)) % alignment))
 
-    for index, tree in enumerate(trees):
+    if kept:
+        aligned(64)
+        moved = len(out)
+        out.extend(kept.raw)
+        for index in range(first):
+            row = list(struct.unpack_from('<4i4f', kept.raw, 16 + index * 32))
+            row[1:4] = (offset + moved for offset in row[1:4])
+            struct.pack_into('<4i4f', out, 16 + index * 32, *row)
+
+    for index, tree in enumerate(trees, first):
         if not isinstance(tree, TriangleTree) or len(tree.nodes) != tree.node_count * 64:
             raise BVHError('Invalid native tree stream extents')
         if any(
@@ -864,7 +918,7 @@ def encode_bvh_table(trees, *, contents, surfaces):
         )
     if len(out) >= 1 << 31:
         raise BVHError('Native BVH table exceeds signed32 relative address space')
-    struct.pack_into('<4i', out, 0, contents_at, surface_at, names_at, len(trees))
+    struct.pack_into('<4i', out, 0, contents_at, surface_at, names_at, first + len(trees))
     return bytes(out)
 
 
@@ -1026,12 +1080,13 @@ def bind_model_collision(model, convex, pertri, *, mapping):
 
     This preserves decoded positions, winding and resolved surfaces. Source
     trace epsilon/retreat behavior is intentionally not emulated by native data.
+    A model that has a tree already keeps it, and gets those whose selector is free.
     """
     from .collision import CollisionModel
     from .collision_bvh2 import DecodedSourceBVH2
 
     required = {'profile', 'semantics', 'group_flags', 'position_tolerance', 'surfaces', 'pertri_surface_names'}
-    if not isinstance(mapping, dict) or set(mapping) not in (required, required | {'unregistered_default'}):
+    if not isinstance(mapping, dict) or set(mapping) not in (required, required | {'replaced_surfaces'}):
         raise BVHError('Combined collision mapping requires exactly its explicit profile/policy/surface fields')
     if mapping['profile'] != 'source53-collision-to-s3' or mapping['semantics'] != 'target-native-query':
         raise BVHError('Combined collision requires explicit source53-collision-to-s3 target-native-query policy')
@@ -1049,11 +1104,16 @@ def bind_model_collision(model, convex, pertri, *, mapping):
     model = bytes(model)
     if len(model) < 548 or model[:8] != b'IDST\x36\0\0\0' or struct.unpack_from('<i', model, 80)[0] != len(model):
         raise BVHError('Expected complete S3 model for combined collision binding')
-    if struct.unpack_from('<i', model, 532)[0]:
-        raise BVHError('Existing target BVH cannot be silently replaced')
     count, bone_at = struct.unpack_from('<2i', model, 160)
     if not 0 <= count <= 256 or bone_at < 0 or bone_at + 184 * count > len(model):
         raise BVHError('Invalid target bone table')
+    kept = kept_table(model)
+    if kept and (
+        (convex.sections and (kept.solid >= 0 or any(group >= 0 for group in kept.bones)))
+        or (pertri.present and kept.shot >= 0)
+    ):
+        raise BVHError('Existing target BVH cannot be silently replaced')
+    first = kept.trees if kept else 0
 
     def name(raw):
         try:
@@ -1080,23 +1140,13 @@ def bind_model_collision(model, convex, pertri, *, mapping):
     used_names = {name(binding.surface) for binding in convex.bindings} | set(word_names.values())
     if set(surface_map) != used_names:
         raise BVHError('Target surface policy must cover exactly the referenced collision names')
-    fallback = set()
-    if 'unregistered_default' in mapping:
-        rows = mapping['unregistered_default']
-        rows = [rows] if isinstance(rows, dict) else rows
-        if not isinstance(rows, list) or not rows:
-            raise BVHError('Invalid unregistered model default surface policy')
-        for row in rows:
-            label = row.get('source_name') if isinstance(row, dict) else None
-            if (
-                row != {'source_name': label, 'target_name': 'default'}
-                or label not in surface_map
-                or surface_map[label] != {'flags': 0, 'surface_id': 0}
-            ):
-                raise BVHError('Invalid unregistered model default surface policy')
-            fallback.add(label)
-    contents = _OrderedIndex()
-    properties = _OrderedIndex()
+    replaced = {}
+    for row in mapping.get('replaced_surfaces', ()):
+        if not isinstance(row, dict) or set(row) != {'source_name', 'target_name'} or row['source_name'] not in surface_map or not row['target_name']:
+            raise BVHError('Invalid replaced model surface')
+        replaced[row['source_name']] = row['target_name']
+    contents = _OrderedIndex(kept.contents if kept else ())
+    properties = _OrderedIndex(kept.surfaces if kept else ())
     resolved = {}
 
     def property_index(label, mask):
@@ -1109,7 +1159,7 @@ def bind_model_collision(model, convex, pertri, *, mapping):
         if type(mask) is not int or not 0 <= mask <= 0xFFFFFFFF:
             raise BVHError('Invalid source collision contents mask')
         cm = contents.add(mask)
-        native_name = 'default' if label in fallback else label
+        native_name = replaced.get(label, label)
         prop = SurfaceProperty(metadata['flags'], metadata['surface_id'], cm, native_name.encode('utf8'))
         resolved[key] = properties.add(prop), cm
         return resolved[key]
@@ -1133,7 +1183,7 @@ def bind_model_collision(model, convex, pertri, *, mapping):
             group_flags=mapping['group_flags'],
             position_tolerance=tolerance,
         )
-        group = len(trees)
+        group = first + len(trees)
         trees.append(tree)
         if binding.bone is None:
             static.append(group)
@@ -1171,7 +1221,7 @@ def bind_model_collision(model, convex, pertri, *, mapping):
             prop, cm = property_index(word_names[str(tri.surface_result)], pertri.contents)
             triangles.append(points)
             surface_indices.append(prop)
-        alternate = len(trees)
+        alternate = first + len(trees)
         trees.append(
             encode_triangle_tree(
                 triangles,
@@ -1199,12 +1249,17 @@ def bind_model_collision(model, convex, pertri, *, mapping):
             }
             for word in words
         ]
-    payload = encode_bvh_table(trees, contents=contents, surfaces=properties)
+    payload = encode_bvh_table(trees, contents=contents, surfaces=properties, kept=kept)
     result = bytearray(model)
     result.extend(bytes((-len(result)) % 64))
     base = len(result)
     result.extend(payload)
-    default = static[0] if static else -1
+    default = static[0] if static else kept.solid if kept else -1
+    if kept:
+        bone_groups = dict(enumerate(kept.bones)) | bone_groups
+        alternate = alternate if alternate >= 0 else kept.shot
+    if alternate < 0:
+        alternate = default  # A static prop has no fallback, so bullets need the hulls named too.
     struct.pack_into('<i2h', result, 532, base, default, alternate)
     for bone in range(count):
         struct.pack_into('<i', result, bone_at + bone * 184 + 180, bone_groups.get(bone, -1))
@@ -1222,11 +1277,11 @@ def bind_model_collision(model, convex, pertri, *, mapping):
                 'Nonzero BVH2 auxiliary/header spare words are retained in this receipt; the observed point-query consumer does not interpret them'
             )
     for row in surface_rows if pertri.present else ():
-        if row['name'] in fallback:
-            row['target_name'] = 'default'
-    for label in sorted(fallback):
+        if row['name'] in replaced:
+            row['target_name'] = replaced[row['name']]
+    for label, used in sorted(replaced.items()):
         warnings.append(
-            f'Model surface {label!r} is unregistered in both catalogs. Used the target default surface, as the source engine does.'
+            f'Season 3 has no surface {label!r}. The collision uses {used!r}.'
         )
     return bytes(result), {
         'profile': 'source53-collision-to-s3',

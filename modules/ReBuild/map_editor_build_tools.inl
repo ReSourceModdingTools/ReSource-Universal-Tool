@@ -447,11 +447,11 @@ void mod_settings(const State &s, bool busy)
         static bool away = false;
         const auto &live = map_live_test_settings();
         const bool same = checked[0] == s.path && checked[1] == map_build_settings().output &&
-                          checked[2] == live.game_root && checked[3] == live.mods_folder;
+                          checked[2] == watched_game_folder() && checked[3] == live.mods_folder;
         const bool lost = ImGui::GetIO().AppFocusLost;
         if (drawn + 1 < ImGui::GetFrameCount() || lost != away || !same)
         {
-            checked = {s.path, map_build_settings().output, live.game_root, live.mods_folder};
+            checked = {s.path, map_build_settings().output, watched_game_folder(), live.mods_folder};
             problem = map_mod_rpak_problem(map_build_parent(s.path));
         }
         drawn = ImGui::GetFrameCount(), away = lost;
@@ -591,21 +591,22 @@ void test_tab(State &s)
     const bool busy = test.busy || map_build_status().busy;
     ImGui::BeginDisabled(busy);
     // Full paths, so it is always visible where the game is and where the mod goes.
-    auto folder_row = [](const char *label, const char *id, std::filesystem::path &chosen,
-                         const std::filesystem::path &used, const wchar_t *title, const char *help) {
+    auto folder_row = [](const char *label, const char *id, auto &&choose, const std::filesystem::path &used,
+                         const wchar_t *title, const char *help) {
         kit::prop_label(label);
         const auto shown = used.empty() ? std::string("Choose") : path_text(used, false);
         if (kit::secondary_button((shown + id).c_str(), kit::Icon::Folder, {-FLT_MIN, 0}))
             run_picker([&] {
                 auto picked = map_choose_paths(true, false, title);
                 if (!picked.empty())
-                    chosen = picked.front();
+                    choose(picked.front());
             });
         tk::tip(used.empty() ? help : (path_text(used, false) + "\n" + help).c_str());
     };
-    folder_row("Game", "##gameroot", live.game_root, map_live_game_folder(live), L"Choose the game folder",
-               "The game install folder, which holds the program");
-    folder_row("Mods", "##modsfolder", live.mods_folder, map_live_mods_folder(live), L"Choose the mods folder",
+    folder_row("Game", "##gameroot", [](const auto &folder) { universal_save_game_install(path_text(normalize_game_install(folder), false)); },
+               map_live_game_folder(live), L"Choose the game folder",
+               "The game chosen in RUT. Another folder counts for all of RUT");
+    folder_row("Mods", "##modsfolder", [&](const auto &folder) { live.mods_folder = folder; }, map_live_mods_folder(live), L"Choose the mods folder",
                "The folder the mod is installed into");
     const auto mods = map_live_mods_folder(live);
     const auto &set = map_build_settings();

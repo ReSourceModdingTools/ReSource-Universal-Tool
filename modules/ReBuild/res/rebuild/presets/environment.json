@@ -29,14 +29,6 @@
             "entity": {
                 "classname": "env_cubemap"
             }
-        },
-        {
-            "name": "Sun marker",
-            "category": "Environment",
-            "source": "rebuilder",
-            "entity": {
-                "classname": "env_sun"
-            }
         }
     ]
 }

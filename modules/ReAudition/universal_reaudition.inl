@@ -389,18 +389,21 @@ Service &service()
 struct Page
 {
 #include "reaudition_discovery.inl"
-    std::future<std::vector<FoundBank>> scanning;
+    rsr::map::Task<std::vector<FoundBank>> scanning;
     std::vector<FoundBank> foundBanks;
     bool scanStarted = false;
+    fs::path scanGame; // the chosen game
     unsigned scanRevision = 0; // of the folders chosen for the source games
 
     void pollDiscovery()
     {
-        if (!scanStarted || (scanRevision != source_games::revision() && !scanning.valid()))
+        const auto game = rsr::map::watched_game_folder();
+        if (!scanStarted || ((scanRevision != source_games::revision() || scanGame != game) && !scanning.valid()))
         {
+            scanGame = game;
             scanStarted = true;
             scanRevision = source_games::revision();
-            scanning = std::async(std::launch::async, [folders = state().milesFolders] {
+            scanning = rsr::map::map_async([folders = state().milesFolders] {
                 return rsr::job_log::run("audio", "find audio banks", nullptr, [&] { return discoverBanks(folders); });
             });
         }

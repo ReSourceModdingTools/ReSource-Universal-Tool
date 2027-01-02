@@ -79,7 +79,9 @@ def stage_package(source, target, callback=None):
             copy_unique(stream_file, destination)
     copy_unique(source, target / source.name)
     if flags & 1:
-        copy_unique(dll, target / source.with_suffix('.dll').name)
+        placed = target / source.with_suffix('.dll').name
+        if not (placed.is_file() and filecmp.cmp(dll, placed, shallow=False)):
+            copy_unique(dll, placed)
 
 
 def own_pictures(source, project, image_defaults=None):
@@ -167,10 +169,11 @@ def build_bundle(
                 raise ValueError('Adding image layers requires a decompiled native control.json.')
             from rui_image_layer import build_image_layers
 
-            source, atlas, report, donor, donor_dll = build_image_layers(
+            source, atlas, report, donor = build_image_layers(
                 source,
                 [p.resolve(strict=True) for p in images],
                 work,
+                target,
                 image_defaults,
                 anchor_job=anchor_job,
                 opacity=opacity,
@@ -186,7 +189,7 @@ def build_bundle(
             )
             callback = None
             if donor and donor.name not in load_order:
-                stage_package(donor, target, donor_dll)
+                stage_package(donor, target)
                 load_order.append(donor.name)
             stage_package(atlas, target)
             load_order.append(atlas.name)
@@ -218,7 +221,7 @@ def build_bundle(
             report['weapon_ui_route'] = f'ui/{name}'
             source = source_rpak
         elif private_name:
-            from rui_image_layer import callback_owner, compile_callback
+            from rui_image_layer import bring_program
 
             name = project.get('name', '')
             if (
@@ -228,46 +231,14 @@ def build_bundle(
                 raise ValueError('Choose a distinct identifier for the private widget.')
             if not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]*', name):
                 raise ValueError('The source callback name is invalid.')
-            module, donor, donor_dll = callback_owner(project, callback)
-            if not re.fullmatch(r'[A-Za-z0-9_.-]+[.]dll', module, re.IGNORECASE):
-                raise ValueError('The source callback module name is invalid.')
-            from native_analysis import Image
-
-            origin = project.get('source')
-            verified_dll = donor_dll or (Path(origin).with_name(module) if origin else None)
-            if (
-                not verified_dll
-                or not verified_dll.is_file()
-                or not any(
-                    item['name'] == name and not item['forwarder']
-                    for item in Image(verified_dll).inventory()['exports']
-                )
-            ):
-                raise ValueError('Locate the layout’s original RPAK and matching native callback DLL.')
-            if donor and donor.name not in load_order:
-                stage_package(donor, target, donor_dll)
-                load_order.append(donor.name)
             source_rpak = work / (private_name + '.rpak')
             report = recompile_project(
                 source, source_rpak, image_defaults=image_defaults, with_module=True, private_name=private_name
             )
-            wrapper = work / 'rui_private.cpp'
-            wrapper.write_text(
-                '#define WIN32_LEAN_AND_MEAN\n#include <windows.h>\n'
-                'using Callback = void (*)(void*, void*, void*, char*);\n'
-                'static void forward(const char* exportName, void* api, void* globals, void* instance, char* data) {\n'
-                f'    const HMODULE module = GetModuleHandleW(L"{module}");\n'
-                '    if (module) if (const auto fn = reinterpret_cast<Callback>(GetProcAddress(module, exportName)))\n'
-                '        fn(api, globals, instance, data);\n}\n'
-                + ''.join(
-                    f'extern "C" __declspec(dllexport) void {private_name}{suffix}'
-                    '(void* api, void* globals, void* instance, char* data) {\n'
-                    f'    forward("{name}{suffix}", api, globals, instance, data);\n}}\n'
-                    for suffix in ('', '__hidden')
-                ),
-                encoding='ascii',
-            )
-            compile_callback(work, wrapper, source_rpak.with_suffix('.dll'))
+            donor, module = bring_program(project, callback, target, source_rpak.with_suffix('.dll'), private_name)
+            if donor and donor.name not in load_order:
+                stage_package(donor, target)
+                load_order.append(donor.name)
             report.update(callback_owner=module, weapon_ui_route=f'ui/{private_name}')
             source, callback = source_rpak, None
         elif source.suffix.lower() == '.json':

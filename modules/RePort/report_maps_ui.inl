@@ -52,7 +52,7 @@ struct ReportInstalledMaps
 {
     std::string source, game, error; // source: the id of the game in rsr::source_games
     std::vector<std::string> maps;
-    std::future<skit::Run> job;
+    rsr::map::Task<skit::Run> job;
     unsigned revision = 0;
     void load(const State &s)
     {
@@ -79,7 +79,7 @@ struct ReportInstalledMaps
         }
         if (!source_games::read() || std::exchange(revision, source_games::revision()) == source_games::revision())
             return;
-        job = std::async(std::launch::async, [python = s.python] { return skit::run(python, {"maps", "installed-maps"}); });
+        job = rsr::map::map_async([python = s.python] { return skit::run(python, {"maps", "installed-maps"}); });
     }
 };
 void report_convert_map(State &s, bool active)

@@ -561,6 +561,7 @@
     "failed": "Failed",
     "running": "{action} {target}",
     "nothingInstalled": "Nothing was installed",
+    "modsRenewed": "The game was updated. Your mods were put onto its new scripts.",
     "noChange": "{target} was already {state}",
     "dismiss": "Dismiss",
     "profileMissing": "modules/ReDeploy/redeploy/redeploy-ui.json could not be read: {error}",

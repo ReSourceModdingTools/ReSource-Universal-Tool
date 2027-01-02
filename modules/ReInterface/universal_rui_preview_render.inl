@@ -300,7 +300,7 @@ struct Preview
 {
     std::vector<Layer> layers;
     std::vector<CallbackInput> arguments;
-    std::vector<std::shared_future<std::shared_ptr<const SpriteDirectory>>> pendingDirectories;
+    std::vector<rsr::map::SharedTask<std::shared_ptr<const SpriteDirectory>>> pendingDirectories;
     unsigned jobCount = 0, missingGeometry = 0, runtimeLayers = 0, imageCount = 0, textCount = 0;
     unsigned nativeFontJobs = 0;
     unsigned maskCount = 0, nestedCount = 0, targetCount = 0;

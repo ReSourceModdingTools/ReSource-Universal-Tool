@@ -31,15 +31,49 @@ void function ResourceTF1_RegisterArcVortex()
 	RegisterSignal( "DisableAmpedVortex" )
 	RegisterSignal( "FireAmpedVortexBullet" )
 	foreach ( asset effect in [
-		$"wpn_arc_cannon_electricity_fp", $"wpn_arc_cannon_electricity", $"wpn_muzzleflash_arc_cannon_fp", $"wpn_muzzleflash_arc_cannon",
+		$"resource_tf1_weapons/wpn_arc_cannon_electricity_fp", $"resource_tf1_weapons/wpn_arc_cannon_electricity", $"resource_tf1_weapons/wpn_muzzleflash_arc_cannon_fp", $"resource_tf1_weapons/wpn_muzzleflash_arc_cannon",
 		$"resource_tf1_weapons/wpn_vortex_chargingCP_titan_FP", $"resource_tf1_weapons/wpn_vortex_chargingCP_titan_FP_replay", $"resource_tf1_weapons/wpn_vortex_chargingCP_titan", $"resource_tf1_weapons/wpn_vortex_shield_impact_titan",
 		$"resource_tf1_weapons/wpn_vortex_chargingCP_mod_FP", $"resource_tf1_weapons/wpn_vortex_chargingCP_mod_FP_replay", $"resource_tf1_weapons/wpn_vortex_chargingCP_mod", $"resource_tf1_weapons/wpn_vortex_shield_impact_mod",
 		$"resource_tf1_weapons/wpn_muzzleflash_vortex_titan_CP_FP", $"resource_tf1_weapons/wpn_muzzleflash_vortex_mod_CP_FP",
-		$"P_impact_exp_emp_med_air" ] )
+		$"resource_tf1_weapons/P_impact_exp_emp_med_air" ] )
 		PrecacheParticleSystem( effect )
 }
 
 // ---- Arc cannon
+
+// The idle glow with the effects of this mod: Season 3 never precaches the ones that its own script names, and to stop such an effect is an error.
+void function StartArcIdle( entity weapon )
+{
+	if ( IsPilot( weapon.GetWeaponOwner() ) )
+	{
+		weapon.EmitWeaponSound_1p3p( "Arc_Rifle_charged_Loop_1P", "Arc_Rifle_charged_Loop_3P" )
+		return
+	}
+	weapon.PlayWeaponEffectNoCull( $"resource_tf1_weapons/wpn_arc_cannon_electricity_fp", $"resource_tf1_weapons/wpn_arc_cannon_electricity", "muzzle_flash" )
+	weapon.EmitWeaponSound( "arc_cannon_charged_loop" )
+}
+
+void function StopArcIdle( entity weapon )
+{
+	weapon.StopWeaponEffect( $"resource_tf1_weapons/wpn_arc_cannon_electricity_fp", $"resource_tf1_weapons/wpn_arc_cannon_electricity" )
+	weapon.StopWeaponSound( "arc_cannon_charged_loop" )
+}
+
+void function PauseArcIdle( entity weapon, float delay )
+{
+	weapon.EndSignal( "WeaponDeactivateEvent" )
+	weapon.EndSignal( "OnDestroy" )
+	StopArcIdle( weapon )
+	wait delay
+	entity owner = weapon.GetWeaponOwner()
+	if ( IsValid( owner ) && owner.GetActiveWeapon( eActiveInventorySlot.mainHand ) == weapon )
+		StartArcIdle( weapon )
+}
+
+void function ArcMuzzleFlash( entity weapon )
+{
+	weapon.PlayWeaponEffect( $"resource_tf1_weapons/wpn_muzzleflash_arc_cannon_fp", $"resource_tf1_weapons/wpn_muzzleflash_arc_cannon", "muzzle_flash" )
+}
 
 void function ResourceTF1_ActivateArcCannon( entity weapon )
 {
@@ -53,19 +87,19 @@ void function StartArcCannonNextFrame( entity weapon )
 	WaitFrame()
 	entity owner = weapon.GetWeaponOwner()
 	if ( IsValid( owner ) && owner.GetActiveWeapon( eActiveInventorySlot.mainHand ) == weapon )
-		ArcCannon_Start( weapon )
+		StartArcIdle( weapon )
 }
 
 void function ResourceTF1_DeactivateArcCannon( entity weapon )
 {
 	weapon.Signal( "WeaponDeactivateEvent" )
 	ArcCannon_ChargeEnd( weapon )
-	ArcCannon_Stop( weapon )
+	StopArcIdle( weapon )
 }
 
 void function ResourceTF1_ReloadArcCannon( entity weapon, int milestone )
 {
-	thread ArcCannon_HideIdleEffect( weapon, weapon.GetWeaponSettingFloat( eWeaponVar.reload_time ) )
+	thread PauseArcIdle( weapon, weapon.GetWeaponSettingFloat( eWeaponVar.reload_time ) )
 }
 
 void function ResourceTF1_ArcCannonOwnerChanged( entity weapon, WeaponOwnerChangedParams changeParams )
@@ -78,10 +112,10 @@ void function ResourceTF1_ArcCannonOwnerChanged( entity weapon, WeaponOwnerChang
 	if ( IsValid( changeParams.oldOwner ) )
 	{
 		ArcCannon_ChargeEnd( weapon, changeParams.oldOwner )
-		ArcCannon_Stop( weapon, changeParams.oldOwner )
+		StopArcIdle( weapon )
 	}
 	if ( IsValid( changeParams.newOwner ) )
-		thread ArcCannon_HideIdleEffect( weapon, 0.25 )
+		thread PauseArcIdle( weapon, 0.25 )
 }
 
 bool function ResourceTF1_ArcCannonChargeBegin( entity weapon )
@@ -101,14 +135,16 @@ var function ResourceTF1_FireArcCannon( entity weapon, WeaponPrimaryAttackParams
 		return 0
 	if ( !attackParams.firstTimePredicted )
 		return 1
-	thread ArcCannon_HideIdleEffect( weapon, 1.0 / max( weapon.GetWeaponSettingFloat( eWeaponVar.fire_rate ), 0.01 ) )
+	thread PauseArcIdle( weapon, 1.0 / max( weapon.GetWeaponSettingFloat( eWeaponVar.fire_rate ), 0.01 ) )
+	ArcMuzzleFlash( weapon )
 	return FireArcCannon( weapon, attackParams )
 }
 
 #if SERVER
 var function ResourceTF1_NpcFireArcCannon( entity weapon, WeaponPrimaryAttackParams attackParams )
 {
-	thread ArcCannon_HideIdleEffect( weapon, weapon.GetWeaponSettingFloat( eWeaponVar.fire_rate ) )
+	thread PauseArcIdle( weapon, weapon.GetWeaponSettingFloat( eWeaponVar.fire_rate ) )
+	ArcMuzzleFlash( weapon )
 	return FireArcCannon( weapon, attackParams )
 }
 #endif
@@ -128,7 +164,7 @@ void function SetUpVortex( entity weapon )
 	weapon.s.fxChargingFPControlPointReplayBurn <- $"resource_tf1_weapons/wpn_vortex_chargingCP_mod_FP_replay"
 	weapon.s.fxChargingControlPointBurn <- $"resource_tf1_weapons/wpn_vortex_chargingCP_mod"
 	weapon.s.fxBulletHitBurn <- $"resource_tf1_weapons/wpn_vortex_shield_impact_mod"
-	weapon.s.fxElectricalExplosion <- $"P_impact_exp_emp_med_air"
+	weapon.s.fxElectricalExplosion <- $"resource_tf1_weapons/P_impact_exp_emp_med_air"
 	weapon.s.lastFireTime <- 0
 	weapon.s.hadChargeWhenFired <- false
 	weapon.s.shotgunPelletsToIgnore <- 0

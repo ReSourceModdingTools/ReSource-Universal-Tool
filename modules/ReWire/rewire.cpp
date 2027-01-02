@@ -1,9 +1,9 @@
+#include "foundation/map_parallel.hpp"
 #include "modules/ReWire/rewire.hpp"
 #include "modules/ReWire/text_file_kinds.hpp"
 #include <windows.h>
 #include <algorithm>
 #include <cwctype>
-#include <execution>
 #include <fstream>
 #include <iterator>
 #include <numeric>
@@ -463,9 +463,10 @@ std::vector<FileMatch> search_files(const std::vector<fs::path> &files, const st
     // Files are independent: load and search them in parallel, each into its own slot, then concatenate in
     // input order so the result is identical to a serial pass.
     std::vector<std::vector<FileMatch>> per_file(files.size());
-    std::vector<std::size_t> order(files.size());
-    std::iota(order.begin(), order.end(), std::size_t(0));
-    std::for_each(std::execution::par, order.begin(), order.end(), [&](std::size_t index) {
+    map::ParallelOptions shared;
+    shared.memory_budget_bytes = map::map_parallel_max_memory; // a script is small beside what the search holds
+    shared.bytes_per_worker = 1;
+    map::map_parallel_for(files.size(), shared, [&](std::size_t index) {
         if (cancel && *cancel)
             return;
         const auto &path = files[index];

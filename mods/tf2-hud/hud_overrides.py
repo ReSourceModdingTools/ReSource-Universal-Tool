@@ -17,7 +17,7 @@ class Edit:
     """The text of 1 file while operations change it."""
 
     def __init__(self, route, text):
-        self.route, self.text = route, text
+        self.route, self.text, self.left = route, text, []  # left: what found no place and the rest works without
 
     def _found(self, name, count):
         if not count:
@@ -30,6 +30,13 @@ class Edit:
     def sub(self, name, pattern, new):
         self.text, count = re.subn(pattern, new, self.text, flags=re.M)
         self._found(name, count)
+
+    def sub_if_there(self, name, pattern, new):
+        """sub() for a part that the rest works without. One without a place is kept in left, to be told by its name."""
+        try:
+            self.sub(name, pattern, new)
+        except ValueError as error:
+            self.left.append(str(error))
 
     def append(self, text):
         self.text = self.text.rstrip('\n') + '\n\n' + text.strip('\n') + '\n'
@@ -310,7 +317,7 @@ def titan_cockpit(edit):
         r'\1\t\tLinkCoreHint( player.GetTitanSoul() )' '\n' r'\1}',
     )
     edit.sub(
-        'name the upgrades', r'^([^\S\n]*)/\*if \( index == 1 \)$[\s\S]*?^[^\S\n]*\}\*/\s*unreachable$',
+        'name the upgrades', r'^([^\S\n]*)/\*if \( index == 1 \)$[\s\S]*?^[^\S\n]*\}\s*\*/\s*(?:unreachable|return "")$',
         r'\1return ResourceTitanHUD_GetUpgradeLine( player, index )',
     )
     # Season 3 has the arms of a Legend here, which have none of the moves that the cockpit plays on them.
@@ -346,6 +353,18 @@ void function ResourceTitanHUD_SetCockpitState( bool doomed, bool ejecting )
 }
 ''')
     edit.route_calls()
+    # The mod with the hot streak of Scorch registers its number and offers the name of it. The HUD elements put the same lines
+    # here, and a merge keeps the change that holds all lines of the other: theirs are these without the call for our widget.
+    edit.sub_if_there(
+        'ask for the hot streak',
+        r'^[^\S\n]*' + hud_scripts.PREFIX + r'(RuiTrackFloat\( file\.scorchHotstreakRui, .*GetNetworkedVariableIndex\( )"coreMeterModifier"( \) \))$',
+        lambda m: '\n'.join((
+            '\t// The mod with the hot streak of Scorch registers its number and offers the name of it, see ResourceTF2Titan_Offers of the Titans.',
+            '\tif ( "resourceOffers" in getroottable() )', '\t{', '\t\ttable offers = expect table( getroottable()[ "resourceOffers" ] )',
+            '\t\tif ( "hotStreakMeter" in offers )', '\t\t{', '\t\t\tforeach ( var meter in expect array( offers[ "hotStreakMeter" ] ) )', '\t\t\t{',
+            *(f'\t\t\t\t{prefix}{m[1]}expect string( meter ){m[2]}' for prefix in ('', hud_scripts.PREFIX)), '\t\t\t}', '\t\t}', '\t}',
+        )),
+    )
 
 
 def titan_energy(edit):

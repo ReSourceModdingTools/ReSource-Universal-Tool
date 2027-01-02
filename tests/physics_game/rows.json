@@ -1,0 +1,18 @@
+{
+  "rules": {"gap": 1.0, "speed": 20.0, "spin": 120.0, "match": 70.0},
+  "surfaces": {
+    "floor": {},
+    "slope": {"pad": "mdl/desertlands/construction_bldg_platform_01.rmdl", "angles": [0, 0, 20]},
+    "platform": {"pad": "mdl/desertlands/construction_bldg_platform_01.rmdl", "angles": [0, 0, 0], "move": [0, 0, 150]}
+  },
+  "tests": [
+    {"kind": "prop", "act": "drop", "surface": "floor"},
+    {"kind": "prop", "act": "throw", "surface": "floor", "throw": [200, 0, 200], "height": 40},
+    {"kind": "prop", "act": "blast", "surface": "floor", "throw": [150, 0, 0], "height": 40},
+    {"kind": "prop", "act": "drop", "surface": "slope"},
+    {"kind": "prop", "act": "drop", "surface": "platform"},
+    {"kind": "projectile", "act": "drop", "surface": "floor", "throw": [150, 0, 150], "height": 40},
+    {"kind": "projectile", "act": "drop", "surface": "platform", "throw": [0, 0, 0], "height": 80},
+    {"kind": "npc", "act": "die", "surface": "floor", "throw": [150, 0, 100], "height": 10}
+  ]
+}

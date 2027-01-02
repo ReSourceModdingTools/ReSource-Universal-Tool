@@ -7,6 +7,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include "formats/map_model_thumbnails.hpp"
 #include "foundation/runtime_settings.hpp"
+#include "foundation/map_parallel.hpp"
 #include "foundation/runtime_settings.hpp"
 #include <optional>
 #include <span>
@@ -1564,7 +1565,7 @@ struct Image
     std::weak_ptr<const ModelPreview> source;
     fs::path package; // the source's package when it is outside the loaded catalog (map_assets_model_package)
     bool reference = true;
-    std::future<Prepared> job;
+    rsr::map::Task<Prepared> job;
     bool started = false;
     std::shared_ptr<Prepared> prepared;
     ComPtr<ID3D11Buffer> vertices, indices;
@@ -1707,7 +1708,7 @@ struct Thumbnails
         }
     }
     std::map<std::tuple<const ModelPreview *, double, unsigned>, Image> images; // by model, elevation extent, edge
-    std::vector<std::future<Prepared>> draining;
+    std::vector<rsr::map::Task<Prepared>> draining;
     std::vector<ComPtr<ID3D11ShaderResourceView>> retired;
     std::uint64_t ui_frame = UINT64_MAX;
     std::uint64_t revision{}, rendered_frame = UINT64_MAX;
@@ -2466,13 +2467,13 @@ struct Thumbnails
         if (ec)
             fs::remove(temporary, ec);
     }
-    std::size_t workers() const { return std::max(1u, std::thread::hardware_concurrency() / 4); }
+    std::size_t workers() const { return rsr::map::map_available_cpus(); }
     // O(1): called once per visible thumbnail per frame.
     std::size_t running() const { return draining.size() + pending; }
     // Renders looked up by source identity, before the model itself is decoded.
     struct Stored
     {
-        std::future<Bytes> job;
+        rsr::map::Task<Bytes> job;
         Image image;
         std::uint64_t touched{};
     };
@@ -2566,7 +2567,7 @@ struct Thumbnails
     struct Scene
     {
         Image image;
-        std::future<Bytes> disk; // cached render lookup, before any model is resolved
+        rsr::map::Task<Bytes> disk; // cached render lookup, before any model is resolved
         bool disk_read = false;
         fs::path path;
         std::uint64_t touched{};
@@ -2614,7 +2615,7 @@ struct Thumbnails
             {
                 image.error = e.what();
             }
-            image.job = std::future<Prepared>{};
+            image.job = rsr::map::Task<Prepared>{};
             --pending;
         }
         if (!image.prepared || rendered_frame == frame)
@@ -2765,7 +2766,7 @@ ModelThumbnailResult map_model_thumbnail(ID3D11Device *device, const std::shared
         if (!image.started && s.running() < s.workers())
         {
             image.started = true;
-            image.job = std::async(std::launch::async, prepare, model, map_assets_packages(), reference, skinned,
+            image.job = rsr::map::map_async_later(prepare, model, map_assets_packages(), reference, skinned,
                                    elevation, pixels);
             ++s.pending;
         }
@@ -2814,7 +2815,7 @@ ID3D11ShaderResourceView *map_model_thumbnail_stored(ID3D11Device *device, const
             if (!fs::is_regular_file(path, ec))
                 return nullptr;
             found = s.stored.try_emplace(identity).first;
-            found->second.job = std::async(std::launch::async, [path] { return decode_png(path, 0); });
+            found->second.job = rsr::map::map_async_later([path] { return decode_png(path, 0); });
         }
         auto &entry = found->second;
         entry.touched = frame;
@@ -2874,7 +2875,7 @@ ModelThumbnailResult map_scene_thumbnail(ID3D11Device *device, const std::string
                 if (scene.path.empty())
                     scene.disk_read = true;
                 else
-                    scene.disk = std::async(std::launch::async, [path = scene.path] {
+                    scene.disk = rsr::map::map_async_later([path = scene.path] {
                         std::error_code ec;
                         if (!fs::is_regular_file(path, ec))
                             return Bytes{};
@@ -2916,7 +2917,7 @@ ModelThumbnailResult map_scene_thumbnail(ID3D11Device *device, const std::string
                 else if (s.running() < s.workers())
                 {
                     image.started = true;
-                    image.job = std::async(std::launch::async, prepare_scene, std::move(parts.parts), view,
+                    image.job = rsr::map::map_async_later(prepare_scene, std::move(parts.parts), view,
                                            parts.complete ? scene.path : fs::path{});
                     ++s.pending;
                 }

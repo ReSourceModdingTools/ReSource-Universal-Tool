@@ -2,6 +2,7 @@
 #include "formats/map_compile_panel.hpp"
 #include "formats/map_script_links.hpp"
 #include "foundation/map_vpk_source.hpp"
+#include "foundation/map_parallel.hpp"
 #include "map_editor_internal.hpp"
 #include <chrono>
 #include <future>
@@ -40,7 +41,7 @@ struct Runtime
 {
     Page page = Page::None;
     const State *owner = nullptr;
-    std::future<Result> job;
+    rsr::map::Task<Result> job;
     std::uint64_t job_revision = 0, revision = 0, generation = 0;
     std::string job_map, map, error;
     std::filesystem::path job_folder, folder;
@@ -110,7 +111,7 @@ void update(State &s)
     r.job_revision = revision;
     r.job_map = map;
     r.job_folder = folder;
-    r.job = std::async(std::launch::async, [document = s.editor.reader_snapshot(), map, folder]() -> Result {
+    r.job = rsr::map::map_async([document = s.editor.reader_snapshot(), map, folder]() -> Result {
         try
         {
             const auto game = links::game_index(folder);

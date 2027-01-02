@@ -10,8 +10,10 @@
 
 #include "../console_filter/plugin.hpp"
 #include "../console_filter/sink.hpp"
+#include "fresh_file.hpp"
 #include "recorder.hpp"
 #include "../../foundation/plugin_mods.hpp"
+#include "../../foundation/sdk_sources.hpp"
 #include "engine/cmd.h"
 #include "vscript/languages/squirrel_re/include/sqarray.h"
 #include "vscript/languages/squirrel_re/include/sqtable.h"
@@ -86,13 +88,8 @@ Capture g_capture;
 
 const char* source_name(int context)
 {
-    const char* name = nullptr;
-    const auto from = static_cast<eDLL_T>(context);
-    if (from >= eDLL_T::SCRIPT_SERVER && from <= eDLL_T::SCRIPT_UI)
-        name = s_ScriptAnsiColor[context - static_cast<int>(eDLL_T::SCRIPT_SERVER)];
-    else if (from >= eDLL_T::SERVER && from < eDLL_T::COMMON)
-        name = s_DllAnsiColor[context];
-    return name ? name + s_AnsiColorTextSize : "";
+    static const sdk_sources::Names names = sdk_sources::read(plugin::host().sdk);
+    return names.of(context);
 }
 
 void on_message(int type, int level, int context, const char* logger, const char* format, va_list args,
@@ -200,9 +197,7 @@ void beat(Part part)
 
 bool open_beats(std::uint64_t started)
 {
-    const HANDLE file = CreateFileW((g_folder / L"frames.bin").c_str(), GENERIC_READ | GENERIC_WRITE,
-                                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, CREATE_ALWAYS,
-                                    FILE_ATTRIBUTE_NORMAL, nullptr);
+    const HANDLE file = fresh_file(g_folder / L"frames.bin", GENERIC_READ | GENERIC_WRITE, FILE_ATTRIBUTE_NORMAL);
     if (file == INVALID_HANDLE_VALUE)
         return false;
     if (const HANDLE mapping = CreateFileMappingW(file, nullptr, PAGE_READWRITE, 0, sizeof(Beats), nullptr))
@@ -486,6 +481,19 @@ using Dispatch = decltype(v_Cmd_Dispatch);
 AddText g_add_text = nullptr;
 Execute g_execute = nullptr;
 Dispatch g_dispatch = nullptr;
+// The server frame can run as a job beside the main thread. Cmd_ExecuteCommand waits for that job before a command with
+// FCVAR_SERVER_FRAME_THREAD; what goes to Cmd_Dispatch directly has to do the same, or 2 threads run 1 script machine.
+using WaitForJob = void (*)(std::uint32_t, std::uint64_t, std::uint64_t); // the job and which others to help with meanwhile
+WaitForJob g_wait_for_job = nullptr;
+std::uint32_t* g_server_job = nullptr; // 0 when there is none
+void wait_for_server_frame()
+{
+    if (const std::uint32_t job = *g_server_job)
+    {
+        g_wait_for_job(job, 0, ~std::uint64_t{0});
+        *g_server_job = 0;
+    }
+}
 using Shutdown = void (*)(CSquirrelVM*);
 Shutdown g_shutdown = nullptr;
 
@@ -705,6 +713,8 @@ void script_item(Running& run, const rapidjson::Value& item)
     command.Tokenize((name + " LiveConsole_Run()").c_str(), cmd_source_t::kCommandSrcCode);
     g_script = &script;
     capture_main(true);
+    if (base->IsFlagSet(FCVAR_SERVER_FRAME_THREAD))
+        wait_for_server_frame();
     g_dispatch(ECommandTarget_t::CBUF_SERVER, base, &command, false);
     capture_main(false);
     g_script = nullptr;
@@ -949,6 +959,14 @@ std::string find_engine()
     // A call: 1 byte, then how far its target is from the end of the instruction.
     if (std::uint8_t* const call = find("Cmd_Dispatch", "E8 ?? ?? ?? ?? 8B ?? 0C 49 FF C7"))
         g_dispatch = reinterpret_cast<decltype(g_dispatch)>(call + 5 + *reinterpret_cast<const std::int32_t*>(call + 1));
+    // In Cmd_ExecuteCommand: mov ecx, [job]; test; je; xor edx, edx; lea r8, [rdx-1]; call wait; mov [job], esi; then the
+    // arguments and the call of Cmd_Dispatch.
+    if (std::uint8_t* const wait = find("JobSystem_WaitForJob", "8B 0D ?? ?? ?? ?? 85 C9 74 11 33 D2 4C 8D 42 FF E8 ?? ?? ?? ?? "
+                                                                "89 35 ?? ?? ?? ?? 4C 8B C5 48 8B D7 41 8B CF E8"))
+    {
+        g_server_job = reinterpret_cast<std::uint32_t*>(wait + 6 + *reinterpret_cast<const std::int32_t*>(wait + 2));
+        g_wait_for_job = reinterpret_cast<WaitForJob>(wait + 21 + *reinterpret_cast<const std::int32_t*>(wait + 17));
+    }
     // CSquirrelVM::Shutdown and SV_Frame, which the SDK has no pattern for.
     g_shutdown = reinterpret_cast<Shutdown>(
         find("CSquirrelVM::Shutdown", "40 57 48 83 EC 20 48 8B F9 48 8B 49 08 48 85 C9 0F 84 ?? ?? ?? ?? 48 89 5C 24 30 "
@@ -971,9 +989,7 @@ bool open_files()
     // Requests nobody answered before belong to an earlier start of the game.
     for (const auto& entry : fs::directory_iterator(g_requests, error))
         fs::remove(entry.path(), error);
-    g_live = CreateFileW((g_folder / L"live.jsonl").c_str(), GENERIC_WRITE,
-                         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, CREATE_ALWAYS,
-                         FILE_ATTRIBUTE_NORMAL, nullptr);
+    g_live = fresh_file(g_folder / L"live.jsonl", GENERIC_WRITE, FILE_ATTRIBUTE_NORMAL);
     if (g_live == INVALID_HANDLE_VALUE)
     {
         plugin::warn("The live log cannot be written, Windows error %lu", GetLastError());

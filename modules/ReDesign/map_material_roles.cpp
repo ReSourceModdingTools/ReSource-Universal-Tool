@@ -9,6 +9,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include "modules/ReBuild/map_parallel.hpp"
 #include "foundation/runtime_settings.hpp"
 #include "foundation/job_log.hpp"
 #undef GetObject
@@ -54,7 +55,7 @@ constexpr std::size_t kRoles = kMapMaterialRoles;
 struct Worker
 {
     std::shared_ptr<std::atomic_bool> finished = std::make_shared<std::atomic_bool>(false);
-    std::jthread thread;
+    rsr::map::StopWorker thread;
 };
 void retire(std::vector<Worker> &retired, Worker &&worker)
 {
@@ -71,24 +72,31 @@ void parallel_for(std::size_t count, const std::stop_token &stop, Body &&body, T
 {
     if (!count)
         return;
-    const auto threads = unsigned(std::min<std::size_t>(count, std::max(1u, map_worker_hard_limit)));
-    std::atomic_size_t next{0};
-    std::atomic_uint running{threads};
-    std::vector<std::jthread> pool;
-    pool.reserve(threads);
-    for (unsigned t = 0; t < threads; ++t)
-        pool.emplace_back([&, place = rsr::job_log::here] {
-            const rsr::job_log::Bind bound(place);
-            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-            for (std::size_t i = next++; i < count && !stop.stop_requested(); i = next++)
-                body(i);
-            --running;
-        });
-    while (running.load())
+    std::exception_ptr failure;
     {
-        std::this_thread::sleep_for(std::chrono::milliseconds(15));
-        tick();
+        // A job of the shared pool runs the loop below normal priority, so this thread is free to report.
+        PostedJobs loop;
+        loop.post([&] {
+            try
+            {
+                parallel::parallel_items(count, [&](std::size_t i) {
+                    if (!stop.stop_requested())
+                        body(i);
+                });
+            }
+            catch (...)
+            {
+                failure = std::current_exception();
+            }
+        }, false, true);
+        while (loop.open())
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(15));
+            tick();
+        }
     }
+    if (failure)
+        std::rethrow_exception(failure);
 }
 
 struct Index
@@ -895,7 +903,10 @@ void library_run(std::stop_token stop, std::vector<fs::path> packages, std::shar
             {
                 std::unique_lock lock(memory_mutex);
                 while (inflight && cost > rsr::available_physical_memory() && !stop.stop_requested())
+                {
+                    const PermitPause others; // work that fits goes on meanwhile
                     memory_changed.wait_for(lock, std::chrono::milliseconds(100));
+                }
                 inflight += cost;
             }
             LibraryPackage found;
@@ -1037,7 +1048,7 @@ void map_material_roles(MapMaterialRole role, MapMaterialRoleView &view)
         ix.worker = {};
         if (packages)
             ix.worker.thread =
-                std::jthread(run, std::move(packages), catalog, ix.generation, ix.worker.finished);
+                rsr::map::StopWorker(run, std::move(packages), catalog, ix.generation, ix.worker.finished);
     }
     if (view.revision != ix.revision)
     {
@@ -1079,7 +1090,7 @@ void map_library_scan(const std::vector<fs::path> &packages)
     scan.by_logical.clear();
     ++scan.generation;
     if (!packages.empty())
-        scan.worker.thread = std::jthread(library_run, packages, std::move(shared), scan.generation,
+        scan.worker.thread = rsr::map::StopWorker(library_run, packages, std::move(shared), scan.generation,
                                           scan.worker.finished);
 }
 

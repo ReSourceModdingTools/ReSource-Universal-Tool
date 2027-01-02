@@ -2305,8 +2305,8 @@ std::vector<std::uint64_t> model_animation_guids(std::span<const Package> loaded
                          asset.version == 4 ? p.view().u32(asset.header.offset + 20)
                                             : p.view().u16(asset.header.offset + 18));
     }
-    if (asset.type != "mdl_" || asset.version != 10 || asset.header.size != 120)
-        bad("animation references require MDL v10/header120 or ARIG v4/header40");
+    if (!native_model_header(asset))
+        bad("animation references require MDL v9 or v10/header120 or ARIG v4/header40");
     auto list = [](const Package &package, U field, U count) {
         if (count > 1000000)
             bad("animation reference count exceeds bound");

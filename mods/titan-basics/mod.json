@@ -1,0 +1,21 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "Titan basics",
+  "about": "What every Titan shares, of Titanfall 1 and 2: the punch, the electric smoke, the passives and the dome shield. It changes nothing by itself. RUT adds it by itself with the mods that use it. All of it is converted from your Titanfall 2.",
+  "category": "titanfall2",
+  "order": 74,
+  "needs": [
+    "core-script-overrides"
+  ],
+  "worksWithout": {
+    "tf2-titan-weapons": "The punch asks for the Sword Core only while it runs, and only that mod starts it."
+  },
+  "sources": [
+    "tf2"
+  ],
+  "mods": [
+    "ResourceTitanBasics"
+  ],
+  "payload": "payload",
+  "recipe": "recipe.py"
+}

@@ -39,7 +39,7 @@ void shader_load_library(State &s, ShaderWorkspace &w, int index, bool adopt)
     job->adopt = adopt;
     w.refJob = job;
     w.referenceName = it.name;
-    std::thread([job, packs = it.packs, guid = it.guid] {
+    rsr::map::Worker([job, packs = it.packs, guid = it.guid] {
         try
         {
             std::vector<Package> loaded;

@@ -14,7 +14,7 @@ import re
 import threading
 import time
 
-from . import live_events, live_game, live_hang, live_stack
+from . import live_events, live_files, live_game, live_hang, live_stack, live_watch
 from .live_log import FOLDER, GAMES, SCRIPT_ERROR, Reader, Repeats, count_errors, unexpected, wanted
 import rut_job_log
 
@@ -76,7 +76,7 @@ def followed(game):
 def _note_follower(game):
     folder = game / FOLDER
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / NOTE).write_text(json.dumps(dict(pid=os.getpid(), started=live_game.started_at(os.getpid()))), encoding='utf-8')
+    live_files.write(folder / NOTE, json.dumps(dict(pid=os.getpid(), started=live_game.started_at(os.getpid()))))
 
 
 # ---- Floods ----
@@ -135,9 +135,13 @@ class Sides:
                     return f'The {side} side has no scripts now'
         elif STARTING.search(one['text']):
             self.failed.discard(side)
-        elif side in self.broken and side not in self.failed and FINISHED.search(one['text']):
-            del self.broken[side]
-            return f'The {side} side compiles again and has its scripts'
+        elif side not in self.failed and FINISHED.search(one['text']):
+            # Told for every side, each time: who waits for the client side must see it come, and see when it does not.
+            took = re.search(r'\d+(?:\.\d+)?', one['text'])
+            took = f' in {float(took[0]):.1f} s' if took else ''
+            if self.broken.pop(side, None) is not None:
+                return f'The {side} side compiles again and has its scripts{took}'
+            return f'The {side} side has compiled its scripts{took}'
         return None
 
 
@@ -146,16 +150,18 @@ class Sides:
 
 class Follower:
     """keep: lines that come through besides the notices, or None. gather, together: see Pace. close: what closes the
-    game when a side stays without scripts for repair_time seconds. say: where the notices go."""
+    game when a side stays without scripts for repair_time seconds. looks: notice what should act and does not, see
+    live_watch. learn: the file that gets how long everything lasted, instead of notices about it. say: where the notices go."""
 
     def __init__(self, reader, alive, keep=None, job=False, errors=False, every=False, as_json=False, until_error=False,
                  timeout=None, tags=(), gather=1.0, together=20, began=None, repair_time=None, close=None, hang_seconds=None,
-                 say=lambda text: print(text, flush=True)):  # fmt: skip
+                 looks=False, learn=None, say=lambda text: print(text, flush=True)):  # fmt: skip
         self.reader, self.alive, self.keep, self.job = reader, alive, keep, job
         self.errors, self.every, self.as_json, self.until_error, self.timeout = errors, every, as_json, until_error, timeout
         self.tags, self.marks, self.began, self.repair_time, self.close = list(tags), [], began, repair_time, close
         self.repeats, self.pace, self.sides, self.out = Repeats(), Pace(gather, together), Sides(), []
         self.step, self.told, self.said, self.say, self.result = None, 0, set(), say, {}
+        self.looks, self.learn, self.beside = looks, learn, None
         self.hang_seconds, self.stands, self.hung, self.last = hang_seconds, None, None, []
 
     # Everything of 1 look goes out together, so it is 1 notice.
@@ -251,6 +257,10 @@ class Follower:
             self.put(dict(one, heldBack=others), line_text(one) + more)
 
     def end(self, code, why, **more):
+        if self.beside:
+            self.beside.stop()
+            for value, text in self.beside.take():
+                self.put(value, text)
         rut_job_log.answers(CLOSED)  # a game that was closed is no failed job
         self.held_back(True)
         for one in self.repeats.errors.values():
@@ -287,6 +297,9 @@ class Follower:
             self.progress()
         elif self.stands:
             self.still(bool(new))
+        if self.beside:
+            for value, text in self.beside.take():
+                self.put(value, f'{time.strftime("%H:%M:%S")} {text}')
         self.held_back()
         return first
 
@@ -324,6 +337,8 @@ class Follower:
         if not self.job:
             _note_follower(self.reader.game)
             self.watch_frames()
+            if self.looks:
+                self.beside = live_watch.Beside(self.reader.game, self.learn)
         while True:
             running = self.alive()  # before reading, so the last lines are still given
             first = None

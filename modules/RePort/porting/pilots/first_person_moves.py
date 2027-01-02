@@ -5,6 +5,7 @@ them play in third person. The cameras of many of these moves were never finishe
 camera first.
 """
 
+from functools import partial
 import hashlib
 from pathlib import Path
 import re
@@ -12,7 +13,8 @@ import re
 from resource_model.animations import FILE_BYTES, parse_rseq, write_rseq
 from resource_model.first_person_camera import EyeCamera
 from resource_model.sequence_edits import edit_sequences, project_receipts
-from weapons.sequence_effects import changed_copy
+from universal_tf2port import Change
+from weapons.sequence_effects import changed_copy, each_project
 
 FUNCTION = re.compile(r'^[ \t]*(?:[\w<>]+[ \t]+)*function[ \t]+(\w+)\(([^)]*)\)\s*^\{$(.*?)^\}', re.M | re.S)
 SWITCHED_OFF = r'\bif\s*\(\s*{flag}\s*\)\s*\{{?\s*(\w+)\s*=\s*""'
@@ -58,8 +60,17 @@ class Cameras:
         self.moves = re.compile('|'.join(moves), re.I)
         self.seen, self.changed, self._models, self._made = set(), set(), {}, {}
 
-    def link(self, manifests):
-        return [self._project(Path(manifest)) for manifest in manifests]
+    @property
+    def link(self):
+        def step(manifests):
+            made, seen, changed = zip(*each_project(partial(_project, self.moves), manifests))
+            return list(made), [sorted(set().union(*names)) for names in (seen, changed)]
+
+        def take(found):
+            self.seen.update(found[0])
+            self.changed.update(found[1])
+
+        return Change(step, lambda: self.moves.pattern, take)
 
     def _project(self, manifest):
         build, _, receipts = project_receipts(manifest)
@@ -96,3 +107,9 @@ class Cameras:
             return data
         self.changed.add(name)
         return write_rseq(sequence)
+
+
+def _project(moves, manifest):
+    """In a process of its own: the project and what its moves are."""
+    cameras = Cameras([moves.pattern])
+    return cameras._project(manifest), cameras.seen, cameras.changed

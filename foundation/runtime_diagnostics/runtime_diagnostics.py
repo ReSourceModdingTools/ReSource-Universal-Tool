@@ -8,7 +8,8 @@ from pathlib import Path
 sys.path[:0] = [str(Path(__file__).resolve().parents[2] / 'foundation/scripts'), str(Path(__file__).resolve().parents[2])]
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 import rut_scratch  # noqa: E402
-from foundation.runtime_diagnostics import live_cli, live_look  # noqa: E402
+import target_games  # noqa: E402
+from foundation.runtime_diagnostics import live_cli, live_files, live_look  # noqa: E402
 
 import argparse
 import ctypes
@@ -270,15 +271,6 @@ def install(args):
     for name in names:
         if pack := pack_of(name):
             raise ValueError(f'{COMPONENTS[name][2]} is inside {pack}, which the game loads. Install that one with RePlug.')
-    if 'capacity' in names:
-        profile = (Path(__file__).resolve().parents[2] / 'plugins/engine_capacity/profile.inl').read_text(encoding='utf-8')
-        for variable, relative in game['capacityHashFiles'].items():
-            file = root / relative
-            match = re.search(re.escape(variable) + r'\s*=\s*"([a-f0-9]{64})"', profile)
-            if not match:
-                raise ValueError(f'Retained capacity profile has no {variable} hash; no installation made')
-            if not file.exists() or sha(file) != match.group(1):
-                raise ValueError(f'Retained capacity profile does not match {file}; no installation made')
     source = Path(args.build_dir).resolve() if args.build_dir else ROOT / 'build'
     paths = [(source / COMPONENTS[n][2], installed_path(plugins, n)) for n in names]
     for s, d in paths:
@@ -319,7 +311,7 @@ def install(args):
             backup.mkdir(parents=True, exist_ok=True)
             if listing.exists():
                 shutil.copy2(listing, backup / 'plugins.txt')
-            listing.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+            live_files.write(listing, '\n'.join(lines) + '\n')
     receipt = dict(
         installed=result,
         backup=str(backup),
@@ -327,7 +319,7 @@ def install(args):
         runtimeVerified=False,
         notice='Restart required. RSCPUD needs the graphics plugin for the shared in-game panel.',
     )
-    (plugins / 'runtime-diagnostics-install.json').write_text(json.dumps(receipt, indent=2), encoding='utf-8')
+    live_files.write(plugins / 'runtime-diagnostics-install.json', json.dumps(receipt, indent=2))
     return emit(receipt)
 
 
@@ -488,6 +480,48 @@ def contact_sheet(args):
     return emit(dict(contactSheet=str(out), pictures=len(files)))
 
 
+def new_lines(path, quiet):
+    """The lines added to a growing text file from now on, as 1 list each time. Ends after quiet seconds without a new one."""
+    with open(path, encoding='utf-8', errors='replace') as stream:
+        stream.seek(0, 2)
+        rest, last = '', time.monotonic()
+        while time.monotonic() - last < quiet:
+            if text := stream.read():
+                *lines, rest = (rest + text).split('\n')
+                last = time.monotonic()
+                yield lines
+            else:
+                time.sleep(0.05)
+
+
+def step_pictures(args):
+    """A picture at each step a running test writes into its log. One that fails is told, and the next step gets its own."""
+    wanted, out = re.compile(args.pattern), Path(args.output).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    taken = failed = 0
+    with (out / 'steps.jsonl').open('a', encoding='utf-8') as index:
+        for lines in new_lines(args.log, args.quiet):
+            # Steps that end in the same moment look the same: they share 1 picture.
+            steps = [line[found.start() :].strip() for line in lines if (found := wanted.search(line))]
+            if not steps:
+                continue
+            stamp = time.strftime('%H%M%S') + f'-{taken + failed:04}'
+            name = f"{stamp} {re.sub(r'[^A-Za-z0-9_]+', ' ', steps[-1])[:60].strip()}.png"
+            row = dict(file=name, steps=steps)
+            work = out / f'.{stamp}'
+            try:
+                shot = live_pictures(game_layout(args.game, args.game_root)[0], dict(output=str(work)))['pictures'][0]
+                os.replace(shot['file'], out / name)
+                taken += 1
+            except (OSError, RuntimeError, ValueError) as error:
+                row, failed = dict(row, file=None, error=str(error)), failed + 1
+            shutil.rmtree(work, ignore_errors=True)
+            index.write(json.dumps(row) + '\n')
+            index.flush()
+            print(row.get('error') or name, flush=True)
+    return emit(dict(folder=str(out), pictures=taken, failed=failed))
+
+
 def read_settings(root, component):
     """The settings file the plugin keeps in the game, and what it says; empty until the plugin ran once."""
     path = Path(root) / 'platform' / COMPONENTS[component][0] / 'settings.json'
@@ -515,7 +549,7 @@ def settings(args):
         if args.component == 'cpu':
             values['version'] = 1
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(values, indent=2), encoding='utf-8')
+        live_files.write(path, json.dumps(values, indent=2))
     return emit(
         dict(
             path=str(path),
@@ -640,6 +674,34 @@ def more_than_zero(text):
     return value
 
 
+def game_options(command):
+    """Both may be left out: then it is the game chosen in RUT. --game also takes the name of a game to build for."""
+    names = [n for g in target_games.targets() for n in (g['id'], *g.get('aliases', ()))]
+    command.add_argument('--game', choices=[*GAMES, *names])
+    command.add_argument('--game-root', metavar='FOLDER')
+    command.set_defaults(takes_game=True)
+
+
+def chosen_game(args):
+    """Fills in the profile and the folder of the game."""
+    target = target_games.find(args.game) if args.game not in GAMES else None
+    if args.game_root:
+        args.game_root = str(target_games.folder_of(args.game_root))
+    else:
+        choice = target_games.Choice(target, target_games.installed(target)) if target else target_games.current()
+        if not choice.folder:
+            raise ValueError(target_games.missing(choice.game) if choice.game else 'Name the game: --game <name> or --game-root <folder>.')
+        args.game_root = str(choice.folder)
+    if args.game not in GAMES:
+        found = target_games.recognise(target_games.install_root(args.game_root))
+        if target and found and found is not target:
+            raise ValueError(f'{args.game_root} holds {found["label"]}, not {target["label"]}.')
+        if not (target := target or found):
+            raise ValueError('This folder is none of the known games. Name its profile with --game: ' + ', '.join(GAMES))
+        args.game = target['profile']
+    target_games.tell(args.game_root)
+
+
 def build_parser():
     p = argparse.ArgumentParser(description=__doc__)
     commands = p.add_subparsers(dest='action', required=True)
@@ -650,8 +712,7 @@ def build_parser():
     b.set_defaults(handler=build)
     i = commands.add_parser('install', help='Explicitly install built DLLs; never launch or stop a game')
     i.add_argument('--component', choices=[*COMPONENTS, 'all'], default='all')
-    i.add_argument('--game', choices=list(GAMES), required=True)
-    i.add_argument('--game-root', metavar='FOLDER', required=True)
+    game_options(i)
     i.add_argument('--build-dir', metavar='FOLDER')
     i.set_defaults(handler=install)
     for action in ('inspect', 'report'):
@@ -665,8 +726,7 @@ def build_parser():
         command.add_argument('--tile-width', type=at_least(1), default=480, metavar='PIXELS')
 
     sc = commands.add_parser('screenshot', help='Save 1 picture or a series from the running game')
-    sc.add_argument('--game', choices=list(GAMES), required=True)
-    sc.add_argument('--game-root', metavar='FOLDER', required=True)
+    game_options(sc)
     sc.add_argument('--count', type=at_least(1), default=1, help='How many pictures')
     sc.add_argument('--interval-ms', type=at_least(0), default=250, help='Time between pictures; 0 takes every frame')
     sc.add_argument('--delay-ms', type=at_least(0), default=0, help='Wait before the first picture')
@@ -675,6 +735,13 @@ def build_parser():
     sc.add_argument('--timeout', type=at_least(1), default=20, metavar='SECONDS', help='Give up after this long without a picture')
     sheet_options(sc)
     sc.set_defaults(handler=screenshot)
+    sp = commands.add_parser('step-pictures', help='Save a picture at each step that a running test writes into its log')
+    game_options(sp)
+    sp.add_argument('--log', metavar='FILE', required=True, help='The text file the output of start --follow goes to')
+    sp.add_argument('--pattern', metavar='EXPRESSION', required=True, help='Each new line that matches gets a picture')
+    sp.add_argument('--output', metavar='FOLDER', required=True, help='The pictures, and steps.jsonl with the step of each')
+    sp.add_argument('--quiet', type=at_least(1), default=300, metavar='SECONDS', help='End after this long without a new line')
+    sp.set_defaults(handler=step_pictures)
     cs = commands.add_parser('contact-sheet', help='Put the pictures of a folder on 1 page')
     cs.add_argument('pictures', metavar='FOLDER')
     cs.add_argument('--output', metavar='FILE.png')
@@ -682,14 +749,12 @@ def build_parser():
     sheet_options(cs)
     cs.set_defaults(handler=contact_sheet)
     s = commands.add_parser('settings', help='Read or update persisted game capture settings')
-    s.add_argument('--game', choices=list(GAMES), required=True)
-    s.add_argument('--game-root', metavar='FOLDER', required=True)
+    game_options(s)
     s.add_argument('--component', choices=['graphics', 'cpu'], default='graphics')
     s.add_argument('--set', dest='values', action='append')
     s.set_defaults(handler=settings)
     st = commands.add_parser('status', help='Compare staged and installed DLL hashes without touching a process')
-    st.add_argument('--game', choices=list(GAMES), required=True)
-    st.add_argument('--game-root', metavar='FOLDER', required=True)
+    game_options(st)
     st.set_defaults(handler=status)
     sa = commands.add_parser(
         'sdk-accessor', help='Inspect or export the authoritative tracker pool SDK source repair; never edits the SDK'
@@ -714,6 +779,10 @@ def main(argv=None):
     p = build_parser()
     args = p.parse_args(argv)
     try:
+        if getattr(args, 'takes_game', False):
+            chosen_game(args)
+        elif getattr(args, 'game_root', None):
+            args.game_root = str(target_games.folder_of(args.game_root))
         args.handler(args)
         return 0
     except live_cli.NotDone as e:

@@ -169,7 +169,7 @@ void tally_offer(Offer &o)
 void sweep(Ui &u, const fs::path &work)
 {
     if (!work.empty())
-        u.sweeps.push_back(std::async(std::launch::async, [work] {
+        u.sweeps.push_back(rsr::map::map_async([work] {
             std::error_code ec;
             fs::remove_all(work, ec);
         }));
@@ -203,8 +203,7 @@ void start_task(Ui &u, State &s, std::vector<std::string> a)
     o.phase.clear();
     o.done = o.total = 0;
     o.task = std::make_unique<Task>();
-    o.task->job = std::async(std::launch::async,
-                             [owner = o.task->owner, python = s.python, a = with_game(u, s, std::move(a))] {
+    o.task->job = rsr::map::map_async([owner = o.task->owner, python = s.python, a = with_game(u, s, std::move(a))] {
                                  Run r;
                                  try
                                  {
@@ -357,6 +356,15 @@ bool offer_waits_for_game(const Ui &u)
 {
     return u.offer.step == Step::Placing && !busy(u) && u.running == Running::Yes;
 }
+/* Whether content from this place on is ported and goes into the game next. */
+bool offer_places_more(const Ui &u, size_t after)
+{
+    const auto &o = u.offer;
+    for (size_t i = after; o.step == Step::Placing && i < o.needs.size(); ++i)
+        if (o.needs[i].ported && !o.needs[i].placed)
+            return true;
+    return false;
+}
 /* The mod first, then its content. A step that fails stops the rest, and Try again goes on from there. */
 void place_next(Ui &u, State &s)
 {
@@ -387,6 +395,8 @@ void place_next(Ui &u, State &s)
             std::vector<std::string> a{"redeploy", "install", "--source", n.out, "--folder", folder, "--replace"};
             if (!o.enable)
                 a.push_back("--no-enable");
+            if (offer_places_more(u, o.at + 1) || !u.install.queue.empty())
+                a.push_back("--merge-later");
             o.placing = true;
             return start_cmd(u, s, std::move(a),
                              fmt(txt("running"), {{"action", label_of("historyActions", "install")}, {"target", folder}}));
@@ -466,7 +476,7 @@ void poll_offer(Ui &u, State &s)
             (*it)->stop(); // again: the worker may not have had its job object yet
             ++it;
         }
-    std::erase_if(u.sweeps, [](std::future<void> &f) { return ready(f); });
+    std::erase_if(u.sweeps, [](rsr::map::Task<void> &f) { return ready(f); });
     /* Not between the 2 installs: the scan would read a folder that is being written. */
     if (u.scanAgain && !u.scanJob.valid() && !u.histJob.valid() && !busy(u) &&
         (u.offer.step != Step::Placing || offer_waits_for_game(u)))

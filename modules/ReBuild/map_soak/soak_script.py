@@ -71,7 +71,6 @@ def build_mod(profile, stops, items, respawn):
     """{relative path: text} of the temporary mod. Sets the stop of every item."""
     mod, route, probe = profile['mod'], profile['route'], profile['probe']
     common = {
-        'MOD_ID': mod['id'],
         'TOKEN': mod['log_token'],
         'DISTANCE': _float(probe['distance']),
     }

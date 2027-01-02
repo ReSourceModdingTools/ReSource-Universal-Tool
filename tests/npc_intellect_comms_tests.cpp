@@ -1763,7 +1763,43 @@ void voice_bank_tests()
     const bool fits = why_not_usable(bank, game).empty();
     put("audio.mprj", "another project!!!");
     const bool stale = !why_not_usable(bank, game).empty();
+    // RUT can join the mod of the bank to a pack: its files are then those of the pack, by the pack's own receipt.
+    const auto write = [&](const char* route, const std::string& content) {
+        std::filesystem::create_directories((game / route).parent_path(), error);
+        std::ofstream(game / route, std::ios::binary | std::ios::trunc) << content;
+    };
+    const auto receipt = [](const char* on) {
+        return std::string("{\"format\": \"resource-mod-pack-v1\", \"id\": \"P\", \"parts\": [{\"folder\": \"b\", \"on\": true}, "
+                           "{\"folder\": \"A\", \"on\": ") +
+               on + "}], \"links\": {\"paks/p_x.rpak\": \"A/paks/x.rpak\"}}";
+    };
+    write("mods/broken/pack.json", "{");
+    write("mods/pack/pack.json", receipt("true"));
+    write("mods/pack/mod.vdf", "pack");
+    VoiceBank joined = bank;
+    joined.files = {"audio/ship/voice.mbnk", "mods/a/mod.vdf", "mods/a/paks/x.rpak"};
+    const bool placed = place_voice_bank(joined, game).empty() &&
+                        same_game_path(joined.bank_list, "mods/pack/scripts/audio/banks.rson") &&
+                        same_game_path(joined.files[0], "audio/ship/voice.mbnk") &&
+                        same_game_path(joined.files[1], "mods/pack/mod.vdf") &&
+                        same_game_path(joined.files[2], "mods/pack/paks/p_x.rpak");
+    write("mods/pack/pack.json", receipt("false"));
+    VoiceBank off = bank;
+    const bool told = !place_voice_bank(off, game).empty();
+    write("mods/a/mod.vdf", "a mod of its own");
+    VoiceBank loose = bank;
+    const bool kept = place_voice_bank(loose, game).empty() && loose.bank_list == bank.bank_list;
+    const std::filesystem::path list = game / "mods/pack/scripts/audio/banks.rson";
+    const bool none = !other_bank_list(list, bank.banks);
+    write("mods/pack/scripts/audio/banks.rson", bank_list_text(bank.banks));
+    const bool own = !other_bank_list(list, bank.banks);
+    write("mods/pack/scripts/audio/banks.rson", bank_list_text({"shared"}));
+    const bool foreign = other_bank_list(list, bank.banks);
     std::filesystem::remove_all(game, error);
+    check(placed, "voice bank: the files of a mod in a pack are found at the pack, also by another name");
+    check(told, "voice bank: a part that is switched off in its pack is told");
+    check(kept, "voice bank: a mod of its own stays where it is, also beside a pack");
+    check(none && own && foreign, "voice bank: the bank list of another sound mod is known and left alone");
     check(missing, "voice bank: not used while 1 of its files is missing");
     check(fits, "voice bank: used when every file is there and the game's project is the one it was made for");
     check(stale, "voice bank: not used once the game's project is another file, also of the same length");

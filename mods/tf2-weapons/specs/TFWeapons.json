@@ -115,6 +115,7 @@
  "asset_script": {
   "file": "scripts/vscripts/sh_TFWeapons_assets.gnut",
   "prefix": "TFWeapons",
+  "own_guns": true,
   "constants": {
    "TFWEAPONS_DEFENDER_VIEW_MODEL": "models/weapons/defender/ptpov_defender.mdl",
    "TFWEAPONS_DEFENDER_WORLD_MODEL": "models/weapons/defender/w_defender.mdl"

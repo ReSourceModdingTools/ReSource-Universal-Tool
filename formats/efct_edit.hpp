@@ -200,10 +200,10 @@ std::vector<EfctDefinition> from_pack_json(std::string_view json);
 //   40-byte data block (16-aligned) | effect name (align 1) | dictionary table (8) | dictionary
 //   strings (align 1, first-use order) | element names (8 each) | 416-byte elements (8) |
 //   materials (8 each; a non-empty fallback follows its material) | child tables (8) |
-//   operator tables (8; per element, groups 0..5) | records (8) | Emit Decal strings (8).
+//   script tables (8) and script names (align 1) | operator tables (8; per element, groups 0..5) | records (8) | Emit Decal strings (8).
 // Empty strings (fallback, empty material/name) point at the effect name's terminating NUL.
-// Header: +0x18 children ptr (null when none), +0x20 scripts ptr (null), +0x28 u32 child count,
-// +0x2C u32 script count (0); string blocks {ptr,size,1,size}.
+// Header: +0x18 children ptr (null when none), +0x20 scripts ptr (null when none), +0x28 u32 child count,
+// +0x2C u32 script count; string blocks {ptr,size,1,size}.
 struct EfctAllocation
 {
     std::uint32_t offset = 0, size = 0;

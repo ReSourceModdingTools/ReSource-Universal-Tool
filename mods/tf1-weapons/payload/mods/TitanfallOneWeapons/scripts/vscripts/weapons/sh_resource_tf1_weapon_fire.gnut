@@ -12,6 +12,7 @@ global function ResourceTF1_Text
 global function ResourceTF1_Number
 global function ResourceTF1_Has
 global function ResourceTF1_PlayShotSound
+global function ResourceTF1_ChargeTick
 global function ResourceTF1_Fire
 #if SERVER
 global function ResourceTF1_NpcFire
@@ -39,9 +40,9 @@ void function ResourceTF1_RegisterShots()
 {
 	RegisterSignal( "ResourceTF1_MineTrigger" )
 	RegisterSignal( "ResourceTF1_StopRumble" )
-	PrecacheParticleSystem( $"wpn_grenade_TT_activate" )
-	PrecacheParticleSystem( $"wpn_mflash_xo_rocket_shoulder_FP" )
-	PrecacheParticleSystem( $"wpn_mflash_xo_rocket_shoulder" )
+	PrecacheParticleSystem( $"resource_tf1_weapons/wpn_grenade_TT_activate" )
+	PrecacheParticleSystem( $"resource_tf1_weapons/wpn_mflash_xo_rocket_shoulder_FP" )
+	PrecacheParticleSystem( $"resource_tf1_weapons/wpn_mflash_xo_rocket_shoulder" )
 	ResourceTF1_AddShot( "bullet", Shot_Bullet )
 	ResourceTF1_AddShot( "pellets", Shot_Pellets )
 	ResourceTF1_AddShot( "bolt", Shot_Bolt )
@@ -234,7 +235,25 @@ int function ChargeLevel( entity weapon )
 		return 0
 	if ( !owner.IsPlayer() )
 		return int( ResourceTF1_Number( weapon, "resource_shot_level" ) )
-	return weapon.IsReadyToFire() ? 1 + weapon.GetWeaponChargeLevel() : 0
+	if ( !weapon.IsReadyToFire() )
+		return 0
+	return weapon.GetWeaponSettingFloat( eWeaponVar.charge_time ) > 0.0 ? 1 + weapon.GetWeaponChargeLevel() : 1 // Season 3 stops a weapon without a charge here, Titanfall 1 gives 0
+}
+
+// Each step of the charge can be heard; the last one has a sound of its own.
+bool function ResourceTF1_ChargeTick( entity weapon )
+{
+	#if CLIENT
+		if ( InPrediction() && !IsFirstTimePredicted() )
+			return true
+	#endif
+
+	int level = weapon.GetWeaponChargeLevel()
+	string step = level == weapon.GetWeaponChargeLevelMax() ? "last" : string( level )
+	string sound = ResourceTF1_Text( weapon, "resource_shot_tick_sound_" + step )
+	if ( sound != "" )
+		weapon.EmitWeaponSound( sound )
+	return true
 }
 
 // Titanfall 1 sets the strength of the kick from its script. Season 3 has no such function, but a weapon mod scales the same settings.
@@ -474,7 +493,7 @@ void function RiseAndExplode( entity weapon, entity nade, float fuse )
 	waitthread WaitSignalOrTimeout( nade, max( fuse - pop - 0.2, 0.01 ), "ResourceTF1_MineTrigger" )
 	if ( sound != "" )
 		EmitSoundOnEntity( nade, sound )
-	PlayLoopFXOnEntity( $"wpn_grenade_TT_activate", nade )
+	PlayLoopFXOnEntity( $"resource_tf1_weapons/wpn_grenade_TT_activate", nade )
 	vector normal = "resourceNormal" in nade.s ? expect vector( nade.s.resourceNormal ) : <0, 0, 1>
 	nade.SetVelocity( GetVelocityForDestOverTime( nade.GetOrigin(), nade.GetOrigin() + normal * rise, pop ) )
 	wait pop

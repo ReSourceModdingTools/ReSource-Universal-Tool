@@ -229,6 +229,22 @@ class Native(unittest.TestCase):
             triangles = self.triangles(12)
             self.assertEqual(*self.both(lambda: tool.pieces(triangles, width, height)))
 
+    def test_a_count_table_is_made_once_for_all_requests(self):
+        pixels, taken = self.picture(32, 32), None
+        mixes, members = [((0, 1.0),)], [{0}]
+        taken = array('I', [0]) * len(pixels)
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / 'trace.txt'
+            native.close()
+            os.environ['RUT_LOADTIME_LOG'] = str(log)
+            try:
+                for _ in range(3):
+                    self.assertTrue(tool._measured(pixels, taken, mixes, members)[0])
+            finally:
+                del os.environ['RUT_LOADTIME_LOG']
+                native.close()
+            self.assertEqual(log.read_text().count('count table made'), 1)
+
     def test_mixes_spreads_and_colors(self):
         width, height = 72, 50
         pixels, smooth = self.picture(width, height), self.picture(width, height)

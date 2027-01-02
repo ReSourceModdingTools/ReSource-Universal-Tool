@@ -10,6 +10,8 @@ import hashlib
 import json
 from pathlib import Path
 
+import file_facts
+
 FILE = 'source-identities.json'
 
 
@@ -41,7 +43,7 @@ def identities(root):
 
 def source_identity(path, sha256=None):
     """The SHA-256 of an untouched file, else the digest of what it was made from. sha256: that of the file, when it is known."""
-    sha256 = sha256 or hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    sha256 = sha256 or file_facts.sha256(path)
     root = root_of(path)
     row = _read(root).get(_place(root, path)) if root else None
     return row['identity'] if row and row['sha256'] == sha256 else sha256

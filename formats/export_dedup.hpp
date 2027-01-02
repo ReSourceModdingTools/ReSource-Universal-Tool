@@ -14,7 +14,7 @@ struct ExportProducerGroup
 };
 struct ExportDedupConflict
 {
-    std::size_t first_input = 0, second_input = 0;
+    std::size_t first_input = 0, second_input = 0; // the first is exported, the second is left out
     std::string reason;
 };
 struct ExportSourceIdentity
@@ -33,7 +33,6 @@ struct ExportDedupPlan
     std::vector<ExportSourceIdentity> sources;
     std::size_t aliases = 0, file_hashes = 0, logical_hashes = 0;
     std::uint64_t bytes_hashed = 0;
-    bool passed() const { return conflicts.empty(); }
 };
 // Direct identity policy from authored port_dedup.py: same real GUID, type,
 // version, options and proven complete native inputs. No texture-name/content

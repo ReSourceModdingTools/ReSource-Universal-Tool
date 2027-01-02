@@ -2,6 +2,9 @@ untyped
 
 global function UIToClient_TF2Loadouts_SetAppliedKits
 global function TF2PilotLoadouts_HasAppliedKit
+global function TF2PilotLoadouts_OfferKits
+global function TF2PilotLoadouts_KitsOfPlayer
+global function TF2PilotLoadouts_PilotBodies
 
 struct
 {
@@ -20,7 +23,48 @@ void function UIToClient_TF2Loadouts_SetAppliedKits(string firstId, string secon
   file.appliedKits.append(expect string( catalog.passive2[secondId].passive ))
 }
 
+void function TF2PilotLoadouts_OfferKits()
+{
+ Offer("kitsOfPlayer", "TF2PilotLoadouts_KitsOfPlayer")
+ Offer("pilotBodies", "TF2PilotLoadouts_PilotBodies")
+}
+
+// Other mods find what is offered under this name, whether they are there or not and whoever loads first.
+void function Offer( string name, var offered )
+{
+ if ( !( "resourceOffers" in getroottable() ) )
+  getroottable().resourceOffers <- {}
+ table offers = expect table( getroottable().resourceOffers )
+ if ( !( name in offers ) )
+  offers[ name ] <- []
+ array list = expect array( offers[ name ] )
+ list.append( offered )
+}
+
+array<string> function TF2PilotLoadouts_KitsOfPlayer(entity player)
+{
+ array<string> none
+ return player == GetLocalClientPlayer() ? file.appliedKits : none
+}
+
 bool function TF2PilotLoadouts_HasAppliedKit(string passive)
 {
  return file.appliedKits.contains(passive)
+}
+
+// Body and arms in turn, of Pilots with the moves on a Titan.
+array<asset> function TF2PilotLoadouts_PilotBodies()
+{
+ table pilots = expect table( TF2PilotLoadouts_GetCatalog().pilot )
+ array<string> names
+ foreach (var name, var pilot in pilots)
+  names.append(expect string( name ))
+ names.sort()
+ array<asset> models
+ foreach (string name in names)
+ {
+  models.append(expect asset( pilots[name].bodyModel ))
+  models.append(expect asset( pilots[name].armsModel ))
+ }
+ return models
 }

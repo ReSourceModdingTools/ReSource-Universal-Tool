@@ -63,12 +63,9 @@ def atlas_catalog(packages, destination, failed=None):
     host = rut_paths.HOST
     packages = list(dict.fromkeys(Path(p).resolve(strict=True) for p in packages))
 
-    def inventory(paths):
-        return package_listings.assets(run_json([host, 'list', *paths, '--format', 'json']))
-
     unread = {}
     # Callback-only RUI packages legitimately contain no atlases.
-    drawn = {row['package'] for row in package_listings.listed(host, packages, inventory, failed=unread) if row['type'] == 'uimg'}
+    drawn = {row['package'] for row in package_listings.listed(host, packages, package_listings.reader(host), failed=unread) if row['type'] == 'uimg'}
 
     def export(package):
         key = hashlib.sha256(str(package).casefold().encode()).hexdigest()[:10]

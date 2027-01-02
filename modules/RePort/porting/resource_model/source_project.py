@@ -3,7 +3,11 @@
 from pathlib import Path
 from collections import OrderedDict
 import hashlib
+import sys
 import threading
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'foundation/scripts'))
+import file_facts  # noqa: E402
 from .project import ProjectError, _include_records
 from .rigs import parse_skeleton
 from .format_profiles import limit
@@ -16,7 +20,7 @@ def _declared_includes(data):
     """Decode immutable metadata once per exact source content, not per model.
 
     Retain only declared identity/name pairs, never complete source buffers or
-    filesystem bindings. Source bytes are still read and hashed on every call;
+    filesystem bindings. The
     root containment, cycle and graph-budget checks remain per traversal.
     """
     key = (len(data), hashlib.sha256(data).digest())
@@ -56,9 +60,10 @@ def resolve_libraries(source, *, root=None, absent=None):
         size = before.st_size
         if size > limit('file_bytes'):
             raise ProjectError(f'{path.name} is larger than its signed int32 offsets reach')
-        data = path.read_bytes()
+        # A file that this process has looked into and that did not change is not read again.
+        records = file_facts.fact(path, 'includes', _declared_includes)
         after = path.stat()
-        if len(data) != size or (
+        if (
             before.st_dev,
             before.st_ino,
             before.st_size,
@@ -66,7 +71,6 @@ def resolve_libraries(source, *, root=None, absent=None):
             before.st_ctime_ns,
         ) != (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns):
             raise ProjectError('Source include file changed while reading')
-        records = _declared_includes(data)
         visited.add(path)
         active.add(path)
         return path, iter(records)

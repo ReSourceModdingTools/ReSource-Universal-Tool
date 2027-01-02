@@ -35,9 +35,28 @@ void function ClientCodeCallback_TitanfallOneTitansGameplay_ModInit()
 {
 	AddTitans()
 	PrecacheCores()
-	// Without the mod with the HUD parts, or without that HUD, they have the one of all Titans.
-	foreach ( string titan, string hud in ResourceTF1TitanData_Huds() )
-		SafeCallFunction( "ResourceHud_SetUser", [ "\"" + titan + "\"", "\"" + hud + "\"" ], titan + " has the HUD of all Titans: the mod with the HUD parts is not there", "[HUD]" )
+	// The mod with the HUD parts takes the names of the HUDs from here. Without it they have the HUD of all Titans.
+	Offer( "hudUsers", HudUsers() )
+}
+
+table function HudUsers()
+{
+	table users = {}
+	foreach ( string user, string hudSet in ResourceTF1TitanData_Huds() )
+		users[ user ] <- hudSet
+	return users
+}
+
+// Other mods find what is offered under this name, whether they are there or not and whoever loads first.
+void function Offer( string name, var offered )
+{
+	if ( !( "resourceOffers" in getroottable() ) )
+		getroottable().resourceOffers <- {}
+	table offers = expect table( getroottable().resourceOffers )
+	if ( !( name in offers ) )
+		offers[ name ] <- []
+	array list = expect array( offers[ name ] )
+	list.append( offered )
 }
 #endif
 

@@ -39,6 +39,7 @@ bool write_list(const std::filesystem::path& list, const std::string& text_out)
 {
     std::error_code error;
     std::filesystem::create_directories(list.parent_path(), error);
+    std::filesystem::remove(list, error); // never written over in place: another game folder can share the file
     std::ofstream file(list, std::ios::binary | std::ios::trunc);
     file << text_out;
     file.flush();
@@ -106,7 +107,23 @@ void voice_bank_start(Host& host, const char* settings_file)
         return;
     }
     const std::filesystem::path game = host.game_folder();
+    const std::string made_for = bank.bank_list;
+    if (const std::string why = place_voice_bank(bank, game); !why.empty())
+    {
+        if (!other_bank_list(game / bank.bank_list, bank.banks))
+            remove_list(game / bank.bank_list);
+        plugin::warn("comms: the voice bank is not used: %s", why.c_str());
+        return;
+    }
+    if (bank.bank_list != made_for)
+        plugin::log("comms: the mod of the voice bank is part of a pack, its bank list is %s", bank.bank_list.c_str());
     const std::filesystem::path list = game / bank.bank_list;
+    if (bank.bank_list != made_for && other_bank_list(list, bank.banks))
+    {
+        // The game takes 1 bank per list, so this list cannot have both.
+        plugin::warn("comms: the voice bank is not used: %s is the list of another sound bank", bank.bank_list.c_str());
+        return;
+    }
     // From here on the list is there only when the project is given too.
     if (!enabled.boolean)
     {

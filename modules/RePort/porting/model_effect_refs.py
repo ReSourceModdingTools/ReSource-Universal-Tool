@@ -12,7 +12,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 
 
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import re
 from resource_model.format_profiles import studio
@@ -93,12 +92,11 @@ def inventory(sources, known_names, *, workers=0):
         or any(not isinstance(n, str) or not n for n in known_names)
     ):
         raise ValueError('Known particle names required')
-    from universal_resources import pool_workers
+    from universal_resources import pool_workers, python_jobs
 
     known = {n.casefold(): n for n in known_names}
     count = pool_workers(workers, len(paths))
-    with ThreadPoolExecutor(max_workers=count) as pool:
-        files = list(pool.map(_inspect, ((p, known) for p in paths)))
+    files = python_jobs(_inspect, ((p, known) for p in paths))
     refs = [r for f in files for r in f['references']]
     return {
         'schema': 'resource-model-effect-references-v1',

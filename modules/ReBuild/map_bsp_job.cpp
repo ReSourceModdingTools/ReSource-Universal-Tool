@@ -1,3 +1,4 @@
+#include "foundation/map_vpk_source.hpp"
 #include "foundation/core.hpp"
 #include "foundation/crc32.hpp"
 #include "foundation/publish_rename.hpp"
@@ -1137,7 +1138,7 @@ bool compile_candidate(const Document &project, const std::filesystem::path &fre
         // Scenes get the installed models of their characters in this build only; the project keeps its text.
         std::vector<std::pair<ObjectId, std::string>> scene_warnings;
         // The catalog of the game's scripts reads nothing of the map, so it is made while the scenes get their models.
-        auto script_catalog = std::async(std::launch::async, [] { return map_scripts::shipped_catalog(); });
+        auto script_catalog = rsr::map::map_async([] { return map_scripts::shipped_catalog(); });
         auto scene_models = installed_scene_models(job_options.cancel, std::string(mp_name));
         preflight.mark("installed scene models");
         const auto cast = with_scene_models(project, scene_models, scene_warnings);
@@ -1227,7 +1228,7 @@ bool compile_candidate(const Document &project, const std::filesystem::path &fre
         std::atomic_bool events_cancel{false};
         double silent_events_ms = 0, event_names_ms = 0;
         const SerialOrder::Place silent_events_place{result.warnings.size(), result.diagnostics.size()};
-        std::future<void> silent_events_job, event_names_job;
+        rsr::map::Task<void> silent_events_job, event_names_job;
         // Waits for the check and adds its warnings where SkyRegionPreflight added them.
         const auto place_silent_events = [&] {
             if (!silent_events_job.valid())
@@ -1245,13 +1246,13 @@ bool compile_candidate(const Document &project, const std::filesystem::path &fre
                 event_names_job.wait();
             place_silent_events();
         }};
-        silent_events_job = std::async(std::launch::async, [&] {
+        silent_events_job = rsr::map::map_async([&] {
             const rsr::job_log::Bind bound(place);
             const rsr::job_log::Item task("task", "SilentEvents", false, false);
             const Stopwatch watch{Clock::now(), silent_events_ms};
             silent_events = silent_audio_event_warnings(document);
         });
-        event_names_job = std::async(std::launch::async, [&] {
+        event_names_job = rsr::map::map_async([&] {
             const rsr::job_log::Bind bound(place);
             const rsr::job_log::Item task("task", "EventNames", false, false);
             const Stopwatch watch{Clock::now(), event_names_ms};
@@ -1659,7 +1660,7 @@ bool compile_candidate(const Document &project, const std::filesystem::path &fre
         bool particle_okay = false;
         double particle_ms = 0;
         SerialOrder::Place particle_place;
-        std::future<void> particle_job;
+        rsr::map::Task<void> particle_job;
         // Waits for the inspection and reports it where the serial order did.
         const auto place_particle = [&] {
             if (!particle_job.valid())
@@ -1693,7 +1694,7 @@ bool compile_candidate(const Document &project, const std::filesystem::path &fre
             else
             {
                 particle_place = {result.warnings.size(), result.diagnostics.size()};
-                particle_job = std::async(std::launch::async, [&, runtime = runtime_document] {
+                particle_job = rsr::map::map_async([&, runtime = runtime_document] {
                     const rsr::job_log::Bind bound(place);
                     const rsr::job_log::Item task("task", "ParticlePrecache", false, false);
                     const Stopwatch watch{Clock::now(), particle_ms};
@@ -1780,11 +1781,11 @@ bool compile_candidate(const Document &project, const std::filesystem::path &fre
         std::string navmesh_error;
         bool navmesh_okay = false;
         double navmesh_ms = 0;
-        std::future<void> navmesh_job;
+        rsr::map::Task<void> navmesh_job;
         struct NavmeshJoin
         {
             std::atomic_bool &cancel;
-            std::future<void> &job;
+            rsr::map::Task<void> &job;
             ~NavmeshJoin()
             {
                 // Failure or cancellation before the join: stop and reap the worker;
@@ -1797,7 +1798,7 @@ bool compile_candidate(const Document &project, const std::filesystem::path &fre
             }
         } navmesh_join{navmesh_cancel, navmesh_job};
         if (job_options.navmesh)
-            navmesh_job = std::async(std::launch::async, [&] {
+            navmesh_job = rsr::map::map_async([&] {
                 const rsr::job_log::Bind bound(place);
                 const rsr::job_log::Item task("task", "NavMesh", false, false);
                 const auto started = Clock::now();
@@ -2094,6 +2095,20 @@ bool compile_candidate(const Document &project, const std::filesystem::path &fre
             throw std::runtime_error(error);
         if (!validate_trigger_sidecars(image, companions, error))
             throw std::runtime_error(error);
+        {
+            std::vector<std::string_view> texts;
+            for (const auto &companion : companions)
+                texts.emplace_back(reinterpret_cast<const char *>(companion.bytes.data()), companion.bytes.size());
+            for (const auto &file : script_files)
+                texts.emplace_back(file.text);
+            const auto slots = installed_model_slots(environment_game_folder());
+            const auto models = count_map_models(image.lumps[0x0e].bytes.size() / 64, texts);
+            result.warnings.push_back("The map uses " + std::to_string(models) + " different models. The game can hold " +
+                                      std::to_string(slots.limit) + " at once" +
+                                      (slots.read ? "." : ", the number used when the game's own one cannot be read."));
+            if (const auto problem = model_slots_problem(models, slots); !problem.empty())
+                alert(problem);
+        }
         if (!triggers.volumes.empty())
             result.warnings.push_back(
                 "Native collision-only trigger volumes use unique BSP model contexts and inline S3 collision; runtime "

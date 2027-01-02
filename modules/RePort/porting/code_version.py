@@ -17,6 +17,7 @@ from pathlib import Path
 import re
 import sys
 
+import rut_reads
 from rut_scratch import TemporaryDirectory, replace
 
 DEFINITIONS = ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef
@@ -27,6 +28,8 @@ class _Part:
 
     def __init__(self, file, name, node):
         self.file, self.name = file, name
+        self.function = bool(getattr(node, 'body', None)) and all(isinstance(part, DEFINITIONS[:2]) for part in node.body)
+        self.runs = any(isinstance(part, DEFINITIONS[:2]) for part in ast.walk(node))  # it has code that can run later, or not
         self.names, self.members, self.free, self.texts = set(), set(), set(), set()
         self.imports = {}  # name here: (module, name in it or None)
         self.loads, self.all_of = set(), set()
@@ -85,19 +88,34 @@ def _parsed(file, stamp):
     return parts
 
 
+@functools.lru_cache(maxsize=None)
+def _digest(file, stamp):
+    return hashlib.sha256(Path(file).read_bytes()).hexdigest()
+
+
+@functools.lru_cache(maxsize=None)
+def _resolved(file):
+    return Path(file).resolve()
+
+
+def _stamp(path):
+    info = path.stat()
+    return info.st_mtime_ns, info.st_size
+
+
 class _Reach:
-    def __init__(self, files):
-        self.files, self.modules = {}, {}
+    def __init__(self, files, leave=None):
+        self.files, self.modules, self.leave = {}, {}, leave
         for path in files:
-            file, info = str(path), path.stat()
-            self.files[file] = _parsed(file, (info.st_mtime_ns, info.st_size))
+            file = str(path)
+            self.files[file] = _parsed(file, _stamp(path))
             self.modules.setdefault(path.parent.name if path.stem == '__init__' else path.stem, []).append(file)
         self.found, self.waiting = {}, []
         self.loose, self.free = set(), set()  # modules used as values, and the names used on unknown objects
 
     def add(self, file, name):
         part = self.files[file].get(name)
-        if part and (file, name) not in self.found:
+        if part and (file, name) not in self.found and not (self.leave and self.leave(file, name, part)):
             self.found[file, name] = part
             self.waiting.append(part)
             self.add(file, None)
@@ -162,10 +180,15 @@ class _Reach:
                 return self.found
 
 
-def reached(roots, files):
-    """{(file, name or None): part} of what `roots`, (file, name) pairs, can reach in `files`."""
+def parts(file):
+    """{name or None: part} of a file."""
+    return _parsed(str(_resolved(str(file))), _stamp(Path(file)))
+
+
+def reached(roots, files, leave=None):
+    """{(file, name or None): part} of what `roots`, (file, name) pairs, can reach in `files`. leave(file, name, part): what is not followed."""
     roots = [(str(Path(file).resolve()), name) for file, name in roots]
-    reach = _Reach(sorted({Path(f).resolve() for f in files} | {Path(f) for f, _ in roots}))
+    reach = _Reach(sorted({_resolved(str(f)) for f in files} | {Path(f) for f, _ in roots}), leave)
     for file, name in roots:
         if not reach.add(file, name):
             raise ValueError(f'{Path(file).name} has no {name}')
@@ -174,17 +197,24 @@ def reached(roots, files):
 
 def code_version(roots, files, kept=None):
     """SHA-256 of the definitions that `roots` can reach. kept: a folder for the answers, each until a file changes."""
+    version = _code_version(roots, files, kept)
+    rut_reads.reached(roots, files, version)
+    return version
+
+
+@rut_reads.unseen
+def _code_version(roots, files, kept):
     if kept is not None:
-        files = sorted({Path(file).resolve() for file in files} | {Path(file).resolve() for file, _ in roots})
+        files = sorted({_resolved(str(file)) for file in files} | {_resolved(str(file)) for file, _ in roots})
         asked = [[Path(file).name, name] for file, name in roots]
-        held = [[file.parent.name, file.name, hashlib.sha256(file.read_bytes()).hexdigest()] for file in (*files, Path(__file__))]
+        held = [[file.parent.name, file.name, _digest(file, _stamp(file))] for file in (*files, Path(__file__))]
         answer = Path(kept) / (hashlib.sha256(json.dumps([sys.version, asked, held]).encode()).hexdigest() + '.txt')
         try:
             if re.fullmatch('[0-9a-f]{64}', version := answer.read_text()):
                 return version
         except OSError:
             pass
-        version = code_version(roots, files)
+        version = _code_version(roots, files, None)
         answer.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=answer.parent) as folder:
             made = Path(folder) / answer.name

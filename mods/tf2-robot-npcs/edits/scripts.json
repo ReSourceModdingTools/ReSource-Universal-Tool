@@ -188,5 +188,34 @@
         ""
       ]
     }
+  ],
+  "class/CAI_BaseNPC.nut": [
+    {
+      "at": "^function SetSpawnOption_AISettings\\(",
+      "do": "before",
+      "text": [
+        "// Types whose own model only some maps have, and the copy with a model that every map has.",
+        "const table<string, string> AI_SETTINGS_FOR_EVERY_MAP = {",
+        "\tnpc_marvin_olympus = \"npc_marvin_olympus_tf2_port\"",
+        "}",
+        "",
+        "string function AISettingsForThisMap( string settings )",
+        "{",
+        "\tif ( !( settings in AI_SETTINGS_FOR_EVERY_MAP ) || ModelIsPrecached( Dev_GetAISettingAssetByKeyField_Global( settings, \"DefaultModelName\" ) ) )",
+        "\t\treturn settings",
+        "",
+        "\treturn AI_SETTINGS_FOR_EVERY_MAP[ settings ]",
+        "}",
+        ""
+      ]
+    },
+    {
+      "in": "SetSpawnOption_AISettings",
+      "at": "^npc\\.mySpawnOptions_aiSettings = setting$",
+      "do": "replace",
+      "text": [
+        "\tnpc.mySpawnOptions_aiSettings = setting == null ? null : AISettingsForThisMap( string( setting ) )"
+      ]
+    }
   ]
 }

@@ -21,7 +21,7 @@ std::pair<const Package *, const Asset *> asset_by_guid(const std::vector<Packag
 /* AnimEntry, AnimList and AnimContext are declared in universal_redirect.hpp. */
 struct AnimJob
 {
-    std::shared_future<AnimList> list;
+    rsr::map::SharedTask<AnimList> list;
     std::shared_ptr<std::atomic<int>> done = std::make_shared<std::atomic<int>>(0),
                                       total = std::make_shared<std::atomic<int>>(0);
 };
@@ -38,7 +38,7 @@ struct Picker
     /* Preview on the actor in the scene view, on its own clock; stops when playback starts. */
     std::string auditionActor, auditionKey;
     double auditionStart = 0;
-    std::map<std::string, std::shared_future<ActorClip>> clips;
+    std::map<std::string, rsr::map::SharedTask<ActorClip>> clips;
     AnimEntry dragged;
     std::string draggedActor;
     rsr::ui::ListView list; // position in the animation list while reading inserts and re-sorts rows
@@ -342,7 +342,7 @@ Listing listing(Ui &u, const std::string &actor)
                          std::to_string(reinterpret_cast<std::uintptr_t>(ctx.preview.get()));
         watch(key, [&](AnimJob &j) {
             j.total->store(int(items.size()));
-            return std::async(std::launch::async, [items, ctx, d = j.done] { return local_animations(items, ctx, d); })
+            return rsr::map::map_async([items, ctx, d = j.done] { return local_animations(items, ctx, d); })
                 .share();
         });
     }
@@ -351,8 +351,7 @@ Listing listing(Ui &u, const std::string &actor)
         const auto key = "package\n" + std::to_string(ctx.model) + "@" +
                          std::to_string(reinterpret_cast<std::uintptr_t>(ctx.scene.get()));
         watch(key, [&](AnimJob &j) {
-            return std::async(std::launch::async,
-                              [ctx, d = j.done, t = j.total] { return package_animations(ctx, d, t); })
+            return rsr::map::map_async([ctx, d = j.done, t = j.total] { return package_animations(ctx, d, t); })
                 .share();
         });
     }
@@ -637,13 +636,11 @@ void start_audition(const std::string &actor, const AnimEntry &e)
     /* Keep only clips still loading and the ones of the actor's current model. */
     for (auto i = pk.clips.begin(); i != pk.clips.end();)
         i = ready(i->second) && i->first.rfind(actor + "\n", 0) != 0 ? pk.clips.erase(i) : std::next(i);
-    pk.clips[key] = e.guid && ctx.scene ? std::async(std::launch::async,
-                                                     [scene = ctx.scene, g = e.guid, n = e.name, m = ctx.preview] {
+    pk.clips[key] = e.guid && ctx.scene ? rsr::map::map_async([scene = ctx.scene, g = e.guid, n = e.name, m = ctx.preview] {
                                                          return load_package_clip(scene, g, n, m);
                                                      })
                                               .share()
-                                        : std::async(std::launch::async,
-                                                     [n = e.name, r = e.rseq, g = e.rig, m = ctx.preview,
+                                        : rsr::map::map_async([n = e.name, r = e.rseq, g = e.rig, m = ctx.preview,
                                                       s = ctx.scene] { return load_actor_clip(n, r, g, m, s); })
                                               .share();
 }

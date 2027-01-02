@@ -109,6 +109,7 @@ struct PixelShaderEntry
 {
     std::string error;
     Bytes code;
+    // Never copied: D3DReflect objects count their references without locking, and workers share this entry.
     ComPtr<ID3D11ShaderReflection> reflection;
     D3D11_SHADER_DESC desc{};
     ComPtr<ID3D11PixelShader> ps;
@@ -1132,7 +1133,9 @@ struct ModelMaterialBinding::Impl
     ComPtr<ID3D11Buffer> native_uber;
     unsigned native_uber_slot = 0;
     std::vector<std::uint8_t> native_uber_bytes;             // what native_uber holds
-    ComPtr<ID3D11ShaderReflection> native_reflection;        // names and places the values in it
+    // Names and places the values in it. Held through its shader entry: the reference count of a reflection object is
+    // not thread-safe, and every material and worker that uses the shader shares the 1 object.
+    std::shared_ptr<ID3D11ShaderReflection> native_reflection;
     std::vector<std::uint64_t> material_textures;            // the material's texture GUIDs by slot
     std::vector<std::pair<unsigned, GpuTexture>> native_textures; // GpuTexture: streamed views resolve at bind
     std::vector<std::string> native_texture_names; // the shader's name of each native_textures entry
@@ -2645,7 +2648,7 @@ ModelMaterialBinding ModelMaterialLibrary::resolve_locked(std::uint64_t guid)
                                   "Native uber upload failed");
                             value->native_uber_slot = d.BindPoint;
                             value->native_uber_bytes = std::move(raw);
-                            value->native_reflection = reflection;
+                            value->native_reflection = {shader, reflection};
                             uber = true;
                         }
                         else
@@ -2741,6 +2744,7 @@ ModelMaterialBinding ModelMaterialLibrary::resolve_locked(std::uint64_t guid)
                             if (disp.max_extent > 0)
                             {
                                 std::array<DisplacementView, 3> complete{};
+                                const map::PermitPause pause; // an upload needs a core of its own
                                 for (unsigned k = 0; k <= disp.distortion_maps; ++k)
                                     complete[k] = pending[k].get();
                                 value->native_vs_textures = std::move(complete);

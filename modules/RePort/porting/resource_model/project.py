@@ -6,6 +6,10 @@ import json
 import re
 from pathlib import Path
 import struct
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'foundation/scripts'))
+import file_facts  # noqa: E402
 from .companions import SOURCE_COMPANIONS
 from .format_profiles import limit
 from .input_files import read_input
@@ -122,7 +126,7 @@ def plan_project(sources, *, library_sources=None, profile=None):
                 raw = read_input(path, maximum=limit('file_bytes'))
             except OSError as exc:
                 raise ProjectError(f'Cannot read {role} source {path}: {exc}') from exc
-            sha = hashlib.sha256(raw).hexdigest()
+            sha = file_facts.fact(path, 'sha256', None, data=raw)
             file_cache[key] = (raw, sha)
             entry = content_pool.setdefault(sha, {'sha256': sha, 'size': len(raw), 'paths': set(), 'roles': set()})
             entry['paths'].add(key)
@@ -218,7 +222,8 @@ def plan_project(sources, *, library_sources=None, profile=None):
     for identity in profile.get('absent_libraries', ()):
         for entry in registry.values():
             entry['includes'] = tuple(name for name in entry['includes'] if name != identity)
-    for identity in sorted(requested):
+    # Without a model the libraries themselves are the project.
+    for identity in sorted(requested or registry):
         visit(identity)
     keys = {}
     jobs = []
@@ -263,9 +268,10 @@ def verify_plan(plan):
         if type(size) is not int or size < 0:
             raise ProjectError(f'Planned input has no valid size: {path}')
         try:
-            raw = read_input(path, maximum=size)
+            # A file that did not change since its hash was taken is not read again.
+            same = path.is_file() and path.stat().st_size == size and file_facts.sha256(path) == receipt['sha256']
         except (OSError, ValueError) as exc:
             raise ProjectError(f'Planned input changed or unavailable: {path}; create a fresh project plan') from exc
-        if len(raw) != receipt['size'] or hashlib.sha256(raw).hexdigest() != receipt['sha256']:
+        if not same:
             raise ProjectError(f'Planned input changed: {path}; create a fresh project plan')
     return True

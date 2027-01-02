@@ -4,9 +4,17 @@
   "about": "The heads-up display of a Titan in Titanfall 1: health, shield, dashes, core, weapon, ordnance and special, ejecting and riders on the hull. The Titans of Titanfall 1 use it, all others keep theirs. Every script and map can use its parts one by one. It is made from your Titanfall 1.",
   "category": "titanfall2",
   "order": 25,
-  "needs": ["hud-elements"],
-  "sources": ["tf1"],
-  "mods": ["ResourceTitanfallOneHUD"],
+  "needs": [
+    "hud-elements",
+    "core-script-overrides",
+    "vmt-materials"
+  ],
+  "sources": [
+    "tf1"
+  ],
+  "mods": [
+    "ResourceTitanfallOneHUD"
+  ],
   "payload": "payload",
   "recipe": "recipe.py"
 }

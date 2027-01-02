@@ -6,8 +6,9 @@ import math
 import os
 from pathlib import Path
 
-from .collision import parse_source53_collision
+from .collision import physics_file, source_collision
 from .input_files import read_input
+from .model import SOURCE_VERSIONS
 from .project import plan_project, verify_plan, ProjectError, _canonical
 
 
@@ -97,7 +98,6 @@ def plan_with_surface_catalog(
     An unused catalog is refused by default. Batch adapters can explicitly retain
     a validated unused catalog as provenance; no collision mapping is invented.
     """
-    from .surface_catalog import collision_mapping_from_catalog
     from .collision_bvh2 import parse_source_bvh2, decode_source_bvh2, collision_mapping_for_target_query
 
     if type(position_tolerance) not in (int, float) or not math.isfinite(position_tolerance) or position_tolerance < 0:
@@ -119,17 +119,15 @@ def plan_with_surface_catalog(
     _verify_catalog(catalog)
     mappings = {}
     for job in initial.jobs:
-        if job['role'] != 'model' or job['source_version'] not in (52, 53):
+        if job['role'] != 'model' or job['source_version'] not in SOURCE_VERSIONS:
             continue
         data = read_input(job['source'])
         if hashlib.sha256(data).hexdigest() != job['source_sha256']:
             raise ProjectError(f'Planned source changed before catalog mapping: {job["source"]}')
         try:
-            collision = parse_source53_collision(data, position_tolerance=position_tolerance)
+            collision = source_collision(data, physics_file(job['source'], data), position_tolerance=position_tolerance)
             pertri = decode_source_bvh2(parse_source_bvh2(data))
-            # The combined writer also retains articulated convex-only groups.
-            # The older static policy cannot represent per-bone selectors.
-            if pertri.present or any(binding.bone is not None for binding in collision.bindings):
+            if pertri.present or collision.sections:
                 mappings[job['identity']] = collision_mapping_for_target_query(
                     collision,
                     pertri,
@@ -137,16 +135,12 @@ def plan_with_surface_catalog(
                     position_tolerance=position_tolerance,
                     source_catalog=catalog.get('source_catalog'),
                 )
-            elif collision.sections:
-                mappings[job['identity']] = collision_mapping_from_catalog(
-                    collision, catalog, position_tolerance=position_tolerance
-                )
         except ValueError as error:
             raise ProjectError(f'{job["identity"]}: {error}') from error
     if type(allow_unused) is not bool:
         raise ProjectError('Unused surface-catalog policy must be Boolean')
     if not mappings and not allow_unused:
-        raise ProjectError('Surface catalog was unused: no eligible Source52 or Source53 model has referenced collision geometry')
+        raise ProjectError('Surface catalog was unused: no Source model has referenced collision geometry')
     _verify_catalog(catalog)
     verify_plan(initial)
     options = json.loads(_canonical(initial.profile))

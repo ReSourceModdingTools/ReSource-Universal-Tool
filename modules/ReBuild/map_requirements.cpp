@@ -23,7 +23,11 @@
 #include <numbers>
 #include <set>
 #include <stdexcept>
+#include <optional>
+#include <sstream>
+#include <cstring>
 #include <thread>
+#include <windows.h>
 #include <unordered_map>
 #include <unordered_set>
 namespace rsr::map
@@ -401,11 +405,122 @@ NpcModelLookup installed_npc_models(const std::atomic_bool *cancel, std::string 
                 for (const auto &key : strings_of(*rule, "select_keys"))
                     if (settings = e.property(key); !settings.empty())
                         break;
-        NpcModelUse out{npc_model(cls, settings), {}};
+        NpcModelUse out{npc_model(cls, settings), {}, npc_in_game(cls, settings) ? "" : settings.empty() ? cls : settings};
         if (!out.model.empty())
             out.source = npc_asset_source(out.model, map);
         return out;
     };
+}
+namespace
+{
+constexpr std::string_view model_slots_name = "rebuild/model-slots.json";
+const rapidjson::Value &model_slots_profile()
+{
+    const auto *root = rb_profile_json(model_slots_name);
+    if (!root || !root->IsObject())
+        throw std::runtime_error("profiles/" + std::string(model_slots_name) + " is missing or cannot be read");
+    return *root;
+}
+std::size_t model_slots_number(const char *key)
+{
+    const auto *value = rb_profile::member(&model_slots_profile(), key);
+    if (!value || !value->IsUint64())
+        throw std::runtime_error("profiles/" + std::string(model_slots_name) + " has no number " + key);
+    return value->GetUint64();
+}
+std::string code_bytes(std::string_view hex)
+{
+    std::string out;
+    std::istringstream in{std::string(hex)};
+    for (unsigned b; in >> std::hex >> b;)
+        out += char(b);
+    return out;
+}
+// The size a program gives its table of models; nothing when it has no such table.
+std::optional<std::size_t> model_table_size(std::string_view file)
+{
+    const auto &rules = model_slots_profile();
+    const auto at = [&](std::size_t offset, auto value) {
+        if (offset > file.size() || sizeof(value) > file.size() - offset)
+            throw std::out_of_range("program");
+        std::memcpy(&value, file.data() + offset, sizeof(value));
+        return value;
+    };
+    try
+    {
+        const auto pe = at(0x3c, std::uint32_t{});
+        if (at(0, std::uint16_t{}) != IMAGE_DOS_SIGNATURE || at(pe, std::uint32_t{}) != IMAGE_NT_SIGNATURE)
+            return {};
+        const auto head = at(pe + 4, IMAGE_FILE_HEADER{});
+        std::vector<IMAGE_SECTION_HEADER> sections;
+        for (std::size_t i = 0; i < head.NumberOfSections; ++i)
+            sections.push_back(at(pe + 4 + sizeof(head) + head.SizeOfOptionalHeader + i * sizeof(IMAGE_SECTION_HEADER),
+                                  IMAGE_SECTION_HEADER{}));
+        const auto part = [&](const IMAGE_SECTION_HEADER &s) {
+            return s.PointerToRawData < file.size() ? file.substr(s.PointerToRawData, s.SizeOfRawData) : std::string_view{};
+        };
+        const auto name = std::string(1, '\0').append(rb_profile::text(rules, "table")).append(1, '\0');
+        std::set<std::uint64_t> names; // where the program keeps the name
+        for (const auto &s : sections)
+            for (std::size_t f = 0; (f = part(s).find(name, f)) != std::string_view::npos; ++f)
+                names.insert(s.VirtualAddress + f + 1);
+        const auto address = code_bytes(rb_profile::text(rules, "address")), number = code_bytes(rb_profile::text(rules, "number"));
+        for (const auto &s : sections)
+            if (s.Characteristics & IMAGE_SCN_MEM_EXECUTE && !names.empty())
+                for (std::size_t f = 0; (f = part(s).find(address, f)) != std::string_view::npos; ++f)
+                {
+                    const auto next = f + address.size() + 4;
+                    const auto raw = s.PointerToRawData + next;
+                    if (!names.contains(std::uint64_t(s.VirtualAddress) + next + at(raw - 4, std::int32_t{})))
+                        continue;
+                    if (const auto n = file.substr(raw, model_slots_number("within")).find(number); n != std::string_view::npos)
+                        return at(raw + n + number.size(), std::uint32_t{});
+                }
+    }
+    catch (const std::out_of_range &) // no whole program
+    {
+    }
+    return {};
+}
+}
+ModelSlots installed_model_slots(const std::filesystem::path &game)
+{
+    ModelSlots out{model_slots_number("storage"), model_slots_number("game"), false};
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(game, ec), end; !ec && it != end; it.increment(ec))
+    {
+        std::error_code e;
+        if (asset_key(path_text(it->path().extension(), false)) != ".exe" || !it->is_regular_file(e))
+            continue;
+        const auto bytes = read_file(it->path());
+        if (const auto size = model_table_size({reinterpret_cast<const char *>(bytes.data()), bytes.size()}))
+            out.limit = (std::min)(out.limit, *size), out.read = true;
+    }
+    return out;
+}
+std::size_t count_map_models(std::size_t brush_models, std::span<const std::string_view> texts)
+{
+    constexpr std::string_view kind = ".rmdl";
+    std::set<std::string> names;
+    for (const auto text : texts)
+        for (std::size_t end = 0; (end = text.find(kind, end)) != std::string_view::npos; end += kind.size())
+        {
+            auto begin = end;
+            while (begin && text[begin - 1] != '"' && std::uint8_t(text[begin - 1]) >= ' ')
+                --begin;
+            names.insert(asset_key(std::string(text.substr(begin, end + kind.size() - begin))));
+        }
+    return names.size() + (brush_models ? brush_models - 1 : 0);
+}
+std::string model_slots_problem(std::size_t map_models, const ModelSlots &slots)
+{
+    if (map_models + slots.game <= slots.limit)
+        return {};
+    std::string text(rb_profile::text(model_slots_profile(), "text"));
+    replace_all(text, "{map}", std::to_string(map_models));
+    replace_all(text, "{limit}", std::to_string(slots.limit));
+    replace_all(text, "{game}", std::to_string(slots.game));
+    return text;
 }
 MapRequirements collect_map_requirements(const Document &document, const std::vector<UnpackedAsset> &unpacked,
                                          const NpcModelLookup &lookup, const ModelSourceLookup &models,
@@ -431,6 +546,14 @@ MapRequirements collect_map_requirements(const Document &document, const std::ve
     for (const auto &e : document.entities)
     {
         const auto use = lookup ? lookup(e) : NpcModelUse{};
+        if (!use.unknown.empty())
+        {
+            out.problems.push_back({e.id, "NPC \"" + use.unknown +
+                                              "\" is not in the chosen game: neither the game nor an enabled mod has its AI "
+                                              "settings, so it does not spawn. Fix: install or enable the mod that has it, or "
+                                              "choose another NPC."});
+            continue;
+        }
         if (use.model.empty())
             continue;
         if (!use.source.installed)
@@ -811,6 +934,11 @@ void test_map_requirements()
     const auto has = [](const MapRequirements &r, std::string_view id) {
         return std::any_of(r.needs.begin(), r.needs.end(), [&](const MapRequirement &n) { return n.id == id; });
     };
+    const std::string_view texts[] = {"\"model\" \"mdl/a/crate.rmdl\"\n\"model\" \"mdl/a/crate.rmdl\"\n\"model\" \"*1\"",
+                                      "PrecacheModel( $\"mdl/a/barrel.rmdl\" )"};
+    check(count_map_models(3, texts) == 4, "the models of a map are not counted once each");
+    check(model_slots_problem(4, {10, 6, true}).empty() && !model_slots_problem(5, {10, 6, true}).empty(),
+          "a map with too many models is not told");
     const NpcModelLookup none;
     check(map_requirements_label(d, collect_map_requirements(d, {}, none)).empty(),
           "a map without special needs has a label");
@@ -822,13 +950,19 @@ void test_map_requirements()
     const auto found = collect_map_requirements(d, {{"model", "mdl/a/crate.rmdl", 1, 2}}, [&](const Entity &e) {
         NpcModelUse use;
         if (e.property("classname") == "npc_soldier")
-            use = {"mdl/a/soldier.rmdl", {asked != 0, asked != 0, {}}}; // the first is absent, the second is the game's own
+            use = {"mdl/a/soldier.rmdl", {asked != 0, asked != 0, {}}, {}}; // the first is absent, the second is the game's own
         asked += !use.model.empty();
         return use;
     });
     check(has(found, "volumes") && has(found, "linked_patrol") && has(found, "npc_absent") &&
               has(found, "unpacked_models"),
           "a need of the map is not found");
+    const auto stranger = collect_map_requirements(d, {}, [](const Entity &e) {
+        return NpcModelUse{{}, {}, e.property("classname") == "npc_soldier" ? "npc_soldier" : ""};
+    });
+    check(std::count_if(stranger.problems.begin(), stranger.problems.end(),
+                        [](const auto &p) { return p.second.find("not in the chosen game") != std::string::npos; }) == 2,
+          "an NPC that the game does not have is not told");
     check(!has(found, "npc_mod") && !has(found, "unpacked_materials") && !has(found, "material_control"),
           "a need is claimed without a cause");
     d.scripts.push_back({"scene.nut", "SERVER",

@@ -15,7 +15,7 @@ from pathlib import Path
 import re
 import time
 
-from . import live_fields
+from . import live_fields, live_files
 import rut_job_log
 
 # What the lines of this game look like is data of its profile.
@@ -250,8 +250,9 @@ def group_errors(rows):
 
 
 def place_of(error):
-    """What makes 2 script errors the same one: the entity numbers in a message differ, the place in the script does not."""
-    return error['side'], json.dumps(error['stack']) if error['stack'] else error['message'], error['code']
+    """What makes 2 script errors the same one: the numbers in a message differ, as those of entities do, its words and the
+    place in the script do not. 1 place can have different errors after each other, for example before and after a reload."""
+    return error['side'], json.dumps(error['stack']), re.sub(r'-?\d+(\.\d+)?', '#', error['message']), error['code']
 
 
 def count_errors(rows):
@@ -290,9 +291,7 @@ def want(game, tags=(), errors=(), without=(), anew=False):
         now[key] = [text for text in dict.fromkeys([*now[key], *more]) if text not in without]
     path = Path(game) / FOLDER / WANTED
     path.parent.mkdir(parents=True, exist_ok=True)
-    part = path.with_name(f'{WANTED}.{os.getpid()}.part')
-    part.write_text(json.dumps(now, ensure_ascii=False, indent=1), encoding='utf-8')
-    part.replace(path)
+    live_files.write(path, json.dumps(now, ensure_ascii=False, indent=1))
     return now
 
 
@@ -487,9 +486,7 @@ class Reader:
         if not self.name:
             return
         self._file.parent.mkdir(parents=True, exist_ok=True)
-        part = self._file.with_name(f'{self._file.name}.{os.getpid()}.part')
-        part.write_text(json.dumps(self._kept() | {self.name: self.cursor}, indent=1), encoding='utf-8')
-        part.replace(self._file)
+        live_files.write(self._file, json.dumps(self._kept() | {self.name: self.cursor}, indent=1))
 
 
 def missed(game, given):

@@ -1,8 +1,8 @@
 """Steps the bundled NPC mods share: models from the user's own game, NPC types, and our changes to the game's scripts.
 
 A text of the mod names a ported model as @models/...mdl@. Its place in Season 3 is known only after the port, so
-fill_routes writes it then. Changes to the game's own scripts are kept as operations (script edits below), so no game
-text is stored in RUT and they apply to the scripts the user has.
+fill_routes writes it then. Changes to the game's own scripts are kept as operations (script edits below), and
+they are made on the scripts of the chosen game, whatever build of Season 3 that is.
 """
 
 import itertools
@@ -68,12 +68,13 @@ def _effects(job, pack, names, tools, source, particles, profile):
     return None
 
 
-def port(job, folder, pack, models=(), change=None, source=None, looks=(), particles=None):
+def port(job, folder, pack, models=(), change=None, source=None, looks=(), particles=None, types=True):
     """Port the marked models of the mod folder and models into 1 pak, and write their places into the texts.
 
     source: (game, folder) to port from, for a mod with several games or with a set of files made ready for the port.
     looks: names of recolor rules. Their models are ported too, with each look as extra skins (model_looks).
     particles: the Source that gives the effects the models start, for a game whose files hold none.
+    types: load what the NPC types of the mod name (precache_types); False for a mod that only changes types the game loads itself.
     """
     import rut_paths
 
@@ -87,27 +88,22 @@ def port(job, folder, pack, models=(), change=None, source=None, looks=(), parti
     profile, tools = tf2port.load_profile(), tf2port.Tools()
     source = tf2port.Source(tools, profile, source_id, root)
     effects = _effects(job, pack, names, tools, source, particles, profile)
-    steps = [step for step in (change, effects and effects.link) if step]
+    recolored = None
     if rules:
         import model_looks
 
-        steps.append(lambda manifests: model_looks.add_looks(manifests, rules, report=job.report))
-
-    def changed(manifests):
-        for step in steps:
-            manifests = step(manifests)
-        return manifests
-
+        recolored = model_looks.looks_step(rules, job.report)
     given = [p for p in Path(folder).rglob('*') if p.is_file()]
     there = tf2port.Installed(tools, job.game, job.addition) if job.addition else None
-    routes = tf2port.port_models(names, folder, job.own_name(pack), game=job.game, source_root=root, work=Path(job.work) / 'port', change=changed if steps else None,
+    routes = tf2port.port_models(names, folder, job.own_name(pack), game=job.game, source_root=root, work=Path(job.work) / 'port', change=tf2port.in_turn(change, effects and effects.link, recolored),
                                  tools=tools, source=source, drawn=effects and effects.paks, addition=there, report=job.report)
     if there:
         if not routes:
             raise ValueError('Every model of this mod is installed already')
         only_new(job, folder, given, routes)
     fill_routes(folder, {**(there.routes if there else {}), **routes})
-    precache_types(job.game, folder)
+    if types:
+        precache_types(job.game, folder)
     return routes
 
 
@@ -365,6 +361,22 @@ def _settings_file(out, name):
     return path
 
 
+def name_widgets(game, out):
+    """The types of a mod name the widgets of the installed Titanfall 2 HUD parts under their new names. The HUD changes the types
+    of the game only, so a type that a mod brings would show no name plate. Without the parts the types stay as they are."""
+    sys.path.append(str(ROOT / 'modules/ReInterface/rui'))
+    import rui_hud
+
+    if not (widgets := rui_hud.settings_names(game)):
+        return
+    for place in ai_data.data_folders(out, SETTINGS['folder']):
+        for path in sorted(place.glob('*' + SETTINGS['suffix'])):
+            old = path.read_bytes().decode('utf-8', 'surrogateescape')
+            new = re.sub(r'"(ui/\w+)"', lambda m: f'"{widgets.get(m[1], m[1])}"', old)
+            if new != old:
+                path.write_bytes(new.encode('utf-8', 'surrogateescape'))
+
+
 def add_types(game, folder):
     """Import every NPC type the mod folder brings in its own copy of the user's class list, in name order.
 
@@ -373,6 +385,7 @@ def add_types(game, folder):
     adds copies of the game's own types.
     """
     out = Path(folder) / 'overrides'
+    name_widgets(game, out)
     own = ai_data.find_file([out], SETTINGS['folder'], SETTINGS['index'])
     text, bom = kv.read_config(own or ai_data.required([game], SETTINGS['folder'], SETTINGS['index']))
     have = {name.casefold() for name in ai_data.index_names([out if own else game])}
@@ -405,12 +418,18 @@ def precache_types(game, folder):
             for row in ai_data.settings_block(kv.read_config(path)[0]).children:
                 kind = next((k for k in found if row.key.value.casefold().startswith('default' + k)), None)
                 value = row.value.value if kind and row.value else ''
+                # A type that is only there to build on names a weapon that this mod does not bring.
+                if kind == 'weapon' and path.name.casefold() in BASE_TYPES.get(folder.name, ()):
+                    continue
                 if value and value.casefold() not in said:
                     found[kind].setdefault(value.casefold(), value)
                     if kind == 'weapon':
                         values = ai_data.own_values(path, [folder / 'overrides', game])
                         base = values.get(SETTINGS['class_key'].casefold(), ('', path.stem))[1]
                         armed.setdefault(base, {})[path.stem] = None
+    for weapon in BASE_WEAPONS.get(folder.name, ()):
+        if weapon.casefold() not in said:
+            found['weapon'].setdefault(weapon.casefold(), weapon)
     models, weapons = (list(found[k].values()) for k in ('model', 'weapon'))
     if not models and not weapons:
         return models, weapons
@@ -478,20 +497,127 @@ def edit_types(game, folder, edits_file):
         set_values(game, folder, name, [e for e in edits if now.get(e['key'].casefold()) not in kept])
 
 
+BASE_TYPES = {}  # {mod folder: file names that base_types brought}
+BASE_WEAPONS = {}  # {mod folder: weapons that base_types brought with them}
+
+
+def variants(game, folder, rows):
+    """Copy types of the game under a new name with a source model: {type: {"name", "model"}}. Call this before port and add_types.
+
+    For a type whose own model is only in the packages of some maps: a script of the mod takes the copy on the other maps.
+    A type the game does not have is left out. Returns the names made."""
+    done = []
+    for old, row in rows.items():
+        found = ai_data.find_file([game], SETTINGS['folder'], old + SETTINGS['suffix'])
+        if not found:
+            continue
+        text, bom = kv.read_config(found)
+        for what, pattern, new in (('name', rf'(?mi)^(\s*"?){re.escape(old)}(?="?\s*(?:\{{|$))', row['name']),
+                                   ('model', r'(?mi)^(\s*"?DefaultModelName"?\s+")[^"]*(?=")', f"@{row['model']}@")):
+            text, count = re.subn(pattern, lambda m: m[1] + new, text)
+            if not count:
+                raise ValueError(f'{found.name} has no {what} to change')
+        kv.write_config(_settings_file(Path(folder) / 'overrides', row['name'] + SETTINGS['suffix']), text, bom)
+        done.append(row['name'])
+    return done
+
+
+def _script_weapons(game, folder, text, read):
+    """The weapons that scripts give a type (AdditionalScriptWeapon), where neither the game nor the mod has them.
+
+    The game's scripts give them by name to every NPC of the class, also in a game that left out the type and its weapon.
+    Models the game has keep its name, the others get marks. Icons are for the HUD and the menus of a player: as in the
+    game's own NPC weapons, they stay out, so no name of an icon that the game lacks gets in."""
+    from pilots import config_edits
+    from weapons import configs
+
+    for name in re.findall(r'(?mi)^\s*"?AdditionalScriptWeapon"?\s+"([^"\s]+)"', text):
+        route = f'scripts/weapons/{name}.txt'
+        if (Path(folder) / route).is_file() or (Path(game) / 'platform' / route).is_file() or read(route) is None:
+            continue
+
+        def value(key, old):
+            if not re.fullmatch(r'(?i)models/\S+\.mdl', old):
+                return old
+            stock = 'mdl/' + old[7:-4].casefold() + '.rmdl'
+            return f'@{old.casefold()}@' if _game_lacks(game, [stock]) else stock
+
+        target = Path(folder) / route
+        target.parent.mkdir(parents=True, exist_ok=True)
+        settings = {name: row for name, row in config_edits.flat(route, read).items() if not name.casefold().endswith('_icon')}
+        target.write_text(configs.new_file(settings, {}, value), encoding='utf-8', newline='\n')
+        BASE_WEAPONS.setdefault(Path(folder).name, {})[name] = None
+
+
+def base_types(game, folder, read, change=lambda text: text, report=lambda text: None):
+    """Bring the NPC types that types of the mod folder are based on and that neither the mod nor the game has.
+
+    Games of Season 3 do not all have the same types. read(route): the text of a file of the source game, None when it
+    has none. change(text): a last change of a type brought. Its models get marks, so call this before port and add_types.
+    Returns the file names brought.
+    """
+    sys.path.append(str(ROOT / 'modules/RePort/porting'))
+    sys.path.append(str(ROOT / 'modules/ReInterface/rui'))
+    import ai_settings
+    import titan_npcs
+
+    out, done = Path(folder) / 'overrides', []
+    waiting = [path for place in ai_data.data_folders(out, SETTINGS['folder']) for path in sorted(place.glob('*' + SETTINGS['suffix']))]
+    while waiting:
+        path = waiting.pop()
+        for base in titan_npcs.BASE.findall(path.read_bytes().decode('utf-8-sig', 'surrogateescape')):
+            if ai_data.find_file([out, game], SETTINGS['folder'], base):
+                continue
+            text = read(f"{SETTINGS['folder']}/{base}")
+            if text is None:
+                raise ValueError(f'{path.name} is based on {base}, which neither this game nor the source game has')
+            text = re.sub(r'"(models/[^"\s]+\.mdl)"', lambda m: f'"@{m[1].casefold()}@"', ai_settings.engine_names(titan_npcs.flat(text)), flags=re.I)
+            target = _settings_file(out, base)
+            target.write_bytes(change(text).encode('utf-8', 'surrogateescape'))
+            waiting.append(target)
+            done.append(base)
+            BASE_TYPES.setdefault(Path(folder).name, set()).add(target.name.casefold())
+            _script_weapons(game, folder, text, read)
+    if weapons := BASE_WEAPONS.get(Path(folder).name):
+        report('Weapons of these types that this game does not have: ' + ', '.join(weapons))
+    if done:
+        report('NPC types this game does not have, taken from the source game: ' + ', '.join(done))
+    return done
+
+
+def _game_lacks(game, names):
+    """Which of these models no package of the game itself has."""
+    import rut_paths
+
+    rut_paths.bootstrap()
+    import package_listings
+    import universal_tf2port as tf2port
+
+    guids = {tf2port.name_guid(name): name for name in names}
+    if not guids:
+        return set()
+    rows = tf2port.Tools().listed(list(map(str, package_listings.opened(Path(game) / 'paks/Win64'))), {})
+    return set(names) - {guids[g] for row in rows if row.get('guid') and (g := tf2port.guid_key(row['guid'])) in guids}
+
+
 def route_settings(game, folder, routes):
-    """Point the user's NPC types at the ported models. Season 3 names source models it does not have.
-    A model that another installed mod brings under that name stays with the types that name it."""
+    """Point the user's NPC types at the ported models. Season 3 names source models it does not have, some under the
+    folder of the source game and some under its own. A model that the game or another installed mod has stays."""
     rows = {re.sub(r'\.mdl$', '.rmdl', name): route for name, route in routes.items()}
+    own = {re.sub(r'^models/', 'mdl/', name): route for name, route in rows.items()}
+    named = {m.casefold() for place in ai_data.data_folders(game, SETTINGS['folder']) for path in place.glob('*' + SETTINGS['suffix'])
+             for m in re.findall(r'(?i)mdl/[^"\s]+\.rmdl', kv.read_config(path)[0])}
+    rows.update({name: own[name] for name in _game_lacks(game, own.keys() & named)})
     for name in _others_have(game, folder, rows):
         del rows[name]
     if not rows:
         return []
-    find = re.compile('(?<![^"\\s])(' + '|'.join(map(re.escape, sorted(rows))) + ')(?![^"\\s])', re.I)
+    find = re.compile('//[^\n]*|(?<![^"\\s])(' + '|'.join(map(re.escape, sorted(rows))) + ')(?![^"\\s])', re.I)
     done = []
     for source in ai_data.data_folders(game, SETTINGS['folder']):
         for path in sorted(source.glob('*' + SETTINGS['suffix'])):
             text, bom = kv.read_config(ai_data.find_file([Path(folder) / 'overrides'], SETTINGS['folder'], path.name) or path)
-            new = find.sub(lambda m: rows[m[0].casefold()], text)
+            new = find.sub(lambda m: rows[m[1].casefold()] if m[1] else m[0], text)  # a comment stays
             if new != text and path.name not in done:
                 kv.write_config(_settings_file(Path(folder) / 'overrides', path.name), new, bom)
                 done.append(path.name)
@@ -562,6 +688,11 @@ def source_behaviors(game, folder, types, read, report=lambda text: None):
     out, behavior, key = Path(folder) / 'overrides', ai_data.BEHAVIOR, SETTINGS['selector_key'].casefold()
     states, wanted, done = ai_data.folded('states'), set(), []
     for name in types:
+        if not ai_data.find_file([out, game], SETTINGS['folder'], name):
+            # A mod can still bring this type, and then it names the behavior of the source game.
+            text = read(f"{SETTINGS['folder']}/{name}") or ''
+            wanted |= {found[1].casefold() for found in re.finditer(rf'(?im)^[ \t]*"?{re.escape(key)}"?[ \t]+"?([^"\s]+)', text)}
+            continue
         chain = ai_data.settings_chain([out, game], name[:-len(SETTINGS['suffix'])])
         wanted |= {values[key][1].casefold() for _, values in chain if key in values}
     for selector in sorted(wanted):
@@ -606,7 +737,7 @@ def _function(lines, name):
     """(first, last) line of the body of a script function; the whole file when name is empty."""
     if not name:
         return 0, len(lines) - 1
-    head = re.compile(rf'^(?:\S[^=;]*\s)?function\s+{re.escape(name)}\s*\(')
+    head = re.compile(rf'^(?!//|/\*)(?:\S[^=;]*\s)?function\s+{re.escape(name)}\s*\(')
     start = next((i for i, line in enumerate(lines) if head.match(line)), None)
     end = None if start is None else next((i for i in range(start + 1, len(lines)) if lines[i].startswith('}')), None)
     if end is None:
@@ -666,8 +797,18 @@ def _uncomment(lines, edit):
                 line = line.replace(new, old) if new else line
             return line.strip()
 
-        if any(re.search(edit['at'], text) for i in range(first, last + 1) for text in (lines[i].strip(), before(lines[i]))):
-            return  # This Season 3 has the code already.
+        live = next((i for i in range(first, last + 1) if any(re.search(edit['at'], text) for text in (lines[i].strip(), before(lines[i])))), None)
+        if live is not None:  # This Season 3 has the code already. Our names go into it all the same: it can name what this game lacks.
+            end = next((i for i in range(live, last + 1) if re.search(edit.get('to') or '', before(lines[i]))), live)
+            was = '\n'.join(lines[live:end + 1])
+            text = was
+            for old, new in edit.get('words', {}).items():
+                if '\n' in old:
+                    text = text if new and new in text else text.replace(old, new)
+                else:
+                    text = '\n'.join(line if new and new in line else line.replace(old, new) for line in text.split('\n'))
+            lines[live:end + 1] = text.split('\n')
+            return text != was
     if len(hits) != 1:
         raise ValueError(f'{"does not have" if not hits else "has more than 1"} commented line "{edit["at"]}" in {place}')
     at = end = hits[0]
@@ -682,6 +823,57 @@ def _uncomment(lines, edit):
         text = text.replace(old, new)
     _cut_block(lines, plain, first, at, end)
     lines[at:end + 1] = text.split('\n')
+    return True
+
+
+def _comment(lines, edit):
+    first, last = _function(lines, edit.get('in'))
+    hits = [i for i in range(first, last + 1) if re.search(edit['at'], lines[i].strip())]
+    if len(hits) != 1:
+        raise ValueError(f'{"does not have" if not hits else "has more than 1"} line "{edit["at"]}" in {edit.get("in") or "the file"}')
+    end = next((i for i in range(hits[0], last + 1) if re.search(edit.get('to') or edit['at'], lines[i].strip())), None)
+    if end is None:
+        raise ValueError(f'does not have line "{edit["to"]}" in {edit.get("in") or "the file"}')
+    lines[hits[0]:end + 1] = [re.sub(r'^([ \t]*)(?=\S)', r'\1//', line) for line in lines[hits[0]:end + 1]]
+
+
+_KEYWORDS = {'asset', 'case', 'const', 'delete', 'else', 'expect', 'for', 'foreach', 'function', 'global', 'if', 'in', 'instanceof', 'local',
+             'ornull', 'return', 'static', 'table', 'thread', 'typeof', 'var', 'void', 'wait', 'waitthread', 'waitthreadsolo', 'while'}
+
+
+def _in_words(line):
+    """Whether a line is a sentence: 3 names in a row, which code has only around its keywords."""
+    line = re.sub(r'"[^"]*"|//.*|/\*.*?\*/', '""', line)
+    return any(_KEYWORDS.isdisjoint(m[1].split()) for m in re.finditer(r'(?=\b([A-Za-z_]\w* +[A-Za-z_]\w* +[A-Za-z_]\w*))', line))
+
+
+def _code(lines):
+    """How many lines hold code, apart from comments and braces."""
+    return sum(bool(re.sub(r'//.*', '', line).strip(' \t{}')) for line in lines)
+
+
+def _revive(lines, name):
+    """Take 1 level of comment marks off a function that this game keeps only as comments: its whole text, or the body of a function
+    that does nothing any more. Season 3 keeps much of the code of Titanfall 2 that way. A note in words stays a comment."""
+    def bare(line):
+        return m[1] + m[2] if (m := _COMMENTED.match(line)) and not _in_words(m[2]) else line
+
+    try:
+        first, last = _function(lines, name)
+        first += 1
+    except ValueError:
+        plain = [bare(line) if line.startswith('//') else '' for line in lines]
+        first, last = _function(plain, name)
+    old, new = lines[first:last + 1], [bare(line) for line in lines[first:last + 1]]
+    if 2 * _code(old) >= _code(new):
+        # The comment can also follow a body that was put in its place.
+        start = next((i for i in range(last + 1, len(lines)) if lines[i].strip()), len(lines))
+        rest = [bare(line) for line in lines[start:]]
+        end = next((i for i, line in enumerate(rest) if line.startswith('}')), None)
+        if not rest or not lines[start].startswith('//') or not rest[0].startswith('{') or end is None or 2 * _code(old) >= _code(rest[:end + 1]):
+            raise ValueError(f'has {name} as live code')
+        last, new = start + end, rest[:end + 1]
+    lines[first:last + 1] = new
 
 
 def statements(text, call):
@@ -697,37 +889,108 @@ def statements(text, call):
     return found
 
 
-def edit_script(text, edits, folder=None, source=None):
+def edit_script(text, edits, folder=None, source=None, there=None):
     """Apply edits to a script and keep everything else byte for byte. Added global declarations come above the first function.
 
     {"in": function or "" for the whole file, "at": regex of 1 line, "to": regex of the last line (replace only),
      "do": "before", "after" or "replace", "text": our lines, a file beside the edits or what to take from the source game, "done": regex of a line that
-     shows the script already has the change (default: our first line)}
+     shows the script already has the change (default: our lines, see _has_change)}
     "do": "uncomment" takes the comment marks off the lines from "at" to "to", which name the lines without their marks. Season 3 keeps
     much of the code of Titanfall 2 that way. "words" {old: new} replaces names in the restored lines.
+    "do": "comment" puts marks before the lines from "at" to "to".
+    "do": "revive" takes them off the whole function "in"; it does not fit a game where that function is live.
+    "do": "live" changes nothing and is its counterpart: it fits a game where the function "in" is live.
+    "do": "has" and "lacks" change nothing: they fit a script that has or lacks a line "at", for a game that needs no change there.
+    {"or": [edits, edits]} holds the same change for games whose script differs: the first list whose edits all fit is the one applied.
+    The content of the script decides, never the name of a game.
+    "do": "bring" comes first for a script that a game can lack; it changes nothing in a game that has the script (see _bring).
+    "do": "season" alone names a script of source-scripts.json that the mod calls: it is made for a game that lacks it (see season_script).
     What to take is {"script": its path, "call": regex of functions, "names": the first text of each call}, and source(path)
     gives that script. So the text of the source game stays in the user's own copy.
+    there: a list that gets each change the script has already, so that nothing is left out without a word.
     """
     newline = '\r\n' if '\r\n' in text else '\n'
     lines = text.split(newline)
+    _apply(lines, edits, folder, source, [] if there is None else there)
+    return globals_first(newline.join(lines), text)
+
+
+def _named(edit):
+    return f'{edit["do"]} at "{edit["at"]}" in {edit.get("in") or "the file"}'
+
+
+def _has_change(lines, edit, body, hits):
+    """Whether a script has the change of an edit already: the line that the edit names for it, else all its lines in a row. An older form of
+    our text shows by its first line that says something, where the place of the edit cannot tell: "at" is gone, or it stays beside our text."""
+    lines = [line.strip() for line in lines]
+    if edit.get('done'):
+        return any(re.search(edit['done'], line) for line in lines)
+    text, there = [s for s in map(str.strip, body) if s], [line for line in lines if line]
+    if not text:
+        return not hits  # what is to go is gone
+    if any(there[i:i + len(text)] == text for i in range(len(there))):
+        return True
+    telling = next((s for s in text if not re.match(r'#|//|[{}]*$', s)), None)
+    return telling is not None and lines.count(telling) == 1 and not (edit['do'] == 'replace' and hits)
+
+
+def _apply(lines, edits, folder, source, there):
+    revived = set()  # what a comment held cannot have our change yet
     for edit in edits:
+        if 'or' in edit:
+            faults = []
+            for form in edit['or']:
+                tried, had = list(lines), []
+                try:
+                    _apply(tried, form, folder, source, had)
+                except ValueError as error:
+                    faults.append(str(error))
+                    continue
+                lines[:] = tried
+                there += had
+                break
+            else:
+                raise ValueError(f'fits none of {len(faults)} forms of a change: ' + '; '.join(faults))
+            continue
+        if edit['do'] == 'revive':
+            _revive(lines, edit['in'])
+            revived.add(edit['in'])
+            continue
+        if edit['do'] == 'live':
+            _function(lines, edit['in'])
+            try:
+                _revive(list(lines), edit['in'])
+            except ValueError:
+                continue
+            raise ValueError(f'has {edit["in"]} only as comments')
         if edit['do'] == 'uncomment':
-            _uncomment(lines, edit)
+            if not _uncomment(lines, edit):
+                there.append(_named(edit))
+            continue
+        if edit['do'] == 'comment':
+            _comment(lines, edit)
+            continue
+        if edit['do'] in ('bring', 'season'):
+            continue
+        if edit['do'] in ('has', 'lacks'):
+            first, last = _function(lines, edit.get('in'))
+            if any(re.search(edit['at'], line.strip()) for line in lines[first:last + 1]) != (edit['do'] == 'has'):
+                raise ValueError(f'{"does not have" if edit["do"] == "has" else "has"} line "{edit["at"]}" in {edit.get("in") or "the file"}')
             continue
         body = edit['text']
         if isinstance(body, dict):
-            there = statements(source(body['script']), body['call'])
-            if missing := [n for n in body['names'] if n not in there]:
+            calls = statements(source(body['script']), body['call'])
+            if missing := [n for n in body['names'] if n not in calls]:
                 raise ValueError(f'needs {", ".join(missing)}, which {body["script"]} of the source game does not have')
-            body = [line for n in body['names'] for line in there[n]]
+            body = [line for n in body['names'] for line in calls[n]]
         elif isinstance(body, str):
             body = (Path(folder) / body).read_text(encoding='utf-8').removesuffix('\n').split('\n')
-        done = edit.get('done') or ('^' + re.escape(next(s for s in map(str.strip, body) if s)) + '$')
         first, last = _function(lines, edit.get('in'))
         span = range(first, last + 1)
-        if any(re.search(done, lines[i].strip()) for i in span):
-            continue
         hits = [i for i in span if re.search(edit['at'], lines[i].strip())]
+        if edit.get('in') not in revived and _has_change(lines[first:last + 1], edit, body, hits):
+            there.append(_named(edit))
+            continue
         if len(hits) != 1:
             raise ValueError(f'{"does not have" if not hits else "has more than 1"} line "{edit["at"]}" in {edit.get("in") or "the file"}')
         at = end = hits[0]
@@ -737,19 +1000,205 @@ def edit_script(text, edits, folder=None, source=None):
                 raise ValueError(f'does not have line "{edit["to"]}" in {edit.get("in") or "the file"}')
         start, stop = {'before': (at, at), 'after': (at + 1, at + 1), 'replace': (at, end + 1)}[edit['do']]
         lines[start:stop] = body
-    return globals_first(newline.join(lines), text)
+
+
+SOURCE_SCRIPTS = Path(__file__).with_name('source-scripts.json')
+
+
+def _listed(text, name, when):
+    """A script list with 1 more script."""
+    return f'{text.rstrip()}\n\nWhen: "{when}"\nScripts:\n[\n\t{name}\n]\n'.lstrip()
+
+
+def season_script(game, name, source=None):
+    """(text, its row of source-scripts.json) of a script that this game lacks, made from the same script of the source game.
+    (None, row) without that game, (None, None) for a script nobody has a form for."""
+    row = json.loads(SOURCE_SCRIPTS.read_text(encoding='utf-8')).get(name)
+    text = source(row['source']) if row and source else None
+    return (edit_script(text.replace('\r\n', '\n'), row['edits'], SOURCE_SCRIPTS.parent, source) if text else None), row
+
+
+def note_season_script(game, folder, name, text, when):
+    """Note in a mod folder that its override of a script that the game lacks starts from text, and where the script runs. So the mods
+    that change 1 such script are joined, and it comes onto the script list of the game, as with any script of the game (ReDeploy)."""
+    import universal_mod_rebase as modrebase  # noqa: PLC0415  (ReDeploy)
+
+    bases, route = modrebase.read_bases(folder), f'{SCRIPTS}/scripts.rson'
+    listed = bases.get(modrebase.LISTED + route) or ai_data.required([game], SCRIPTS, 'scripts.rson').read_bytes()
+    bases[modrebase.LISTED + route] = _listed(listed.decode('utf-8', 'surrogateescape'), name, when).encode('utf-8', 'surrogateescape')
+    bases[f'{SCRIPTS}/{name}'] = text.encode('utf-8', 'surrogateescape')
+    Path(folder).mkdir(parents=True, exist_ok=True)
+    (Path(folder) / modrebase.BASES).write_bytes(modrebase.packed(bases))
+
+
+def start_season_script(game, folder, name, source):
+    """The text of a script that the game lacks, for a recipe that changes it itself; the rest that goes with it is written to the mod."""
+    text, row = season_script(game, name, source)
+    if text is None:
+        raise ValueError(f'{name} is not in this game' + ('' if row is None else ' and the source game has none'))
+    note_season_script(game, folder, name, text, row['when'])
+    for other, edits in row.get('also', {}).items():
+        directory, _, file = f'{SCRIPTS}/{other}'.rpartition('/')
+        target = Path(folder) / 'overrides' / directory / file
+        old = (target if target.is_file() else ai_data.required([game], directory, file)).read_bytes().decode('utf-8', 'surrogateescape')
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(edit_script(old, edits, SOURCE_SCRIPTS.parent, source).encode('utf-8', 'surrogateescape'))
+    return text
+
+
+def _bring(folder, name, edits, here, source):
+    """(text, edits to make in it) of a script that the game lacks and the mod therefore brings as its own, (None, edits) when it brings none.
+
+    {"do": "bring", "source": path of the script in the source game, which the edits after this one change, or "text": our own script beside the edits,
+     "when": where it runs, "files": {path in the mod: our file beside the edits}, "also": {script of the game: edits that only go with it}}
+    """
+    bring = next((edit for edit in edits if edit.get('do') == 'bring'), None)
+    if bring is None:
+        return None, edits
+    if 'source' in bring:
+        text = source and source(bring['source'])
+        if not text:
+            return None, edits
+    else:
+        text, edits = (Path(here) / bring['text']).read_text(encoding='utf-8'), []
+    for target, own in bring.get('files', {}).items():
+        target = Path(folder) / target
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((Path(here) / own).read_bytes())
+    listed = Path(folder) / SCRIPTS / 'scripts.rson'
+    before = listed.read_text(encoding='utf-8') if listed.is_file() else ''
+    listed.parent.mkdir(parents=True, exist_ok=True)
+    listed.write_text(_listed(before, name, bring['when']), encoding='utf-8', newline='\n')
+    return text, edits
+
+
+def start_scripts(game, folder, starts_file):
+    """Let the scripts of a finished mod run in a game that lacks some of them or does not start them. Returns (the scripts moved, the calls added).
+
+    An override of a script that the game lacks replaces nothing, so it becomes a script of the mod, on the mod's list. starts_file:
+    {"when": where such a script runs, "calls": {script of the game: 1 edit whose lines are calls, of which the script gets those it does not make}}
+    """
+    folder, starts = Path(folder), json.loads(Path(starts_file).read_text(encoding='utf-8'))
+    replaced, listed, moved, added = folder / 'overrides' / SCRIPTS, folder / SCRIPTS / 'scripts.rson', [], []
+    for path in sorted(replaced.rglob('*.*nut')):
+        name = path.relative_to(replaced).as_posix()
+        if ai_data.find_file([game], *f'{SCRIPTS}/{name}'.rsplit('/', 1)) is not None:
+            continue
+        target = folder / SCRIPTS / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        path.replace(target)
+        before = listed.read_text(encoding='utf-8') if listed.is_file() else ''
+        listed.write_text(_listed(before, name, starts['when']), encoding='utf-8', newline='\n')
+        moved.append(name)
+    for name, edit in starts['calls'].items():
+        target = replaced / name
+        path = target if target.is_file() else ai_data.required([game], *f'{SCRIPTS}/{name}'.rsplit('/', 1))
+        text = path.read_bytes().decode('utf-8', 'surrogateescape')
+        made = {line.strip() for line in text.splitlines()}
+        calls = [line for line in edit['text'] if line.strip() not in made]
+        if calls:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(edit_script(text, [{**edit, 'text': calls}], Path(starts_file).parent).encode('utf-8', 'surrogateescape'))
+            added += [line.strip() for line in calls]
+    return moved, added
+
+
+def _live_and_off(text):
+    """A script without its comments, and its comments."""
+    off = []
+
+    def part(m):
+        if m[0].startswith('"'):
+            return m[0]
+        off.append(m[0])
+        return ' '
+
+    return re.sub(r'"(?:\\.|[^"\\\n])*"|//[^\n]*|/\*.*?\*/', part, text, flags=re.S), '\n'.join(off)
+
+
+def switched_off(game, folder, names):
+    """{function: scripts} of the functions that only switched-off code calls, in the game with this mod. A change of such a function
+    fits and still does nothing. A function without any call is not named: the engine or another mod can call it."""
+    names, live, off = set(names), set(), {}
+    scripts = {}
+    for root in (Path(game) / 'platform', Path(folder), Path(folder) / 'overrides'):
+        for path in (root / SCRIPTS).rglob('*.*nut'):
+            scripts[path.relative_to(root / SCRIPTS).as_posix()] = path
+    for name, path in scripts.items():
+        text = path.read_bytes().decode('utf-8', 'replace')
+        if not any(wanted in text for wanted in names):
+            continue
+        code, comments = _live_and_off(text)
+        code = re.sub(r'\bfunction\s+\w+\s*\(', '(', re.sub(r'(?m)^[ \t]*global function \w+', '', code))
+        live |= names.intersection(re.findall(r'\w+', code))
+        for called in names.intersection(re.findall(r'(\w+)\s*\(', re.sub(r'function\s+\w+\s*\(', '', comments))):
+            off.setdefault(called, []).append(name)
+    return {name: sorted(off[name]) for name in sorted(off.keys() - live)}
+
+
+def _places(edits):
+    """The functions that edits change."""
+    for edit in edits:
+        if 'or' in edit:
+            for form in edit['or']:
+                yield from _places(form)
+        elif edit.get('in'):
+            yield edit['in']
 
 
 def edit_scripts(game, folder, edits_file, source=None):
-    """Write the user's own scripts with our edits into the overrides of the mod."""
-    edits_file = Path(edits_file)
-    for name, edits in json.loads(edits_file.read_text(encoding='utf-8')).items():
+    """Write the scripts of Season 3 with our edits into the overrides of the mod, and the ones this game lacks into the mod itself."""
+    edits_file, faults, brought, made = Path(edits_file), [], {}, {}
+    edits_of = json.loads(edits_file.read_text(encoding='utf-8'))
+    for name, edits in list(edits_of.items()):
+        if any(edit.get('do') == 'bring' for edit in edits) and ai_data.find_file([game], *f'{SCRIPTS}/{name}'.rsplit('/', 1)) is None:
+            text, edits_of[name] = _bring(folder, name, edits, edits_file.parent, source)
+            if text is not None:
+                brought[name] = text
+                for other, also in next(edit for edit in edits if edit.get('do') == 'bring').get('also', {}).items():
+                    edits_of[other] = [*edits_of.get(other, []), *also]
+        elif ai_data.find_file([game], *f'{SCRIPTS}/{name}'.rsplit('/', 1)) is None:
+            text, row = season_script(game, name, source)
+            if row is None:
+                continue
+            if text is None:  # the mod that has Titans makes the script, and its form holds these changes
+                del edits_of[name]
+                continue
+            made[name] = text
+            note_season_script(game, folder, name, text, row['when'])
+            for other, also in row.get('also', {}).items():
+                edits_of[other] = [*edits_of.get(other, []), *also]
+    for name, edits in edits_of.items():
         directory, _, file = f'{SCRIPTS}/{name}'.rpartition('/')
-        script = ai_data.required([game], directory, file)
-        try:
-            new = edit_script(script.read_bytes().decode('utf-8', 'surrogateescape'), edits, edits_file.parent, source)
-        except ValueError as error:
-            raise ValueError(f'{name} of this Season 3 {error}. The script was changed; the mod cannot be made from it.') from None
-        target = Path(folder) / 'overrides' / directory / file
+        if name in brought or name in made:
+            text = brought.get(name) or made[name]
+        else:
+            try:
+                text = ai_data.required([game], directory, file).read_bytes().decode('utf-8', 'surrogateescape')
+            except ValueError:
+                faults.append(f'{name} is not in this game')
+                continue
+        new = text
+        if name in made:  # its form can hold some of these changes already
+            held = season_script(game, name)[1]['edits']
+            edits = [edit for edit in edits if edit not in held]
+        elif edits and all(edit.get('do') == 'season' for edit in edits):
+            continue  # only for a game without the script
+        there = []
+        for edit in edits:  # 1 at a time, so that the user hears of all that do not fit
+            try:
+                new = edit_script(new, [edit], edits_file.parent, source, there)
+            except ValueError as error:
+                faults.append(f'{name} {error}')
+        new = globals_first(new, text)  # a later edit can put a function above the declaration of an earlier one
+        if there:
+            print(f'{name}: {len(there)} changes are in this game already: ' + '; '.join(there))
+        if faults:  # the mod is not made
+            continue
+        target = Path(folder) / ('' if name in brought else 'overrides') / directory / file
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(new.encode('utf-8', 'surrogateescape'))
+    if faults:
+        raise ValueError(f'{len(faults)} changes of the mod do not fit the scripts of this game, so it cannot be made: ' + '; '.join(faults))
+    for name, callers in switched_off(game, folder, {place for edits in edits_of.values() for place in _places(edits)}).items():
+        print(f'Note: this game calls {name}, which the mod changes, only from switched-off code ({", ".join(callers)}), so the change does nothing there.')

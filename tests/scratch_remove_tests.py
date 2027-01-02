@@ -143,6 +143,32 @@ class Rights(unittest.TestCase):
                 self.check(scratch)
 
 
+class Dropped(unittest.TestCase):
+    def test_python_may_delete_it_while_this_thread_holds_the_lock_of_all_pools(self):
+        """weakref.finalize runs in the middle of other work. A make stood still for good: the folder went through a pool, in submit()."""
+        code = """
+import concurrent.futures.thread as pools, faulthandler, gc, os, pathlib, sys, weakref
+sys.path[:0] = sys.argv[1:3]
+import rut_scratch, universal_resources
+faulthandler.dump_traceback_later(20, exit=True)
+class Owner: pass
+owner, store = Owner(), rut_scratch.TemporaryDirectory()
+owner.self = owner
+for n in range(3):
+    (pathlib.Path(store.name) / str(n)).mkdir()
+    (file := pathlib.Path(store.name) / str(n) / 'a').write_text('a')
+    file.chmod(0o444)
+weakref.finalize(owner, store.dropped)
+with pools._global_shutdown_lock:
+    del owner
+    gc.collect()
+print(os.path.exists(store.name))
+"""
+        root = Path(__file__).resolve().parents[1]
+        done = subprocess.run([sys.executable, '-c', code, str(root / 'foundation/scripts'), str(root / 'app/scripts')], capture_output=True, text=True)
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, 'False'), done.stderr[-2000:])
+
+
 class ByFolder(unittest.TestCase):
     def test_a_folder_is_never_worked_on_by_2_threads_and_results_keep_their_order(self):
         import threading

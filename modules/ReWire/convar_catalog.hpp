@@ -84,7 +84,8 @@ class Catalog
     std::vector<std::string> folded_, help_;
 };
 std::filesystem::path game_table_folder();
-Catalog build(const std::vector<std::filesystem::path> &files); // tables plus every mod.vdf among files
+// Tables plus every mod.vdf among files. game: the chosen game folder; names its SDK does not register are left out.
+Catalog build(const std::vector<std::filesystem::path> &files, const std::filesystem::path &game = {});
 
 // cfg text. All positions are byte offsets, so an edit changes only the bytes it names.
 struct Argument

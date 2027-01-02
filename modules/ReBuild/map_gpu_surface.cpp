@@ -558,36 +558,30 @@ Walk add_tree(const SurfaceShape::Tree &tree, std::size_t values, std::vector<Gp
     items.insert(items.end(), tree.items.begin(), tree.items.end());
     return walk;
 }
-// Immutable DXBC is safe across devices and threads; one compile per kind of ray and stack size.
+// One compile per kind of ray and stack size (the shared shader cache); each caller gets a blob of its own, because
+// the reference count of a blob is not thread-safe.
 // each: 1 origin and 1 direction to a ray, not every direction from every sample.
 ComPtr<ID3DBlob> surface_bytecode(unsigned mode, bool each, std::size_t stack_depth)
 {
-    static std::mutex lock;
-    static std::map<std::array<std::size_t, 3>, ComPtr<ID3DBlob>> cache;
-    std::lock_guard guard(lock);
-    auto &cached = cache[{mode, each, stack_depth}];
-    if (!cached)
+    ComPtr<ID3DBlob> bytecode;
+    ComPtr<ID3DBlob> diagnostics;
+    const std::string mode_text = std::to_string(mode), depth_text = std::to_string(stack_depth);
+    const D3D_SHADER_MACRO defines[] = {{"MODE", mode_text.c_str()},
+                                        {"EACH", each ? "1" : "0"},
+                                        {"STACK_DEPTH", depth_text.c_str()},
+                                        {nullptr, nullptr}};
+    if (FAILED(rsr::compile_shader_cached(surface_source, sizeof(surface_source) - 1, "resource-map-surface-rays",
+                                          defines, nullptr, "main", "cs_5_0",
+                                          D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0,
+                                          &bytecode, &diagnostics)))
     {
-        ComPtr<ID3DBlob> diagnostics;
-        const std::string mode_text = std::to_string(mode), depth_text = std::to_string(stack_depth);
-        const D3D_SHADER_MACRO defines[] = {{"MODE", mode_text.c_str()},
-                                            {"EACH", each ? "1" : "0"},
-                                            {"STACK_DEPTH", depth_text.c_str()},
-                                            {nullptr, nullptr}};
-        if (FAILED(rsr::compile_shader_cached(surface_source, sizeof(surface_source) - 1, "resource-map-surface-rays",
-                                              defines, nullptr, "main", "cs_5_0",
-                                              D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0,
-                                              &cached, &diagnostics)))
-        {
-            cached.Reset();
-            throw std::runtime_error(
-                "GPU surface ray shader compilation failed: " +
-                (diagnostics ? std::string(static_cast<const char *>(diagnostics->GetBufferPointer()),
-                                           diagnostics->GetBufferSize())
-                             : std::string("Unknown HLSL compiler failure")));
-        }
+        throw std::runtime_error(
+            "GPU surface ray shader compilation failed: " +
+            (diagnostics ? std::string(static_cast<const char *>(diagnostics->GetBufferPointer()),
+                                       diagnostics->GetBufferSize())
+                         : std::string("Unknown HLSL compiler failure")));
     }
-    return cached;
+    return bytecode;
 }
 // Does [0, count) in parts, on the workers when there are any: part(first, last).
 template <class Part> void in_parts(std::size_t count, const ParallelOptions *workers, const Part &part)

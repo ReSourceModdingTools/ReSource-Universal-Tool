@@ -36,7 +36,7 @@ struct MaskRow
 };
 template <class T> struct Kept
 {
-    std::shared_future<T> job;
+    rsr::map::SharedTask<T> job;
     int used = 0; // the last frame that asked for it
 };
 struct LibraryJob
@@ -61,7 +61,7 @@ struct Ui
 
     LibraryJob library;
     std::uint64_t version = 0; // of the index the library was read from
-    std::future<LibraryJob> reading;
+    rsr::map::Task<LibraryJob> reading;
     std::stop_source stop;
     std::shared_ptr<std::pair<std::atomic<std::size_t>, std::atomic<std::size_t>>> progress;
 
@@ -83,7 +83,7 @@ struct Ui
     std::string saveFolder, saveId, lastMod;
     bool choseFolder = false;
     bool ownId = false; // the id was typed, so it no longer follows the author and the name
-    std::future<Prepared> preparing;
+    rsr::map::Task<Prepared> preparing;
     fs::path scratch; // of the job that runs
     std::string output;
     std::shared_ptr<State::JobRun> run; // the job that makes the mod
@@ -246,7 +246,7 @@ void read_library(Ui &u)
     u.version = status.version;
     u.stop = {};
     u.progress = std::make_shared<std::pair<std::atomic<std::size_t>, std::atomic<std::size_t>>>();
-    u.reading = std::async(std::launch::async, [stop = u.stop.get_token(), progress = u.progress] {
+    u.reading = rsr::map::map_async([stop = u.stop.get_token(), progress = u.progress] {
         LibraryJob r;
         job_log::Job log("camos", "read models and camos");
         try
@@ -396,7 +396,7 @@ const Picture *full_picture(Ui &u, const Pattern &p)
     auto &kept = u.pictures[std::to_string(pattern_key(p))];
     kept.used = ImGui::GetFrameCount();
     if (!kept.job.valid())
-        kept.job = std::async(std::launch::async, [from = pattern_source(p), layer = p.own ? p.own->layer : 0] {
+        kept.job = rsr::map::map_async([from = pattern_source(p), layer = p.own ? p.own->layer : 0] {
                        Picture r;
                        try
                        {
@@ -452,7 +452,7 @@ const ModelSet *model_set(Ui &u, const CamoModel &model)
             return nullptr;
         u.startedFrame = ImGui::GetFrameCount();
         it = u.sets.emplace(key, Kept<ModelSet>{}).first;
-        it->second.job = std::async(std::launch::async, open_model, model.package, model.guid).share();
+        it->second.job = rsr::map::map_async(open_model, model.package, model.guid).share();
     }
     it->second.used = ImGui::GetFrameCount();
     return skit::ready(it->second.job) ? &it->second.job.get() : nullptr;
@@ -479,7 +479,7 @@ const std::vector<MaskRow> *mask_rows(Ui &u, const CamoModel &model, const Model
     auto &kept = u.masks[model.name];
     kept.used = ImGui::GetFrameCount();
     if (!kept.job.valid())
-        kept.job = std::async(std::launch::async, [model, set, library = u.library.library] {
+        kept.job = rsr::map::map_async([model, set, library = u.library.library] {
                        std::vector<MaskRow> rows;
                        const auto find = [&](std::uint64_t guid) -> std::pair<const Package *, const Asset *> {
                            for (const auto &package : *set.packages)

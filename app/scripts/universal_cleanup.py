@@ -12,13 +12,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'foundation/scripts
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 
 
+import file_facts
 import rut_paths
 import rut_scratch
 from pathlib import Path
 from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import partial, wraps
-import argparse, json, os, shutil, sqlite3, stat, sys, tempfile, time, uuid
+import argparse, json, os, re, shutil, sqlite3, stat, sys, tempfile, time, uuid
 
 HOME = Path(__file__).resolve().parents[2]
 MARKER = '.resource-managed-output.json'
@@ -33,7 +34,7 @@ DEFAULTS = {
     'keep_builds': 2,
     'keep_failed': 1,
     'failed_hours': 24,
-    'cache_gib': 2,  # None: all that leaves min_free_gib of the disk free
+    'cache_gib': None,  # None: all that leaves min_free_gib of the disk free
     'min_free_gib': 20,
     'interval_seconds': 60,
 }
@@ -501,7 +502,8 @@ def prune(*, force=False):
                     result['removed_outputs'] += 1
                 except (OSError, ValueError):
                     result['blocked_outputs'] += 1
-        result['reclaimed_cache_bytes'] = trim_tagged(rut_paths.WORKSPACE / 'cache', partial(cache_limit, cfg))
+        caches = {rut_paths.WORKSPACE / 'cache', rut_paths.SHARED_CACHE}
+        result['reclaimed_cache_bytes'] = sum(trim_tagged(root, partial(cache_limit, cfg)) for root in caches)
         atomic(previous, result)
         return result
     finally:
@@ -648,10 +650,36 @@ def _cache_candidate(receipt, info):
     return max(access, info.st_mtime), s.st_size, blob, receipt
 
 
+def drop_replaced(root):
+    """Delete the kept jobs that newer results of the same step replaced, and those for game folders that are gone.
+    Returns (jobs deleted, bytes freed). Only for a cache that nobody uses now."""
+    removed = freed = 0
+    for path in sorted((root / 'places').glob('*.json')):
+        try:
+            row = json.loads(path.read_bytes())
+            gone = not Path(row['game']).is_dir()
+            if not gone and not row['now']:
+                continue  # No run used this step since the last time.
+            for key in (*row['before'], *(row['now'] if gone else ())):
+                if not re.fullmatch('[a-f0-9]{64}', key):
+                    raise ValueError(key)
+                if (receipt := root / 'jobs' / (key + '.json')).is_file():
+                    freed += _unlink(receipt.with_suffix('.bin'))
+                    receipt.unlink()
+                    removed += 1
+            if gone:
+                path.unlink()
+            else:
+                fresh = path.with_suffix('.new')
+                fresh.write_text(json.dumps({**row, 'now': [], 'before': row['now']}), encoding='utf-8', newline='\n')
+                os.replace(fresh, path)
+        except (OSError, ValueError, KeyError, TypeError):
+            continue  # in use or damaged; the size limit still counts what it names
+    return removed, freed
+
+
 def trim_cache(root):
     """Evict oldest independent cache blobs; linked assets do not count as extra copies."""
-    import re
-
     root = checked(root)
     c = db()
     removed = 0
@@ -663,6 +691,9 @@ def trim_cache(root):
                 row['path'] == str(root) and live(row['pid'], row['birth']) for row in c.execute('SELECT * FROM leases')
             ):
                 return {'active': True}
+            if root.is_dir():
+                removed, freed = drop_replaced(root)
+                file_facts.drop_gone(root)
             entries = []
             total = 0
             for folder in root.iterdir():
@@ -706,12 +737,12 @@ def trim_cache(root):
 
 
 def trim_tagged(root, allowed):
-    """Bring each tagged folder directly in a cache root down to what `allowed` says for it and its size, oldest files first; returns the bytes freed.
+    """Bring each tagged folder in a cache root, or in a folder of it, down to what `allowed` says for it and its size, oldest files first; returns the bytes freed.
 
     The tag says that every file directly in the folder can be made again. Folders inside it are left alone.
     """
     freed = 0
-    for tag in sorted(Path(root).glob('*/' + CACHE_TAG)):
+    for tag in sorted({*Path(root).glob('*/' + CACHE_TAG), *Path(root).glob('*/*/' + CACHE_TAG)}):
         try:
             folder = checked(tag.parent)
             with os.scandir(folder) as found:

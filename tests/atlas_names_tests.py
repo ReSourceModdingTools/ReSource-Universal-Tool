@@ -138,5 +138,25 @@ class Names(unittest.TestCase):
         self.assertEqual(redeploy.parser().parse_args(['images']).action, 'images')
 
 
+class TargetImages(unittest.TestCase):
+    """The images of the chosen game: what it never opens does not count, and 1 unreadable package does not stop the rest."""
+
+    def test_leftover_patch_and_unreadable_package(self):
+        read, told = [], []
+
+        def atlases(package, decoder):
+            read.append(package.name)
+            if package.name == 'broken.rpak':
+                raise ValueError('bad header')
+            return [dict(names={len(read): None})]
+
+        with unittest.mock.patch.object(atlas_names, 'atlases', atlases), \
+                unittest.mock.patch.object(atlas_names.package_listings, 'never_opened', lambda p, lists: p.name == 'ui(01).rpak'):
+            found = atlas_names.target_images(['ui(01).rpak', 'broken.rpak', 'ui.rpak'], None, told.append)
+        self.assertEqual((read, found), (['broken.rpak', 'ui.rpak'], {2}))
+        self.assertEqual(len(told), 2)
+        self.assertIn('bad header', told[1])
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -203,7 +203,7 @@ def capture(
         )
         raise ValueError('Windows Nsight CLI requires an administrator console; this runner never elevates itself')
     try:
-        target_pid = _process_pid(Path(os.environ['SystemRoot']) / 'System32', 'r5apex.exe')
+        target_pid = _process_pid('r5apex.exe')
     except Exception as error:
         _status(out, 'failed', str(error), terminal=True, passed=False)
         raise

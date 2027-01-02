@@ -15,7 +15,7 @@ import time
 
 from rut_file_lock import file_lock
 
-from . import live_game
+from . import live_files, live_game
 from .live_log import FOLDER
 
 PREFIX, NOTE = 'mods-held-by-', 'holder.json'
@@ -69,7 +69,7 @@ def _write(folder, pid, named=True):
         if started is None:
             raise ValueError(f'There is no process {pid}')
         note |= dict(pid=pid, started=started)
-    (folder / NOTE).write_text(json.dumps(note, indent=1), encoding='utf-8')
+    live_files.write(folder / NOTE, json.dumps(note, indent=1))
 
 
 def take(game, name, pid=None, seconds=0.0, named=True):
@@ -108,7 +108,7 @@ def release(game, name, before=None):
     if not folder.is_dir():
         return False
     if before is not None:
-        (folder / NOTE).write_text(json.dumps(before, indent=1), encoding='utf-8')
+        live_files.write(folder / NOTE, json.dumps(before, indent=1))
     else:
         shutil.rmtree(folder)
     return True

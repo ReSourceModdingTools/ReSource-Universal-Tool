@@ -13,6 +13,7 @@ const string WARPFALL_ANIM = "at_hotdrop_drop_2knee_turbo_upgraded"
 const float WARPFALL_FX_HEIGHT = 104.0
 const float FACE_PLAYER_SPREAD = 60.0
 const float WARNING_REACH = 2.0 // times the outer radius of a Titanfall
+const float BUILD_CHECK = 0.25
 
 global struct ResourceTF2TitanPoint
 {
@@ -43,6 +44,47 @@ void function Connected( entity player )
 {
 	if ( !( "replacementDropInProgress" in player.s ) )
 		player.s.replacementDropInProgress <- false
+	thread Build( player )
+}
+
+// Without a mod that counts for the Titan nobody would ever have one ready. So it is ready after the build time of Titanfall,
+// with the playlist values of Titanfall 1. The meter of Titanfall 2 decides alone. Next to the timer of Titanfall 1, which
+// counts the same time and less, this one comes too late to change anything.
+void function Build( entity player )
+{
+	player.EndSignal( "OnDestroy" )
+	bool first = true
+	while ( true )
+	{
+		while ( GetGameState() != eGameState.Playing || HasTitan( player ) )
+			wait BUILD_CHECK
+		float start = Time()
+		while ( !HasTitan( player ) && !IsTitanAvailable( player ) && Time() < start + BuildTime( first ) )
+			wait BUILD_CHECK
+		if ( !HasTitan( player ) && !IsTitanAvailable( player ) && !CountedByMeter() )
+		{
+			ResourceTF2TitanCall_SetAvailable( player, true )
+			Remote_CallFunction_NonReplay( player, "ServerCallback_ResourceTF2Titan_Ready" )
+		}
+		while ( !HasTitan( player ) )
+			wait BUILD_CHECK
+		first = false
+	}
+}
+
+float function BuildTime( bool first )
+{
+	return float( first ? GetCurrentPlaylistVarInt( "titan_build_time", 340 ) : GetCurrentPlaylistVarInt( "titan_rebuild_time", 150 ) )
+}
+
+bool function HasTitan( entity player )
+{
+	return player.IsTitan() || IsAlive( player.GetPetTitan() ) || expect bool( player.s.replacementDropInProgress )
+}
+
+bool function CountedByMeter()
+{
+	return FlagExists( "ResourceTF2EarnMeter" ) && Flag( "ResourceTF2EarnMeter" )
 }
 
 // "resource_titan_choose titan_atlas_stickybomb": the Titan of the next call.
@@ -90,6 +132,13 @@ bool function ResourceTF2TitanCall_Request( entity player )
 	if ( player.s.replacementDropInProgress || player.isSpawning || !ResourceTF2TitanCall_Ready( player ) )
 		return false
 
+	// Asked before anything is spent: a Titan this game cannot make as an NPC would arrive without a mind.
+	if ( !ResourceTF2Titan_CanBeNpc( ResourceTF2Titan_Chosen( player ) ) )
+	{
+		printt( "[Titan call] ERROR: " + player + " cannot call " + ResourceTF2Titan_Chosen( player ) + ": the game lacks its NPC type (see the line before). Nothing was spent" )
+		return false
+	}
+
 	ResourceTF2TitanPoint point = ResourceTF2TitanCall_FindPoint( player )
 	if ( !point.found )
 		return false
@@ -104,6 +153,8 @@ void function ResourceTF2TitanCall_AtPoint( entity player, vector origin, vector
 	entity pet = player.GetPetTitan()
 	if ( IsAlive( pet ) || player.IsTitan() || player.s.replacementDropInProgress )
 		return
+	if ( !ResourceTF2Titan_CanBeNpc( ResourceTF2Titan_Chosen( player ) ) )
+		return
 	waitthread DropTitan( player, origin, angles, false )
 }
 
@@ -115,7 +166,7 @@ bool function ResourceTF2TitanCall_Ready( entity player )
 	if ( svGlobal.forceDisableTitanfalls || GetCurrentPlaylistVarInt( "enable_titanfalls", 1 ) != 1 )
 		return false
 	// The meter of Titanfall 2 decides when it is there. Without it the game's own list of ready players does.
-	if ( FlagExists( "ResourceTF2EarnMeter" ) && Flag( "ResourceTF2EarnMeter" ) )
+	if ( CountedByMeter() )
 		return player.GetPlayerNetInt( "resourceTf2EarnGoalState" ) == eResourceTF2TitanGoal.AVAILABLE
 	return IsTitanAvailable( player )
 }
@@ -143,8 +194,8 @@ void function ResourceTF2TitanCall_SetAvailable( entity player, bool available )
 
 void function Spend( entity player )
 {
-	if ( FlagExists( "ResourceTF2EarnMeter" ) && Flag( "ResourceTF2EarnMeter" ) )
-		SafeCallFunction( "ResourceTF2EarnMeter_Reset", [ "GetEntByIndex( " + player.GetEntIndex() + " )" ] )
+	foreach ( string offer in ResourceTF2Titan_Offers( "resetMeter" ) )
+		SafeCallFunction( offer, [ "GetEntByIndex( " + player.GetEntIndex() + " )" ] )
 	if ( IsTitanAvailable( player ) )
 		ResourceTF2TitanCall_SetAvailable( player, false )
 }

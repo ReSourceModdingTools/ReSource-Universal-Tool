@@ -10,7 +10,7 @@ from __future__ import annotations
 import struct
 import time
 
-from . import live_process, live_stack
+from . import live_files, live_process, live_stack
 from .live_log import FOLDER
 
 NOTE, MAGIC = 'frames.bin', b'RLCBEAT1'
@@ -141,7 +141,7 @@ class Stands:
             out['stacks'] = [one for one in every if one['thread'] in roles or one['thread'] in self.busy]
             out['roles'] = {str(tid): role for tid, role in roles.items()}
             file = self.game / FOLDER / STACKS
-            file.write_text(live_stack.text(every, roles) + '\n', encoding='utf-8')
+            live_files.write(file, live_stack.text(every, roles) + '\n')
             out['allStacks'] = str(file)
         except OSError as error:  # what is known is told all the same
             out['stacksNotRead'] = str(error)

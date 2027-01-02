@@ -599,9 +599,10 @@ class RosterScriptTests(unittest.TestCase):
             pak.write_bytes(head + b''.join(tables) + b'BODY')
             for name in ('own.starpak', 'own.opt.starpak'):
                 (Path(folder) / name).write_bytes(b'x')
-            with unittest.mock.patch.object(tf2port, 'check_loading'):
+            with unittest.mock.patch.object(tf2port, 'check_loading'), unittest.mock.patch.object(sys.modules[tf2port.same_content.__module__], 'sha256') as read:
                 for platform in ('Win64', 'Win64_server'):
                     tf2port.stage_paks([pak], Path(folder) / 'Mod', platform)
+            self.assertFalse(read.called, 'stream files are linked, so none is read to be copied or compared')
             # The server's pak names the same stream files, so there is no second copy.
             self.assertEqual({'own.rpak', 'preload.rson'}, {p.name for p in (Path(folder) / 'Mod/paks/Win64_server').iterdir()})
             self.assertEqual((Path(folder) / 'Mod/paks/Win64/own.rpak').read_bytes(), (Path(folder) / 'Mod/paks/Win64_server/own.rpak').read_bytes())

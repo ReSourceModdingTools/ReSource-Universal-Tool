@@ -34,7 +34,7 @@ void writeLog(const std::string &message)
     static std::mutex mutex;
     const std::lock_guard lock(mutex);
     static const auto started = GetTickCount64();
-    static std::ofstream out(logPath, std::ios::trunc);
+    static std::ofstream out(plugin_output::own_file(logPath), std::ios::trunc);
     out << "ms=" << GetTickCount64() - started << ' ' << message << '\n';
     out.flush();
 }

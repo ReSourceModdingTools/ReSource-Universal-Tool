@@ -13,10 +13,11 @@ internal static class CliReference
         ["--out"] = new("--out DIR", "Write files to this folder. Quote paths containing spaces."),
         ["--jobs"] = new("--jobs N",
             "Use a positive number of workers. The default is every logical processor."),
-        ["--bvh"] = new("--bvh render|collision|bones",
-            "Build an Apex BVH from rigid root-weighted render geometry or the static collision mesh. Use Apex "
-            + "Season 3 or Both and choose one BVH source. bones makes collision that moves with the animation "
-            + "from the render geometry of a rigged model (Season 3)."),
+        ["--bvh"] = new("--bvh render|collision|bones|none",
+            "What stops players and shots in Apex Season 3. Without this option it is the collision of the QC. render "
+            + "and collision use the exact faces of a static model or of its collision mesh. bones makes collision "
+            + "that moves with the animation from the render geometry of a rigged model. none builds a model that "
+            + "nothing touches."),
         ["--bvh-file"] = new("--bvh-file FILE",
             "Load an Apex .bvh.json or .bvh-recipe.json. Use Apex Season 3 or Both. Mutually exclusive with --bvh "
             + "and a QC $apexbvh directive."),

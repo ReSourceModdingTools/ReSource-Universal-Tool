@@ -1,5 +1,6 @@
 #include "modules/ReWire/convar_catalog.hpp"
 #include "foundation/runtime_settings.hpp"
+#include "modules/ReWire/script_api.hpp"
 #include <algorithm>
 #include <charconv>
 #include <fstream>
@@ -423,7 +424,7 @@ fs::path game_table_folder()
 {
     return workspace_root() / "game-tables" / "console";
 }
-Catalog build(const std::vector<fs::path> &files)
+Catalog build(const std::vector<fs::path> &files, const fs::path &game)
 {
     Catalog c;
     const auto add = [&](const fs::path &path, bool mod) {
@@ -453,6 +454,25 @@ Catalog build(const std::vector<fs::path> &files)
         for (const auto &path : tables)
             add(path, false);
     }
+    if (!game.empty())
+        if (const auto names = script_api::dll_names(game);
+            std::ranges::any_of(c.rows, [&](const Row &r) { return r.origin == "sdk" && names.contains(r.name); }))
+        {
+            std::erase_if(c.rows, [&](const Row &r) { return r.origin == "sdk" && !names.contains(r.name); });
+            // The table has the defaults of the SDK it was read from. A name as default that this game's DLLs do not
+            // hold is another game's.
+            const auto foreign = [&](const std::string &v) {
+                return v.size() > 3 && v.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.") ==
+                                           v.npos &&
+                       v.find_first_not_of("0123456789.") != v.npos && !names.contains(v);
+            };
+            for (auto &r : c.rows)
+                if (r.origin == "sdk" && r.value && foreign(*r.value))
+                {
+                    r.value.reset();
+                    r.value_note = "The chosen game has another default";
+                }
+        }
     for (const auto &path : files)
         if (lower(name_text(path.filename())) == "mod.vdf")
             add(path, true);

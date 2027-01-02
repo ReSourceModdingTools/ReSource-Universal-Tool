@@ -4,6 +4,7 @@
 #include "formats/file_stat_cache.hpp"
 #include "formats/settings.hpp"
 #include "engine/texture_streaming_internal.hpp"
+#include "foundation/map_parallel.hpp"
 #include <windows.h>
 #include <dxgi1_4.h>
 #include <algorithm>
@@ -185,6 +186,7 @@ struct Swap
     Kind kind;
     Bytes64 release_at = 0;
 };
+rsr::map::PoolQueue::Job next_job();
 struct State
 {
     std::mutex m;
@@ -194,7 +196,8 @@ struct State
     std::mutex qm;
     std::condition_variable cv;
     std::priority_queue<Job, std::deque<Job>> jobs;
-    std::vector<std::thread> threads;
+    std::thread coordinator;
+    rsr::map::PoolQueue queue{next_job, true};
     bool stop = false, paused = false;
     ComPtr<IDXGIAdapter> adapter; // not the device: the streamer outlives the devices that use it
     Bytes64 limit = 0;
@@ -213,8 +216,9 @@ struct State
             stop = true;
         }
         cv.notify_all();
-        for (auto &thread : threads)
-            thread.join();
+        queue.close();
+        if (coordinator.joinable())
+            coordinator.join();
     }
 };
 State &st()
@@ -296,6 +300,7 @@ void hibernate(bool suspend)
     {
         std::lock_guard lock(s.qm);
         s.paused = suspend;
+        s.queue.ready(suspend ? 0 : s.jobs.size());
     }
     s.cv.notify_all();
 }
@@ -303,7 +308,7 @@ unsigned busy_workers()
 {
     auto &s = st();
     std::lock_guard lock(s.qm);
-    return s.paused || s.threads.empty() ? 0u : unsigned(s.threads.size() - 1);
+    return s.paused ? 0u : unsigned(s.queue.running());
 }
 ID3D11ShaderResourceView *slot_srv(Slot *p)
 {

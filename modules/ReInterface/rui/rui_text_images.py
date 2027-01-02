@@ -27,7 +27,7 @@ def build(source, callback, resources, targets, work, name):
     with open_native_package(Path(source), decoder) as (package, _):
         wanted = text_images(package.data)
     wanted |= text_images(Path(callback).read_bytes())
-    there = {image for pak in targets for atlas in atlas_names.atlases(pak, decoder) for image in atlas['names']}
+    there = atlas_names.target_images(targets, decoder)
     catalog, sheets = atlas_catalog([source, *resources], work / 'images'), {}
     for image in sorted(wanted):
         if int(sprite_hash(image), 16) not in there and (sheet := sprite_source(catalog, image)):

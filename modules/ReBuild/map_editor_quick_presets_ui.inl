@@ -152,7 +152,7 @@ void harvest_open_map(State &s)
     }
     const auto name = open_map_name(s);
     h.add(name, s.editor.document());
-    rt().harvest = std::async(std::launch::async, [h = std::move(h)]() mutable {
+    rt().harvest = rsr::map::map_async([h = std::move(h)]() mutable {
         Runtime::HarvestDone done;
         done.ok = h.write(done.report, done.error);
         return done;
@@ -188,6 +188,12 @@ bool matches(const qp::Preset &p, const char *filter)
 std::string classname_of(const qp::Preset &p)
 {
     return p.entities.empty() ? std::string() : qp::value(p.entities.front().keyvalues, "classname");
+}
+// An NPC that neither the chosen game nor one of its mods has would be placed and never appear.
+bool offered(const qp::Preset &p)
+{
+    return p.entities.empty() ||
+           rsr::map::npc_in_game(classname_of(p), qp::value(p.entities.front().keyvalues, "aisettings"));
 }
 // What the preset places: what its entity class does, plus its own description. Harvest descriptions only
 // count uses, so they are left out. Empty when nothing says more than the name.
@@ -454,7 +460,7 @@ bool draw(State &s, std::string_view rail, const char *filter, ID3D11Device *dev
     for (auto &p : r.lib.presets)
         // Presets are entities, so one with no rail of its own is listed under Entities.
         if (!p.name.empty() && iequal(p.rail.empty() ? "Entities" : p.rail, rail) && matches(p, filter) &&
-            (searching || !place_ui::tile_places(s, rail, p)))
+            (searching || !place_ui::tile_places(s, rail, p)) && offered(p))
             shown.push_back(&p);
     const auto &m = ui::met();
     save_popup(s, rail);

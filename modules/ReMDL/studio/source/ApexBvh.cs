@@ -151,7 +151,7 @@ static partial class StudioCompiler
                 OrderRange(start + length * child / 4, length * (child + 1) / 4 - length * child / 4);
             // Fork only where a subtree carries enough sorting work to outweigh scheduling.
             if (length >= ApexBvhParallelRange)
-                Parallel.For(0, 4, Child);
+                SharedCores.For(4, Child);
             else
                 for (int child = 0; child < 4; child++)
                     Child(child);

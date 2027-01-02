@@ -465,85 +465,74 @@ class Codec
     Codec(const Codec &) = delete;
 };
 } // namespace: miles_event_actions is shared with audio.cpp
+// Unpacks the token stream of a stored event. RUT reads it itself (the same reader as expand_event in
+// audio_authoring/miles_records.py), so an event opens without a Miles DLL and with every build of one.
 Bytes miles_event_actions(std::span<const std::uint8_t> packed, std::size_t raw)
 {
     if (packed.empty() || packed.size() > raw || raw > 65535)
         fail("invalid compressed event shape");
-    const auto chosen = audio_codec_path();
-    if (chosen.empty())
-        fail("select a user-owned audio codec module for Miles event expansion");
-    const auto dependency =
-        lower(path_text(chosen.filename())) == "mileswin64.dll" ? chosen : chosen.parent_path() / L"mileswin64.dll";
-    if (!library_facts(dependency).exports.contains("MilesEventGetDetails"))
-        fail("Miles " + path_text(dependency.filename()) + " (version " +
-             shown_version(library_facts(dependency).version) +
-             ") does not provide MilesEventGetDetails, which RUT uses to expand compressed events");
-    struct Holder
-    {
-        HMODULE value = nullptr;
-        ~Holder()
-        {
-            if (value)
-                FreeLibrary(value);
-        }
-    } holder;
-    holder.value = LoadLibraryExW(fs::absolute(dependency).c_str(), nullptr,
-                                  LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
-    const auto miles = holder.value;
-    if (!miles)
-        fail("could not load the Miles event decoder " + path_text(dependency.filename()) +
-             " and its dependencies (Windows " + std::to_string(GetLastError()) + ")");
-    const auto label =
-        "Miles " + path_text(dependency.filename()) + " (version " + loaded_version(miles, dependency) + ")";
-    std::array<wchar_t, 32768> path{};
-    const auto length = GetModuleFileNameW(miles, path.data(), static_cast<DWORD>(path.size()));
-    std::error_code same_error;
-    if (!length || length >= path.size() || !fs::equivalent(fs::path(path.data()), dependency, same_error))
-        fail(label + ": Windows loaded another file than the chosen DLL");
-    const auto *base = reinterpret_cast<const std::uint8_t *>(miles);
-    const auto *dos = reinterpret_cast<const IMAGE_DOS_HEADER *>(base);
-    const auto *nt = reinterpret_cast<const IMAGE_NT_HEADERS64 *>(base + dos->e_lfanew);
-    const auto image_size = nt->OptionalHeader.SizeOfImage;
-    const auto valid = [&](const std::uint8_t *address, std::size_t size) {
-        return address >= base && std::uint64_t(address - base) <= image_size &&
-               size <= image_size - std::uint64_t(address - base);
+    std::size_t cursor = 0;
+    const auto next = [&]() -> std::size_t {
+        if (cursor >= packed.size())
+            fail("the compressed event token is truncated");
+        return packed[cursor++];
     };
-    const auto *exported = reinterpret_cast<const std::uint8_t *>(GetProcAddress(miles, "MilesEventGetDetails"));
-    if (!exported || !valid(exported, 0x180))
-        fail(label + ": MilesEventGetDetails is missing or lies outside the DLL");
-    const std::uint8_t prefix[] = {0x44, 0x88, 0x49, 0x08, 0x48, 0x8d, 0x42, 0x04, 0x4c, 0x89, 0x01};
-    const std::uint8_t *expansion = nullptr;
-    for (std::size_t i = 0; i < 0x17c; ++i)
-        if (exported[i] == 0xe8)
-        {
-            std::int32_t relative = 0;
-            std::memcpy(&relative, exported + i + 1, 4);
-            const auto *target = exported + i + 5 + relative;
-            if (valid(target, 0x37) && std::memcmp(target, prefix, sizeof(prefix)) == 0 && target[0x32] == 0xe9)
+    const auto pair = [&] {
+        const auto low = next();
+        return low | next() << 8;
+    };
+    // The bytes that continue a length.
+    const auto extension = [&] {
+        auto value = next();
+        if (value >= 0xc0)
+            for (const unsigned shift : {6u, 13u, 20u, 27u})
             {
-                if (expansion)
-                    fail(
-                        label +
-                        ": MilesEventGetDetails calls more than 1 event expansion helper, so RUT cannot tell which one decodes");
-                expansion = target;
+                const auto more = next();
+                value += more << shift;
+                if (more < 0x80)
+                    break;
             }
+        return value;
+    };
+    Bytes output;
+    output.reserve(raw);
+    while (output.size() < raw)
+    {
+        const auto token = next();
+        if (auto literals = token & 15)
+        {
+            const auto room = raw - output.size();
+            if (literals == 15)
+                literals += extension();
+            else if (literals == 9 && room < 9)
+                literals = room;
+            if (literals > room || literals > packed.size() - cursor)
+                fail("a literal run exceeds the compressed event");
+            output.insert(output.end(), packed.begin() + cursor, packed.begin() + cursor + literals);
+            cursor += literals;
+            if (output.size() == raw)
+                break;
         }
-    if (!expansion)
-        fail(label +
-             ": MilesEventGetDetails does not call the event expansion helper RUT uses to decode compressed events");
-    std::int32_t relative = 0;
-    std::memcpy(&relative, expansion + 0x33, 4);
-    const auto *target = expansion + 0x37 + relative;
-    if (!valid(target, 16))
-        fail(label + ": the event decoder lies outside the DLL");
-    using Lzb = std::size_t (*)(const void *, std::size_t, void *, std::size_t);
-    const auto decode = reinterpret_cast<Lzb>(const_cast<std::uint8_t *>(target));
-    Bytes input(packed.begin(), packed.end());
-    input.resize(input.size() + 64);
-    Bytes output(raw + 64);
-    if (decode(input.data(), packed.size(), output.data(), raw) != packed.size())
-        fail("Miles event decoder did not consume its declared bytes");
-    output.resize(raw);
+        auto length = (token >> 4) + 4;
+        std::size_t distance = 0;
+        if (length < 19)
+            distance = pair();
+        else
+        {
+            const auto control = next();
+            const bool near_match = control & 0x80;
+            distance = near_match ? control & 7 : pair();
+            length = near_match ? (control & 127) / 8 + 4 : control + 19;
+            if (near_match ? length == 19 : control == 127)
+                length += extension();
+        }
+        if (!distance || distance > output.size() || length > raw - output.size())
+            fail("a match exceeds the compressed event");
+        for (; length; --length) // a match may run into its own output
+            output.push_back(output[output.size() - distance]);
+    }
+    if (cursor != packed.size())
+        fail("the compressed event has trailing bytes");
     return output;
 }
 std::uint64_t miles_v40_action_length(View data, std::uint64_t at)
@@ -827,7 +816,6 @@ AudioClip decode(const Package &p, const Source &source)
                 out.samples[base + frame * channels + channel] = decoded[channel * std::size_t(produced) + frame];
         offset += consumed;
     }
-    out.warnings.push_back("Decoded with the verified game-owned BinkAudio decoder.");
     return out;
 }
 }
@@ -940,7 +928,6 @@ AudioClip decode_streamed(const fs::path &codec_path, std::span<const std::uint8
         done += count;
     }
     out.samples.resize(std::size_t(frames) * channels);
-    out.warnings.push_back("Decoded with the game-owned BinkAudio decoder.");
     return out;
 }
 void set_audio_codec_path(const fs::path &path)
@@ -1201,8 +1188,6 @@ AudioClip decode_miles_event(const Package &p, const Asset &a, std::uint32_t var
     else
         out = mix_audio_clips(parts);
     out.name = a.name;
-    out.warnings.push_back(
-        "One weighted variant per Play action uses the explicit preview seed; Play groups overlap at event time0 at their authored action and layer gain. Unknown game delay/pitch/controller graphs are not inferred.");
     return out;
 }
 double miles_event_level(const Package &p, const Asset &a)

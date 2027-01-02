@@ -13,8 +13,7 @@ std::vector<fs::path> library_packages()
 {
     std::vector<fs::path> paths;
     auto &b = browser();
-    if (!b.started)
-        b.start(environment_game_folder(), false);
+    b.follow_game();
     b.finish();
     for (const auto &source : b.library.sources)
         paths.push_back(source.path);
@@ -113,8 +112,7 @@ void mount_missing_models(std::uint64_t load_generation)
     if (paths.empty())
     {
         auto &b = browser();
-        if (!b.started)
-            b.start(environment_game_folder(), false);
+        b.follow_game();
         b.finish();
         if (b.job.valid())
             return;
@@ -147,7 +145,7 @@ struct MissingEffects
     std::uint64_t load_generation = 0;
     std::set<std::string> tried;
     std::size_t waiting = 0;
-    std::future<std::vector<std::string>> job;
+    rsr::map::Task<std::vector<std::string>> job;
 };
 MissingEffects &missing_effects()
 {
@@ -197,7 +195,7 @@ void mount_missing_effects(std::uint64_t load_generation)
     if (!index)
         return;
     m.waiting = wanted.size();
-    m.job = std::async(std::launch::async, [index, wanted = std::move(wanted), loaded = map_assets_packages()] {
+    m.job = rsr::map::map_async([index, wanted = std::move(wanted), loaded = map_assets_packages()] {
         // The names as the packages spell them.
         auto names = wanted;
         index->each_holder(wanted, [&](std::size_t n, const fs::path &, std::string_view asset, std::string_view type) {
@@ -225,8 +223,7 @@ bool ensure_game_catalog()
         return loading();
     static bool requested = false;
     auto &b = browser();
-    if (!b.started)
-        b.start(environment_game_folder(), false);
+    b.follow_game();
     b.finish();
     if (b.job.valid())
         return true;
@@ -280,8 +277,7 @@ void panel(State &s, ID3D11Device *device, bool can_edit, bool models_only /* = 
     namespace kit = rsr::ui;
     auto &b = browser();
     auto &lib = b.library;
-    if (!b.started)
-        b.start(environment_game_folder(), false);
+    b.follow_game();
     b.finish();
     if (b.job.valid())
     {

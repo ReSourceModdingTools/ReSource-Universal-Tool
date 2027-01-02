@@ -16,6 +16,8 @@ import math
 import re
 import struct
 
+from rut_processes import ModuleEntry, entries, named
+
 # The v39 nested renderer bounds the handle, addresses its pool, loads the
 # instance through the resulting index, and checks its hidden byte.
 _POOL = re.compile(
@@ -25,7 +27,6 @@ _VALUE_READ = re.compile(rb"\x8b\x54\x10(?P<data>.)\x83\xfa\xff", re.S)
 _POINTER = struct.Struct("<Q")
 _HEADER_SIZE = 120
 _MODULE_SNAPSHOT = 8
-_PROCESS_SNAPSHOT = 2
 
 
 def locate_pool(binary):
@@ -128,55 +129,6 @@ def requested_fonts(path, project):
                     yield struct.unpack_from("<H", defaults, offset)[0]
 
 
-class ProcessEntry(C.Structure):
-    _fields_ = [
-        ("size", W.DWORD),
-        ("usage", W.DWORD),
-        ("pid", W.DWORD),
-        ("heap", C.c_size_t),
-        ("module", W.DWORD),
-        ("threads", W.DWORD),
-        ("parent", W.DWORD),
-        ("priority", W.LONG),
-        ("flags", W.DWORD),
-        ("name", W.WCHAR * 260),
-    ]
-
-
-class ModuleEntry(C.Structure):
-    _fields_ = [
-        ("size", W.DWORD),
-        ("module_id", W.DWORD),
-        ("pid", W.DWORD),
-        ("global_usage", W.DWORD),
-        ("process_usage", W.DWORD),
-        ("base", C.c_void_p),
-        ("bytes", W.DWORD),
-        ("module", W.HMODULE),
-        ("name", W.WCHAR * 256),
-        ("path", W.WCHAR * 260),
-    ]
-
-
-def entries(api, flag, pid, record, first, following):
-    snapshot = api.k.CreateToolhelp32Snapshot
-    snapshot.argtypes, snapshot.restype = [W.DWORD, W.DWORD], W.HANDLE
-    handle = snapshot(flag, pid)
-    if handle in (None, C.c_void_p(-1).value):
-        raise C.WinError(C.get_last_error())
-    try:
-        row = record()
-        row.size = C.sizeof(record)
-        for func in (first, following):
-            func.argtypes, func.restype = [W.HANDLE, C.POINTER(record)], W.BOOL
-        valid = first(handle, C.byref(row))
-        while valid:
-            yield row
-            valid = following(handle, C.byref(row))
-    finally:
-        api.k.CloseHandle(handle)
-
-
 def locate_game(source):
     for directory in source.parents:
         executable = directory / "r5apex.exe"
@@ -191,11 +143,7 @@ def process_for_game(path, pid):
 
     api = API()
     if pid is None:
-        candidates = [
-            row.pid
-            for row in entries(api, _PROCESS_SNAPSHOT, 0, ProcessEntry, api.k.Process32FirstW, api.k.Process32NextW)
-            if row.name.casefold() == path.name.casefold()
-        ]
+        candidates = named([path.name], api)
     else:
         candidates = [pid]
     matches = []

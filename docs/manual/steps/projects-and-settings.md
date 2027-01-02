@@ -151,7 +151,7 @@ The 8 pages, the search and saving.
 1. **What Settings is for.** Settings holds the options that apply to all of RUT: how it looks, which keys it uses, where your game is and how files are exported.
 2. **Pages.** The list on the left has 8 pages: "Interface", "Theme", "Keymap", "Paths", "Export", "Preview", "Blender" and "Files". Click one to show it on the right.
 3. **Start with the paths.** Click "Paths". Paths shows where your game and a few helper programs are. RUT finds them by itself, so you only change a path when RUT did not find it or when you want another one.
-4. **The game folder.** This is the folder where the game is installed. RUT looks for it when it starts. Click the folder icon at the right to choose it, or type the path.
+4. **The game.** RUT builds for R5 Reloaded or R5 Valkyrie. The marked game is the chosen one. RUT looks for both when it starts. Click the folder icon at the right to choose a folder yourself.
 5. **Find an option by name.** You do not need to know which page an option is on. The search covers every page. Type a word, and only the matching options stay.
 6. **Saving.** Changes are saved automatically a moment after you make them. "Save now" saves at once and confirms with "Settings saved".
 
@@ -198,7 +198,7 @@ Look up, change, save and share keys.
 What each path is for and when you need it.
 
 1. **Why paths matter.** RUT does a lot by itself, but some work needs your game files or another program. This page tells RUT where they are.
-2. **Game folder.** Choose the folder where the game is installed. Its paks folder, or the Win64 folder inside paks, also works. RUT finds it by itself in most cases. It cannot show game assets without a game on this computer.
+2. **Games.** Each game has its own row with its folder. Mark the game that you build for. You can also choose it in the menu bar at the top, from every module. All of RUT follows at once: lists, previews, checks, builds and installs. A job that already runs keeps the game it was started for. RUT finds the folders by itself in most cases. Its paks folder, or the Win64 folder inside paks, also works. When the chosen game is not on this computer, RUT says so and never uses the files of another game in its place. A project or map remembers its game. When you open one that was made for another game, RUT asks whether to switch or to change it.
 3. **Source games.** RUT ports assets from your own files of older games. It finds an installed game by itself. Press Add folder to choose another folder: the installed game, its packed files (VPK, RPAK and sound banks) or its unpacked files. You can choose several folders for 1 game. The label says what was found inside.
 4. **How to set a path.** Click the folder icon at the right of a field and choose the file or folder. You can also paste a path into the field. The label changes to "Found" when the path is right.
 5. **Python.** Python is a programming language. Some RUT tools are Python scripts. RUT brings its own Python, so leave this empty unless you want another one.

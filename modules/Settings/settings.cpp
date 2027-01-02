@@ -1,6 +1,8 @@
 #include "formats/settings.hpp"
 #include "foundation/spawn.hpp"
+#include "foundation/map_parallel.hpp"
 #include "rapidjson/document.h"
+#include "rapidjson/prettywriter.h"
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -577,6 +579,11 @@ void apply_environment(RuntimeStore &store, const rapidjson::Value &object)
             store.environment.erase(name);
     }
 }
+fs::path user_settings_file()
+{
+    const auto configured = environment_utf8(L"RUT_SETTINGS");
+    return configured ? path_utf8(*configured) : rsr::workspace_root() / "universal-settings.json";
+}
 const RuntimeStore &runtime_store()
 {
     static const RuntimeStore store = [] {
@@ -600,9 +607,8 @@ const RuntimeStore &runtime_store()
             if (defaults.HasMember("environment"))
                 apply_environment(out, defaults["environment"]);
         }
-        const auto configured = environment_utf8(L"RUT_SETTINGS");
         rapidjson::Document user;
-        if (parse_json_file(configured ? path_utf8(*configured) : rsr::workspace_root() / "universal-settings.json", user))
+        if (parse_json_file(user_settings_file(), user))
         {
             for (auto it = user.MemberBegin(); it != user.MemberEnd(); ++it)
             {
@@ -652,6 +658,38 @@ std::optional<double> runtime_setting_number(std::string_view key)
 double runtime_setting(std::string_view key, double fallback)
 {
     return runtime_setting_number(key).value_or(fallback);
+}
+bool save_runtime_setting(std::string_view key, double value)
+{
+    const auto file = user_settings_file();
+    std::scoped_lock lock(user_settings_mutex);
+    rapidjson::Document user;
+    try
+    {
+        if (!parse_json_file(file, user))
+            user.SetObject();
+    }
+    catch (const std::exception &)
+    {
+        return false; // a file that cannot be read is never replaced
+    }
+    auto &alloc = user.GetAllocator();
+    rapidjson::Value name(key.data(), rapidjson::SizeType(key.size()), alloc);
+    user.RemoveMember(name);
+    user.AddMember(name, value, alloc);
+    rapidjson::StringBuffer buffer;
+    rapidjson::PrettyWriter<rapidjson::StringBuffer> writer(buffer);
+    user.Accept(writer);
+    const auto part = fs::path(file).concat(L".setting-part");
+    {
+        std::ofstream out(part, std::ios::binary);
+        out.write(buffer.GetString(), std::streamsize(buffer.GetSize()));
+        if (!out)
+            return false;
+    }
+    std::error_code ec;
+    fs::rename(part, file, ec);
+    return !ec;
 }
 bool runtime_setting_flag(std::string_view key, bool fallback)
 {
@@ -781,7 +819,10 @@ bool python_works(const fs::path &program)
     PROCESS_INFORMATION pi{};
     if (!spawn_process(program.c_str(), command.data(), CREATE_NO_WINDOW, nullptr, si, pi))
         return false;
-    WaitForSingleObject(pi.hProcess, INFINITE);
+    {
+        const rsr::map::PermitPause pause; // the core belongs to the program now
+        WaitForSingleObject(pi.hProcess, INFINITE);
+    }
     DWORD code = 1;
     GetExitCodeProcess(pi.hProcess, &code);
     CloseHandle(pi.hThread);
@@ -837,15 +878,35 @@ fs::path workspace_root()
     }();
     return found;
 }
-fs::path cache_folder(const fs::path &name)
+namespace
 {
-    const auto folder = workspace_root() / L"cache" / name;
+fs::path tagged_folder(const fs::path &folder)
+{
     const auto tag = folder / L"CACHEDIR.TAG";
     std::error_code ec;
     fs::create_directories(folder, ec);
     if (!fs::exists(tag, ec)) // a folder that cannot be written is reported by whoever stores in it
         std::ofstream(tag, std::ios::binary) << "Signature: 8a477f597d28d172789f06886806bc55\n";
     return folder;
+}
+}
+fs::path cache_folder(const fs::path &name)
+{
+    return tagged_folder(workspace_root() / L"cache" / name);
+}
+fs::path shared_cache_folder(const fs::path &name)
+{
+    const auto variable = [](const wchar_t *key) {
+        const DWORD need = GetEnvironmentVariableW(key, nullptr, 0);
+        std::wstring value(need, L'\0');
+        value.resize(need ? GetEnvironmentVariableW(key, value.data(), need) : 0);
+        return fs::path(value);
+    };
+    if (const auto given = variable(L"RUT_SHARED_CACHE"); !given.empty())
+        return tagged_folder(given / name);
+    if (const auto local = variable(L"LOCALAPPDATA"); !local.empty())
+        return tagged_folder(local / L"ReSource" / L"cache" / name);
+    return cache_folder(name);
 }
 std::vector<fs::path> tool_folders()
 {

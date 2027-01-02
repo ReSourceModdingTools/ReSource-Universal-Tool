@@ -18,7 +18,7 @@ struct Held
     };
     struct Load
     {
-        std::shared_future<weapons::ModelLoad> job;
+        rsr::map::SharedTask<weapons::ModelLoad> job;
         std::optional<MaterialPreviewRequest> picture;
     };
     PackageSet set; // what the lists are made from
@@ -29,7 +29,7 @@ struct Held
     std::map<std::string, int> names; // how many have the name, and the name with the file name
     std::size_t rows = 0;             // of the snapshot, with those that have no model
     weapons::Scan scan;
-    std::future<skit::Run> scanning;
+    rsr::map::Task<skit::Run> scanning;
     std::string scanError;
     std::map<std::string, Load> loads; // by weapon folder and model name
     int frame = -2, started = -1;      // last frame the panel was drawn in, and a picture's model was asked for in
@@ -42,7 +42,7 @@ struct Held
     int view = 0;
     PackageSet from; // keeps the packages of the shown model
     std::uint64_t guid = 0;
-    std::shared_future<weapons::ModelLoad> job;
+    rsr::map::SharedTask<weapons::ModelLoad> job;
     std::shared_ptr<const ModelPreview> model;
     std::string at, error;
 };

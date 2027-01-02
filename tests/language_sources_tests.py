@@ -151,6 +151,23 @@ class Finder(Case):
         finder._package_text([good, broken], reader, None)
         self.assertEqual(reads[1:], [[broken]])  # A later search looks again at what could not be read.
 
+    def test_packages_without_text_are_never_opened(self):
+        """1 look at the asset tables of all packages; only what holds text, or cannot be read, is opened."""
+        holder = self.put('paks/text.rpak', locl_rpak('localization_english', A='From RPAK'))
+        other = bytearray(locl_rpak('localization_english', A='No text'))
+        at = other.index(b'locl')
+        other[at : at + 4] = b'dtbl'
+        empty = [self.put(f'paks/other{n}.rpak', bytes(other)) for n in range(70)]
+        cut = self.put('paks/cut.rpak', holder.read_bytes()[:140])
+        opened = []
+        with mock.patch.object(finder, '_rpak_holders', wraps=finder._rpak_holders) as holders:
+            text = finder.load([self.game], wanted=['#A'])
+            opened += holders.call_args_list[0].args[0]
+        self.assertEqual(text.get('A'), 'From RPAK')
+        self.assertEqual(sorted(opened), sorted(map(str, (holder, cut))))
+        self.assertEqual(len(empty), 70)
+        self.assertTrue(any(str(cut) in line for line in text.problems))
+
     def test_a_missing_host_is_named_and_not_the_package(self):
         self.put('paks/text.rpak', locl_rpak('localization_english', A='From RPAK'))
         with mock.patch.dict('os.environ', {'RESOURCE_RESEARCH_HOST': str(self.work / 'gone.exe')}):

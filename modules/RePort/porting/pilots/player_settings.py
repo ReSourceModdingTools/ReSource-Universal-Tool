@@ -12,6 +12,7 @@ import shutil
 import struct
 import subprocess
 
+import package_listings
 import rut_paths
 import universal_tf2port as tf2port
 
@@ -50,12 +51,13 @@ def write_json(path, value):
 
 
 def export(tools, package, matches, folder):
-    """{asset name: document} of the settings and layouts whose name holds one of the matches."""
+    """{asset name: document} of the settings and layouts whose name holds one of the matches. package: 1, or a list of them."""
     folder = Path(folder)
     if not folder.exists():
         done = tf2port.export_data(tools, package, [a for m in matches for a in ('--match', m)], folder)
         if not done.get('passed'):
-            raise ValueError(done.get('error') or f'{done.get("blocked", 0)} settings of {Path(package).name} could not be exported')
+            name = ', '.join(Path(p).name for p in (package if isinstance(package, list) else [package]))
+            raise ValueError(done.get('error') or f'{done.get("blocked", 0)} settings of {name} could not be exported')
     files = [json.loads(p.read_text(encoding='utf-8')) for p in sorted(folder.rglob('*.structured.json'))]
     return {d['name']: d for d in files if d.get('asset_type') in ('stgs', 'stlt')}
 
@@ -76,10 +78,13 @@ def settings_object(fields, changes):
 
 
 def write_layout(root, route, layout):
-    """The layout as RePackage's sources: field list and nested layouts."""
+    """The layout as RePackage's sources: field list and nested layouts.
+
+    The packer places the fields one after the other, so they are written in the order of their places. The list of a game can have another order.
+    """
     children = []
     rows = []
-    for field in layout['fields']:
+    for field in sorted(layout['fields'], key=lambda f: f['offset']):
         at = 0
         if 'layout' in field:
             at = len(children)
@@ -188,6 +193,56 @@ class RawSettings(RawPackage):
                 value = struct.unpack('<f' if real else '<i', struct.pack('<I', bits))[0]
             rows.append({'index': name, 'type': MOD_TYPES[kind], 'offset': offset, 'value': value})
         return {**out, '$modNames': [self._string(self._pointer(table + i * 8)) for i in range(names)], '$modValues': rows}
+
+
+class StockSettings:
+    """The settings of a game in its common packages of 1 platform.
+
+    Games of Season 3 spread them in different ways: settings can be in several packages, and their layout in another one.
+    Of settings that are in 2 packages the newer one counts, as in the engine.
+    """
+
+    def __init__(self, tools, folder, work):
+        self.tools, self.work, self.raw = tools, Path(work), {}
+        packages = package_listings.opened(folder, 'common*.rpak')
+        rows = [r for r in tools.listed(list(map(str, packages))) if r['type'] in ('stgs', 'stlt')]
+        used = {Path(r['package']).name.casefold() for r in rows}
+        self.packages = sorted((p for p in packages if p.name.casefold() in used), key=self._created)
+        places = {p.name.casefold(): p for p in self.packages}
+        order = {p: i for i, p in enumerate(self.packages)}
+        self.places = {}
+        for row in rows:
+            place, guid = places[Path(row['package']).name.casefold()], int(row['guid'], 16)
+            if row['type'] == 'stgs' and order[place] >= order.get(self.places.get(guid), -1):
+                self.places[guid] = place
+
+    @staticmethod
+    def _created(package):
+        with package.open('rb') as file:
+            return struct.unpack('<Q', file.read(24)[16:])[0]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        for raw in self.raw.values():
+            raw.__exit__()
+
+    def export(self, matches, folder):
+        """export() of every package that has settings, each name once."""
+        return export(self.tools, self.packages, matches, folder)
+
+    def _raw(self, package):
+        if package not in self.raw:
+            self.raw[package] = RawSettings(package, self.work)
+        return self.raw[package]
+
+    def modifiers(self, document):
+        return self._raw(self.places[int(document['guid'], 16)]).modifiers(document)
+
+    @property
+    def unique_ids(self):
+        return set().union(*(self._raw(p).unique_ids for p in dict.fromkeys(self.places.values())))
 
 
 def pack(name, assets, layouts, work, newer_than):

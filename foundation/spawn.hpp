@@ -5,6 +5,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include "target_game.hpp"
 #include <windows.h>
 #include <algorithm>
 #include <array>
@@ -17,6 +18,7 @@ namespace rsr
 // runtime file stream is one), so it cannot keep an unrelated file locked.
 // job: the child belongs to it from its first instruction. Attaching it after creation leaves a suspended orphan when
 // this process ends in between.
+// It works for the game that counts here (foundation/target_game.hpp), also when another one is chosen meanwhile.
 // On failure GetLastError() holds the reason.
 inline bool spawn_process(const wchar_t *application, wchar_t *command, DWORD flags, const wchar_t *directory,
                           const STARTUPINFOW &startup, PROCESS_INFORMATION &process, HANDLE job = nullptr)
@@ -49,13 +51,14 @@ inline bool spawn_process(const wchar_t *application, wchar_t *command, DWORD fl
             return false;
         extended.lpAttributeList = list;
     }
+    auto environment = target_games::child_environment();
     const bool started =
         (!count || UpdateProcThreadAttribute(extended.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
                                              inherited.data(), count * sizeof(HANDLE), nullptr, nullptr)) &&
         (!job || UpdateProcThreadAttribute(extended.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, &job,
                                            sizeof(job), nullptr, nullptr)) &&
-        CreateProcessW(application, command, nullptr, nullptr, count != 0, flags | EXTENDED_STARTUPINFO_PRESENT,
-                       nullptr, directory, &extended.StartupInfo, &process);
+        CreateProcessW(application, command, nullptr, nullptr, count != 0, flags | EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT,
+                       environment.data(), directory, &extended.StartupInfo, &process);
     const DWORD error = GetLastError();
     if (extended.lpAttributeList)
         DeleteProcThreadAttributeList(extended.lpAttributeList);

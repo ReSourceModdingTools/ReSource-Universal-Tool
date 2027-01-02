@@ -1,6 +1,7 @@
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include "formats/package_parts.hpp"
 #include "foundation/publish_rename.hpp"
 #include "formats/map_particle_precache.hpp"
 #include "formats/map_project_io.hpp"
@@ -22,6 +23,7 @@
 #include "formats/map_asset_isolation_pipeline.hpp"
 #include "foundation/map_pak_lists.hpp"
 #include "foundation/map_vpk_source.hpp"
+#include "foundation/game_session.hpp"
 namespace rsr::map
 {
 namespace
@@ -114,6 +116,7 @@ std::shared_ptr<const std::vector<Package>> complete_asset_roots(
     std::unordered_map<std::string, const Asset *> names; // lower case, forward slashes
     std::unordered_map<std::string, const Asset *> effects; // exact EFCT names (the planner's rule)
     auto present = [&](const Package &p) {
+        const auto divided = divided_assets(p);
         for (const auto &a : p.assets)
         {
             if (a.guid && guids.try_emplace(a.guid, &a).second)
@@ -121,7 +124,7 @@ std::shared_ptr<const std::vector<Package>> complete_asset_roots(
             auto key = lower(a.name);
             std::replace(key.begin(), key.end(), '\\', '/');
             names.try_emplace(std::move(key), &a);
-            if (a.type == "efct")
+            if (a.type == "efct" && (a.part || !divided.contains(a.index)))
                 effects.try_emplace(a.name, &a);
         }
     };
@@ -334,6 +337,40 @@ std::shared_ptr<const std::vector<Package>> complete_asset_roots(
     return result;
 }
 }
+std::shared_ptr<const std::vector<Package>> without_own_build(std::shared_ptr<const std::vector<Package>> packages,
+                                                              std::string_view map_name)
+{
+    if (!packages)
+        return packages;
+    const auto own_mod = bsp::default_map_mod_id(map_name);
+    std::map<fs::path, bool> folders; // the mod folders asked before
+    const auto own = [&](const Package &p) {
+        const auto mod = p.path.parent_path().parent_path().parent_path(); // <mod>/paks/Win64/<file>
+        if (mod.empty())
+            return false;
+        const auto [at, fresh] = folders.try_emplace(mod, false);
+        if (fresh)
+            at->second = rsr::game::vdf_value(mod / "mod.vdf", "id") == own_mod;
+        return at->second;
+    };
+    if (std::none_of(packages->begin(), packages->end(), own))
+        return packages;
+    // The stages of 1 compile ask in turn and share the result, and with it the index of its GUIDs.
+    static std::mutex mutex;
+    static std::weak_ptr<const std::vector<Package>> base, kept;
+    static std::string kept_mod;
+    std::lock_guard lock(mutex);
+    if (base.lock() == packages && kept_mod == own_mod)
+        if (auto known = kept.lock())
+            return known;
+    auto others = std::make_shared<std::vector<Package>>();
+    others->reserve(packages->size());
+    std::remove_copy_if(packages->begin(), packages->end(), std::back_inserter(*others), own);
+    base = packages;
+    kept = others;
+    kept_mod = own_mod;
+    return others;
+}
 std::shared_ptr<const std::vector<Package>> complete_effect_providers(
     std::span<const std::string> effects, std::shared_ptr<const std::vector<Package>> packages)
 {
@@ -450,8 +487,10 @@ int run_map_particle_precache(const std::vector<std::string> &args)
     if (!okay)
         throw Error(error);
     std::string notice;
-    auto packages = complete_document_providers(
-        document, std::make_shared<const std::vector<Package>>(load_particle_provider_packages(paths)), &notice);
+    auto packages = without_own_build(
+        complete_document_providers(
+            document, std::make_shared<const std::vector<Package>>(load_particle_provider_packages(paths)), &notice),
+        mapname);
     if (!notice.empty())
         std::cerr << notice << '\n';
     if (modid.empty())

@@ -269,6 +269,7 @@ def check_game(game, mod, name, changes, new_scripts):
 
     code = code_only('\n'.join(new_scripts))
     ours, defined = global_functions(code), set(re.findall(r'\bfunction\s+(\w+)\s*\(', code))
+    defined |= set(re.findall(r'\bfunctionref\s*\([^()]*\)\s*(\w+)', code))  # variables that hold a function
     menus = re.compile(r'\bAddMenu\s*\(\s*"' + re.escape(name) + '"', re.I)
     registers = any(menus.search(text) for text in new_scripts)
     words, warnings = set(), []
@@ -364,7 +365,8 @@ def create(kind, mod, name, *, title=None, mod_id=None, author=None, game=None, 
         else:
             text = (scaffold['folder'] / row['template']).read_text(encoding='utf-8')
             if row.get('script'):
-                text += ''.join((scaffold['folder'] / part['template']).read_text(encoding='utf-8') for part in chosen)
+                text += ''.join((scaffold['folder'] / part).read_text(encoding='utf-8')
+                                for part in dict.fromkeys(part['template'] for part in chosen))
             text = fill(text)
         path = fill(row['path'])
         if (mod / path).exists():
@@ -421,14 +423,18 @@ def create(kind, mod, name, *, title=None, mod_id=None, author=None, game=None, 
 def new_menu(mod, name, *, title=None, open_from=None, open_button='BUTTON_X', dev_menu=False, **common):
     title = title or name
     marks, parts = {}, []
+
+    def label(button):
+        # The footer shows the button in front of its text; a localization token has to stand alone.
+        return title if title.startswith('#') else f'%[{button.removeprefix("BUTTON_")}_BUTTON|]% {title}'
+
     if open_from:
         check_identifier(open_from, 'menu name')
         check_identifier(open_button, 'button')
-        # The footer shows the button in front of its text; a localization token has to stand alone.
-        prompt = '' if title.startswith('#') else f'%[{open_button.removeprefix("BUTTON_")}_BUTTON|]% '
-        marks = dict(OPEN_FROM=open_from, OPEN_BUTTON=open_button, OPEN_LABEL=prompt + title)
+        marks.update(OPEN_FROM=open_from, OPEN_BUTTON=open_button, OPEN_LABEL=label(open_button))
         parts.append('open_from')
     if dev_menu:
+        marks['DEV_LABEL'] = label('BUTTON_X')
         parts.append('dev_menu')
     return create('menu', mod, name, title=title, marks=marks, parts=parts, **common)
 

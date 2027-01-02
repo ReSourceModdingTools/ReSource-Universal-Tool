@@ -1,4 +1,6 @@
+#include "foundation/part_version.hpp"
 #include "job_log.hpp"
+#include "job_log_trace.hpp"
 #include "runtime_settings.hpp"
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -25,6 +27,8 @@
 #include <sstream>
 #include <thread>
 #include <vector>
+
+RUT_ASIDE_FROM_PARTS(job_log);
 
 namespace fs = std::filesystem;
 
@@ -58,6 +62,8 @@ namespace
 using Clock = std::chrono::steady_clock;
 std::atomic<std::uint64_t> serial{0};
 std::atomic<void (*)(const std::string &, bool)> listener{nullptr};
+std::atomic<bool (*)(const std::string &)> reporter{nullptr};
+thread_local int waiting_now = 0;
 // The seat of this thread in the job it worked for last.
 thread_local std::uint64_t seat_job = 0;
 thread_local std::shared_ptr<Seat> seat;
@@ -260,7 +266,7 @@ void clear_old()
         if (runs && (!made || made == runs))
             continue;
         double size = 0;
-        for (fs::directory_iterator at(path, ec), end; !ec && at != end; at.increment(ec))
+        for (fs::recursive_directory_iterator at(path, ec), end; !ec && at != end; at.increment(ec))
             size += double(at->file_size(ec));
         ec.clear();
         const auto age = fs::file_time_type::clock::now() - fs::last_write_time(path, ec);
@@ -412,7 +418,9 @@ struct Core
     std::map<std::string, Kind> kinds;
     std::vector<Failure> failures;
     std::size_t finished = 0;
-    std::uint64_t next = 0;
+    std::atomic<std::uint64_t> next{0};
+    std::unique_ptr<Trace> trace; // where the time goes; set before the first work, empty when switched off
+    double counted = 0;           // CPU seconds of the threads in here that it was told
     std::map<std::uint64_t, Turn> loops;
     std::map<unsigned long, Child> programs;
     std::map<std::uint64_t, Wait> waits;
@@ -495,7 +503,8 @@ struct Core
             at = end + 1;
         }
         spoke = now;
-        if (mark != "still" && mark != "slow" && mark != "moves" && mark != "beat" && mark != "time")
+        if (mark != "still" && mark != "slow" && mark != "moves" && mark != "beat" && mark != "time" &&
+            mark != "use" && mark != "waste")
         {
             latest = std::max(latest, now);
             last = first_line(said);
@@ -513,6 +522,43 @@ struct Core
             at->second.moved = now;
     }
     // ------------------------------------------------------------ the looks
+    // CPU seconds of the threads of this job in here, up to now.
+    double used_here()
+    {
+        double now = cpu;
+        for (const auto &s : seats)
+            if (s->seated.load(std::memory_order_relaxed) > 0)
+                now += std::max(0., cpu_of(s->thread, true) - s->mark);
+        return counted = std::max(counted, now);
+    }
+    std::vector<unsigned long> programs_now() const
+    {
+        std::vector<unsigned long> out;
+        for (const auto &[number, _] : programs)
+            out.push_back(number);
+        return out;
+    }
+    // Leaves the lock meanwhile: the work never waits for the disk or for Windows to list the programs.
+    void record(std::unique_lock<std::mutex> &lock, bool last)
+    {
+        if (!trace)
+            return;
+        const double own = used_here();
+        const auto children = programs_now();
+        const auto where = shown ? folder : fs::path();
+        lock.unlock();
+        try
+        {
+            if (owner)
+                trace->look(own, children, true);
+            if (!where.empty())
+                trace->write(where, last);
+        }
+        catch (const std::exception &) // a failure in here never reaches the work
+        {
+        }
+        lock.lock();
+    }
     void watch()
     {
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL); // sees a job that takes every core
@@ -520,7 +566,11 @@ struct Core
         std::unique_lock lock(mutex);
         // The process that owns the log watches the job and tells its steps. It cannot see the loops in here.
         while (!owner && !wake.wait_for(lock, std::chrono::duration<double>(kLook), [this] { return stop; }))
+        {
             tell_loops(unix_now());
+            if (++looks % 2 == 0)
+                record(lock, false);
+        }
         while (!wake.wait_for(lock, std::chrono::duration<double>(kLook), [this] { return stop; }))
         {
             if (++looks == 1)
@@ -538,6 +588,7 @@ struct Core
             if (looks >= 2)
                 show();
             look();
+            record(lock, false);
             beat();
             if (shown && owner)
                 status(lock, "");
@@ -973,6 +1024,7 @@ struct Core
                                seconds(std::chrono::duration<double>(Clock::now() - clock).count()));
         CloseHandle(log);
         log = INVALID_HANDLE_VALUE;
+        record(lock, true);
         items.clear();
         status(lock, "cancelled");
     }
@@ -989,6 +1041,7 @@ struct Core
         const bool stopped = cancelled();
         if (!reason.empty() && !stopped)
             show();
+        record(lock, true);
         if (shown && owner)
         {
             const auto took = seconds(std::chrono::duration<double>(Clock::now() - clock).count());
@@ -1025,6 +1078,8 @@ struct Core
         if (log != INVALID_HANDLE_VALUE)
             CloseHandle(log);
         log = INVALID_HANDLE_VALUE;
+        if (const auto start = reporter.load(); start && trace && shown && owner && !start(id))
+            OutputDebugStringW(L"RUT: no report of where the time of the job went could be started\n");
         if (heard)
             if (const auto call = listener.load())
                 call(id, false);
@@ -1110,6 +1165,60 @@ void Bind::sit(const Place &place)
     if (here.job)
         here.job->take_seat(here.item);
 }
+void Bind::help(const std::source_location &where)
+{
+    if (!here.job || !here.job->trace)
+        return;
+    id = ++here.job->next;
+    here.job->trace->begin("pool job", id, work_name(where), {}, here.item, where);
+}
+void Bind::leave()
+{
+    if (id && here.job)
+        here.job->trace->end(id);
+}
+Waited::Waited(std::string_view cause, std::string_view what, const std::source_location &where)
+    : core(here.job), cause(cause), what(what), where(where)
+{
+    if (!waiting_now++ && core && core->trace)
+        began = Trace::clock();
+}
+Waited::~Waited()
+{
+    --waiting_now;
+    if (!began || here.job != core)
+        return;
+    const double now = Trace::clock();
+    core->trace->wait(cause_of(cause), what, holder, {need, promised, used, jobs}, 0, began, now, now - began, where);
+}
+void Waited::facts(double need_now, double promised_now, double used_now, double jobs_now)
+{
+    if (promised_now >= promised)
+        need = need_now, promised = promised_now, used = used_now, jobs = jobs_now;
+}
+void reports_with(bool (*start)(const std::string &id))
+{
+    reporter = start;
+}
+namespace
+{
+// Files that this thread read, wrote or hashed for a job.
+void file_done(FileUse use, const fs::path &path, std::uint64_t size, std::uint64_t bytes, double seconds,
+               std::string_view digest, const std::source_location &where)
+{
+    if (!here.job || !here.job->trace)
+        return;
+    std::int64_t version = 0;
+    if (use != FileUse::hash)
+    {
+        std::error_code ec;
+        const auto at = fs::last_write_time(path, ec).time_since_epoch().count(); // 100 ns since 1601
+        version = ec ? 0 : (std::int64_t(at) - 116444736000000000) * 100;         // as Python tells it
+    }
+    here.job->trace->file(use == FileUse::read ? "read" : use == FileUse::write ? "write" : "hash", utf8(path), size, version,
+                          digest, bytes, seconds, where);
+}
+}
 
 Job::Job(std::string_view tool, std::string_view title, Stop stop)
     : exceptions(std::uncaught_exceptions())
@@ -1155,11 +1264,24 @@ Job::Job(std::string_view tool, std::string_view title, Stop stop)
     core = std::move(made);
     here = {core.get(), 0};
     core->take_seat(0);
+    if (Trace::wanted())
+    {
+        auto trace = std::make_unique<Trace>(core->owner, core->title, clean(utf8(fs::path(GetCommandLineW()))), core->job_number, core->next);
+        trace->begin(core->owner ? "job" : "process", 0, core->title, {}, 0, {});
+        std::lock_guard lock(core->mutex);
+        core->trace = std::move(trace);
+        file_watch = &file_done;
+    }
 }
 Job::~Job()
 {
     if (!core)
         return;
+    if (core->trace)
+    {
+        core->trace->step({});
+        core->trace->end(0);
+    }
     core->leave_seat();
     here = {};
     if (std::uncaught_exceptions() > exceptions)
@@ -1184,7 +1306,8 @@ void Job::fail(std::string_view problem)
     job->write("error", text, true);
 }
 
-Item::Item(std::string_view kind, std::string_view name, bool counted, bool alike) : core(here.job)
+Item::Item(std::string_view kind, std::string_view name, bool counted, bool alike, const std::source_location &where)
+    : core(here.job)
 {
     if (!core)
         return;
@@ -1197,6 +1320,7 @@ Item::Item(std::string_view kind, std::string_view name, bool counted, bool alik
     row.alike = alike;
     row.clock = Clock::now();
     row.at = row.moved = unix_now();
+    const auto said = row.kind, works = row.name;
     {
         std::lock_guard lock(core->mutex);
         id = ++core->next;
@@ -1208,6 +1332,8 @@ Item::Item(std::string_view kind, std::string_view name, bool counted, bool alik
     }
     open = true;
     here.item = id;
+    if (core->trace)
+        core->trace->begin("item", id, said, works, outer, where);
     if (seat_job == core->job_number)
         seat->item.store(id, std::memory_order_relaxed);
 }
@@ -1221,6 +1347,8 @@ Item::~Item()
     {
         core->end_item(id, nullptr, notes.empty() ? notes : " " + plain_name(notes));
         open = false;
+        if (core->trace && here.job == core)
+            core->trace->end(id);
     }
     if (here.job == core)
         here.item = outer;
@@ -1239,6 +1367,8 @@ void Item::fail(std::string_view problem)
     const std::string text(problem.empty() ? std::string_view("it failed without a reason") : problem);
     core->end_item(id, &text, {});
     open = false;
+    if (core->trace && here.job == core)
+        core->trace->end(id, true);
     here.item = outer;
     if (seat_job == core->job_number)
         seat->item.store(outer, std::memory_order_relaxed);
@@ -1258,6 +1388,12 @@ void step(std::string_view name, std::size_t total, std::size_t done)
             job.end_step(unix_now());
         job.step_name = said;
         job.step_at = unix_now();
+        if (job.trace)
+        {
+            if (job.owner) // the cores and bytes of each step begin where it does
+                job.trace->look(job.used_here(), job.programs_now(), false);
+            job.trace->step(said);
+        }
     }
     else if (done != job.step_done)
         job.latest = std::max(job.latest, unix_now());
@@ -1403,17 +1539,22 @@ void Loop::begin(const std::atomic<std::size_t> &at, std::size_t total, unsigned
 {
     Core::Turn turn{&at, total, at.load(std::memory_order_relaxed), here.item, workers, std::move(ready), work_name(where)};
     turn.moved = turn.said = unix_now();
-    std::lock_guard lock(core->mutex);
     id = ++core->next;
+    if (core->trace)
+        core->trace->begin("loop", id, turn.name, {}, here.item, where);
+    std::lock_guard lock(core->mutex);
     core->loops[id] = std::move(turn);
 }
 void Loop::end()
 {
+    if (core->trace && here.job == core)
+        core->trace->end(id);
     std::lock_guard lock(core->mutex);
     core->loops.erase(id);
 }
 
-Program::Program(unsigned long number, std::string_view command) : core(here.job), pid(number)
+Program::Program(unsigned long number, std::string_view command, const std::source_location &where)
+    : core(here.job), pid(number), where(where)
 {
     if (!core)
         return;
@@ -1427,6 +1568,15 @@ Program::Program(unsigned long number, std::string_view command) : core(here.job
     works_on = clean(plain_name(first_argument(command)));
     child.process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
     child.moved = child.mark_at = unix_now();
+    if (core->trace)
+    {
+        this->command = clean(command);
+        name = child.name;
+        id = ++core->next;
+        clock = Trace::clock();
+        cpu = Trace::thread_cpu();
+        core->trace->program_begun(id, here.job == core ? here.item : 0, name, works_on, pid);
+    }
     std::lock_guard lock(core->mutex);
     core->write("run", "process " + std::to_string(pid) + " " + plain_name(command), false);
     core->programs[pid] = std::move(child);
@@ -1442,6 +1592,9 @@ Program::~Program()
     DWORD code = DWORD(result);
     if (result < 0 && found->second.process)
         GetExitCodeProcess(found->second.process, &code);
+    if (id)
+        core->trace->program(id, here.job == core ? here.item : 0, name, works_on, command, pid, found->second.process,
+                             code == STILL_ACTIVE ? 0 : long(code), clock, cpu, where);
     core->write("exit",
                 "process " + std::to_string(pid) + " " + found->second.name +
                     (code == STILL_ACTIVE ? std::string(" goes on without this job")

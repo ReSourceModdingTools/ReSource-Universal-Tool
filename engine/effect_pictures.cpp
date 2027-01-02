@@ -4,6 +4,7 @@
 #include "formats/asset_locator.hpp"
 #include "formats/map_asset_isolation_pipeline.hpp"
 #include "foundation/load_trace.hpp"
+#include "foundation/map_parallel.hpp"
 #include "foundation/publish_rename.hpp"
 #include "foundation/replace_file.hpp"
 #include "foundation/resource_pool.hpp"
@@ -677,7 +678,7 @@ std::span<const std::string> installed_effects()
 {
     static std::vector<std::string> names;
     static std::uint64_t version = 0, asked = 0;
-    static std::future<std::vector<std::string>> job;
+    static rsr::map::Task<std::vector<std::string>> job;
     if (job.valid() && job.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
     {
         version = asked;
@@ -688,7 +689,7 @@ std::span<const std::string> installed_effects()
         {
             asked = std::max<std::uint64_t>(now, 1);
             // Some 10,000 names in every package of the game.
-            job = std::async(std::launch::async, [index = std::move(index)] {
+            job = rsr::map::map_async([index = std::move(index)] {
                 auto all = index->names_of_type("efct");
                 const auto known = all;
                 std::vector<char> spelled(all.size(), 0);

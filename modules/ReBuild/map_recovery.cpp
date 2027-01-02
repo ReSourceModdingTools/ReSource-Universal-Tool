@@ -220,7 +220,7 @@ struct MapRecoveryService::Impl
 {
     std::filesystem::path directory;
     std::string session, message;
-    std::thread worker;
+    rsr::map::Worker worker;
     std::atomic_bool finished{false};
     bool running{}, saved{}, oversize_reported{};
     std::uint64_t revision{};
@@ -286,7 +286,7 @@ bool MapRecoveryService::schedule(const Document &document, const std::filesyste
         s.running = true;
         try
         {
-            s.worker = std::thread(
+            s.worker = rsr::map::Worker(
                 [&s, snapshot = std::move(snapshot), source_text = std::move(source_text), revision, slot]() mutable {
                     try
                     {

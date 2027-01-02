@@ -205,6 +205,8 @@ void start_part(std::size_t i, const char *self, const char *sdk, bool wanted)
         plugin_output::line("part", {{"name", name}, {"state", "running"}});
         return;
     }
+    if (const auto reason = plugin_output::core::not_needed(plugin_output::core::part(part.file)); why.empty() && !reason.empty())
+        return done(State::covered, reason);
     if (why.empty())
         why = plugin_output::core::last_error(plugin_output::core::part(part.file));
     if (why.empty())

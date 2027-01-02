@@ -2,7 +2,7 @@
 
 from collections import deque
 import heapq
-from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
+from concurrent.futures import wait, FIRST_COMPLETED
 import hashlib
 import json
 from pathlib import Path
@@ -11,6 +11,7 @@ from .animations import frame_movement_index, parse_rseq, write_rseq, required_a
 from .binary import Reader, FormatError
 from .bundle import asset_path
 from .concurrency import discard_pool, process_pool, resolve_execution
+from .ready_jobs import threads
 from .identity import asset_guid
 from .input_files import read_input, decode_control
 from .modern_rig_bundle import convert_modern_rig_bundle
@@ -394,7 +395,7 @@ def convert_modern_rig_project(
             peak = max(peak, 1)
     else:
         if settings['backend'] == 'thread':
-            pool, shared = ThreadPoolExecutor(max_workers=settings['workers'], thread_name_prefix='modern-rseq'), False
+            pool, shared = threads(settings['workers']), False
         else:
             # Borrow the port run's spawn pool; in-flight work stays bounded by settings['workers'].
             pool, shared = process_pool(settings['workers'])

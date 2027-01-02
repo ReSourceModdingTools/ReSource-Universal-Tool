@@ -1,6 +1,8 @@
 // Included in map_audio_entities_ui.cpp. Searchable lists of what the installed game ships, and what each entry does.
 void preview_reference(MapAudioPanelState &, std::string_view, bool);
 void point_transport(MapAudioPanelState &);
+void stop_preview(MapAudioPanelState &);
+std::string_view loading_preview(const MapAudioPanelState &);
 void poll_library(MapAudioPanelState &s)
 {
     if (!s.library_started)
@@ -29,7 +31,7 @@ void poll_library(MapAudioPanelState &s)
     if (!s.playback_started && s.catalog_started && !s.catalog_job.valid())
     {
         s.playback_started = true;
-        s.playback_job = std::async(std::launch::async, [banks = s.catalog.index.banks] {
+        s.playback_job = rsr::map::map_async([banks = s.catalog.index.banks] {
             std::pair<MapAudioPanelState::Playback, std::vector<std::string>> out;
             for (const auto &bank : banks)
                 try
@@ -69,19 +71,27 @@ void note(std::string_view text)
     ImGui::PopStyleColor();
     rsr::ui::pop_font();
 }
+// The name is in none of the sound banks of the game that is set up, nor in the bank opened here.
+bool missing_event(const MapAudioPanelState &s, std::string_view event)
+{
+    const auto id = point_audio::sound_id(event);
+    return !s.catalog.names.empty() && !s.catalog_job.valid() && !s.catalog.index.matches.contains(id) &&
+           !s.script_events.matches.contains(id) && !s.event_ids.contains(id);
+}
 void play_button(MapAudioPanelState &s, const std::string &name, bool client_key = false)
 {
     const std::string_view heard = client_key ? point_audio::client_name(name) : std::string_view(name);
-    const bool playing = s.player && s.player->playing() &&
+    const bool playing = s.player && (s.player->playing() || s.player->paused()) &&
                          point_audio::sound_id(s.preview_name) == point_audio::sound_id(heard);
-    ImGui::BeginDisabled(name.empty());
-    if (rsr::ui::icon_button("##play", playing ? rsr::ui::Icon::Stop : rsr::ui::Icon::Play, playing ? "Stop" : "Play"))
+    const auto id = point_audio::sound_id(heard);
+    const auto loading = loading_preview(s);
+    const bool active = playing || (!loading.empty() && point_audio::sound_id(loading) == id);
+    const bool unknown = missing_event(s, heard);
+    ImGui::BeginDisabled(name.empty() || unknown);
+    if (rsr::ui::icon_button("##play", active ? rsr::ui::Icon::Stop : rsr::ui::Icon::Play, active ? "Stop" : "Play"))
     {
-        if (playing)
-        {
-            s.player->stop();
-            s.discard_preview = s.preview_job.valid();
-        }
+        if (active)
+            stop_preview(s);
         else
             preview_reference(s, name, client_key);
     }
@@ -281,22 +291,24 @@ void poll_waves(MapAudioPanelState &s)
     {
         if (s.wave_job.wait_for(0s) != std::future_status::ready)
             return;
-        auto [id, wave] = s.wave_job.get();
+        auto [id, wave, error] = s.wave_job.get();
+        if (wave.empty())
+            s.wave_errors.insert_or_assign(id, std::move(error));
         s.waves.insert_or_assign(id, std::move(wave));
     }
     if (event.empty() || s.catalog.names.empty() || s.catalog_job.valid())
         return;
     if (!s.wave_reader)
         s.wave_reader = std::make_shared<MapAudioPanelState::Waves>(s.catalog);
-    s.wave_job = std::async(std::launch::async, [reader = s.wave_reader, event] {
-        std::pair<std::uint64_t, std::vector<float>> out{point_audio::sound_id(event), {}};
+    s.wave_job = rsr::map::map_async([reader = s.wave_reader, event] {
+        std::tuple<std::uint64_t, std::vector<float>, std::string> out{point_audio::sound_id(event), {}, {}};
         try
         {
-            out.second = wave_of(reader->probe.clip(event));
+            std::get<1>(out) = wave_of(reader->probe.clip(event));
         }
-        catch (const std::exception &)
+        catch (const std::exception &e)
         {
-            // The card says that this event has no picture; playing it gives the reason.
+            std::get<2>(out) = e.what();
         }
         return out;
     });
@@ -324,13 +336,21 @@ bool sound_card(MapAudioPanelState &s, const std::string &name, const std::strin
     const float left = at.x + pad + m.icon_button + m.space_s, right = end.x - m.space_s;
     const float top = at.y + pad, bottom = end.y - pad * 2 - line * 2;
     const auto wave = s.waves.find(point_audio::sound_id(event));
-    if (wave == s.waves.end())
+    const auto *play = audio_event_playback(s, event);
+    std::string why;
+    if (missing_event(s, event))
+        kit::text_fit(draw, {left, top}, right, t.dim, "Not in this game's sound banks");
+    else if (wave == s.waves.end())
     {
         if (ImGui::IsRectVisible(at, end) && s.wave_wanted.empty())
             s.wave_wanted = event;
     }
     else if (wave->second.empty())
-        kit::text_fit(draw, {left, top}, right, t.dim, "No sound could be read");
+    {
+        if (const auto error = s.wave_errors.find(wave->first); error != s.wave_errors.end())
+            why = error->second;
+        kit::text_fit(draw, {left, top}, right, t.dim, play && !play->plays ? "This event is silent" : "No preview");
+    }
     else
     {
         const float mid = (top + bottom) * .5f, half = (bottom - top) * .5f, step = (right - left) / wave->second.size();
@@ -341,13 +361,13 @@ bool sound_card(MapAudioPanelState &s, const std::string &name, const std::strin
             draw->AddRectFilled({x, mid - h}, {x + std::max(1.f, step * .6f), mid + h}, ink);
         }
     }
-    std::string facts = repeat_text(audio_event_playback(s, event));
+    std::string facts = repeat_text(play);
     if (used)
         facts += (facts.empty() ? "" : ", ") + ("used " + std::to_string(used) + (used == 1 ? " time" : " times"));
     kit::text_fit(draw, {at.x + m.space_s, end.y - pad - line * 2}, right, t.text, name.c_str());
     kit::text_fit(draw, {at.x + m.space_s, end.y - pad - line}, right, t.dim, facts.c_str());
     if (hovered)
-        ImGui::SetItemTooltip("%s", name.c_str());
+        ImGui::SetItemTooltip("%s", (why.empty() ? name : name + "\n" + why).c_str());
     const ImVec2 next = ImGui::GetCursorScreenPos();
     ImGui::SetCursorScreenPos({at.x + pad, top});
     play_button(s, event);

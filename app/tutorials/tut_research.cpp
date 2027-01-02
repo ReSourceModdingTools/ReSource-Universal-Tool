@@ -6,6 +6,7 @@
 #include "formats/audio.hpp"
 #include "formats/efct_edit.hpp"
 #include "foundation/ui_tutorial.hpp"
+#include "foundation/map_parallel.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -111,7 +112,10 @@ void run_packer(const fs::path &manifest, const fs::path &out)
                         manifest.parent_path().c_str(), &si, &pi))
         throw std::runtime_error("RePackage.exe could not start.");
     CloseHandle(pi.hThread);
-    WaitForSingleObject(pi.hProcess, INFINITE);
+    {
+        const rsr::map::PermitPause pause; // the core belongs to the program now
+        WaitForSingleObject(pi.hProcess, INFINITE);
+    }
     DWORD code = 1;
     GetExitCodeProcess(pi.hProcess, &code);
     CloseHandle(pi.hProcess);

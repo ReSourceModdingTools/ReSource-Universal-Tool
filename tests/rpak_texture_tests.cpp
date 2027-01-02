@@ -251,6 +251,28 @@ void test_rpak_texture()
     set(rsr::fixture_bytes(optional.storage), 45, 1, 1);
     set(rsr::fixture_bytes(optional.storage), 50, 0, 1);
     ensure(export_rpak_texture(optional, optional.assets[0]).files[0].bytes == d, "optional STARPAK mip assembly");
+    // A game without its optional STARPAK still has the smaller mips, and says what is not in the file.
+    optional.optional_streaming_paths = {"paks/Win64/absent.opt.starpak"};
+    ensure(rpak_texture_blocker(optional, optional.assets[0]).empty(), "an absent optional STARPAK blocks no texture");
+    const auto smaller = export_rpak_texture(optional, optional.assets[0]);
+    const auto &small = smaller.files[0].bytes;
+    const View whole{d}, part{small};
+    ensure(part.u32(16) == std::max(1u, whole.u32(16) / 2) && part.u32(12) == std::max(1u, whole.u32(12) / 2) &&
+               part.u32(28) == whole.u32(28) - 1 && std::equal(small.begin() + 148, small.end(), d.end() - std::ptrdiff_t(small.size() - 148), d.end()),
+           "without its optional STARPAK a texture starts at the next mip");
+    ensure(smaller.warnings.size() == 1, "the export says that larger sizes are absent");
+    {
+        CompanionReadScope reads;
+        const auto before = companion_probe_count();
+        for (int i = 0; i < 100; ++i)
+            ensure(rpak_texture_blocker(optional, optional.assets[0]).empty(), "an absent optional STARPAK blocks no texture of a batch");
+        ensure(companion_probe_count() == before + 1, "a batch asks the disk once per STARPAK whether it is there, not once per texture");
+    }
+    optional.streaming_paths = {"paks/Win64/absent.starpak"};
+    optional.assets[0].streaming_offset = 4096;
+    set(rsr::fixture_bytes(optional.storage), 45, 0, 1);
+    set(rsr::fixture_bytes(optional.storage), 50, 1, 1);
+    rejects(optional);
     // Restore separate fixture storage after checking optional routing.
     q = fixture();
     q.path = dir / "tiny.rpak";

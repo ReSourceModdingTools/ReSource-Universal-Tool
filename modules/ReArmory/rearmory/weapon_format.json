@@ -33,6 +33,8 @@
     "originals_folder": "rearmory_originals",
     "weapon_name_pattern": "[A-Za-z_][A-Za-z0-9_]*",
     "default_source_profile": "tf2",
+    "game_source_profile": "s3",
+    "game_weapons_folder": "platform/scripts/weapons",
     "new_source_profile": "new",
     "init_scopes": [
       "SERVER",

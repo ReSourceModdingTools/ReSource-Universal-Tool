@@ -29,6 +29,7 @@ resource_universal.exe plugins --help
 - A command is a group and, for most groups, an action: `redeploy scan`.
 - `--help` after a group lists its actions. `--help` after an action explains its options.
 - Put a path with spaces between quotes.
+- `--game` in front of the group chooses the game for this 1 command: `resource_universal.exe --game r5r redeploy scan`. It takes `r5r` for R5 Reloaded, `r5v` for R5 Valkyrie, or a folder. Without it, the game chosen in the window counts. A command that has its own `--game` takes the same names there. The output names the game and its folder.
 - `map-editor FILE`, and a .rpak, .vpk, .wav or .mbnk file alone, open the window with that file.
 
 The built-in commands end with 0 when they worked, and with 2 when they refused the input or failed. The other groups end with 0 when they worked, and with another number when they did not.
@@ -61,7 +62,7 @@ python app\scripts\universal_worker.py bundled remove tf2-pilots
 
 | Option of `bundled install` | What it does |
 |---|---|
-| `--game FOLDER` | The game to install to, when it is not the one in Settings |
+| `--game GAME` | The game to install to, when it is not the chosen one: `r5r`, `r5v` or a folder |
 | `--source tf2=FOLDER` | Where your files of Titanfall 2 are. `tf1=FOLDER` is for Titanfall 1. |
 | `--update` | Make and install the named mods again |
 | `--assets-only` | Update only the packages and sounds of mods that are installed |
@@ -75,9 +76,14 @@ For the same in the window, see [Mods that come with RUT](steps/bundled-mods.md)
 ```text
 python app\scripts\universal_worker.py jobs
 python app\scripts\universal_worker.py jobs porting --log
+python app\scripts\universal_worker.py jobs porting --report --last 5
 ```
 
 `jobs` lists the running jobs and the last 10 that ended. `--last` changes that number. A word behind `jobs` shows only the jobs with that word in their name. `--log` prints the log of the newest one, and `--json` gives the list to another program.
+
+`--report` shows where the time of these jobs went and what to repair first, for all of them together. It lists what the end of each job waited for, the largest wastes with their place in the code, work that was done twice, results that were kept or missed and why, and jobs that were held back. `--top` changes how many entries each list shows, and `--json` gives all of them.
+
+Each job also leaves its own report in its log folder, as `report.txt` and `report.json`. To run without this recording, set `RUT_JOB_TRACE=0` first.
 
 ## Clean up
 

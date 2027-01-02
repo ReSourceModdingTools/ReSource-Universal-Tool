@@ -33,8 +33,14 @@ internal static partial class RenderAssets
         string path = input.Resolve(Path.ChangeExtension(input.Path, ".dds"));
         if (new FileInfo(path).Length > TextureMemoryLimit)
             throw new InvalidDataException("DDS exceeds the 1 GiB texture profile.");
-        byte[] dds = File.ReadAllBytes(path);
+        // A large file is read straight into the arrays that are packed, a small 1 or 1 to convert whole.
+        using var file = File.OpenHandle(path, options: FileOptions.SequentialScan);
+        long fileSize = RandomAccess.GetLength(file);
+        byte[] dds = ReadPart(0, (int)Math.Min(fileSize, 148));
         DdsImage image = ReadDdsHeader(dds);
+        bool whole = image.SourcePixelBytes != 0 || fileSize < 1 << 20;
+        if (whole)
+            dds = ReadPart(0, checked((int)fileSize));
         JsonElement meta = ReadSidecar(input, false);
         int[] sourceSizes = new int[image.MipCount];
         int[] allocationSizes = new int[image.MipCount];
@@ -60,7 +66,7 @@ internal static partial class RenderAssets
                 throw new InvalidDataException("Texture mip allocation exceeds 1 GiB.");
         }
         int sliceStride = requiredFileSize - image.DataOffset;
-        if ((long)image.DataOffset + (long)sliceStride * image.Slices != dds.Length)
+        if ((long)image.DataOffset + (long)sliceStride * image.Slices != fileSize)
             throw new InvalidDataException("DDS payload size differs from the declared array and tightly packed mip sizes.");
 
         var (optionalMips, mandatoryMips) = TexturePartition(input, meta, rawSizes, image.Slices,
@@ -76,9 +82,9 @@ internal static partial class RenderAssets
         if (JobLog.Active)
             input.Note = $"texture format {image.Format}, {image.Width}x{image.Height}, {image.MipCount} mips, {total} bytes, "
                 + (streamedMips == 0 ? "does not stream" : $"{streamedMips} mips stream");
-        byte[] resident = new byte[SumAllocation(streamedMips, image.MipCount)];
-        byte[]? mandatory = mandatoryMips == 0 ? null : new byte[SumAllocation(optionalMips, streamedMips)];
-        byte[]? optional = optionalMips == 0 ? null : new byte[SumAllocation(0, optionalMips)];
+        byte[] resident = Room(SumAllocation(streamedMips, image.MipCount));
+        byte[]? mandatory = mandatoryMips == 0 ? null : Room(SumAllocation(optionalMips, streamedMips));
+        byte[]? optional = optionalMips == 0 ? null : Room(SumAllocation(0, optionalMips));
         FillMips(resident, streamedMips, image.MipCount);
         if (mandatory is not null)
             FillMips(mandatory, optionalMips, streamedMips);
@@ -119,6 +125,28 @@ internal static partial class RenderAssets
         ushort dataPage = builder.AddPage(resident, 3, 16);
         builder.AddAsset(input.Guid, "txtr", 8, At(headerPage), TextureHeaderSize, At(dataPage), mandatory, optional);
 
+        // Not cleared: FillMips writes every byte.
+        static byte[] Room(int size) => GC.AllocateUninitializedArray<byte>(size);
+
+        byte[] ReadPart(long from, int size)
+        {
+            byte[] part = Room(size);
+            ReadInto(part, from);
+            return part;
+        }
+
+        void ReadInto(Span<byte> target, long from)
+        {
+            while (!target.IsEmpty)
+            {
+                int read = RandomAccess.Read(file, target, from);
+                if (read == 0)
+                    throw new EndOfStreamException($"'{path}' became shorter while it was read.");
+                target = target[read..];
+                from += read;
+            }
+        }
+
         int SumAllocation(int first, int end)
         {
             int length = 0;
@@ -134,12 +162,15 @@ internal static partial class RenderAssets
             {
                 for (int slice = 0; slice < image.Slices; slice++)
                 {
-                    var source = dds.AsSpan(sourceOffsets[mip] + slice * sliceStride, sourceSizes[mip]);
+                    long from = sourceOffsets[mip] + (long)slice * sliceStride;
                     var pixels = target.AsSpan(offset, rawSizes[mip]);
-                    if (image.SourcePixelBytes != 0)
-                        CopyLegacyPixels(source, pixels, image);
+                    if (!whole)
+                        ReadInto(pixels, from);
+                    else if (image.SourcePixelBytes != 0)
+                        CopyLegacyPixels(dds.AsSpan((int)from, sourceSizes[mip]), pixels, image);
                     else
-                        source.CopyTo(pixels);
+                        dds.AsSpan((int)from, sourceSizes[mip]).CopyTo(pixels);
+                    target.AsSpan(offset + rawSizes[mip], allocationSizes[mip] - rawSizes[mip]).Clear();
                     offset += allocationSizes[mip];
                 }
             }

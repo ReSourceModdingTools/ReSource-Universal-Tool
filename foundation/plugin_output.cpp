@@ -1,5 +1,7 @@
 #include "plugin_output.hpp"
 
+#include "sdk_sources.hpp"
+
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -78,6 +80,7 @@ struct plugin_output::Part
     std::atomic<bool> verbose{false};
     std::atomic<std::uint64_t> warnings{0};
     std::string last_error;
+    std::string not_needed;
     std::atomic<void (*)(const char *)> warning_reader{nullptr};
     std::vector<std::pair<std::string, Hook>> hooks;
     std::vector<std::pair<std::string, const plugin_output::core::Counter *>> counters;
@@ -218,6 +221,9 @@ using Sink = void (*)(int type, int level, int context, const char *logger, cons
 // itself; for the others it is "!!! UNKNOWN PLUGIN !!!". PluginLoader, which loads those, therefore offers this way.
 std::atomic<Sink *> direct{nullptr};
 
+// Where a line says it comes from: from no part of the game. 3 is the engine, for an SDK without the list of names.
+std::atomic<int> source{3};
+
 // The SDK is the module that offers its factories. Its file name differs between builds, so it is not asked for.
 PluginSystem *find_console()
 {
@@ -240,7 +246,11 @@ PluginSystem *find_console()
         auto *const factory = get ? static_cast<FactorySystem *>(get()) : nullptr;
         // Another version lays its functions out differently. Calling into it would crash the game.
         if (factory && std::strcmp(factory->GetVersion(), "VFactorySystem002") == 0)
+        {
+            if (const int common = sdk_sources::read(module).common; common >= 0)
+                source = common;
             return static_cast<PluginSystem *>(factory->GetFactory("VPluginSystem002"));
+        }
     }
     return nullptr;
 }
@@ -249,7 +259,7 @@ void send(PluginSystem &console, const Line &line)
 {
     const auto pass = [&](const char *format, ...) {
         constexpr int notify = 2;  // LogLevel_t::LEVEL_NOTIFY
-        constexpr int common = 12; // eDLL_T::COMMON
+        const int common = source;
         va_list values;
         va_start(values, format);
         const int type = line.warning ? 2 : 0;
@@ -561,6 +571,21 @@ std::string last_error(Part &d)
 {
     const std::lock_guard lock(shared().mutex);
     return d.last_error;
+}
+
+void not_needed(Part &d, std::string_view reason)
+{
+    {
+        const std::lock_guard lock(shared().mutex);
+        d.not_needed = reason;
+    }
+    line(d, "not_needed", {{"why", reason}}, {});
+}
+
+std::string not_needed(Part &d)
+{
+    const std::lock_guard lock(shared().mutex);
+    return d.not_needed;
 }
 } // namespace core
 

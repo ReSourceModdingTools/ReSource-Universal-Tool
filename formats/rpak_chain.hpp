@@ -1,9 +1,16 @@
 #pragma once
 #include "foundation/core.hpp"
+#include <functional>
 #include <array>
 
 namespace rsr
 {
+// A patch whose files are there but are not those it was made for. Its contents cannot be rebuilt; its own asset table
+// can still be read (open_patch_table).
+struct ChainMismatch : Error
+{
+    using Error::Error;
+};
 struct ChainInputIdentity
 {
     fs::path path;
@@ -28,6 +35,7 @@ struct ChainRange
 struct RpakChain
 {
     Bytes image; // owned normalized standalone image, never runtime-relocated
+    StoragePtr listed; // the same instead of image for who only lists packages: made where it is read
     fs::path selected_path;
     std::string family;
     std::vector<ChainInputIdentity> inputs; // selected top first, then its declared dependency order
@@ -52,8 +60,46 @@ class ChainDecodeCache
     const std::vector<std::size_t> &reading_order() const;
     void finished(const fs::path &package);
     std::uint64_t held_bytes() const;
+    void hold_at_least(std::uint64_t bytes); // raises the budget, for files whose memory the caller has reserved
     Impl &state();
 };
+// The unpacked file of a package whose patches are read in the same scan, from the files that they share: it is read and
+// unpacked once for its own table and for theirs. Null outside such a scan, for a package without others of its family,
+// and for a file that is no part of a chain.
+std::shared_ptr<const Bytes> shared_package_file(const fs::path &package);
+// Stored bytes of the RPAK files that were read whole since the program started.
+std::uint64_t package_bytes_read();
+void count_package_read(std::uint64_t stored_bytes);
+// Packages that this thread opens while it lives are only listed (names, types, GUIDs, versions): what needs no name is
+// left out, that is whether each asset can be exported and the digests of the files.
+class PackageListScope
+{
+    bool previous;
+
+  public:
+    explicit PackageListScope(bool only = true);
+    ~PackageListScope();
+    PackageListScope(const PackageListScope &) = delete;
+    PackageListScope &operator=(const PackageListScope &) = delete;
+    static bool active();
+};
+// Of the packages that this thread opens while it lives only these assets are exported. Whether they can be is found out
+// for them alone; the others are listed like inside a PackageListScope, with their names.
+class PackageWantScope
+{
+  public:
+    using Wanted = std::function<bool(const Asset &)>;
+    explicit PackageWantScope(const Wanted *wanted); // null: all of them
+    ~PackageWantScope();
+    PackageWantScope(const PackageWantScope &) = delete;
+    PackageWantScope &operator=(const PackageWantScope &) = delete;
+    static const Wanted *active();
+
+  private:
+    const Wanted *previous;
+};
+// How many assets were looked into for whether they can be exported since the program started.
+std::uint64_t inspected_for_export();
 struct ChainDecodeScope
 {
     explicit ChainDecodeScope(ChainDecodeCache &);
@@ -62,19 +108,34 @@ struct ChainDecodeScope
 };
 // A package and its numbered patches are 1 family: name.rpak, name(01).rpak, ... patch: the number, 0 without one.
 std::wstring package_family(const fs::path &path, unsigned long *patch = nullptr);
+// The same without the folder: enough among the files of 1 folder, and no question to the system.
+std::wstring package_family_name(const fs::path &file, unsigned long *patch = nullptr);
+// package_family of each. A folder is resolved once for all its files.
+std::vector<std::wstring> package_families(std::span<const fs::path> packages);
 // A file the package names: beside it, or where the game looks when a mod does not bring it, in the same folder of the
 // game that holds the mod.
 fs::path beside_package(const fs::path &package, const fs::path &name);
+// The STARPAK that a package names. A name without a folder means the package folder of the game.
+fs::path stream_file(const fs::path &package, const std::string &name);
 // The newest patch of each family, in the order given. It holds the whole package as the game loads it; the older ones
 // are the same package again, before its later patches.
 std::vector<fs::path> newest_patches(std::span<const fs::path> packages);
 // What opening a package holds in memory at most, worked out from the headers of the files it is made of. The size on
 // disk says little: a patch of a few KB unpacks its whole family.
 std::uint64_t package_memory_cost(const fs::path &path);
+// All files of a patch family unpacked. Its packages are made from them together, so whoever reads several counts them once.
+std::uint64_t package_family_memory(const fs::path &path);
 // The complete asset table lives in the top patch, before the page commands.
 std::vector<std::uint64_t> patch_asset_guids(const fs::path &path, const Bytes &top);
+// The package of a patch from its own file alone: type, version, GUID and dependencies of each asset, no contents.
+// cause: why there is no more.
+Package open_patch_table(const fs::path &path, const std::string &cause);
+inline constexpr std::string_view patch_table_only = "patch-table"; // Package::storage_encoding of such a package
 // Accepts native v7/v8 patch sources; produces a normalized v8 logical image.
-RpakChain reconstruct_rpak_chain(const fs::path &top_path, Bytes top_bytes = {});
+// digests: false for who only reads the package; the digests of the result can then be empty. Inside a PackageListScope
+// such a reader gets RpakChain::listed instead of the image, so take it with chain_storage.
+RpakChain reconstruct_rpak_chain(const fs::path &top_path, Bytes top_bytes = {}, bool digests = true);
+StoragePtr chain_storage(RpakChain &chain);
 // The same for any package: a chain by its numbered file, or 1 package without patches.
 RpakChain open_rpak_family(const fs::path &path);
 // The next file of the chain: image, a changed normalized image of base, as name(NN).rpak. It holds only what is new,

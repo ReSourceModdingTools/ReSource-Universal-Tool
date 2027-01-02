@@ -8,8 +8,12 @@
     "core-script-overrides",
     "asset-limits",
     "vmt-materials",
-    "tf2-robot-behavior"
+    "tf2-robot-behavior",
+    "tf2-hud-parts"
   ],
+  "needsWhy": {
+    "tf2-robot-behavior": "The Reaper of this game has no rules to attack or to go where a script sends it; that mod gives them to its type."
+  },
   "sources": [
     "tf2"
   ],

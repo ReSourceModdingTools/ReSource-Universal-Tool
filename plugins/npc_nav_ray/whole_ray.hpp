@@ -29,8 +29,9 @@ constexpr std::uint32_t SUCCESS = 1u << 30, BUFFER_TOO_SMALL = 1u << 4, PARTIAL 
 // The game's own ray notes a full list and goes on to the end. The ray of the SDK stops there and calls the answer
 // partial. The callers in the game give no list at all, so for them every ray ended at the first polygon. Such a ray
 // runs again with a list that grows until it is long enough, and the caller gets what the game's own ray would say.
+// `went_on` tells that the first answer was such a cut one and the caller got another.
 inline std::uint32_t whole_ray(RayFn ray, void *query, std::uint32_t start, const float *from, const float *to, void *filter,
-                               RayHit *hit)
+                               RayHit *hit, bool *went_on = nullptr)
 {
     const RayHit given = *hit;
     const std::uint32_t first = ray(query, start, from, to, filter, hit);
@@ -60,6 +61,8 @@ inline std::uint32_t whole_ray(RayFn ray, void *query, std::uint32_t start, cons
         whole.max_path = given.max_path;
         whole.path_count = static_cast<std::int32_t>(kept);
         *hit = whole;
+        if (went_on)
+            *went_on = true;
         return kept < count ? status | BUFFER_TOO_SMALL : status;
     }
 }

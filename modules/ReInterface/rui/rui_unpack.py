@@ -319,22 +319,19 @@ def open_native_package(source, decoder=None):
     flags = struct.unpack_from('<H', header, 6)[0]
     if flags & 0x8300 or (header[4] == 7 and struct.unpack_from('<H', header, 62)[0]):
         require(decoder is not None, 'This input requires the ReSource package decoder.')
+        require(Path(decoder).is_file(), f'The ReSource package decoder {decoder} is missing. Unpack RUT again, or build it when this is its source.')
         with TemporaryDirectory(prefix='rui-decoded-') as folder:
             decoded = Path(folder) / 'inspection.rpak'
-            try:
-                result = subprocess.run(
-                    [str(Path(decoder).resolve()), str(source), str(decoded)],
-                    env={**os.environ, 'RUT_RUI_DECODE': '1'},
-                    capture_output=True,
-                    text=True,
-                    errors='replace',
-                    timeout=120,
-                )
-            except subprocess.TimeoutExpired as error:
-                raise ValueError('The RTech decoder timed out after 120 seconds.') from error
+            result = subprocess.run(
+                [str(Path(decoder).resolve()), str(source), str(decoded)],
+                env={**os.environ, 'RUT_RUI_DECODE': '1'},
+                capture_output=True,
+                text=True,
+                errors='replace',
+            )
             require(
                 result.returncode == 0 and decoded.is_file(),
-                f'Decoder failed ({result.returncode}). {result.stderr.strip()}',
+                f'Decoder failed ({result.returncode}). {(result.stderr.strip() or result.stdout.strip())[-2000:]}',
             )
             with decoded.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
                 yield RpakView(data), flags

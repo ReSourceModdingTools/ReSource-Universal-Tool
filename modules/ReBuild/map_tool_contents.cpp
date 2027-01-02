@@ -12,6 +12,8 @@ namespace
 struct Profile
 {
     std::map<std::string, ToolContents, std::less<>> surfaces;
+    std::map<std::string, std::string, std::less<>> about;
+    std::string about_other;
     StairRules stairs;
     WorldShell shell;
 };
@@ -51,6 +53,13 @@ const Profile &profile()
                                       row["surface_from_below"].GetBool();
             p.surfaces.insert_or_assign(row["material"].GetString(), tool);
         }
+        if (doc.HasMember("about") && doc["about"].IsArray())
+            for (const auto &row : doc["about"].GetArray())
+                if (row.IsObject() && row.HasMember("material") && row["material"].IsString() &&
+                    row.HasMember("about") && row["about"].IsString())
+                    p.about.insert_or_assign(row["material"].GetString(), row["about"].GetString());
+        if (doc.HasMember("about_other") && doc["about_other"].IsString())
+            p.about_other = doc["about_other"].GetString();
         if (doc.HasMember("stairs") && doc["stairs"].IsObject())
         {
             const auto &s = doc["stairs"];
@@ -94,6 +103,14 @@ const ToolContents *tool_contents(std::string_view material)
     const auto &surfaces = profile().surfaces;
     const auto found = surfaces.find(name);
     return found == surfaces.end() ? nullptr : &found->second;
+}
+const std::string &tool_about(std::string_view material)
+{
+    const auto &p = profile();
+    if (const auto own = p.about.find(material); own != p.about.end())
+        return own->second;
+    const auto found = p.about.find(world_material_tool_name(material));
+    return found == p.about.end() ? p.about_other : found->second;
 }
 const StairRules &stair_rules()
 {

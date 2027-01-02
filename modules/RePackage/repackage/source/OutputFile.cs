@@ -28,6 +28,20 @@ internal sealed class OutputFile(string path, FileAccess access = FileAccess.Rea
         }
     }
 
+    public override void SetLength(long value)
+    {
+        try
+        {
+            if (room != long.MaxValue && Interlocked.Add(ref room, Length - value) < 0)
+                throw new IOException("There is not enough space on the disk.", DiskFull);
+            base.SetLength(value);
+        }
+        catch (IOException error) when (Full(error))
+        {
+            throw Named(error);
+        }
+    }
+
     public override void WriteByte(byte value) => Write([value], 0, 1);
 
     public override void Flush(bool flushToDisk)

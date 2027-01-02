@@ -1,0 +1,9 @@
+{
+ "about": "The programs of RUT that making a mod can start. Each is started once before an install. path: in RUT's folder. with: the program that runs it. arguments: what it is started with for the check. says: a text it answers with.",
+ "programs": [
+  {"path": "modules/RePackage/repackage/bin/RePackage.exe", "arguments": ["--help"], "says": "RePackage"},
+  {"path": "modules/RePackage/repackage/bin/RePackage.Port.dll", "with": "build/dotnet/dotnet.exe", "arguments": ["--help"], "says": "RePackage"},
+  {"path": "modules/ReMDL/studio/bin/remdl.exe", "arguments": ["--help"], "says": "remdl"},
+  {"path": "modules/ReAudition/audio_authoring/ReAuditionCLI.exe", "arguments": ["--help"], "says": "usage"}
+ ]
+}

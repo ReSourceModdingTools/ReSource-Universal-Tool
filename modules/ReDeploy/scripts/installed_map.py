@@ -7,7 +7,6 @@ this game folder's own mods. A mod that no data knows is listed with what its co
 
 from collections import defaultdict
 from fnmatch import fnmatchcase
-import filecmp
 import html
 import json
 import os
@@ -21,6 +20,7 @@ sys.path[:0] = [str(ROOT / 'foundation/scripts'), str(ROOT / 'modules/ReAudition
 import universal_bundled_mods as bundled  # noqa: E402
 import universal_redeploy as redeploy  # noqa: E402
 import universal_replug as replug  # noqa: E402
+from universal_transactions import same_content  # noqa: E402
 
 DATA = ROOT / 'foundation/profiles/redeploy/installed-map.json'
 PAGE = ROOT / 'foundation/profiles/redeploy/installed-map.html'
@@ -331,7 +331,7 @@ class Map:
                     continue
                 seen.add(path)
                 current = _current(path)
-                same = bool(current) and current.stat().st_size == path.stat().st_size and filecmp.cmp(current, path, shallow=False)
+                same = bool(current) and same_content(current, path)
                 top = '/'.join(rel.parts[:2]) if rel.parts[0] == redeploy.MODS_DIR and len(rel.parts) > 2 else rel.parent.as_posix()
                 groups.setdefault(top, []).append(dict(path=rel.as_posix(), bytes=path.stat().st_size, current=current.name if current else None, same=same, original=bool(place.get('game_files')) and not same))
         for top, files in sorted(groups.items()):

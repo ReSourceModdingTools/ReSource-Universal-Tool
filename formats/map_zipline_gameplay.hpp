@@ -82,8 +82,6 @@ struct ZiplineGameplayState
     std::uint64_t revision{~std::uint64_t{0}};
     std::vector<std::pair<ObjectId, std::string>> rows;
 };
-// platform/scripts/vscripts/mp/sh_space_elevator.gnut, SPACEELEVATOR_TUNING_*
-inline constexpr double lift_guide_radius = 70, lift_guide_height = 1200;
 bool place_zipline_gameplay(Editor &, const ZiplineGameplayState &, std::string &);
 struct RopeLine
 {

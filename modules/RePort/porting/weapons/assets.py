@@ -10,6 +10,7 @@ import effect_identity
 import material_identity
 from pilots import config_edits, effects
 import pcf_io
+import package_listings
 import particle_render_routes
 import rui_universal_port as rui
 from rui_atlas_port import build_atlas_recipe
@@ -152,7 +153,7 @@ def compiled(files, names, namespace, known):
 
 def stock_effects(tools, game):
     folder = Path(game) / 'paks' / CLIENT
-    rows = tools.listed([*folder.glob('effects*.rpak'), *folder.glob('common*.rpak')])
+    rows = tools.listed(package_listings.opened(folder, 'effects*.rpak', 'common*.rpak'))
     return {(row['name'] or '').replace('\\', '/').casefold().removeprefix('effect/').removesuffix('.rpak') for row in rows if row['type'] == 'efct'}
 
 
@@ -206,7 +207,8 @@ def effect_materials(routes, files, work, *, name, tools, source, profile, game)
         game_files = [p for p in (Path(game) / 'paks/Win64').iterdir() if p.is_file()] if game else []
         order = [str(p.relative_to(work)) for p in found.values()]
         return tf2port.made_once(tools, work / 'finished', [name, order, PROJECTED, json.loads(forms.read_text(encoding='utf-8')), read],
-                                 [*source.packed_files(), *game_files], convert)[0]
+                                 [*source.packed_files(), *game_files], convert,
+                                 place=(Path(game), name + '_materials') if game else ())[0]
 
     def convert_native():
         return native_materials(native.values(), work / 'native', name + '_decals', tools=tools, source=source, profile=profile, game=game)

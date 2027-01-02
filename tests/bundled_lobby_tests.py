@@ -31,7 +31,7 @@ import miles_v40_occlusion as occlusion  # noqa: E402
 import port_sounds  # noqa: E402
 import sound_names  # noqa: E402
 from formats.menu_scene_lighting import append_source_cubemap as cube  # noqa: E402
-from pilot_menu import catalog, kv, layouts, lighting, menu, scene, scripts, stock, widgets  # noqa: E402
+from pilot_menu import catalog, execution_events, kv, layouts, lighting, menu, scene, scripts, stock, widgets  # noqa: E402
 
 BUNDLED = ROOT / 'mods/tf2-lobby-loadouts'
 PAYLOAD = BUNDLED / 'payload/mods/ResourceTF2PilotLoadouts/scripts/vscripts'
@@ -557,7 +557,7 @@ class Sounds(unittest.TestCase):
             def __init__(self, ours, theirs):
                 self.rows, self.reasons, self.recordings = {}, {}, {}
                 self._source = lambda name: (ours, [])
-                self.alike = lambda a, b: miles_same_sound.same_audio(a[1], b[1])
+                self._heard = lambda a, b: miles_same_sound.same_audio(a[1], b[1])
                 self._target = lambda name: ([(n, types.SimpleNamespace(catalog=types.SimpleNamespace(bank=''))) for n in theirs], [])
 
             def _encoded(self, name, reader):
@@ -623,6 +623,29 @@ class Mod(unittest.TestCase):
             with self.assertRaises(ValueError):
                 stock.write_overrides(folder, lambda route: '', folder / 'mod')
 
+    def test_the_events_go_where_every_game_registers_its_own(self):
+        source = '\n'.join(f'void function {name}( entity e )\n{{\n}}' for name in stock.EVENTS.values())
+        for listed in ('"gib", Gib', '"spawn_awall", Wall'):  # one game has no event that the other one has
+            edit = stock.Edit('x', f'void function Anim_Init()\n{{\n\tAddGlobalAnimEvent( {listed} )\n\t#if SP\n\tAddGlobalAnimEvent( "pod", Pod )\n\t#endif\n}}\n')
+            stock.animation_events(edit, source)
+            self.assertLess(edit.text.index('"headshot_death"'), edit.text.index('#if SP'))
+            self.assertGreater(edit.text.index('"headshot_death"'), edit.text.index(listed))
+            self.assertEqual(edit.text.count('AddGlobalAnimEvent('), 2 + len(stock.EVENTS))
+
+    def test_copied_events_bring_the_constants_they_read(self):
+        source = ('const UNUSED = 1\nconst BLOOD = $"flesh"\nglobal const asset OIL = $"oil"\n\nvoid function Start()\n{\n\tPrecacheParticleSystem( BLOOD )\n'
+                  '\tPrecacheParticleSystem( OIL )\n\tPrecacheParticleSystem( OTHER )\n}\n'
+                  + '\n'.join(f'void function {name}( entity e )\n{{\n\tPlay( BLOOD, OIL )\n}}' for name in stock.EVENTS.values()))
+        game = 'global function Anim_Init\n{has}\nvoid function Anim_Init()\n{{\n\tAddGlobalAnimEvent( "hide", Hide )\n}}\n'
+        for has, brought in (('', ['BLOOD', 'OIL']), ('const OIL = $"oil"', ['BLOOD'])):
+            edit = stock.Edit('x', game.format(has=has))
+            stock.animation_events(edit, source)
+            self.assertNotIn('UNUSED', edit.text)
+            for name in ('BLOOD', 'OIL'):
+                self.assertEqual(len(re.findall(rf'const [\w ]*{name} =', edit.text)), 1)
+                self.assertLess(edit.text.index(f'{name} ='), edit.text.index('void function Anim_Init'))
+            self.assertEqual(re.findall(r'PrecacheParticleSystem\( (\w+) \)', edit.text), brought)
+
     def test_code_for_typed_game_scripts_types_each_level(self):
         # The game's compiler refuses a.b.c when a is a table: a.b has no type until `expect` gives it one.
         code = re.sub(r'//[^\n]*', '', stock.EXECUTION)
@@ -640,6 +663,23 @@ class Mod(unittest.TestCase):
         stock.execution_assets(edit, source, {'models/knife.mdl': 'mdl/k.rmdl', 'models/wall2.mdl': 'mdl/w.rmdl'}, {'theme': 'tf2me'})
         self.assertEqual(edit.text, season.replace('mdl/a.rmdl', 'mdl/k.rmdl').replace('mdl/wall.rmdl', 'mdl/w.rmdl')
                          .replace('"Theme"', '"tf2me"', 1))
+
+    def test_the_events_of_executions_come_from_titanfall_2(self):
+        source = ('untyped\nconst KNIFE = $"models/knife.mdl"\nconst UNUSED = 1\nvoid function Start()\n{\n\tPrecacheModel( KNIFE )\n'
+                  '\tRegisterSignal( "Done" )\n}\nvoid function Moves( x )\n{\n\te.eventName = "give"\n'
+                  '\te.callback = Give\n\te.eventName = "known"\n\te.callback = Known\n\tx.attackerAnimation3p = "pt_stab"\n'
+                  '\te.eventName = "give"\n\te.callback = GiveOther\n\tx.attackerAnimation3p = "pt_neck"\n}\nvoid function Give( entity e )\n{\n\te.Signal( "Done" )\n\tHelp( KNIFE, "Theme" )\n}\n'
+                  'void function GiveOther( entity e )\n{\n}\nvoid function Help( asset a, string s )\n{\n}\nvoid function Known( entity e )\n{\n}\n')
+        self.assertEqual(execution_events.bindings(source), {'give': {'Give': ['pt_stab'], 'GiveOther': ['pt_neck']}, 'known': {'Known': ['pt_stab']}})
+        game = ['void function Init()\n{\n\tAddGlobalAnimEvent( "known", Own )\n}\n']
+        text = execution_events.script(source, '', game, {'models/knife.mdl': 'mdl/k.rmdl'}, {'theme': 'tf2me'})
+        self.assertEqual(text.splitlines()[0], 'untyped')  # without the word the game refuses the copied functions
+        self.assertNotEqual(execution_events.script(source.removeprefix('untyped\n'), '', game, {'models/knife.mdl': 'mdl/k.rmdl'}, {}).splitlines()[0], 'untyped')
+        for part in ('const KNIFE = $"mdl/k.rmdl"', 'PrecacheModel( KNIFE )', 'RegisterSignal( "Done" )', '"tf2me"', 'void function Help(',
+                     'AddGlobalAnimEvent( "give", ResourceTF2ExecutionEvent_give )', 'move.find( "pt_neck" ) != -1', '\tGive( ent )'):
+            self.assertIn(part, text)
+        for part in ('UNUSED', 'Known', '"known"', 'models/'):
+            self.assertNotIn(part, text)
 
 
 def controller_project():

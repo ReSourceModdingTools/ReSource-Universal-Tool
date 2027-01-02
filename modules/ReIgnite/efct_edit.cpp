@@ -10,6 +10,7 @@
 #include "foundation/package_time.hpp"
 #include "foundation/private_names.hpp"
 #include "foundation/replace_file.hpp"
+#include <unordered_set>
 #include <foundation/core/render/preview/efct_native_class_registry.h>
 #include <rapidjson/document.h>
 #ifndef NOMINMAX
@@ -902,7 +903,8 @@ void sync_header(EfctElement &e)
     put_n(e.header, 0x00, 8, 0); // name pointer (writer-owned)
     put_n(e.header, 0x18, 8, 0);
     put_n(e.header, 0x20, 8, 0);                   // children / scripts pointers
-    put_n(e.header, 0x28, 8, e.children.size());   // child count (u32) + script count (0)
+    put_n(e.header, 0x28, 4, e.children.size());
+    put_n(e.header, 0x2C, 4, e.scripts.size());
     put_n(e.header, 0x38, 4, e.maximum_particles);
     put_n(e.header, 0x3C, 4, e.initial_particles);
     const U material = e.material.size() + 1;
@@ -1036,8 +1038,10 @@ namespace
 bool damaged(const EfctOperator &op, int group, const Schema *schema)
 {
     if (op.prefix.size() != prefix_size(group) || get_n(op.prefix, 2, 2) != op.payload.size() ||
-        get_n(op.prefix, 8, 2) != op.prefix.size() ||
-        get_n(op.prefix, 10, 2) != aligned_total(op.prefix.size(), op.payload.size()))
+        get_n(op.prefix, 8, 2) != op.prefix.size())
+        return true;
+    // Effects that are kept as whole particle files leave the total size out (0).
+    if (const auto total = get_n(op.prefix, 10, 2); total && total != aligned_total(op.prefix.size(), op.payload.size()))
         return true;
     const auto *known = schema ? schema->find(op.name, group) : nullptr;
     return known && known->default_payload.size() != op.payload.size();
@@ -1078,13 +1082,13 @@ std::vector<Issue> validate(const EfctDefinition &d)
             out.push_back({2, ei, -1, -1, "The element is damaged and cannot be saved"});
         const auto maximum = e.maximum_particles, initial = e.initial_particles;
         if (!maximum)
-            out.push_back({2, ei, -1, -1, "Max particles is 0. Set it to 1 or more"});
+            out.push_back({1, ei, -1, -1, "Max particles is 0. The game uses 1"});
         else if (maximum > 0x7fffffffu)
-            out.push_back({2, ei, -1, -1, "Max particles is fewer than 0. Set it to 1 or more"});
+            out.push_back({1, ei, -1, -1, "Max particles is fewer than 0. The game uses 1"});
         else if (maximum > 5000)
             out.push_back({1, ei, -1, -1, "The game uses at most 5000 particles for each element"});
         if (initial > 0x7fffffffu)
-            out.push_back({2, ei, -1, -1, "The particles at the start are fewer than 0. Set them to 0 or more"});
+            out.push_back({1, ei, -1, -1, "The particles at the start are fewer than 0. The game uses 0"});
         else if (initial)
             out.push_back({0, ei, -1, -1, "The game starts with these particles already there. The preview does not show them"});
         for (std::size_t c = 0; c < e.children.size(); ++c)
@@ -1342,6 +1346,13 @@ std::string to_pack_json(std::span<const EfctDefinition> defs)
                 out << "{\"time\":" << c.time << ",\"flags\":" << c.flags << ",\"index\":" << c.index << '}';
             }
             out << ']';
+            if (!e.scripts.empty())
+            {
+                out << ",\"scripts\":[";
+                for (std::size_t j = 0; j < e.scripts.size(); ++j)
+                    out << (j ? "," : "") << json_string(e.scripts[j]);
+                out << ']';
+            }
             for (int g = 0; g < 6; ++g)
             {
                 out << ",\"" << kGroupKeys[g] << "\":[";
@@ -1420,8 +1431,8 @@ std::vector<EfctDefinition> from_pack_json(std::string_view json)
                 if (auto m = member(element, "initialParticles"))
                 {
                     const auto count = json_u64(*m, "initialParticles");
-                    if (count > 0x7fffffffu)
-                        throw Error("initialParticles is outside 0..2^31-1");
+                    if (count > 0xffffffffu) // a negative count is written as its 32 bits; the game starts with 0 then
+                        throw Error("initialParticles does not fit in 32 bits");
                     e.initial_particles = static_cast<std::uint32_t>(count);
                 }
                 if (auto children = member(element, "children"); children && children->IsArray())
@@ -1442,6 +1453,13 @@ std::vector<EfctDefinition> from_pack_json(std::string_view json)
                         }
                         child.index = required_uint(c, "index");
                         e.children.push_back(child);
+                    }
+                if (auto scripts = member(element, "scripts"); scripts && scripts->IsArray())
+                    for (const auto &script : scripts->GetArray())
+                    {
+                        if (!script.IsString())
+                            throw Error("EFCT scripts must be names");
+                        e.scripts.emplace_back(script.GetString(), script.GetStringLength());
                     }
                 for (int g = 0; g < 6; ++g)
                 {
@@ -1578,10 +1596,7 @@ EncodedEfct encode_efct_asset(const EfctDefinition &d)
              {std::pair<std::uint32_t, std::uint32_t>{0x00, 8}, {0x18, 0x18}, {0x40, 0x20}, {0x80, 0x20}})
             std::fill_n(b.begin() + at + from, size, std::uint8_t(0));
         pointer(at, names[i]);
-        if (!e.maximum_particles || e.maximum_particles > 0x7fffffffu)
-            throw Error("EFCT element '" + e.name + "' needs maximum particles in 1..2^31-1");
-        if (e.initial_particles > 0x7fffffffu)
-            throw Error("EFCT element '" + e.name + "' needs initial particles in 0..2^31-1");
+        // The game clamps both numbers when it loads the effect: stock effects have 0 and less.
         put_n(b, at + 0x38, 4, e.maximum_particles);
         put_n(b, at + 0x3C, 4, e.initial_particles);
     }
@@ -1619,6 +1634,21 @@ EncodedEfct encode_efct_asset(const EfctDefinition &d)
             put_n(b, table + j * 12, 4, std::bit_cast<std::uint32_t>(c.time));
             put_n(b, table + j * 12 + 4, 4, c.flags);
             put_n(b, table + j * 12 + 8, 4, c.index);
+        }
+    }
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        const auto &scripts = d.elements[i].scripts;
+        if (scripts.empty())
+            continue;
+        const auto at = element(i), table = alloc(8 * scripts.size(), 8, "script table");
+        pointer(at + 0x20, table);
+        put_n(b, at + 0x2C, 4, scripts.size());
+        for (std::size_t j = 0; j < scripts.size(); ++j)
+        {
+            if (scripts[j].size() >= 0x104) // the game copies each name into a field of this size
+                throw Error("EFCT element '" + d.elements[i].name + "' has a script name longer than 259 letters");
+            pointer(static_cast<std::uint32_t>(table + 8 * j), string(scripts[j], 1, "script name"));
         }
     }
     std::vector<std::array<std::uint32_t, 6>> tables(n);
@@ -1659,7 +1689,7 @@ EncodedEfct encode_efct_asset(const EfctDefinition &d)
                 put_n(b, at, 2, symbols.at(op.name));
                 put_n(b, at + 2, 2, payload.size());
                 put_n(b, at + 8, 2, prefix.size());
-                put_n(b, at + 10, 2, total);
+                put_n(b, at + 10, 2, get_n(prefix, 10, 2) ? total : 0);
                 const auto *profile =
                     op.payload_strings.empty() ? nullptr : Schema::get(g_root).find(op.name, g);
                 std::vector<std::pair<std::uint32_t, const std::string *>> strings;
@@ -1671,18 +1701,20 @@ EncodedEfct encode_efct_asset(const EfctDefinition &d)
                 {
                     const auto offset = strings[k].first;
                     if (!relocated_string_field(profile, offset, payload.size()) ||
-                        (k && strings[k - 1].first == offset) || strings[k].second->empty())
+                        (k && strings[k - 1].first == offset))
                         throw Error("Unsupported nested EFCT string field (" + op.name + ")");
                     const auto field = static_cast<std::uint32_t>(at + prefix.size() + offset);
-                    put_n(b, field + 8, 8, strings[k].second->size() + 1);
-                    put_n(b, field + 16, 8, 0);
-                    put_n(b, field + 24, 8, 0);
+                    // Size, 1 and size again as in the strings of an element, or only the size: kept as the effect has it.
+                    const U size = strings[k].second->size() + 1, one = get_n(payload, offset + 16, 8) == 1;
+                    put_n(b, field + 8, 8, size);
+                    put_n(b, field + 16, 8, one);
+                    put_n(b, field + 24, 8, one ? size : 0);
                     decals.push_back({field, strings[k].second});
                 }
             }
         }
     for (const auto &dc : decals)
-        pointer(dc.field, string(*dc.value, 8, "decal string"));
+        pointer(dc.field, text_at(*dc.value, 8, "decal string"));
     b.resize((b.size() + 15) & ~std::size_t(15), 0);
     std::sort(out.pointers.begin(), out.pointers.end());
     return out;
@@ -2022,9 +2054,10 @@ int run_cli(std::span<const std::wstring> wargs)
         const auto package = open_rpak(path_utf8(positional[0]));
         const auto wanted = options.contains("--asset") ? lower(options["--asset"]) : std::string();
         std::vector<EfctDefinition> defs;
+        std::unordered_set<std::uint64_t> files; // the effects of a file have its ID: the file is taken once, in its own order
         for (const auto &a : package.assets)
         {
-            if (a.type != "efct")
+            if (a.type != "efct" || (a.part && wanted.empty()) || files.contains(a.guid))
                 continue;
             if (!wanted.empty())
             {
@@ -2040,7 +2073,10 @@ int run_cli(std::span<const std::wstring> wargs)
                 if (n != w && bare != w && lower("0x" + hex64(a.guid)) != w && lower(hex64(a.guid)) != w)
                     continue;
             }
-            defs.push_back(inspect_efct(package, a));
+            files.insert(a.guid);
+            auto file = a;
+            file.part = 0;
+            defs.push_back(inspect_efct(package, file));
         }
         if (defs.empty())
             throw Error(wanted.empty() ? "Package holds no EFCT assets"
@@ -2063,7 +2099,7 @@ int run_cli(std::span<const std::wstring> wargs)
             const auto package = open_rpak(source);
             std::vector<EfctDefinition> defs;
             for (const auto &a : package.assets)
-                if (a.type == "efct")
+                if (a.type == "efct" && !a.part)
                     defs.push_back(inspect_efct(package, a));
             const auto r = save_into_rpak(source, defs, out);
             std::cout << "{\"schema\":\"resource-efct-patch-all-v1\",\"output\":" << json_string(path_text(r.written))

@@ -66,9 +66,12 @@ def source_pixel_lighting(source, *, rigid=False):
 
 @cache
 def _code_identity():
+    import rut_paths
+    from code_version import code_version
+
     folder = Path(__file__).parent
-    names = 'source_lighting_features.py', '../disassemble_material_shaders.py', 'convert_reflection.py'
-    return [sha256((folder / name).read_bytes()).hexdigest() for name in names]
+    files = [folder / name for name in ('../disassemble_material_shaders.py', 'convert_reflection.py')]
+    return code_version([(__file__, '_read_pixel_lighting')], files, rut_paths.WORKSPACE / 'cache/code-versions')
 
 
 def _read_pixel_lighting(path, raw, rigid):

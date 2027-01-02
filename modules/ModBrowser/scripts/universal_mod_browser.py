@@ -49,7 +49,7 @@ import rut_secrets
 import rut_web
 import universal_mod_archives as archives
 import universal_redeploy as redeploy
-from universal_transactions import keeping
+from universal_transactions import until_released
 
 PROFILE_FILE = Path(__file__).resolve().parents[1] / 'profiles/service.json'
 SETTINGS_KEY = 'modBrowser'
@@ -719,7 +719,7 @@ def _install_one(game, service, source, ref, options, plugins_too, game_files, a
                     for settings in top.rglob(redeploy.SETTINGS_FILE):
                         (settings.parent / service.profile['record'].format(package=ref.package)).write_text(json.dumps(data, indent=2), encoding='utf-8')
             if plugins and plugins_too:
-                with keeping(True):  # until the package is in
+                with until_released():  # until the package is in
                     answer = replug.install(game, plugins)
                 done.append((replug.rollback, replug.HISTORY, answer['transaction']))
                 row['plugins'] = [p.name for p in plugins]
@@ -736,7 +736,7 @@ def _install_one(game, service, source, ref, options, plugins_too, game_files, a
                     raise Question(f'{row["package"]} replaces files of the game: ' + ', '.join(over), {
                         'option': '--game-files', 'lines': over, 'head': f'{row["package"]} replaces these files of the game:',
                         'ask': 'Replace them?' + UNDO * redeploy.keeps_backups()})
-                with keeping(True):
+                with until_released():
                     answer = redeploy.install(game, mod, replace=True, enable='keep', **more, **options)
                 if not answer['ok']:
                     raise ValueError('. '.join(e['message'] for e in answer['errors']))
@@ -746,7 +746,7 @@ def _install_one(game, service, source, ref, options, plugins_too, game_files, a
                 row['conflicts'] += answer['conflicts']
             gone = before - {m['id'] for m in row['mods']}
             if gone:  # mods the new version of the package no longer has
-                with keeping(True):
+                with until_released():
                     done.append((redeploy.rollback, redeploy.BACKUPS, redeploy.uninstall(game, sorted(gone))['transaction']))
             if row['mods']:
                 have = installed(game, service.profile)
@@ -818,6 +818,45 @@ def install(game, service, wanted, *, plugins=False, game_files=False, ask_plugi
                 lost[other] = (names[other], '. '.join([lost[other][1], *left]))
             print(f'Warning: {names[other]} was not installed: {lost[other][1]}', file=sys.stderr, flush=True)
 
+    def undo_all():
+        for text in undo(game, [step for done in steps.values() for step in done]):
+            print('Warning: ' + text, file=sys.stderr, flush=True)
+        steps.clear()
+
+    def put(group, due):
+        """Install these, then merge the scripts of all once. When that fails, each goes in by itself, so only the one that stops it stays out."""
+        inside = []
+        for source, ref in group:
+            key, name = key_of(ref) if ref else str(source), str(ref or source.name)
+            if key in lost:
+                continue
+            try:
+                with rut_job_log.item('install', name):
+                    rows[key], steps[key] = _install_one(game, service, source, ref, options, plugins, game_files, ask_plugins)
+                inside.append((key, name, source, ref))
+            except Exception as error:
+                if isinstance(getattr(error, 'value', None), dict):
+                    raise
+                failed(key, name, error)
+        try:
+            value = due.settle()
+        except (ValueError, OSError, RuntimeError) as error:
+            inside = [row for row in inside if row[0] in rows]
+            left = [text for key, *_ in reversed(inside) for text in undo(game, steps.pop(key, []))]
+            for key, *_ in inside:
+                rows.pop(key)
+            if len(inside) < 2 or left:
+                for key, name, *_ in inside:
+                    failed(key, name, ValueError('. '.join([str(error), *left])))
+                if not inside:
+                    raise
+                return
+            for _, _, source, ref in inside:
+                put([(source, ref)], due)
+            return
+        if inside and (last := rows.get(inside[-1][0])):
+            last['warnings'] += value['warnings']
+
     with rut_scratch.TemporaryDirectory(prefix='download-', dir=rut_paths.WORKSPACE) as work:
         jobs = []  # all are there before the first one goes in
         for ref, row in order:
@@ -828,20 +867,13 @@ def install(game, service, wanted, *, plugins=False, game_files=False, ask_plugi
                     failed(key_of(ref), str(ref), error)
         loaded = list(jobs)
         try:
-            for source, ref in jobs + local:
-                key, name = key_of(ref) if ref else str(source), str(ref or source.name)
-                if key in lost:
-                    continue
+            with redeploy.batch(game) as due:
                 try:
-                    with rut_job_log.item('install', name):
-                        rows[key], steps[key] = _install_one(game, service, source, ref, options, plugins, game_files, ask_plugins)
-                except Exception as error:
-                    if isinstance(getattr(error, 'value', None), dict):
-                        raise
-                    failed(key, name, error)
+                    put(jobs + local, due)
+                except BaseException:
+                    undo_all()  # in the batch, so that the work on the whole game is done once for it
+                    raise
         except BaseException as exc:
-            for text in undo(game, [step for done in steps.values() for step in done]):
-                print('Warning: ' + text, file=sys.stderr, flush=True)
             if isinstance(getattr(exc, 'value', None), dict):  # it asked; the answer starts the install again
                 service.waiting.mkdir(parents=True, exist_ok=True)
                 for source, ref in loaded:
@@ -916,7 +948,26 @@ def parser():
     top = argparse.ArgumentParser(prog='mods', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     top.add_argument('--profile')
     sub = top.add_subparsers(dest='action', required=True)
-    add = {name: sub.add_parser(name) for name in ('list', 'categories', 'pictures', 'readme', 'changelog', 'versions', 'install', 'installed', 'update', 'remove', 'check', 'build', 'publish', 'token', 'about', 'release')}
+    # Each text says whether the command changes the game or only reports.
+    texts = {
+        'list': 'show the mods of the online catalog; changes nothing',
+        'categories': 'show the categories and sections of the catalog',
+        'pictures': 'fetch pictures of mods into RUT\'s own cache',
+        'readme': 'show the description of a package',
+        'changelog': 'show what changed in a package',
+        'versions': 'show the versions of a package',
+        'install': 'WRITES into the game: download packages and install them',
+        'installed': 'show the installed mods and which have an update; changes nothing in the game',
+        'update': 'WRITES into the game: install the newest version of installed mods',
+        'remove': 'WRITES into the game: remove installed mods',
+        'check': 'check a package file before it is uploaded',
+        'build': 'make a package file from mods',
+        'publish': 'UPLOADS a package to the online catalog; --dry-run only checks it',
+        'token': 'save, show the state of, or forget the upload token',
+        'about': 'show what a mod folder says about itself',
+        'release': 'delete the downloads that an unfinished install left in RUT\'s own folder',
+    }
+    add = {name: sub.add_parser(name, help=text, description=text[0].upper() + text[1:] + '.') for name, text in texts.items()}
     for name in ('list', 'install', 'installed', 'update', 'remove'):
         add[name].add_argument('--game')
     p = add['list']

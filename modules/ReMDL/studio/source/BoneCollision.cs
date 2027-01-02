@@ -59,6 +59,8 @@ static partial class StudioCompiler
             Console.Error.WriteLine($"Note: collision of {found - parts.Count} small parts follows the bone above them, "
                 + $"the engine moves at most {MaxPhysicsSolids}.");
 
+        var metadata = asset.Metadata ?? new QcModelMetadata();
+        var surfaces = new CollisionSurfaces(metadata);
         var groups = new List<StudioApexBvhGroup>();
         var bindings = new List<StudioApexBvhBinding>();
         var hulls = new List<StudioCollisionHull>();
@@ -87,7 +89,8 @@ static partial class StudioCompiler
                 continue;
             }
             bindings.Add(new(asset.Bones[bone].Name, groups.Count));
-            groups.Add(MakeTriangleBvhGroup(local.ToArray(), false, 0, 0, 0).Group);
+            var (surface, contents) = surfaces.Row(asset.Bones[bone].Name);
+            groups.Add(MakeTriangleBvhGroup(local.ToArray(), false, surface, contents, 0).Group);
             hulls.Add(BuildCollisionProxy(model, asset.Bones, 9, 0, bone));
             var box = PointsBounds(model.Select(corner => corner.Position).ToArray());
             (low, high) = (Vector3.Min(low, box.Min), Vector3.Max(high, box.Max));
@@ -95,7 +98,6 @@ static partial class StudioCompiler
         if (groups.Count == 0)
             throw new FormatException("--bvh bones: the model has no faces to collide with.");
 
-        var metadata = asset.Metadata ?? new QcModelMetadata();
         int root = parts.Keys.First(bone => Above(bone) is null);
         int[] order = [root, .. parts.Keys.Where(bone => bone != root)];
         var solids = order.Select(bone => new StudioRagdollSolid(bone,
@@ -106,14 +108,14 @@ static partial class StudioCompiler
         metadata.Followers.AddRange(order.Order().Select(bone => asset.Bones[bone].Name));
 
         // Only a lone bone at the origin has a tree that also fits the model as a whole, for uses without followers.
-        bool whole = asset.Bones.Length == 1 && CollisionBoneToModel(asset.Bones, 0).IsIdentity;
+        short whole = (short)(asset.Bones.Length == 1 && CollisionBoneToModel(asset.Bones, 0).IsIdentity ? 0 : -1);
         return asset with
         {
             Metadata = metadata,
             Collision = new StudioCollision(order.Select(bone => hulls.First(hull => hull.Bone == bone)).ToArray(),
                 Ragdoll: ragdoll),
-            EmbeddedBvh = new StudioApexBvh([], MainGroup: (short)(whole ? 0 : -1), Native: new StudioApexBvhNative(
-                ToArray(low), ToArray(high), [1], [new StudioApexBvhSurface(0, 0, 0, "")],
+            EmbeddedBvh = new StudioApexBvh([], MainGroup: whole, TraceGroup: whole, Native: new StudioApexBvhNative(
+                ToArray(low), ToArray(high), surfaces.Contents.ToArray(), surfaces.Rows.ToArray(),
                 groups.ToArray(), bindings.ToArray()))
         };
     }

@@ -22,7 +22,7 @@ global function ResourceTitanHUD_HasStatusEffect
 global function ResourceTitanHUD_CreateCockpitBody
 global function ResourceTitanHUD_ReadPilotArms
 
-const asset COCKPIT_MODEL = $"mdl/weapons/arms/pov_titan_medium_cockpit.rmdl"
+const asset COCKPIT_MODEL = $"@models/weapons/arms/pov_titan_medium_cockpit.mdl@"
 // What the cockpit plays on the arms of the Pilot who sits in it.
 const array<string> COCKPIT_BODY_MOVES = [ "atpov_cockpit_hatch_close_idle", "atpov_cockpit_eject", "atpov_cockpit_eject_nuclear" ]
 const string SMART_CORE = "smart_core" // the display of a core in the data
@@ -67,28 +67,37 @@ void function RememberPilotArms( entity weapon )
         file.lastPilotArms = arms.GetModelName()
 }
 
-void function ResourceTitanHUD_ReadPilotArms( table catalog )
+// What the mods with Pilots offer under this name, see ResourceTF2Titan_Offers of the Titans. None is needed.
+array<string> function OffersOf( string name )
 {
-    table pilots = expect table( catalog.pilot )
-    array<string> names = []
-    foreach ( var name, var pilot in pilots )
-        names.append( expect string( name ) )
-    names.sort()
-    foreach ( string name in names )
+    array<string> names
+    if ( !( "resourceOffers" in getroottable() ) )
+        return names
+    table offers = expect table( getroottable()[ "resourceOffers" ] )
+    if ( name in offers )
     {
-        table pilot = expect table( pilots[ name ] )
-        file.pilotArms.append( expect asset( pilot.armsModel ) )
+        foreach ( var offered in expect array( offers[ name ] ) )
+            names.append( expect string( offered ) )
     }
+    return names
+}
+
+// models: body and arms in turn.
+void function ResourceTitanHUD_ReadPilotArms( array<asset> models )
+{
+    for ( int i = 1; i < models.len(); i += 2 )
+        file.pilotArms.append( models[ i ] )
 }
 
 // The body in the cockpit, as in Titanfall 2 the arms of the player's last Pilot. The arms of a character that is no Pilot of
-// Titanfall 2 have none of the moves, so he gets the arms of a Pilot that the loadouts have. Null when no model has the moves.
+// Titanfall 2 have none of the moves, so he gets the arms of a Pilot that a mod offers. Null when no model has the moves.
 entity function ResourceTitanHUD_CreateCockpitBody( vector origin, asset ownArms )
 {
     if ( !file.pilotArmsRead )
     {
         file.pilotArmsRead = true
-        SafeCallFunction( "ResourceTitanHUD_ReadPilotArms", [ "TF2PilotLoadouts_GetCatalog()" ] )
+        foreach ( string offer in OffersOf( "pilotBodies" ) )
+            SafeCallFunction( "ResourceTitanHUD_ReadPilotArms", [ offer + "()" ] )
     }
     array<asset> choices = [ file.lastPilotArms, ownArms ]
     choices.extend( file.pilotArms )

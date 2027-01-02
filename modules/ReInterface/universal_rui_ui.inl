@@ -358,7 +358,7 @@ struct RuiStage
     native_rui_preview::StageTarget screen; // the visible part at screen resolution, so every zoom is sharp
     native_rui_preview::StageTarget probe;  // the stage without its background, to measure what the RUIs draw
     std::unique_ptr<native_rui_preview::StagePresenter> presenter;
-    std::future<Composed> composing;
+    rsr::map::Task<Composed> composing;
     std::vector<std::pair<int, const J *>> composedKey, wantedKey;
     long long composedFrame = -1;
     unsigned long long serial = 0; // grows whenever a composed frame replaces the one on screen
@@ -398,7 +398,7 @@ struct RuiStage
     ImVec2 referenceOffset{};
 
     std::unique_ptr<native_rui_preview::CaptureWriter> capture;
-    std::future<std::string> still;
+    rsr::map::Task<std::string> still;
     // The game that feeds the stage, and what it shows for each RUI.
     rsr::game::Session liveGame;
     rsr::game::Session::Status liveStatus;
@@ -409,7 +409,7 @@ struct RuiStage
     double connectedFrom = 0., receivedFrom = 0.;
     std::string liveError, mapFilter, mapError;
     std::vector<rsr::game::InstalledMap> maps;
-    std::future<std::pair<std::vector<rsr::game::InstalledMap>, std::string>> mapSearch;
+    rsr::map::Task<std::pair<std::vector<rsr::game::InstalledMap>, std::string>> mapSearch;
     fs::path mapRoot, mapMods;
 
     int captureFormat = 0, captureQuality = 100;
@@ -777,7 +777,7 @@ struct RuiStage
         values << arrivals;
         wantedFrom = {values.str(), files.str()};
         Microsoft::WRL::ComPtr<ID3D11Device> gpu = device;
-        composing = std::async(std::launch::async, [parts = std::move(parts), gpu, python, head] {
+        composing = rsr::map::map_async([parts = std::move(parts), gpu, python, head] {
             Composed done;
             done.frame = head;
             for (const auto &part : parts)
@@ -1524,8 +1524,7 @@ struct RuiStage
             return;
         try
         {
-            still = std::async(std::launch::async,
-                               [path, w = target.width, h = target.height, pixels = target.pixels(device)] {
+            still = rsr::map::map_async([path, w = target.width, h = target.height, pixels = target.pixels(device)] {
                                    try
                                    {
                                        native_rui_preview::CaptureWriter::save_png(path, w, h, pixels);
@@ -1825,7 +1824,7 @@ struct RuiStage
             return;
         mapRoot = root;
         mapMods = mods;
-        mapSearch = std::async(std::launch::async, [root, mods] {
+        mapSearch = rsr::map::map_async([root, mods] {
             std::string error;
             std::vector<rsr::game::InstalledMap> found;
             try
@@ -2652,12 +2651,12 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         std::string nativeImagePath, nativeImageError;
         std::map<std::string, fs::path> ownPictures; // chosen in this run: name in the game, copy of the file
         fs::path nativeSaved;                        // the folder of the last save
-        std::future<NativeRuiPreview> nativePreviewLoad;
+        rsr::map::Task<NativeRuiPreview> nativePreviewLoad;
         std::optional<bool> queuedNativePreview;
         bool queuedKeepPreview = false;
-        std::future<std::string> nativeDecompileLoad;
+        rsr::map::Task<std::string> nativeDecompileLoad;
         std::map<fs::path, RuiImageLayer> images;
-        std::future<std::string> imageExport;
+        rsr::map::Task<std::string> imageExport;
         std::string nativePath;
         std::string widgetFilter;
         std::map<std::string, std::string> fields;
@@ -2716,7 +2715,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         bool dragPending = false, nativeAutomatic = false, nativeFieldsDirty = false;
         bool nativeSelectPreview = false, openWidgets = false;
         std::vector<RuiWidgetRow> widgetRows;                       // every RUI of the installed games
-        std::future<std::vector<RuiWidgetRow>> widgetLoad;
+        rsr::map::Task<std::vector<RuiWidgetRow>> widgetLoad;
         std::optional<std::uint64_t> widgetRowsVersion;             // the read of the index the rows are from
         std::string widgetPackage, widgetError;                     // the 1 package listed instead, if any
         bool dirty = false, nativeJob = false, saving = false;
@@ -2821,9 +2820,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         v.nativePackages = s.ruiPackages;
         v.nativeInputs.linkCounters = v.linkCounters;
         v.nativeInputs.counterSamples = v.linkCounters ? v.linkedCounterSamples : std::map<std::string, int>{};
-        v.nativePreviewLoad = std::async(
-            std::launch::async,
-            [manifest, path = v.nativePath, previewDevice, python = s.python, packages = v.nativePackages,
+        v.nativePreviewLoad = rsr::map::map_async([manifest, path = v.nativePath, previewDevice, python = s.python, packages = v.nativePackages,
              inputs = v.nativeInputs, captureLive, capturePlane = v.nativePreview.capturePlane, tree = v.previewTree,
              pipeline = keepPreview ? v.nativePreview.pipeline : nullptr,
              additive = v.nativePreview.additiveBlendOverride, fit = v.nativePreview.fitVisibleJobs,
@@ -3644,7 +3641,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
         args.insert(args.end(), {"--stage-cache", "off"});
         v.selectTab = 2;
         v.status = "Opening the requested widget...";
-        v.nativeDecompileLoad = std::async(std::launch::async, [args = std::move(args), folder, python = s.python] {
+        v.nativeDecompileLoad = rsr::map::map_async([args = std::move(args), folder, python = s.python] {
             std::string output;
             const auto code = process(args, python, &output, nullptr);
             const auto control = folder / "control.json";
@@ -5593,7 +5590,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                 if (installed && !v.widgetLoad.valid() && v.widgetRowsVersion != status.version)
                 {
                     v.widgetRowsVersion = status.version;
-                    v.widgetLoad = std::async(std::launch::async, [installed] { return installed_rui_widgets(*installed); });
+                    v.widgetLoad = rsr::map::map_async([installed] { return installed_rui_widgets(*installed); });
                 }
                 if (!installed)
                     note = !why.empty()     ? "The installed games could not be read: " + why
@@ -5851,7 +5848,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                         auto title = str(v.project, "name");
                         auto identity = json(v.project);
                         const auto width = v.preview["width"].GetDouble(), height = v.preview["height"].GetDouble();
-                        v.imageExport = std::async(std::launch::async, [parent, title = std::move(title),
+                        v.imageExport = rsr::map::map_async([parent, title = std::move(title),
                                                                         identity = std::move(identity), width, height,
                                                                         layers = std::move(layers)] {
                             return rsr::job_log::run("reinterface", "export the images of " + title, nullptr, [&] {

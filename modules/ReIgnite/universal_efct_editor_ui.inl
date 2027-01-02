@@ -42,6 +42,7 @@ struct AssetRef
 struct Handoff
 {
     std::string package, guid;
+    std::uint32_t part = 0;
 };
 
 #include "universal_efct_art.inl"
@@ -59,13 +60,13 @@ struct Ui
     bool templatesLoaded = false;
     std::string templateError;
     PackageSet packages; // own set; falls back to ReSearch's loaded set when null
-    std::future<LoadOut> loader;
+    rsr::map::Task<LoadOut> loader;
     std::shared_ptr<State::JobRun> pcfRun; // converts PCF files to a package that opens when it is done
     bool loadCommon = true;
     double compileMs = 0;
     bool commonLoaded = false;
     bool autoLoad = false;
-    std::string autoTriedFor = "\x01";
+    std::string autoTriedFor = "\x01", autoGame;
     const void *compiledSet = nullptr;
     PackageSet autoCommon, merged, mergedFrom; // common.rpak auto-load for package-less documents
     std::vector<AssetRef> efctAssets;
@@ -101,7 +102,7 @@ struct Ui
     HWND scene = nullptr;
     bool sceneFailed = false, sceneReady = false;
     std::uint64_t sceneGuid = 0;
-    std::future<CompileOut> compiler;
+    rsr::map::Task<CompileOut> compiler;
     ID3D11Device *device = nullptr; // of the window, lives as long as it
     std::shared_ptr<const SceneEffectPreparation> prepared; // materials of the last compile, for the next one
     std::uint64_t generation = 0;
@@ -130,7 +131,7 @@ struct Ui
     int patchMode = 0;
     bool patchBackup = true, patchAddMissing = true, openPatchPopup = false, openPatchConfirm = false,
          openPatchResult = false;
-    std::future<ee::RpakSaveResult> saver;
+    rsr::map::Task<ee::RpakSaveResult> saver;
     ee::History::Snapshot saving; // what the running save writes
     double saverStarted = 0;
     std::optional<ee::RpakSaveResult> patchResult;
@@ -274,9 +275,9 @@ bool busy()
     auto &s = ui();
     return s.loader.valid() || s.compiler.valid() || s.saver.valid();
 }
-void request_edit(const std::string &package, const std::string &guid)
+void request_edit(const std::string &package, const std::string &guid, std::uint32_t part)
 {
-    ui().handoff = Handoff{package, guid};
+    ui().handoff = Handoff{package, guid, part};
 }
 // Exit path: a document save in flight completes (a half-written file would be lost); loads and compiles are abandoned.
 void finish_saves()
@@ -820,7 +821,7 @@ void start_load(std::vector<fs::path> paths, PackageSet base)
                                        }),
                         paths.end());
     s.status = "Loading " + counted(paths.size(), "package", "packages") + "...";
-    s.loader = std::async(std::launch::async, [paths = std::move(paths), base] {
+    s.loader = rsr::map::map_async([paths = std::move(paths), base] {
         LoadOut out;
         if (base)
             out.packages = *base;
@@ -880,7 +881,8 @@ void open_asset(const PackageSet &set, std::size_t p, std::size_t a, bool append
         std::vector<EfctDefinition> defs;
         defs.push_back(std::move(def));
         adopt_document(std::move(defs), append, (*set)[p].path, 0, true, (*set)[p].path);
-        s.status = "Opened " + s.docs.back().def.name;
+        const auto &opened = (*set)[p].assets[a];
+        s.status = "Opened " + (opened.part ? opened.name + " of " : std::string()) + s.docs.back().def.name;
     }
     catch (const std::exception &e)
     {
@@ -920,7 +922,7 @@ void resolve_handoff(const State &st)
             _stricmp(path_text(pkg.path).c_str(), request.package.c_str()))
             continue;
         for (std::size_t a = 0; a < pkg.assets.size(); ++a)
-            if (pkg.assets[a].guid == guid && pkg.assets[a].type == "efct")
+            if (pkg.assets[a].guid == guid && pkg.assets[a].type == "efct" && pkg.assets[a].part == request.part)
             {
                 guard_discard([set, p, a] { open_asset(set, p, a, false); });
                 return;
@@ -928,7 +930,8 @@ void resolve_handoff(const State &st)
     }
     for (std::size_t p = 0; p < set->size(); ++p)
         for (std::size_t a = 0; a < (*set)[p].assets.size(); ++a)
-            if ((*set)[p].assets[a].guid == guid && (*set)[p].assets[a].type == "efct")
+            if ((*set)[p].assets[a].guid == guid && (*set)[p].assets[a].type == "efct" &&
+                (*set)[p].assets[a].part == request.part)
             {
                 guard_discard([set, p, a] { open_asset(set, p, a, false); });
                 return;
@@ -964,6 +967,12 @@ void auto_packages(const State &st)
     auto &s = ui();
     if (!current())
         return;
+    const auto chosen = st.deps.find("gamePaks");
+    if (const auto game = chosen == st.deps.end() ? std::string{} : chosen->second; s.autoGame != game && !s.loader.valid())
+    {
+        s.autoGame = game;
+        s.autoCommon.reset(); // the shared materials of the game before
+    }
     auto set = active_packages(st);
     if (s.loadCommon && !has_common(set) && !s.loader.valid())
     {
@@ -994,7 +1003,7 @@ void auto_packages(const State &st)
             {
                 s.autoLoad = true;
                 s.status = "Loading " + path_text(common) + " in the background...";
-                s.loader = std::async(std::launch::async, [common] {
+                s.loader = rsr::map::map_async([common] {
                     LoadOut out;
                     try
                     {
@@ -1189,7 +1198,7 @@ void collect(const State &st)
             s.compiledSet = set.get();
             const auto generation = ++s.generation;
             const auto guid = def.guid;
-            s.compiler = std::async(std::launch::async, [def = std::move(def), set, generation, guid, device = s.device, previous = s.prepared,
+            s.compiler = rsr::map::map_async([def = std::move(def), set, generation, guid, device = s.device, previous = s.prepared,
                                                           frame = s.sceneGuid != guid] {
                 CompileOut o;
                 o.generation = generation;
@@ -1355,8 +1364,7 @@ void start_patch(fs::path source, fs::path out, bool overwrite)
     s.saverStarted = ImGui::GetTime();
     forget_error();
     s.status = "Saving into " + path_text(source.filename()) + "...";
-    s.saver = std::async(std::launch::async,
-                         [source = std::move(source), out = std::move(out), options, defs = std::move(defs)] {
+    s.saver = rsr::map::map_async([source = std::move(source), out = std::move(out), options, defs = std::move(defs)] {
                              return rsr::job_log::run("reignite", "save into " + path_text(source.filename()), nullptr, [&] {
                                  rsr::job_log::step("Save package", 1);
                                  auto saved = rsr::job_log::item("package", path_text(source, false), [&] {
@@ -1419,7 +1427,7 @@ void open_json()
     if (!picked.empty())
         open_json_file(picked[0]);
 }
-// PCF files of TF|2 become 1 Season 3 package in a new folder of the workspace, and that package opens.
+// PCF files of TF|2 become a mod with the effects and all that they draw, in a new folder of the workspace, and the effects open.
 void convert_pcf(std::vector<fs::path> paths)
 {
     auto &s = ui();
@@ -1459,6 +1467,9 @@ void collect_pcf()
     if (const auto left = d.HasMember("blocked") && d["blocked"].IsArray() ? d["blocked"].Size() : 0)
         kit::notify(kit::NotifyKind::Info, (counted(left, "effect was", "effects were") + " left out").c_str(),
                     "Season 3 cannot do everything they use. The log says what.");
+    if (const auto left = d.HasMember("lacking") && d["lacking"].IsArray() ? d["lacking"].Size() : 0)
+        kit::notify(kit::NotifyKind::Info, (counted(left, "material or model is", "materials or models are") + " missing").c_str(),
+                    "The effects are drawn without them. The log says which and why.");
     start_load({path_utf8(str(d, "package"))}, s.packages);
 }
 void open_pcf_dialog()

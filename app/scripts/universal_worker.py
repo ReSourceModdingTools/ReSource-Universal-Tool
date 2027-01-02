@@ -10,6 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 import rut_job_log  # noqa: E402
+import target_games  # noqa: E402
 
 
 import rut_paths
@@ -318,6 +319,12 @@ def studio_actions():
         id='normalize-animation', label='Models / Normalize native animations', command=['normalize-animation']
     )
     result.append(native)
+    import universal_studio_physics
+
+    for command, (parser, _) in universal_studio_physics.COMMANDS.items():
+        own = parser_actions(parser())[0]
+        own.update(id=command, label=f'Physics / {command}', command=[command])
+        result.append(own)
     # The window's words are data (modules/ReMDL/studio/option-words.json); the command line's text goes to CLI help.
     named = json.loads((rut_paths.ROOT / 'modules/ReMDL/studio/option-words.json').read_text(encoding='utf-8'))
     for action in result:
@@ -528,6 +535,8 @@ def catalog():
     import pcf_pipeline, source_bloom, source_customization, source_exposure, universal_maps
     from formats.menu_scene_lighting.main import build_parser as menu_lighting_parser
     from foundation.runtime_diagnostics.runtime_diagnostics import build_parser as runtime_parser
+    from model_collision_cli import parser as model_collision_parser
+    from modules.ReBuild.collision_check.collision_cli import parser as collision_parser
     from modules.ReBuild.map_soak.soak_cli import parser as soak_parser
 
     auxiliary = [
@@ -536,6 +545,8 @@ def catalog():
             ('menu-lighting', 'Menu Scene Lighting', menu_lighting_parser()),
             ('runtime-diagnostics', 'RSGD / RSCPUD & Engine Capacity', runtime_parser()),
             ('map-soak', 'Map Soak Test', soak_parser()),
+            ('map-collision', 'Map Collision Check', collision_parser()),
+            ('model-collision', 'Model Collision Check', model_collision_parser()),
             ('source-bloom', 'Source Bloom Shader', capture_parser(lambda: source_bloom.main([]))),
             ('source-exposure', 'Source Exposure Shaders', capture_parser(lambda: source_exposure.main([]))),
             ('source-customization', 'Source Camo & Materials', capture_parser(source_customization.main)),
@@ -758,6 +769,14 @@ def _dispatch(tool, args, project_path=None):
         from foundation.runtime_diagnostics.runtime_diagnostics import main
 
         return main(args)
+    if tool == 'model-collision':
+        from model_collision_cli import main
+
+        return main(args)
+    if tool == 'map-collision':
+        from modules.ReBuild.collision_check.collision_cli import main
+
+        return main(args)
     if tool == 'map-soak':
         from modules.ReBuild.map_soak.soak_cli import main
 
@@ -929,6 +948,11 @@ def _dispatch(tool, args, project_path=None):
 
             with contextlib.chdir(working or '.'):
                 return universal_studio_native.main(args[1:])
+        import universal_studio_physics
+
+        if args and args[0] in universal_studio_physics.COMMANDS:
+            with contextlib.chdir(working or '.'):
+                return universal_studio_physics.COMMANDS[args[0]][1](args[1:])
         index = studio_input(args) if args else None
         if index is not None and working is None:
             source = Path(args[index]).expanduser()
@@ -988,9 +1012,15 @@ def main(argv=None):
     project_path = None
     # These globals must precede the module. Backend --project options (for
     # example model dependency-first conversion) retain their own semantics.
+    # --game before the command: the game it works for, as a name or a folder, the same for every command.
     queued = False
-    while args and (args[0] in ('--host', '--project', '--queued') or args[0].startswith('--project=')):
+    while args and (args[0] in ('--host', '--project', '--queued', '--game') or args[0].startswith(('--project=', '--game='))):
         option = args.pop(0)
+        if option.startswith('--game'):
+            if '=' not in option and not args:
+                raise ValueError('Missing value after ' + option)
+            target_games.use(option.split('=', 1)[1] if '=' in option else args.pop(0))
+            continue
         if option == '--queued':  # A run the user started in the window. The window's own requests come without it.
             queued = True
             continue
@@ -1011,12 +1041,15 @@ def main(argv=None):
     rut_paths.HOST = HOST
     os.environ['RESOURCE_RESEARCH_HOST'] = str(HOST)
     if not args or args[0] in ('--help', 'help'):
+        print('Before a command: --game <folder or ' + ', '.join(g['id'] for g in target_games.targets()) + '>, else the game chosen in RUT.')
         print(
-            'ReSource Universal Tool: jobs | cleanup | project | pipeline | maps | audio | native-analysis | research | catalog | porting | studio | models | shaders | materials | packing | rui | rui-project | sequence | interact | atlas | shader-design | native-audit | particles | menu-lighting | runtime-diagnostics | plugins | source-bloom | source-exposure | source-customization | camos'
+            'ReSource Universal Tool: jobs | cleanup | project | pipeline | maps | audio | native-analysis | research | catalog | porting | studio | models | shaders | materials | packing | rui | rui-project | sequence | interact | atlas | shader-design | native-audit | particles | menu-lighting | runtime-diagnostics | plugins | source-bloom | source-exposure | source-customization | camos | model-collision'
         )
         return 0
     tool, args = args[0], args[1:]
     tool = {'research': 'retriever', 'reconnect': 'interact'}.get(tool, tool)  # renamed modules, stable ids
+    if tool != 'runtime-diagnostics':  # its --game is a profile; it reads the names of games by itself
+        args = target_games.expand(args)
     with rut_job_log.job(tool, args, listed=queued) as job:
         job['code'] = _run(tool, args, project_path)
     return job['code']
@@ -1129,6 +1162,9 @@ def _run(tool, args, project_path):
         return universal_tf2port.main(args)
     if tool == 'bundled':
         # Mods that come with RUT: makes what they need from the user's own games, installs through RePlug and ReDeploy.
+        import rut_reads
+
+        rut_reads.start()  # a made mod is kept with what it used of RUT
         import universal_bundled_mods
 
         return universal_bundled_mods.main(args)
@@ -1223,6 +1259,8 @@ def _run(tool, args, project_path):
                 'menu-lighting',
                 'runtime-diagnostics',
                 'map-soak',
+                'map-collision',
+                'model-collision',
                 'source-bloom',
                 'source-exposure',
                 'source-customization',

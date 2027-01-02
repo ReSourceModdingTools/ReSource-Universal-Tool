@@ -40,6 +40,8 @@ std::recursive_mutex &map_assets_mutex();
 void map_assets_set_packages(std::shared_ptr<const std::vector<Package>>);
 // Reads generated MAP.rmap.assets.json; source document identities stay intact.
 void map_assets_open_document(const fs::path &);
+// The file beside the open map that names its packages and its game; empty without a map.
+std::filesystem::path map_assets_document_file();
 // Persist aliases/provider paths beside a saved map; no package payload copies.
 void map_assets_save_document(const fs::path &);
 void map_assets_poll(

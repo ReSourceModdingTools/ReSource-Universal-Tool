@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -33,6 +34,7 @@ struct Entry
     unsigned sides = 0;
     bool variadic = false;
     bool types_only = false; // the game holds the types, not the parameter names
+    bool absent = false;     // the SDK of the chosen game does not register it
 };
 std::string side_text(unsigned sides);
 struct Signature
@@ -69,7 +71,12 @@ class Catalog
 std::vector<std::filesystem::path> table_paths(); // game and SDK tables that are present
 std::filesystem::path game_table_folder();         // where the table builder writes
 // The tables, the *.script_api.json files among files, and the global functions of the scripts among them.
-Catalog build(const std::vector<std::filesystem::path> &files);
+// game: the chosen game folder; what its SDK does not have is marked absent. Empty: every name of the SDK table counts.
+Catalog build(const std::vector<std::filesystem::path> &files, const std::filesystem::path &game = {});
+// Every text in the DLLs of a game folder that can be a name. An SDK registers its functions, ConVars and commands by
+// name, so a name that is not among them does not exist in that game. The plugins RUT installs by itself where a game
+// lacks something count too. Empty without DLLs.
+std::set<std::string, std::less<>> dll_names(const std::filesystem::path &game);
 
 struct Word
 {

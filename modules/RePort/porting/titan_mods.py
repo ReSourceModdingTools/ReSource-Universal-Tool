@@ -4,6 +4,7 @@ import csv
 from pathlib import Path
 import re
 
+import package_listings
 import titan_classes
 import universal_mod_packs as packs
 import universal_tf2port as tf2port
@@ -64,7 +65,7 @@ def add_classes(job, folder, rows, routes, *, source, tools, profile, mods, draw
         if stock.is_file():
             work = job.work / 'classes' / platform
             work.mkdir(parents=True, exist_ok=True)
-            always = sorted({pak for kind in lacking.ALWAYS for pak in stock.parent.glob(kind)})
+            always = package_listings.opened(stock.parent, *lacking.ALWAYS)
             loaded = installed | {tf2port.guid_key(a['guid']) for a in tools.listed(always) if a.get('guid')}
             pak = titan_classes.build(rows, routes, tools=tools, stock=stock, server=source.file('server.dll'), work=work,
                                       held=lambda asset: tf2port.name_guid(asset) in loaded, report=job.report, name=name)

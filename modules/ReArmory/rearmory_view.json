@@ -16,7 +16,6 @@
     }
   ],
   "source_profiles": {"tf2": "From TF|2", "s3": "Season 3"},
-  "import_source_profile": "tf2",
   "mod_block_key": "Mods",
   "views": [{"label": "World model", "key": "playermodel"}, {"label": "View model", "key": "viewmodel", "arms": true}],
   "animations": [

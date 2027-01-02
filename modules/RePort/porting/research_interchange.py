@@ -36,13 +36,17 @@ def _normalize_texture(task):
     original = path.read_bytes()
     legacy = bytearray(original[:128])
     legacy[84:88] = aliases[fmt]
-    normalized = bytes(legacy) + original[148:]
-    path.write_bytes(normalized)
+    parts = legacy, memoryview(original)[148:]
+    normalized = hashlib.sha256()
+    with path.open('wb') as stream:
+        for part in parts:
+            stream.write(part)
+            normalized.update(part)
     return dict(
         path=relative,
         nativeHeaderHex=header.hex(),
         nativeSha256=hashlib.sha256(original).hexdigest(),
-        interchangeSha256=hashlib.sha256(normalized).hexdigest(),
+        interchangeSha256=normalized.hexdigest(),
         pixelPayloadUnchanged=True,
         dxgiFormat=fmt,
     )
@@ -56,6 +60,7 @@ def normalize_textures(root, assets):
     """
     root = Path(root).resolve()
     files = dict.fromkeys(f for a in assets if a.get('type') == 'txtr' for f in a.get('generated_files', []))
+    # Most are small: what Python does for each takes longer than the reading and hashing, which threads could do side by side.
     changes = [change for change in _each(_normalize_texture, [(str(root), file) for file in files]) if change]
     if changes:
         receipt = root / '.port-reports/native-texture-headers.json'

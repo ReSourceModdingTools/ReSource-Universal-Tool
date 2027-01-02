@@ -1,0 +1,9 @@
+// The ability that calls a Titan. What it looks like and how it recharges comes from the care package of the game.
+#base "mp_ability_care_package.txt"
+
+WeaponData
+{
+	"OnWeaponPrimaryAttack"		"OnWeaponPrimaryAttack_call_for_titan"
+	"OnWeaponActivate"			"OnWeaponActivate_titanfall"
+	"OnWeaponDeactivate"		"OnWeaponDeactivate_titanfall"
+}

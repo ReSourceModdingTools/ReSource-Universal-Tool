@@ -6,6 +6,7 @@ Usage: python tests/camo_mod_tests.py
 import json
 from pathlib import Path
 import struct
+import subprocess
 import sys
 import unittest
 from unittest import mock
@@ -75,6 +76,16 @@ class CamoMod(native.Port):
         self.assertEqual([name for name, _ in rows], [f'camos/test_camos/camo_{i}' for i in range(3)])
         self.assertEqual({e['$guid'] for e in files if e['_type'] == 'txtr'}, {guid for _, guid in rows})
         self.assertEqual(report['patterns'], [name for name, _ in rows])
+
+    def test_the_command_finds_its_modules_by_itself(self):
+        """In this process the porter has opened all folders already; the command starts without them."""
+        path = self.design(1)
+        top = Path(__file__).resolve().parents[1]
+        code = ('import sys; sys.path[:0] = [%r, %r]; import rut_paths, camo_mod, json; from pathlib import Path; camo_mod._porting(); '
+                'print(len(camo_mod.own_patterns(json.loads(Path(%r).read_text()), %r)))'
+                % (str(top / 'foundation/scripts'), str(top / 'modules/ReDesign/scripts'), str(path), str(self.top)))
+        done = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True)
+        self.assertEqual('1', done.stdout.strip(), done.stderr)
 
     def test_a_model_with_a_camo_skin_is_worn_as_it_is(self):
         _, files, worn, _ = self.make(0, [{'model': 'mdl/gun.rmdl', 'camo': 'texture/models/camo_skins/Red.rpak'}])

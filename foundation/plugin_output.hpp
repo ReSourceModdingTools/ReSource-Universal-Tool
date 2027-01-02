@@ -7,6 +7,8 @@
 // reach every loaded DLL that was built with this file.
 #pragma once
 
+#include "own_file.hpp"
+
 #include <atomic>
 #include <cstdarg>
 #include <cstddef>
@@ -106,6 +108,8 @@ void event(Part &part, const char *name, std::initializer_list<Field> fields, st
 void value(Part &part, std::string_view name, std::function<std::string()> read);
 bool has_hook(std::string_view name); // set by any part
 std::string last_error(Part &part);
+void not_needed(Part &part, std::string_view reason);
+std::string not_needed(Part &part); // the reason, empty when the part did not say it
 
 class Counter
 {
@@ -173,6 +177,13 @@ inline void warn(const char *format, ...)
     va_start(args, format);
     core::write(part(), Level::warn, format, args);
     va_end(args);
+}
+
+// This program has nothing for the plugin to do, for example a dedicated server for a part that draws. Say it and let
+// PluginInstance_OnLoad return false: a pack then lists the part as "not_needed" and not as failed.
+inline void not_needed(std::string_view reason)
+{
+    core::not_needed(part(), reason);
 }
 
 // Lines ("detail text=...") that come only while the plugin is verbose: a line "*" or its name in plugin_output.txt beside the DLL, or the

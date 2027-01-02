@@ -7,6 +7,7 @@ meaning, because a copy of the original sound is always right.
 """
 
 from array import array
+import json
 import math
 from pathlib import Path
 import struct
@@ -287,8 +288,12 @@ def same_audio(a, b):
         x, y = first[channel::channels], second[channel::channels]
         if rate != other:
             step, last = other / rate, len(y) - 1
-            places = (i * step for i in range(min(len(x), math.ceil(last * rate / other))))
-            y = array('d', (y[int(p)] + (y[int(p) + 1] - y[int(p)]) * (p - int(p)) for p in places if int(p) < last))
+            count = min(len(x), math.ceil(last * rate / other))
+            while count and int((count - 1) * step) >= last:
+                count -= 1
+            if abs(len(x) - count) * 1000 > TIME * rate and not _quiet(x[count:]):
+                return False
+            y = array('d', ((v := y[i := int(p)]) + (y[i + 1] - v) * (p - i) for p in map(step.__mul__, range(count))))
         size = min(len(x), len(y))
         if abs(len(x) - len(y)) * 1000 > TIME * rate and not (_quiet(x[size:]) and _quiet(y[size:])):
             return False
@@ -336,7 +341,7 @@ class SameSounds:
         self.project = data = project.read_bytes()
         self.axes = occlusion_axes(data)
         self.buses = {index: name for name, rows in project_buses(data)[1].items() for index in rows}
-        self.rows, self.unread, self.reasons, self.recordings, self.catalog = {}, {}, {}, {}, None
+        self.rows, self.unread, self.reasons, self.recordings, self.pairs, self.catalog = {}, {}, {}, {}, {}, None
         self.readers, self.failed = [], False
         for path in banks:
             try:
@@ -459,12 +464,23 @@ class SameSounds:
             path = extract_stock_source(reader.catalog, reader.sources[reader.source(name)], Path(folder) / 'source')
             return path.read_bytes(), path.suffix, self.ship
 
+    def _heard(self, a, b):
+        """Whether 2 encoded recordings sound the same. Each pair is decoded once, also over many banks and runs."""
+        from kept_sounds import digest, kept, stamp
+        from reaudition_preview import bink_codec
+
+        bound = [[digest(data), suffix, (codec := bink_codec(Path('source' + suffix), ship)) and stamp(codec)] for data, suffix, ship in (a, b)]
+        with self.opening:
+            pair = self.pairs.setdefault(json.dumps(bound), Lock())
+        with pair:  # Another event that plays the same pair waits for its answer.
+            return kept('same-recording', [(__file__, 'alike')], bound, lambda: bool(self.alike(a, b)))
+
     def recording(self, name, other, reader):
         key = name, other, reader.catalog.bank
         if key not in self.recordings:
             try:
                 a, b = self._encoded(name, None), self._encoded(other, reader)
-                self.recordings[key] = a[0] == b[0] or self.alike(a, b)
+                self.recordings[key] = a[0] == b[0] or self._heard(a, b)
             except (OSError, ValueError, KeyError, struct.error) as error:
                 self.failed |= isinstance(error, OSError)  # A later try can go another way.
                 # Not shown to be the same, so the original is brought along.

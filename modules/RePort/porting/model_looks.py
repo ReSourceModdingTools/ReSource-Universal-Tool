@@ -24,6 +24,7 @@ import shutil
 import material_identity
 import model_states
 import rut_paths
+import rut_scratch
 import texture_recolor
 from private_names import digest
 from resource_model.concurrency import worker_pool
@@ -66,15 +67,16 @@ class _Port:
 
 def _source(ports, folder):
     """1 folder with the source models, materials and textures of all ports."""
+    pairs = []
     for port in ports:
-        for path in port.sources.rglob('*'):
-            if path.is_file() and path.suffix in ('.mdl', '.vvd', '.vtx') and not (folder / path.relative_to(port.sources)).exists():
-                link(path, folder / path.relative_to(port.sources))
+        pairs += [
+            (path, os.path.join(folder, os.path.relpath(path, port.sources)))
+            for path in rut_scratch.files_in(port.sources)
+            if path.endswith(('.mdl', '.vvd', '.vtx'))
+        ]
         for kind in ('material', 'texture'):
-            for path in (port.assets / kind).rglob('*'):
-                target = folder / path.relative_to(port.assets)
-                if path.is_file() and not target.exists():
-                    link(path, target)
+            pairs += [(path, os.path.join(folder, os.path.relpath(path, port.assets))) for path in rut_scratch.files_in(port.assets / kind)]
+    rut_scratch.link_files(pairs, f'what the looks are made from, {len(ports)} ports')
 
 
 def _recolored(ports, rules_files, folder, workers, report):
@@ -198,13 +200,21 @@ def _with_looks(studio, looks, rows):
     return set_skins(studio, added, new_rows, new_names[1:])
 
 
+def looks_step(rules, report=lambda text: None, together=()):
+    """add_looks as a change step of a port that can be kept. rules: what the rules files say, not their paths."""
+    from universal_tf2port import Change
+
+    return Change(lambda manifests: (add_looks(manifests, rules, report=report, together=together), None),
+                  lambda: [rules, [sorted(models) for models in together]])
+
+
 def add_looks(manifests, rules_files, workers=None, report=lambda text: None, together=()):
     """The manifests with a changed copy of each that has a model of the rules: a change step of tf2port.port_models.
     together: sets of models that the source game uses together, for models of no rules file (_rules_of)."""
     ports = [_Port(m) for m in manifests]
     folder = ports[0].manifest.parent.with_name(ports[0].manifest.parent.name + '_recolor')
     recolors = _recolored(ports, rules_files, folder, workers, report)
-    result = []
+    found_in, pairs = [], []
     for port in ports:
         routes = {name: found for r in recolors for name in r['materials'] if (found := _routes(name, port))}
         guids = {asset_guid(route): name for name, found in routes.items() for route in found}
@@ -213,11 +223,17 @@ def add_looks(manifests, rules_files, workers=None, report=lambda text: None, to
             names = {guids[guid] for _, guid in textures((port.assets / model).read_bytes()) if guid in guids}
             if rules := _rules_of(model, [len(names & r['materials'].keys()) for r in recolors], recolors, together) if names else []:
                 chosen[model] = rules, names
+        changed = port.manifest.parent.with_name(port.manifest.parent.name + '_looks') if chosen else None
+        found_in.append((port, routes, chosen, changed))
+        if chosen:
+            pairs += [(path, os.path.join(changed, 'assets', os.path.relpath(path, port.assets))) for path in rut_scratch.files_in(port.assets)]
+    rut_scratch.link_files(pairs, f'the ports that get looks, {sum(bool(row[2]) for row in found_in)} of {len(ports)}')
+    result = []
+    for port, routes, chosen, changed in found_in:
         if not chosen:
             result.append(port.manifest)
             continue
-        changed = port.manifest.parent.with_name(port.manifest.parent.name + '_looks')
-        assets = Path(shutil.copytree(port.assets, changed / 'assets', copy_function=link))
+        assets = changed / 'assets'
         entries, images = [], []
         for model, (rules, names) in chosen.items():
             rows = {}
@@ -228,7 +244,7 @@ def add_looks(manifests, rules_files, workers=None, report=lambda text: None, to
                         if not image.exists():
                             link(file, image)
                             images.append({'_type': 'txtr', '_path': refs[slot]})
-                        elif image.read_bytes() != file.read_bytes():
+                        elif not os.path.samefile(image, file) and image.read_bytes() != file.read_bytes():
                             raise ValueError(f'2 different textures have the name {image.stem}.')
                     for route in routes[name]:
                         row, target = _copy(port, assets, route, suffix, refs, entries)

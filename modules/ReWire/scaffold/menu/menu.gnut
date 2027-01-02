@@ -1,3 +1,5 @@
+untyped
+
 // Menu @NAME@. Layout: @MENU_FILE@
 global function @NAME@_Init
 global function @NAME@_Open
@@ -16,16 +18,46 @@ void function @NAME@_Init()
 		return
 	file.registered = true
 
-	AddUICallback_OnInitMenus( @NAME@_Register )
+	thread @NAME@_Register()
 @PART_CALLS@
 }
 
 void function @NAME@_Register()
 {
-	file.menu = AddMenu( "@NAME@", $"@MENU_FILE@", @NAME@_InitMenu, "@TITLE@" )
+	// Some games start the mods before they make their own menus, some after. By the next frame the menus are there in each.
+	WaitFrame()
+	file.menu = AddMenu( "@NAME@", $"@MENU_FILE@", null, "@TITLE@" )
+	@NAME@_InitControls( file.menu )
+	@NAME@_InitMenu( file.menu )
 }
 
-// Runs once, after every menu is registered.
+// What the game does for its own menus after it has made them all.
+void function @NAME@_InitControls( var menu )
+{
+	foreach ( var elem in GetElementsByClassname( menu, "EnableKeyBindingIcons" ) )
+		Hud_EnableKeyBindingIcons( elem )
+	foreach ( var elem in GetElementsByClassname( menu, "LeftFooterSizerClass" ) )
+		Hud_EnableKeyBindingIcons( elem )
+	foreach ( var button in GetElementsByClassname( menu, "LeftRuiFooterButtonClass" ) )
+		Hud_AddEventHandler( button, UIE_CLICK, @NAME@_OnFooterClick )
+	foreach ( var button in GetElementsByClassname( menu, "RightRuiFooterButtonClass" ) )
+		Hud_AddEventHandler( button, UIE_CLICK, @NAME@_OnFooterClick )
+}
+
+void function @NAME@_OnFooterClick( var button )
+{
+	if ( !( "input" in button.s ) )
+		return
+	int input = expect int( button.s.input )
+	var menu = GetParentMenu( button )
+	if ( !( input in uiGlobal.menuData[ menu ].registeredInput ) )
+		return
+	void functionref( var ) activate = uiGlobal.menuData[ menu ].registeredInput[ input ]
+	if ( activate != null )
+		activate( button )
+}
+
+// Runs once, when the menu is made.
 void function @NAME@_InitMenu( var menu )
 {
 	AddMenuEventHandler( menu, eUIEvent.MENU_OPEN, @NAME@_OnOpen )

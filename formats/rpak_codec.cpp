@@ -358,19 +358,21 @@ class Decoder
 } // namespace
 Bytes read_rtech_rpak_prefix(const fs::path &path, std::uint64_t size)
 {
-    constexpr std::uint64_t header_size = 128;
-    if (size < header_size || size > 32ull * 1024 * 1024)
-        throw Error("RTech metadata prefix size is outside the supported range");
     const auto stored = fs::file_size(path);
     const auto input = read_range(path, 0, std::min(stored, size * 2 + 65536));
     const View header{input};
+    header.require(0, 88);
+    const auto version = header.u16(4);
+    const std::uint64_t header_size = version == 7 ? 88 : 128, unpacked_at = version == 7 ? 40 : 48;
+    if (size < header_size || size > 32ull * 1024 * 1024)
+        throw Error("RTech metadata prefix size is outside the supported range");
     header.require(0, header_size + 8);
-    if (header.u32(0) != 0x6b615052 || header.u16(4) != 8 || (header.u16(6) & ~0x101U) || !(header.u16(6) & 0x100) ||
-        header.u64(24) != stored || size > header.u64(48))
-        throw Error("RTech metadata prefix does not match the v8 storage profile");
+    if (header.u32(0) != 0x6b615052 || (version != 7 && version != 8) || (header.u16(6) & ~0x101U) || !(header.u16(6) & 0x100) ||
+        header.u64(24) != stored || size > header.u64(unpacked_at))
+        throw Error("RTech metadata prefix does not match the v7 or v8 storage profile");
     if (size == header_size)
         return Bytes(input.begin(), input.begin() + header_size);
-    return Decoder(input, header_size).run(header.u64(48), size, stored);
+    return Decoder(input, header_size).run(header.u64(unpacked_at), size, stored);
 }
 
 Bytes decode_zstd_rpak(std::span<const uint8_t> source);

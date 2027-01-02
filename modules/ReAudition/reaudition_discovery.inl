@@ -29,7 +29,7 @@ static int bankEventCount(const fs::path &path)
 struct AudioGame
 {
     std::string label;
-    std::vector<std::string> folders, banks, libraries;
+    std::vector<std::string> folders, banks;
     std::vector<std::wstring> registry;
 };
 struct AudioProfiles
@@ -68,7 +68,7 @@ static AudioProfiles audioProfiles()
                 if (!p.IsObject())
                     continue;
                 AudioGame g{str(p, "install_label"), strings(p, "install_folders"), strings(p, "bank_folders"),
-                            strings(p, "launcher_libraries"), wide(p, "registry_names")};
+                            wide(p, "registry_names")};
                 if (g.label.empty())
                     g.label = str(p, "label");
                 out.games.push_back(std::move(g));
@@ -138,21 +138,19 @@ static std::vector<FoundBank> discoverBanks(std::vector<fs::path> recent)
                     scan(base / fs::u8path(name) / fs::u8path(banks), source + " / " + game.label);
     };
     wchar_t buffer[32768]{};
-    auto localFolder = rsr::local_data_folder();
-    if (!localFolder.empty())
+    // Launcher libraries and registry rows of every game: RUT's one list of places (game-profiles.json), as every module.
+    // The chosen game is the first; a game that RUT can build for goes by its name.
+    auto installs = universal_game_candidates(false);
+    if (const auto chosen = target_games::folder(); !chosen.empty())
+        installs.insert(installs.begin(), path_text(chosen, false));
+    for (const auto &candidate : installs)
     {
+        const auto install = fs::u8path(candidate);
+        const auto *known = target_games::recognise(install);
         for (const auto &game : profiles.games)
-            for (const auto &relative : game.libraries)
-            {
-                auto library = localFolder / fs::u8path(relative);
-                visit(library, [&](const fs::directory_entry &build, std::error_code &error) {
-                    if (!build.is_directory(error))
-                        return;
-                    for (const auto &banks : game.banks)
-                        scan(build.path() / fs::u8path(banks),
-                             path_text(library.filename()) + " / " + path_text(build.path().filename()));
-                });
-            }
+            for (const auto &banks : game.banks)
+                scan(install / fs::u8path(banks),
+                     known ? known->label : path_text(install.parent_path().filename()) + " / " + path_text(install.filename()));
     }
     for (const auto &library : steamLibraries())
         games(library / "steamapps/common", "Steam");

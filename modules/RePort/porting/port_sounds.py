@@ -21,7 +21,6 @@ import rut_scratch  # noqa: E402
 import universal_mod_packs as packs  # noqa: E402
 
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 import csv
 from functools import lru_cache
@@ -33,6 +32,8 @@ import shutil
 import struct
 import subprocess
 import threading
+
+from universal_resources import file_threads  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 AUDIO = rut_paths.ROOT / 'modules/ReAudition/audio_authoring'
@@ -264,7 +265,7 @@ def unpack(packages, work, failed=None):
         except (OSError, RuntimeError, ValueError) as error:
             causes.update(dict.fromkeys(same, str(error)))
 
-    with ThreadPoolExecutor() as pool:
+    with file_threads() as pool:
         for package, flat in zip(packages, pool.map(place, packages)):
             if flat and flat != Path(package):
                 flats.setdefault(flat, []).append(package)
@@ -288,7 +289,7 @@ def unpacked(package, work):
 def stock_packages(install):
     """The newest file of every client package of the game."""
     newest = {}
-    for path in (Path(install) / 'paks/Win64').glob('*.rpak'):
+    for path in package_listings.opened(Path(install) / 'paks/Win64'):
         name = re.fullmatch(r'(.*?)(?:\((\d+)\))?', path.stem)
         key, number = name[1].casefold(), int(name[2] or 0)
         if key not in newest or number > newest[key][0]:
@@ -330,9 +331,25 @@ def _layouts(package):
     return kept('sound-layouts', [(__file__, '_layouts')], _stamps([package]), read)
 
 
+@lru_cache(maxsize=None)
+def _layout_packages(install):
+    """The packages of the game with layouts. Builds of Season 3 keep them in different ones."""
+    packages = stock_packages(install)
+
+    def read():
+        failed = {}
+        rows = _inventory(packages, '--type', 'stlt', failed=failed) if packages else []
+        tell_unread(failed, 'the settings layouts of the game')
+        return sorted({row['file_name'] for row in rows})
+
+    holders = kept('layout-packages', [(__file__, '_layout_packages')], _stamps(packages), read)
+    return [p for p in packages if p.name in holders]
+
+
 def settings_layouts(install, package):
-    common = [p for p in stock_packages(install) if p.stem.split('(')[0].casefold() == 'common']
-    return {guid: row for path in [*common, package] for guid, row in _layouts(path).items()}
+    with READING:
+        packages = _layout_packages(install)
+    return {guid: row for path in [*packages, package] for guid, row in _layouts(path).items()}
 
 
 def _settings_texts(data, layouts):
@@ -730,7 +747,7 @@ def deliver(name, out, *, target, sources=(), sequences=(), models=(), scripts=(
 
     ahead = ahead or Ahead()
     report = dict(schema='resource-port-sounds-v1', status='complete', requested=0, exported=[], unresolved=[])
-    with rut_scratch.TemporaryDirectory() as temp, ThreadPoolExecutor() as early:
+    with rut_scratch.TemporaryDirectory() as temp, file_threads() as early:
         temp = Path(temp)
         extracted, packed_models, settings_packs = package_content(packages, temp / 'flat')
         rows, walks, typed = [], False, set()  # rows: (GUID, row, room, name) of the sound events in the sequences

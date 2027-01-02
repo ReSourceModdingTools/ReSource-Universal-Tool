@@ -464,7 +464,7 @@ void element_edited(int d, int e, const char *label)
 const std::vector<std::string> *material_names(const PackageSet &set)
 {
     static const void *of = nullptr;
-    static std::future<std::vector<std::string>> reading;
+    static rsr::map::Task<std::vector<std::string>> reading;
     static std::vector<std::string> names;
     if (reading.valid())
     {
@@ -486,7 +486,7 @@ const std::vector<std::string> *material_names(const PackageSet &set)
         names.clear();
         if (set)
         {
-            reading = std::async(std::launch::async, [set] { return efct_material_names(*set); });
+            reading = rsr::map::map_async([set] { return efct_material_names(*set); });
             return nullptr;
         }
     }

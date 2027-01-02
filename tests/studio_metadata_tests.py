@@ -103,6 +103,10 @@ class ModelSettings(unittest.TestCase):
                     'removemodel "model.body-001-000.smd"', '}'])
                 low = next(again.rglob('model.lod1.smd')).read_text().split('triangles\n')[1]
                 self.assertEqual(len(low.split('end')[0].splitlines()), len(rows) // 8 * 4)
+        # 1 streaming row for each mesh of a LOD, not for each mesh of all LODs: the engine frees as many as there are rows.
+        group = next((self.folder / 'first').rglob('*.vg')).read_bytes()
+        count, start, lods = struct.unpack_from('<3Q', group, 104)
+        self.assertEqual([struct.unpack_from('<H', group, start + 8 * lod + 2)[0] for lod in range(lods)], [count] * 3)
 
     def test_an_animation_without_a_sequence_stays_one(self):
         source = self.folder / 'two.qc'
@@ -130,6 +134,22 @@ class ModelSettings(unittest.TestCase):
         text = '\n'.join(lines(next((self.folder / 'back').rglob('*.qc'))))
         for command in ('$surfaceprop', '$contents', '$opaque', '$includemodel', '$bonemerge', '$hbox', '$lod'):
             self.assertNotIn(command, text)
+
+    def test_a_model_without_hitboxes_has_1_empty_set(self):
+        # The engine reads set 0 without a look at the count: with offset 0 it takes the file header as the set.
+        source = self.folder / 'plain.qc'
+        source.write_text('$modelname "props/plain.mdl"\n$body "arm" "arm.smd"\n$cdmaterials ""\n')
+        for target in ('tf2', 'apex-s3'):
+            with self.subTest(target):
+                out = self.folder / target
+                self.tool('compile', '--target', target, '--out', out, source)
+                model = next(path for path in out.rglob('*.*mdl')).read_bytes()
+                count, at = struct.unpack_from('<2i', model, 0xb0)
+                self.assertEqual(count, 1)
+                self.assertGreater(at, 0)
+                name, boxes, _ = struct.unpack_from('<3i', model, at)
+                self.assertEqual(boxes, 0)
+                self.assertEqual(model[at + name:].split(b'\0')[0], b'default')
 
     def test_a_round_hull_keeps_its_corners(self):
         # Rings of a dome: every 4 neighbours are flat but for the rounding of the file, which is not a clean hull.

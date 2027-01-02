@@ -923,7 +923,7 @@ void rml_conversion_tab(State &s, ReportMaterialsLane &l, int convert)
     RSR_TUT_TARGET("report.materials.pack");
     if (l.pack && pack_tool_seen(s).empty())
     {
-        ui::hint_box("RePackage builds the RPAK, and RUT did not find it. Choose repak.exe here.");
+        ui::hint_box("RePackage builds the RPAK, and RUT did not find it. Choose RePackage.exe here.");
         shader_input("RePackage", s.deps["repackage"], true);
     }
 }

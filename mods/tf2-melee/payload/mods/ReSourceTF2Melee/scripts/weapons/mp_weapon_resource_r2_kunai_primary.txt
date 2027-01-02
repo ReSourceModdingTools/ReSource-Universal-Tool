@@ -10,7 +10,7 @@ WeaponData
 	"hud_icon"							"rui/hud/common/melee_icon"
 
 	"viewmodel"							"mdl/weapons/kunai/ptpov_resource_kunai_held.rmdl"
-	"playermodel"						"mdl/weapons/kunai/w_kunai.rmdl"
+	"playermodel"						"@models/weapons/kunai/w_kunai.mdl@"
 	"activitymodifier3P"				"kunai"
 
 	// the weapon that gives the attack while this one is in the hand

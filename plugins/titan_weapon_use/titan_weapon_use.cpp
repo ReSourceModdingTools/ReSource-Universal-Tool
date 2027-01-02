@@ -49,7 +49,7 @@ unsigned char *stubs = nullptr;
 
 void writeLog(const std::string &message)
 {
-    std::ofstream(gameRoot / "platform/ResourceTitanWeaponUse.log", std::ios::app) << message << '\n';
+    std::ofstream(plugin_output::own_file(gameRoot / "platform/ResourceTitanWeaponUse.log"), std::ios::app) << message << '\n';
 }
 void line(const std::string &message)
 {
@@ -283,11 +283,6 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
     plugin_output::start("ResourceTitanWeaponUse");
     const auto program = modulePath(nullptr);
     gameRoot = program.parent_path();
-    if (_wcsicmp(program.filename().c_str(), L"r5apex.exe") != 0)
-    {
-        plugin_output::log("Nothing to do: this program is not the game's client");
-        return true;
-    }
     sites.clear();
     changes.clear();
     profileRow.clear();

@@ -1,0 +1,9 @@
+{
+ "format": "resource-console-table-v1",
+ "origin": "sdk",
+ "source": "names only some builds of the SDK have, read from a running game",
+ "entries": [
+  {"name":"pylon_auth_refresh_interval","kind":"convar","flags":["RELEASE"],"default":"30","min":"15","help":"Time between 2 requests for the key the server checks players with, in seconds"},
+  {"name":"rui_debugger","kind":"convar","flags":["RELEASE"],"default":"0","help":"Shows the RUI Debugger over the game"}
+ ]
+}

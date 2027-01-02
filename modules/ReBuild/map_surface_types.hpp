@@ -22,11 +22,11 @@ struct SurfaceType
     std::string name, base, game_material; // lower case
     std::optional<std::uint8_t> id;
 };
-// Empty when the game folder is not set or lacks the file.
-inline std::vector<SurfaceType> game_surface_types(std::string_view relative = surface_types_path)
+// The types of the game in this folder. Empty when the folder lacks the file.
+inline std::vector<SurfaceType> surface_types_of(const std::filesystem::path &root,
+                                                 std::string_view relative = surface_types_path)
 {
     std::vector<SurfaceType> out;
-    const auto root = environment_game_folder();
     std::error_code ec;
     if (root.empty() || relative.empty() || !std::filesystem::is_regular_file(root / relative, ec))
         return out;
@@ -65,6 +65,11 @@ inline std::vector<SurfaceType> game_surface_types(std::string_view relative = s
         depth += int(std::count(line.begin(), line.end(), '{')) - int(std::count(line.begin(), line.end(), '}'));
     }
     return out;
+}
+// The types of the chosen game. Empty when no game folder is set.
+inline std::vector<SurfaceType> game_surface_types(std::string_view relative = surface_types_path)
+{
+    return surface_types_of(environment_game_folder(), relative);
 }
 // Id of a surface type name (any case); nothing when the game has no such type.
 inline std::optional<std::uint8_t> surface_type_id(const std::vector<SurfaceType> &types, std::string_view name)

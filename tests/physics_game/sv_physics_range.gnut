@@ -1,0 +1,269 @@
+untyped
+// Test range for everything physical. The rows come from sh_physics_rows.gnut, which physics_game_tests.py writes from
+// the files of the chosen game. A kind of thing is 1 maker function, an action is 1 act function; no name is special here.
+global function PhysRange_Init
+global function PhysRange_AddKind
+global function PhysRange_AddAct
+global function PhysRange_Here
+global function PhysRange_Run
+global function PhysRange_Stop
+
+struct
+{
+	table< string, entity functionref( PhysRow, vector, vector ) > kinds
+	table< string, void functionref( PhysRow, entity, vector ) > acts
+	vector at
+	int run
+} file
+
+void function PhysRange_Init()
+{
+	RegisterSignal( "PhysRangeStop" )
+	PhysRange_AddKind( "prop", PhysMake_Prop )
+	PhysRange_AddKind( "loot", PhysMake_Loot )
+	PhysRange_AddKind( "weapon", PhysMake_Weapon )
+	PhysRange_AddKind( "projectile", PhysMake_Projectile )
+	PhysRange_AddKind( "npc", PhysMake_Npc )
+	PhysRange_AddAct( "drop", PhysAct_None )
+	PhysRange_AddAct( "throw", PhysAct_Throw )
+	PhysRange_AddAct( "blast", PhysAct_Blast )
+	PhysRange_AddAct( "die", PhysAct_Die )
+	PhysRange_AddAct( "gib", PhysAct_Gib )
+}
+
+void function PhysRange_AddKind( string name, entity functionref( PhysRow, vector, vector ) make )
+{
+	file.kinds[ name ] <- make
+}
+
+void function PhysRange_AddAct( string name, void functionref( PhysRow, entity, vector ) act )
+{
+	file.acts[ name ] <- act
+}
+
+// Where the range is: the floor under this point.
+void function PhysRange_Here( vector at )
+{
+	TraceResults hit = TraceLine( at + <0, 0, 40>, at - <0, 0, 20000>, [], TRACE_MASK_SOLID, TRACE_COLLISION_GROUP_NONE )
+	file.at = hit.endPos
+	printt( "[phys] range;" + hit.endPos.x + ";" + hit.endPos.y + ";" + hit.endPos.z + ";" + hit.surfaceName + ";" + hit.surfaceNormal.z )
+}
+
+void function PhysRange_Stop()
+{
+	file.run++
+}
+
+// Rows from first to last of 1 set, so many at a time, each so many seconds.
+void function PhysRange_Run( int first, int last, int together, float seconds, float step, float apart )
+{
+	file.run++
+	thread PhysRange_RunThread( file.run, first, last, together, seconds, step, apart )
+}
+
+void function PhysRange_RunThread( int run, int first, int last, int together, float seconds, float step, float apart )
+{
+	array<PhysRow> rows = PhysRows_Get()
+	int wide = int( ceil( sqrt( float( together ) ) ) )
+	int next = first
+	int end = minint( last, rows.len() - 1 )
+	while ( next <= end && run == file.run )
+	{
+		for ( int i = 0; i < together && next <= end; i++ )
+		{
+			vector spot = file.at + < ( i % wide - ( wide - 1 ) * 0.5 ) * apart, ( i / wide - ( wide - 1 ) * 0.5 ) * apart, 0 >
+			thread PhysRange_Row( rows[ next ], next, spot, seconds, step )
+			next++
+		}
+		wait seconds + 1.0
+	}
+	printt( "[phys] done;" + run + ";" + next )
+}
+
+entity function PhysRange_Pad( PhysRow row, vector spot )
+{
+	if ( row.pad == $"" )
+		return null
+	entity pad = CreateExpensiveScriptMoverModel( row.pad, spot + <0, 0, 60>, row.padAngles, SOLID_VPHYSICS, 20000 )
+	return pad
+}
+
+// The surface below a point, without the thing itself.
+float function PhysRange_Floor( vector from, entity thing )
+{
+	TraceResults hit = TraceLine( from + <0, 0, 8>, from - <0, 0, 4000>, [ thing ], TRACE_MASK_SOLID, TRACE_COLLISION_GROUP_NONE )
+	return hit.endPos.z
+}
+
+void function PhysRange_Row( PhysRow row, int id, vector spot, float seconds, float step )
+{
+	entity pad = PhysRange_Pad( row, spot )
+	if ( pad != null )
+		WaitFrame()
+	float floorZ = PhysRange_Floor( spot + <0, 0, 400>, pad == null ? svGlobal.worldspawn : svGlobal.worldspawn )
+	vector start = < spot.x, spot.y, floorZ + row.height >
+	entity made = null
+	if ( !( row.kind in file.kinds ) || !( row.act in file.acts ) )
+	{
+		printt( "[phys] none;" + id + ";no such kind or act" )
+		return
+	}
+	made = file.kinds[ row.kind ]( row, start, <0, 0, 0> )
+	if ( !IsValid( made ) )
+	{
+		printt( "[phys] none;" + id + ";not made" )
+		if ( IsValid( pad ) )
+			pad.Destroy()
+		return
+	}
+	printt( "[phys] born;" + id + ";" + made.GetEntIndex() + ";" + Time() + ";" + start.x + ";" + start.y + ";" + start.z + ";" + floorZ + ";" + made.GetClassName() + ";" + string( made.GetModelName() ) )
+	thread PhysRange_Impact( made, id )
+	file.acts[ row.act ]( row, made, start )
+	float until = Time() + seconds
+	bool moved = false
+	while ( Time() < until && IsValid( made ) )
+	{
+		vector o = made.GetOrigin()
+		vector a = made.GetAngles()
+		vector v = made.GetVelocity()
+		entity parent = made.GetParent()
+		if ( IsValid( parent ) )
+			v = parent.GetVelocity()
+		printt( "[phys] s;" + id + ";" + Time() + ";" + o.x + ";" + o.y + ";" + o.z + ";" + a.x + ";" + a.y + ";" + a.z + ";" + Length( v ) + ";" + PhysRange_Floor( o, made ) + ";" + ( IsValid( pad ) ? pad.GetOrigin().z : 0.0 ) )
+		if ( !moved && IsValid( pad ) && Length( row.padMove ) > 0 && Time() > until - seconds * 0.6 )
+		{
+			moved = true
+			pad.NonPhysicsMoveTo( pad.GetOrigin() + row.padMove, seconds * 0.3, 0.2, 0.2 )
+		}
+		wait step
+	}
+	printt( "[phys] end;" + id + ";" + ( IsValid( made ) ? "there" : "gone" ) + ";" + Time() )
+	if ( IsValid( made ) )
+	{
+		entity parent = made.GetParent()
+		if ( IsValid( parent ) )
+			parent.Destroy()
+	}
+	if ( IsValid( made ) )
+		made.Destroy()
+	if ( IsValid( pad ) )
+		pad.Destroy()
+}
+
+void function PhysRange_Impact( entity made, int id )
+{
+	made.EndSignal( "OnDestroy" )
+	made.WaitSignal( "OnFirstCollision" )
+	printt( "[phys] hit;" + id + ";" + Time() )
+}
+
+void function PhysRange_Asleep( entity ent )
+{
+	printt( "[phys] sleep;" + ent.GetEntIndex() + ";" + Time() )
+}
+
+// --- makers ---
+entity function PhysMake_Prop( PhysRow row, vector at, vector angles )
+{
+	if ( !ModelIsPrecached( row.model ) )
+		return null
+	entity prop = CreatePropPhysics( row.model, at, angles, 0 )
+	if ( IsValid( prop ) )
+		AddEntityCallback_OnPhysicsDisabled( prop, PhysRange_Asleep )
+	return prop
+}
+
+entity function PhysMake_Loot( PhysRow row, vector at, vector angles )
+{
+	if ( !SURVIVAL_Loot_IsRefValid( row.thing ) )
+		return null
+	entity loot = SpawnGenericLoot( row.thing, at, angles, 1 )
+	FakePhysicsThrow_Retail( null, loot, row.throwBy, true )
+	return loot
+}
+
+entity function PhysMake_Weapon( PhysRow row, vector at, vector angles )
+{
+	if ( !WeaponIsPrecached( row.thing ) )
+		return null
+	return CreateWeaponEntityByNameWithPhysics( row.thing, at, angles )
+}
+
+entity function PhysMake_Projectile( PhysRow row, vector at, vector angles )
+{
+	if ( !WeaponIsPrecached( row.thing ) || GetPlayerArray().len() == 0 )
+		return null
+	entity player = GetPlayerArray()[0]
+	int slot = OFFHAND_ANTIRODEO
+	if ( IsValid( player.GetOffhandWeapon( slot ) ) )
+		player.TakeOffhandWeapon( slot )
+	player.GiveOffhandWeapon( row.thing, slot )
+	entity weapon = player.GetOffhandWeapon( slot )
+	if ( !IsValid( weapon ) )
+		return null
+	WeaponFireGrenadeParams params
+	params.pos = at
+	params.vel = row.throwBy
+	params.angVel = <0, 0, 0>
+	params.fuseTime = 0
+	params.scriptTouchDamageType = 0
+	params.scriptExplosionDamageType = 0
+	params.clientPredicted = false
+	params.lagCompensated = false
+	params.useScriptOnDamage = false
+	entity made = weapon.FireWeaponGrenade( params )
+	return made
+}
+
+entity function PhysMake_Npc( PhysRow row, vector at, vector angles )
+{
+	entity npc = CreateNPCFromAISettings( row.thing, TEAM_UNASSIGNED, at, angles )
+	DispatchSpawn( npc )
+	if ( IsValid( npc ) )
+		npc.EnableNPCFlag( NPC_IGNORE_ALL )
+	return npc
+}
+
+// --- acts ---
+void function PhysAct_None( PhysRow row, entity made, vector at )
+{
+}
+
+void function PhysAct_Throw( PhysRow row, entity made, vector at )
+{
+	made.SetVelocity( row.throwBy )
+}
+
+void function PhysAct_Blast( PhysRow row, entity made, vector at )
+{
+	thread PhysAct_BlastThread( row, made )
+}
+
+void function PhysAct_BlastThread( PhysRow row, entity made )
+{
+	made.EndSignal( "OnDestroy" )
+	wait 3.0
+	printt( "[phys] act;" + Time() + ";blast;" + made.GetEntIndex() )
+	RadiusDamage( made.GetWorldSpaceCenter() - row.throwBy * 0.1, svGlobal.worldspawn, svGlobal.worldspawn, 50, 50, 100, 200, SF_ENVEXPLOSION_NO_DAMAGEOWNER, 0, 20000, DF_EXPLOSION, eDamageSourceId.damagedef_unknownBugIt )
+}
+
+void function PhysAct_Die( PhysRow row, entity made, vector at )
+{
+	thread PhysAct_DieThread( row, made, false )
+}
+
+void function PhysAct_Gib( PhysRow row, entity made, vector at )
+{
+	thread PhysAct_DieThread( row, made, true )
+}
+
+void function PhysAct_DieThread( PhysRow row, entity made, bool gib )
+{
+	made.EndSignal( "OnDestroy" )
+	wait 2.0
+	printt( "[phys] act;" + Time() + ( gib ? ";gib;" : ";die;" ) + made.GetEntIndex() )
+	if ( gib )
+		made.Gib( row.throwBy )
+	else
+		made.Die( null, null, { force = row.throwBy, damageSourceId = eDamageSourceId.damagedef_unknownBugIt } )
+}

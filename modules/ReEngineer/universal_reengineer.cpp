@@ -3,6 +3,7 @@
 #include "app/universal_internal.hpp"
 #include "app/universal_project_internal.hpp"
 #include "foundation/game_session.hpp"
+#include "foundation/map_parallel.hpp"
 #include "foundation/spawn.hpp"
 #include "engine/ui_thumbnails.hpp"
 #include <unordered_map>
@@ -1283,7 +1284,7 @@ struct UengLive
         rsr::game::LaunchSpec spec;
         std::string error;
     };
-    std::future<Scan> scanning;
+    rsr::map::Task<Scan> scanning;
     Scan scan;
     double scanned = -10, polled = -10;
     unsigned long chosen = 0;
@@ -1334,7 +1335,7 @@ void ueng_live_poll(UengLive &live)
         }
     }
     else if (now - live.scanned >= 1)
-        live.scanning = std::async(std::launch::async, [settings = map_live_test_settings()] {
+        live.scanning = rsr::map::map_async([settings = map_live_test_settings()] {
             UengLive::Scan out;
             try
             {

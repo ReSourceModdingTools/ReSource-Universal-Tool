@@ -17,14 +17,18 @@ import numpy as np
 from . import game_rigs
 
 INDEX = os.path.join(game_rigs.STORE, 'materials.json')
-TEMPLATE = 'material/models/humans_r5/pilots_r5/dummy/dummy_body_sknp.rpak'
-TEMPLATE_PACK = 'common.rpak'
 SKINNED = '_sknp'
+COLOUR_PASS = '_colpass'
 PASSES = re.compile(r'_(colpass|depth_shadow|depth_prepass|depth_vsm|depth_shadow_tight|depth_tight)$')
 EMISSIVE_TINT = 372         # 3 floats in the constants of a Season 3 skinned material
 BC4, BC5, BC7, BC7_SRGB = 80, 83, 98, 99
+SLOTS = {str(slot) for slot in range(7)}     # the textures make() writes
 
 Known = namedtuple('Known', 'name guid pack')
+
+
+def colour_pass(name):
+    return name.removesuffix(SKINNED) + COLOUR_PASS + SKINNED
 
 
 class Library:
@@ -38,6 +42,16 @@ class Library:
             common = path.lower().startswith(stock)
             return (0 if common and os.path.basename(path).lower().startswith('common') else 2 if common else 1), path
         packs = game_rigs.assets(tool, folder, 'matl', INDEX, skipped)
+        # The pack for template(): of those that are always loaded, the one with the most materials that fit.
+        fitting = {}
+        for path in sorted(packs, key=order):
+            if order(path)[0] == 0:
+                held = {name.lower().removesuffix('.rpak') for name, _ in packs[path][1]}
+                fitting[path] = sum(name.endswith(SKINNED) and colour_pass(name) in held for name in held)
+        self.plain_pack = max(fitting, key=fitting.get, default=None)
+        if not self.plain_pack or not fitting[self.plain_pack]:
+            self.plain_pack = None
+        self.plain_stamp = packs[self.plain_pack][0] if self.plain_pack else None
         for path in sorted(packs, key=order):
             for name, guid in packs[path][1]:
                 base = name.lower().replace('\\', '/').removesuffix('.rpak').removeprefix('material/')
@@ -283,25 +297,65 @@ class Look:
         return np.full((4, 4, 3), tuple(value), np.float32)
 
 
-def template(tool, folder):
-    """The plain skinned material of the installed game: (json, constants) for itself and its colour pass."""
+def plain_form(stem):
+    """What a skinned material draws with: (state, constants), or None when it is not one make() can fill."""
+    try:
+        with open(stem + '.json', encoding='utf-8') as stream:
+            data = json.load(stream)
+        with open(stem + '.uber', 'rb') as stream:
+            constants = stream.read()
+    except (OSError, ValueError):
+        return None
+    if set(data['$textures']) != SLOTS or not int(data['$colpassMaterial'], 16):
+        return None
+    if len(constants) < EMISSIVE_TINT + 12:
+        return None
+    # Its names, textures, size and surface are replaced, and so is its glow.
+    own = {'name', 'width', 'height', 'surfaceProp', 'surfaceProp2', 'nativeHeaderHex', 'headerBytes'}
+    state = {key: value for key, value in data.items() if key not in own and not key.startswith('$')}
+    return json.dumps(state, sort_keys=True), constants[:EMISSIVE_TINT] + constants[EMISSIVE_TINT + 12:]
+
+
+def template(library):
+    """The plain skinned material of the game: (json, constants) for itself and its colour pass.
+
+    Plain is the form that most skinned materials of the game share: first the same shader and states, then the same
+    constants. It is kept with the pack it was read from.
+    """
+    pack = library.plain_pack
+    if not pack:
+        raise game_rigs.GameError('This game has no skinned material with a colour pass in the packs it always loads')
     place = os.path.join(game_rigs.STORE, 'material-template')
-    stem = os.path.join(place, *TEMPLATE.removesuffix('.rpak').split('/'))
-    stems = stem, stem.removesuffix(SKINNED) + '_colpass' + SKINNED
-    if not all(os.path.isfile(name + ending) for name in stems for ending in ('.json', '.uber')):
+    source = {'pack': pack, 'stamp': library.plain_stamp}
+    stems = os.path.join(place, 'plain'), os.path.join(place, 'colpass')
+    if game_rigs.load(os.path.join(place, 'source.json'), {}) != source:
         shutil.rmtree(place, ignore_errors=True)
         with tempfile.TemporaryDirectory(prefix='resource_template_') as temporary:
             output = os.path.join(temporary, 'out')
-            for name in stems:
-                wanted = os.path.relpath(name, place).replace('\\', '/') + '.rpak'
-                game_rigs.run(tool, 'export', os.path.join(folder, 'paks', 'Win64', TEMPLATE_PACK), '--match', wanted,
-                              '--no-auto-dependencies', '--out', output)
-                for root, _, files in os.walk(output):
-                    for file in files:
-                        if file.lower().startswith(os.path.basename(name).lower() + '.'):
-                            os.makedirs(os.path.dirname(name), exist_ok=True)
-                            shutil.copyfile(os.path.join(root, file), name + os.path.splitext(file)[1])
-                shutil.rmtree(output, ignore_errors=True)
+            game_rigs.run(library.tool, 'export', pack, '--type', 'matl', '--match', '*' + SKINNED + '.rpak',
+                          '--no-auto-dependencies', '--out', output)
+            forms = {}
+            for root, _, files in os.walk(output):
+                for file in files:
+                    stem = os.path.join(root, file).removesuffix('.json')
+                    if not file.lower().endswith(SKINNED + '.json') or not os.path.isfile(colour_pass(stem) + '.uber'):
+                        continue
+                    form = plain_form(stem)
+                    if form:
+                        forms.setdefault(form[0], {}).setdefault(form[1], []).append(stem)
+            if not forms:
+                raise game_rigs.GameError(f'No plain skinned material could be read from {os.path.basename(pack)}')
+
+            def count(states):
+                return sum(map(len, states.values()))
+            state = min(forms, key=lambda key: (-count(forms[key]), key))
+            alike = min(forms[state].values(), key=lambda found: (-len(found), min(found)))
+            chosen = min(alike)
+            os.makedirs(place, exist_ok=True)
+            for origin, target in zip((chosen, colour_pass(chosen)), stems):
+                for ending in ('.json', '.uber'):
+                    shutil.copyfile(origin + ending, target + ending)
+        game_rigs.save(os.path.join(place, 'source.json'), source)
     result = []
     for name in stems:
         try:
@@ -310,7 +364,7 @@ def template(tool, folder):
             with open(name + '.uber', 'rb') as stream:
                 result.append((data, stream.read()))
         except (OSError, ValueError) as error:
-            raise game_rigs.GameError(f'The plain material {TEMPLATE} could not be read from {TEMPLATE_PACK}') from error
+            raise game_rigs.GameError(f'The plain material of {os.path.basename(pack)} could not be read') from error
     return result
 
 
@@ -318,7 +372,7 @@ def power_of_two(size):
     return 1 << max(2, (size - 1).bit_length())
 
 
-def make(material, name, assets, tool, folder):
+def make(material, name, assets, library):
     """Writes a new material under assets. name: models/blender/mod/material. Returns its Look."""
     look = Look(material)
     maps = (('col', look.albedo, BC7_SRGB), ('nml', look.normal, BC5), ('gls', look.gloss, BC4),
@@ -332,7 +386,7 @@ def make(material, name, assets, tool, folder):
         write_dds(os.path.join(assets, *texture.split('/')) + '.dds', resized(pixels, width, height), form)
         slots[str(slot)] = texture + '.rpak'
     passes = f'{name}_colpass'
-    for (data, constants), title in zip(template(tool, folder), (name, passes)):
+    for (data, constants), title in zip(template(library), (name, passes)):
         data = {key: value for key, value in data.items() if key not in ('nativeHeaderHex', 'headerBytes')}
         data.update({'name': title, 'width': largest[0], 'height': largest[1], 'surfaceProp': 'default', '$textures': slots})
         if title == name:

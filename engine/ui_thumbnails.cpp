@@ -8,6 +8,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include "foundation/map_parallel.hpp"
 #include <windows.h>
 #include <d3d11.h>
 #include <d3dcompiler.h>
@@ -956,15 +957,67 @@ class GpuResolve
         }
     }
 };
-// Owned by each pool worker and released before the thread returns: D3D objects must not die in TLS teardown
-// (loader lock). Threads outside the pool get a temporary resolver per call.
+// Resolvers between 2 jobs. The thumbnail queue clears them before the process ends: D3D objects must not die in static
+// teardown (loader lock).
+struct IdleResolvers
+{
+    std::mutex mutex;
+    std::vector<std::unique_ptr<GpuResolve>> items;
+    std::unique_ptr<GpuResolve> take()
+    {
+        {
+            std::lock_guard lock(mutex);
+            if (!items.empty())
+            {
+                auto out = std::move(items.back());
+                items.pop_back();
+                return out;
+            }
+        }
+        return std::make_unique<GpuResolve>();
+    }
+    void give(std::unique_ptr<GpuResolve> item)
+    {
+        std::lock_guard lock(mutex);
+        items.push_back(std::move(item));
+    }
+    void clear()
+    {
+        std::vector<std::unique_ptr<GpuResolve>> old;
+        {
+            std::lock_guard lock(mutex);
+            old.swap(items);
+        }
+    }
+};
+IdleResolvers &idle_resolvers()
+{
+    static auto *items = new IdleResolvers;
+    return *items;
+}
+// The resolver of the running thumbnail job or decode session, taken when it first needs one. Threads outside of both
+// get a temporary resolver per call.
 thread_local std::unique_ptr<GpuResolve> *t_resolver = nullptr;
+struct ResolverLease
+{
+    std::unique_ptr<GpuResolve> owned;
+    std::unique_ptr<GpuResolve> *const before = t_resolver;
+    ResolverLease() { t_resolver = &owned; }
+    ~ResolverLease()
+    {
+        t_resolver = before;
+        if (owned)
+            idle_resolvers().give(std::move(owned));
+    }
+    ResolverLease(const ResolverLease &) = delete;
+    ResolverLease &operator=(const ResolverLease &) = delete;
+};
 GpuResolve &resolver(std::unique_ptr<GpuResolve> &temp)
 {
     if (t_resolver)
     {
         if (!*t_resolver)
-            *t_resolver = std::make_unique<GpuResolve>();
+            *t_resolver = idle_resolvers().take();
         return **t_resolver;
     }
     temp = std::make_unique<GpuResolve>();
@@ -1126,12 +1179,16 @@ struct Pool
 struct Cache
 {
     std::mutex mu;
-    std::condition_variable cv;
     std::unordered_map<ThumbKey, Entry> map;
     std::deque<std::function<void()>> hi, lo;
     std::atomic<unsigned> running{0}; // jobs taken off hi/lo and still executing
-    std::vector<std::jthread> workers;
     bool stopping = false, parked = false; /* parked: ReBuild hibernation, queues kept */
+    bool release_resolvers = false;
+    std::unique_ptr<rsr::map::PoolQueue> make_turns()
+    {
+        return std::make_unique<rsr::map::PoolQueue>([this] { return take(); }, true, rsr::map::map_available_cpus());
+    }
+    std::unique_ptr<rsr::map::PoolQueue> turns = make_turns();
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
     Pool pools[2];
@@ -1158,7 +1215,7 @@ struct Cache
         budget.cpu_bytes =
             cpu_override ? cpu_override
                          : std::max<std::uint64_t>(budget.ram_total ? budget.ram_total / 256 : 64 * mib, 32 * mib);
-        budget.workers = std::max(std::thread::hardware_concurrency() / 4, 1u);
+        budget.workers = std::max(rsr::map::map_available_cpus(), 1u);
         budget.uploads_per_frame = uploads_override ? uploads_override : 8;
         budget.upload_ms = 1.0f;
         for (int c = 0; c < 2; ++c)
@@ -1168,63 +1225,57 @@ struct Cache
             pools[c].capacity = std::max(kPageSlices, unsigned(share / per / kPageSlices) * kPageSlices);
         }
     }
-    void start_workers()
-    { /* mu held */
-        if (!workers.empty() || stopping || parked)
-            return;
-        for (unsigned i = 0; i < budget.workers; ++i)
-            workers.emplace_back([this](std::stop_token) {
-                ComApartment com;
-                std::unique_ptr<GpuResolve> owned;
-                t_resolver = &owned;
-                struct Release
+    // Jobs run on the shared pool, 1 per turn, below normal priority so that the window keeps its core.
+    std::function<void()> take()
+    {
+        std::lock_guard lock(mu);
+        if (stopping)
+            return {};
+        if (std::exchange(release_resolvers, false))
+        {
+            ask();
+            return [] { idle_resolvers().clear(); }; // never run driver cleanup under mu
+        }
+        if (parked || (hi.empty() && lo.empty()))
+            return {};
+        std::function<void()> job;
+        if (!hi.empty())
+        {
+            job = std::move(hi.front());
+            hi.pop_front();
+        }
+        else
+        {
+            job = std::move(lo.back());
+            lo.pop_back();
+        }
+        ++running;
+        ask();
+        return [this, job = std::move(job)]() mutable {
+            {
+                const ResolverLease lease;
+                try
                 {
-                    std::unique_ptr<GpuResolve> &o;
-                    ~Release()
-                    {
-                        o.reset();
-                        t_resolver = nullptr;
-                    }
-                } release{owned};
-                for (;;)
-                {
-                    std::function<void()> job;
-                    {
-                        std::unique_lock lock(mu);
-                        cv.wait(lock, [&] { return stopping || parked || !hi.empty() || !lo.empty(); });
-                        if (parked && !stopping)
-                        {
-                            // The resolver belongs to this worker. Never run driver cleanup under mu.
-                            lock.unlock();
-                            owned.reset();
-                            lock.lock();
-                            cv.wait(lock, [&] { return stopping || !parked; });
-                            continue;
-                        }
-                        if (stopping)
-                            return;
-                        if (!hi.empty())
-                        {
-                            job = std::move(hi.front());
-                            hi.pop_front();
-                        }
-                        else
-                        {
-                            job = std::move(lo.back());
-                            lo.pop_back();
-                        }
-                        ++running;
-                    }
-                    try
-                    {
-                        job();
-                    }
-                    catch (...)
-                    {
-                    }
-                    --running;
+                    job();
                 }
-            });
+                catch (...)
+                {
+                }
+                job = {};
+            }
+            --running;
+            std::lock_guard lock(mu);
+            if (parked && !stopping)
+            {
+                release_resolvers = true; // the lease gave one back after the window had gone to sleep
+                ask();
+            }
+        };
+    }
+    void ask(bool prompt = false)
+    { /* mu held */
+        if (!stopping)
+            turns->ready((parked ? 0 : hi.size() + lo.size()) + release_resolvers, prompt);
     }
     void stop()
     {
@@ -1235,13 +1286,11 @@ struct Cache
             hi.clear();
             lo.clear();
         }
-        cv.notify_all();
-        for (auto &w : workers)
-            if (w.joinable())
-                w.join();
-        workers.clear();
+        turns->close();
+        idle_resolvers().clear();
         joining = false;
         std::lock_guard lock(mu);
+        turns = make_turns();
         stopping = false;
     }
     void release_gpu()
@@ -1571,9 +1620,8 @@ ThumbResult thumbnail_request(ThumbKey key, ThumbSource source, ThumbSize size)
         e.last = c.frame.load();
         c.map.emplace(k, std::move(e));
         c.lo.push_back([k] { cache().decode_job(k); });
-        c.start_workers();
+        c.ask();
     }
-    c.cv.notify_one();
     r.pending = true;
     return r;
 }
@@ -1958,8 +2006,9 @@ void thumbnails_hibernate(bool suspend)
                 return;
             c.parked = true;
             c.release_gpu();
+            c.release_resolvers = true;
+            c.ask();
         }
-        c.cv.notify_all();
     }
     else
     {
@@ -1967,16 +2016,14 @@ void thumbnails_hibernate(bool suspend)
         if (!c.parked)
             return;
         c.parked = false;
-        if (!c.hi.empty() || !c.lo.empty())
-            c.start_workers();
-        c.cv.notify_all();
+        c.ask();
     }
 }
 unsigned thumbnails_worker_count()
 {
     auto &c = cache();
     std::lock_guard lock(c.mu);
-    return c.parked ? 0u : unsigned(c.workers.size());
+    return c.parked ? 0u : unsigned(c.turns->running());
 }
 std::uint64_t thumbnails_vram_bytes()
 {
@@ -1993,9 +2040,8 @@ void thumbnails_post(std::function<void()> job, bool high)
     {
         std::lock_guard lock(c.mu);
         (high ? c.hi : c.lo).push_back(std::move(job));
-        c.start_workers();
+        c.ask(high);
     }
-    c.cv.notify_one();
 }
 bool thumbnails_stopping()
 {

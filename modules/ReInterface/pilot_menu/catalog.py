@@ -74,8 +74,11 @@ def ported(name):
 def weapon_classes(name, config, targets, gun):
     """The classes that can hold this source weapon, best first: our prefix on the source name, or on the target game's name
     for the same model when the target renamed it, then the source name itself. The server accepts the last one only when the
-    game does not own it."""
-    renamed = targets.by_model.get(model_key(config.get('playermodel', '')), []) if gun and name not in targets.names else []
+    game does not own it. A class with another beginning (npc_ instead of mp_) and one that only adds to the source name
+    (mp_weapon_car_r2) are variants of the gun, no new names of it: they differ from game to game."""
+    kind = name.rsplit('_', name.count('_') - 1)[0] + '_' if name.count('_') > 1 else ''
+    same = targets.by_model.get(model_key(config.get('playermodel', '')), []) if gun and name not in targets.names else []
+    renamed = [n for n in same if n.startswith(kind) and not n.startswith(name + '_')]
     out = [ported(name), *map(ported, sorted(renamed))]
     return list(dict.fromkeys([*out, name] if gun or name not in targets.names else out))
 

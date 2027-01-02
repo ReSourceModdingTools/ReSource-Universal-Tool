@@ -33,6 +33,8 @@ class ReferencePackages
 // Whether a package is the installed game's own: a map cannot count on a mod, and mods hold copies made for other maps.
 // The game folder is read when a new set of searches starts, not per package. Any thread.
 bool reference_game_package(const std::filesystem::path &package);
+// The name on a texture panel whose method no material of the installed game has. No package holds it.
+std::string_view reference_absent_material();
 // Starts a new run of every area. `wall_material` names the solid material structures are built from; it is asked
 // when an exhibit is authored.
 std::vector<ReferenceExhibit> reference_exhibits(std::function<std::string()> wall_material);

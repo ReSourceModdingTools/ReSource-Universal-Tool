@@ -1,5 +1,6 @@
 // Original asynchronous proposal/review/apply workflow, not a native AI bake.
 #include "modules/ReBuild/map_cover_candidates_ui.hpp"
+#include "foundation/map_parallel.hpp"
 #include "imgui.h"
 #include "modules/ReBuild/map_number_fields.hpp"
 #include "engine/ui_kit.hpp"
@@ -49,7 +50,7 @@ struct MapCoverCandidatePanelState::Impl
     bool selected_only = true, show = true, flip{}, auto_place{};
     std::string status;
     std::shared_ptr<Job> job;
-    std::thread worker;
+    rsr::map::Worker worker;
     std::shared_ptr<const CoverCandidateResult> result;
     std::vector<std::uint8_t> included;
     std::uint64_t revision{};
@@ -103,7 +104,7 @@ struct MapCoverCandidatePanelState::Impl
         auto document = editor.document();
         auto next = std::make_shared<Job>();
         next->revision = editor.revision();
-        worker = std::thread([next, document = std::move(document), settings]() mutable {
+        worker = rsr::map::Worker([next, document = std::move(document), settings]() mutable {
             try
             {
                 settings.cancel = &next->cancel;

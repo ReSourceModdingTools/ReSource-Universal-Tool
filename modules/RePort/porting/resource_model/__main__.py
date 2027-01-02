@@ -454,7 +454,7 @@ def main(argv=None):
                 parser.error(
                     'Convex precision inspection accepts source models, additional-source and optional fresh output JSON only'
                 )
-            from .collision import parse_source53_collision
+            from .collision import physics_file, source_collision
             from .bvh import inspect_convex_precision
 
             sources = [args.source, *args.additional_source]
@@ -464,7 +464,7 @@ def main(argv=None):
             for filename in sources:
                 data = read_input(filename)
                 total += len(data)
-                decoded = parse_source53_collision(data)
+                decoded = source_collision(data, physics_file(filename, data))
                 hulls += len(decoded.sections)
                 rows.append(
                     {

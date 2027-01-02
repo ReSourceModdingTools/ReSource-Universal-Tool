@@ -3,6 +3,7 @@
 #include "formats/map_document.hpp"
 #include "formats/audio.hpp"
 #include "foundation/map_audio_script.hpp"
+#include "foundation/map_parallel.hpp"
 #include <functional>
 #include <future>
 #include <map>
@@ -141,19 +142,20 @@ struct MapAudioPanelState
     std::string reference_filter, preview_name, pending_preview_name, sound_script_text;
     std::string script_path, pending_reference;
     sound_script::Results script_events;
-    std::future<sound_script::Results> script_job;
+    rsr::map::Task<sound_script::Results> script_job;
     std::map<std::uint64_t, std::vector<std::size_t>> event_ids;
     std::uint32_t variant_seed{};
     bool dirty{};
     std::shared_ptr<Package> bank;
-    std::future<std::shared_ptr<Package>> bank_job;
-    std::future<AudioClip> preview_job;
+    rsr::map::Task<std::shared_ptr<Package>> bank_job;
+    rsr::map::Task<std::pair<AudioClip, float>> preview_job; // the clip and the level it is played at
+    std::string queued_preview;                           // asked for while another one was loading
     std::unique_ptr<AudioPlayer> player;
     std::vector<std::size_t> event_indices;
     std::size_t event_index{SIZE_MAX};
     // Viewport placement is armed (click a surface, or drag a box for volume classes).
     bool placing{};
-    std::future<AudioEventCatalog> catalog_job;
+    rsr::map::Task<AudioEventCatalog> catalog_job;
     AudioEventCatalog catalog;
     bool catalog_started{};
     std::string browse_key; // the key the open list fills; the list takes the whole panel while it is open
@@ -170,18 +172,19 @@ struct MapAudioPanelState
         explicit Waves(AudioEventCatalog c) : catalog(std::move(c)) {}
     };
     std::shared_ptr<Waves> wave_reader;
-    std::future<std::pair<std::uint64_t, std::vector<float>>> wave_job;
+    rsr::map::Task<std::tuple<std::uint64_t, std::vector<float>, std::string>> wave_job;
     std::unordered_map<std::uint64_t, std::vector<float>> waves; // empty when the event could not be decoded
+    std::unordered_map<std::uint64_t, std::string> wave_errors;    // and why
     std::string wave_wanted;
     std::filesystem::path game_folder; // the game the lists below were read from
     std::uint64_t reads{};             // counts finished reads of those lists
     // Soundscapes and environments of the installed game (zones.folder overrides where they are read).
-    std::future<audio_zones::Library> library_job;
+    rsr::map::Task<audio_zones::Library> library_job;
     audio_zones::Library library;
     bool library_started{};
     // How each event of the installed banks plays, by sound id.
     using Playback = std::unordered_map<std::uint64_t, MilesEventPlayback>;
-    std::future<std::pair<Playback, std::vector<std::string>>> playback_job;
+    rsr::map::Task<std::pair<Playback, std::vector<std::string>>> playback_job;
     Playback playback;
     std::vector<std::string> playback_errors;
     bool playback_started{};

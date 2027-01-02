@@ -411,7 +411,8 @@ std::shared_ptr<const LoadedGuidIndex> loaded_guid_index(std::span<const Package
         index->storages.push_back(loaded[p].storage);
         index->asset_counts.push_back(loaded[p].assets.size());
         for (std::size_t a = 0; a < loaded[p].assets.size(); ++a)
-            index->guids[loaded[p].assets[a].guid].emplace_back(p, a);
+            if (!loaded[p].assets[a].part)
+                index->guids[loaded[p].assets[a].guid].emplace_back(p, a);
     }
     // A package without storage cannot be recognised again, so its index is not kept.
     if (std::any_of(loaded.begin(), loaded.end(), [](const Package &p) { return !p.storage; }))

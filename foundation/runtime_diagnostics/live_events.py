@@ -19,7 +19,7 @@ import re
 import struct
 import time
 
-from . import live_fields
+from . import live_fields, live_files
 from .live_log import FOLDER, GAMES, SCRIPT_ERROR, Reader
 
 PLAN, RING, REFUSED, MAGIC = 'events-plan.json', 'events.bin', 'events-refused.json', b'RLCEVNT1'
@@ -202,7 +202,7 @@ def prepare(game, program):
             return []
         plan = make_plan(game, program, dict(ringBytes=memory, textBytes=int(values['liveEventsTextBytes'])))
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(plan), encoding='utf-8')
+        live_files.write(path, json.dumps(plan))
         return plan['problems'] + [f"{one['name']}: {one['problem']}" for one in plan['sources'] if 'problem' in one]
     except (LookupError, TypeError, ValueError, OSError, struct.error) as error:
         return [f'The events of this game are not written down: {error}']

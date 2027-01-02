@@ -25,11 +25,13 @@
 #include "formats/ui_preview.hpp"
 #include "formats/wrap.hpp"
 #include "formats/rpak.hpp"
+#include "foundation/demand_image.hpp"
 #include "formats/rpak_legacy.hpp"
 #include "formats/companion.hpp"
 #include "formats/efct.hpp"
 #include "formats/asset_profiles.hpp"
 #include <limits>
+#include <set>
 #include <sstream>
 #include <unordered_set>
 
@@ -45,12 +47,16 @@ bool absent(View v, U at)
 {
     return v.u32(at) == 0xffffffffU || v.u64(at) == 0;
 }
+Range page_range(const Package &p, std::uint32_t page, std::uint32_t off, U size);
 Range pointer(const Package &p, U at, U size, bool optional = false)
 {
     const auto v = p.view();
     if (optional && absent(v, at))
         return {};
-    const auto page = v.u32(at), off = v.u32(at + 4);
+    return page_range(p, v.u32(at), v.u32(at + 4), size);
+}
+Range page_range(const Package &p, std::uint32_t page, std::uint32_t off, U size)
+{
     if (page >= p.segments.size())
         throw Error("RPAK page pointer index out of range");
     const auto &s = p.segments[page];
@@ -138,7 +144,45 @@ bool heavy_inspection(const Asset &a)
            (a.type == "dtbl" && (a.version == 0 || a.version == 1)) ||
            (a.type == "mdl_" && model_version_profile(a.version));
 }
-void inspect_heavy(const Package &p, Asset &a, const std::function<std::string(const Asset &)> &shader_check)
+// Scripts and maps ask for an effect by its own name. A particle file with several effects gets a row for each, after
+// all assets, so that the number of an asset stays its place in the package.
+void list_effects(Package &p)
+{
+    for (std::size_t i = 0, assets = p.assets.size(); i < assets; ++i)
+    {
+        if (p.assets[i].type != "efct")
+            continue;
+        std::vector<std::string> names;
+        try
+        {
+            names = efct_effect_names(p, p.assets[i]);
+        }
+        catch (const std::exception &e)
+        {
+            p.warnings.push_back("The effects of " + p.assets[i].name + " cannot be listed: " + e.what());
+        }
+        std::set<std::string_view> listed;
+        for (std::size_t n = 0; n < names.size(); ++n)
+            if (!names[n].empty() && listed.insert(names[n]).second)
+            {
+                auto effect = p.assets[i];
+                effect.name = names[n];
+                effect.part = std::uint32_t(n + 1);
+                p.assets.push_back(std::move(effect));
+            }
+    }
+}
+bool named_by_inspection(const Asset &a)
+{
+    return a.type == "efct" || a.type == "txtr" || a.type == "shdr" || a.type == "shds" || a.type == "dtbl";
+}
+bool auxiliary_type(std::string_view type)
+{
+    return type == "locl" || type == "subt" || type == "rtk" || type == "uimg" || type == "font" || type == "uiia";
+}
+std::atomic_uint64_t export_checks{};
+void inspect_heavy(const Package &p, Asset &a, const std::function<std::string(const Asset &)> &shader_check,
+                   bool name_only)
 {
     try
     {
@@ -155,12 +199,14 @@ void inspect_heavy(const Package &p, Asset &a, const std::function<std::string(c
         else if (a.type == "txtr")
         {
             a.name = "texture/0x" + hex64(a.guid) + ".rpak";
-            a.blocker = rpak_texture_blocker(p, a);
+            if (!name_only)
+                a.blocker = rpak_texture_blocker(p, a);
         }
         else if (a.type == "shdr" || a.type == "shds")
         {
             a.name = (a.type == "shdr" ? "shader/0x" : "shaderset/0x") + hex64(a.guid) + ".rpak";
-            a.blocker = shader_check(a);
+            if (!name_only)
+                a.blocker = shader_check(a);
         }
         else if (a.type == "arig")
             a.blocker = model_blocker(p, a);
@@ -169,7 +215,8 @@ void inspect_heavy(const Package &p, Asset &a, const std::function<std::string(c
         else if (a.type == "dtbl")
         {
             a.name = datatable_name(a);
-            a.blocker = datatable_blocker(p, a);
+            if (!name_only)
+                a.blocker = datatable_blocker(p, a);
         }
         else
             a.blocker = studio_model_blocker(p, a);
@@ -253,23 +300,33 @@ Package parse_shared(fs::path path, StoragePtr storage, bool inspect_native = tr
         if (!align || (align & (align - 1)))
             throw Error("Invalid RPAK page alignment");
         const U padded = (segmentUsed[segment] + align - 1) & ~(align - 1);
-        // A segment is allocated in whole units of its own alignment, so its pages may use the declared size
-        // rounded up to that alignment (packers write the unrounded sum).
-        const U segmentAlign = v.u32(seg + segment * 16 + 4), declared = v.u64(seg + segment * 16 + 8);
-        const U capacity = (declared + segmentAlign - 1) & ~(segmentAlign - 1);
-        if (padded > capacity || size > capacity - padded)
-            throw Error("RPAK pages exceed segment capacity");
         segmentUsed[segment] = padded + size;
         const U offset = take(size, 1);
         p.segments.push_back({offset, size});
     }
     if (cursor != v.size())
         throw Error("RPAK trailing or embedded data is unsupported");
+    // The sizes of the segments only tell the game how much memory to set aside. It does not hold the pages against
+    // them, and it never reads that of a header segment (neither flag: its headers go into the tables of their types).
+    // Nothing here depends on them either, so a wrong one is said, not refused.
+    for (U i = 0; i < segmentCount; ++i)
+    {
+        constexpr std::uint32_t cpu = 1, temporary = 2;
+        const auto flags = v.u32(seg + i * 16);
+        // Memory is set aside in whole units of the alignment (packers write the unrounded sum).
+        const U align = v.u32(seg + i * 16 + 4), declared = v.u64(seg + i * 16 + 8);
+        if ((flags & (cpu | temporary)) && segmentUsed[i] > ((declared + align - 1) & ~(align - 1)))
+            p.warnings.push_back("Segment " + std::to_string(i) + " (flags " + std::to_string(flags) + ") declares " +
+                                 std::to_string(declared) + " bytes, its pages need " + std::to_string(segmentUsed[i]));
+    }
+    const ImageReader reader(p.storage->span()); // the pointers are all over the image
     for (U i = 0; i < pointerCount; ++i)
     {
-        auto source = pointer(p, relocs + i * 8, 8);
-        if (!absent(v, source.offset))
-            (void)pointer(p, source.offset, 0);
+        const auto source = pointer(p, relocs + i * 8, 8);
+        std::uint32_t target[2];
+        reader.copy(std::size_t(source.offset), target, sizeof target);
+        if (target[0] != 0xffffffffU && (target[0] || target[1]))
+            (void)page_range(p, target[0], target[1], 0);
     }
     for (U i = 0; i < guidCount; ++i)
         (void)pointer(p, guids + i * 8, 8);
@@ -344,128 +401,119 @@ Package parse_shared(fs::path path, StoragePtr storage, bool inspect_native = tr
     }
     // Inspection reads the STARPAK companions once or more per texture and model: open each file once for the pass.
     std::optional<CompanionReadScope> companion_reads;
+    const bool list_only = PackageListScope::active();
+    const auto *wanted = PackageWantScope::active();
+    const auto name_only = [&](const Asset &a) { return list_only || (wanted && !(*wanted)(a)); };
     if (inspect_native)
         companion_reads.emplace();
     // Resolve cross-asset routes only after the inventory is complete.
-    std::size_t inspected = 0;
+    std::atomic_size_t inspected{0};
     const auto trace_inventory = std::chrono::steady_clock::now();
     std::map<std::string, double> trace_types;
-    std::vector<Asset *> heavy;
+    std::vector<Asset *> light, heavy;
     if (inspect_native)
         for (auto &a : p.assets)
         {
-            const auto trace_asset = std::chrono::steady_clock::now();
-            struct TraceAsset
-            {
-                std::map<std::string, double> &m;
-                const std::string &type;
-                std::chrono::steady_clock::time_point t;
-                ~TraceAsset()
-                {
-                    m[type] += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
-                }
-            } trace_guard{trace_types, a.type, trace_asset};
+            if (companion_type(a.type) || a.type == "wrap" || a.type == "ui" || structured_type(a.type) ||
+                auxiliary_type(a.type))
+                light.push_back(&a);
+            else if (heavy_inspection(a) && (named_by_inspection(a) || !name_only(a)))
+                heavy.push_back(&a);
+        }
+    // Summed worker time per asset type, for the load trace below.
+    std::mutex trace_mutex;
+    const auto add_times = [&](const std::map<std::string, double> &own) {
+        std::lock_guard lock(trace_mutex);
+        for (const auto &[type, ms] : own)
+            trace_types[type] += ms;
+    };
+    // What is read of each asset is written down when all are read: an asset may name the others that refer to it.
+    struct Made
+    {
+        std::string name, blocker;
+        bool native = false;
+    };
+    std::vector<Made> made(light.size());
+    std::optional<LayoutIndex> layouts;
+    if (std::ranges::any_of(light, [](const Asset *a) { return a->type == "stgs"; }))
+        layouts.emplace(std::span<const Package>(&p, 1));
+    const FindLayout find_layout = [&](std::uint64_t guid) { return (*layouts)(guid); };
+    constexpr std::size_t light_slice = 64;
+    parallel_for_budgeted((light.size() + light_slice - 1) / light_slice, {}, parallel_package_budget, [&](std::size_t i) {
+        std::map<std::string, double> own;
+        for (std::size_t j = i * light_slice; j < std::min(light.size(), (i + 1) * light_slice); ++j)
+        {
+            const Asset &a = *light[j];
+            auto &out = made[j];
+            out = {a.name, a.blocker, a.native_export};
             if ((inspected++ & 255) == 0)
-                report_load_progress(LoadStage::references, inspected, p.assets.size());
-            if (companion_type(a.type))
+                report_load_progress(LoadStage::references, inspected, light.size());
+            const auto begin = std::chrono::steady_clock::now();
+            try
             {
-                try
+                const auto named = [&](const std::string &name) {
+                    if (!name.empty())
+                        out.name = name;
+                };
+                if (companion_type(a.type))
                 {
                     const auto value = inspect_companion(p, a);
-                    if (!value.name.empty())
-                        a.name = value.name;
-                    a.native_export = value.native_export;
-                    a.blocker = value.blocker;
+                    named(value.name);
+                    out.native = value.native_export;
+                    out.blocker = value.blocker;
                 }
-                catch (const std::exception &e)
+                else if (a.type == "wrap")
                 {
-                    a.blocker = e.what();
+                    out.name = inspect_wrap(p, a).name;
+                    if (!list_only)
+                        out.blocker = wrap_blocker(p, a);
+                    out.native = out.blocker.empty();
+                }
+                else
+                {
+                    if (a.type == "ui")
+                        out.name = preview_ui(p, a).name;
+                    else if (structured_type(a.type))
+                        out.name = preview_structured(std::span<const Package>(&p, 1), p, a, layouts ? find_layout : FindLayout{}).name;
+                    else
+                        named(inspect_auxiliary(p, a).name);
+                    out.native = true;
+                    out.blocker.clear();
                 }
             }
-            else if (a.type == "wrap")
+            catch (const std::exception &e)
             {
-                try
-                {
-                    const auto info = inspect_wrap(p, a);
-                    a.name = info.name;
-                    a.blocker = wrap_blocker(p, a);
-                    a.native_export = a.blocker.empty();
-                }
-                catch (const std::exception &e)
-                {
-                    a.blocker = e.what();
-                }
+                out.blocker = e.what();
             }
-            else if (a.type == "ui")
-            {
-                try
-                {
-                    const auto value = preview_ui(p, a);
-                    a.name = value.name;
-                    a.native_export = true;
-                    a.blocker.clear();
-                }
-                catch (const std::exception &e)
-                {
-                    a.blocker = e.what();
-                }
-            }
-            else if (structured_type(a.type))
-            {
-                try
-                {
-                    const auto value = preview_structured(p, a);
-                    a.name = value.name;
-                    a.native_export = true;
-                    a.blocker.clear();
-                }
-                catch (const std::exception &e)
-                {
-                    a.blocker = e.what();
-                }
-            }
-            else if (a.type == "locl" || a.type == "subt" || a.type == "rtk" || a.type == "uimg" || a.type == "font" ||
-                     a.type == "uiia")
-            {
-                try
-                {
-                    const auto value = inspect_auxiliary(p, a);
-                    if (!value.name.empty())
-                        a.name = value.name;
-                    a.native_export = true;
-                    a.blocker.clear();
-                }
-                catch (const std::exception &e)
-                {
-                    a.blocker = e.what();
-                }
-            }
-            else if (heavy_inspection(a))
-            {
-                heavy.push_back(&a);
-            }
+            own[a.type] += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
         }
+        add_times(own);
+    });
+    for (std::size_t i = 0; i < light.size(); ++i)
+    {
+        light[i]->name = std::move(made[i].name);
+        light[i]->native_export = made[i].native;
+        light[i]->blocker = std::move(made[i].blocker);
+    }
     std::function<std::string(const Asset &)> shader_check;
-    if (std::any_of(heavy.begin(), heavy.end(), [](const Asset *a) { return a->type == "shdr" || a->type == "shds"; }))
+    if (std::any_of(heavy.begin(), heavy.end(),
+                    [&](const Asset *a) { return (a->type == "shdr" || a->type == "shds") && !name_only(*a); }))
         shader_check = shader_checker(p);
     // Per-asset native route checks are independent read-only walks of the
     // immutable image; run the expensive families across cores.
     constexpr std::size_t slice = 64;
-    // Summed worker time per asset type of the parallel pass, for the load trace below.
-    std::mutex trace_heavy_mutex;
-    std::map<std::string, double> trace_heavy;
     parallel_for_budgeted((heavy.size() + slice - 1) / slice, {}, parallel_package_budget, [&](std::size_t i) {
         std::map<std::string, double> local;
         for (std::size_t j = i * slice; j < std::min(heavy.size(), (i + 1) * slice); ++j)
         {
             const auto begin = std::chrono::steady_clock::now();
-            inspect_heavy(p, *heavy[j], shader_check);
+            const bool only_name = name_only(*heavy[j]);
+            inspect_heavy(p, *heavy[j], shader_check, only_name);
+            export_checks.fetch_add(!only_name, std::memory_order_relaxed);
             local[heavy[j]->type] +=
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
         }
-        std::lock_guard lock(trace_heavy_mutex);
-        for (auto &[t, ms] : local)
-            trace_heavy[t] += ms;
+        add_times(local);
     });
     {
         std::string text = "rpak: " + path_text(p.path.filename()) + " inspect pass " +
@@ -475,12 +523,10 @@ Package parse_shared(fs::path path, StoragePtr storage, bool inspect_native = tr
                            " ms:";
         for (auto &[t, ms] : trace_types)
             if (ms > 50)
-                text += " " + t + "=" + std::to_string(int(ms));
-        for (auto &[t, ms] : trace_heavy)
-            if (ms > 50)
                 text += " " + t + "(workers)=" + std::to_string(int(ms));
         rsr::load_trace(text);
     }
+    list_effects(p);
     p.warnings.push_back(
         "Names are read only for explicitly recognized header layouts; empty names are unresolved, not guessed.");
     return p;
@@ -512,11 +558,21 @@ Package parse_normalized_rpak_metadata(fs::path path, Bytes image)
 }
 // Decompresses stored RPAK bytes and rewrites the header to describe the expanded image
 // (compression flags cleared, stored size = expanded size).
-static Bytes expand_rpak_image(std::span<const std::uint8_t> source)
+static Bytes expand_rpak_image(const fs::path &path)
 {
+    // The compressed file is read through a mapping: no private copy of it.
+    const auto shared = shared_package_file(path);
+    const auto file = file_view(path);
+    const auto source = file->span();
     const View header{source};
     const auto flags = header.u16(6) & ~0x8300U;
-    auto image = decode_rpak_storage(source);
+    if (!shared)
+        count_package_read(source.size());
+    Bytes image;
+    if (shared)
+        image = *shared;
+    else
+        image = decode_rpak_storage(source);
     image[6] = static_cast<std::uint8_t>(flags);
     image[7] = static_cast<std::uint8_t>(flags >> 8);
     for (unsigned i = 0; i < 8; ++i)
@@ -629,8 +685,7 @@ Package open_rpak(const fs::path &path)
                             (h.u16(6) & 0x8300))
     {
         report_load_progress(LoadStage::decompressing, 0, h.u64(48));
-        // The compressed file is read through a mapping: no private copy of it, and none at all when the image is open.
-        auto image = expanded_image(path, [&] { return expand_rpak_image(file_view(path)->span()); });
+        auto image = expanded_image(path, [&] { return expand_rpak_image(path); });
         report_load_progress(LoadStage::decompressing, image->size(), image->size());
         trace("decompressed");
         const auto encoding = h.u16(6);
@@ -642,17 +697,10 @@ Package open_rpak(const fs::path &path)
                                    "compressed-file offsets. Original source header is retained separately.");
         return package;
     }
-    auto source = read_file(path);
-    trace("read");
-    const View header{source};
-    header.require(0, 6);
-    if (header.u16(4) == 6 || header.u16(4) == 7)
-        return open_legacy_rpak(path, std::move(source));
-    header.require(0, 128);
-    if (header.u16(80))
+    if (const View h{head}; h.size() >= 128 && h.u16(4) == 8 && h.u16(80))
     {
-        auto chain = reconstruct_rpak_chain(path, std::move(source));
-        auto package = parse_profiled_rpak(path, std::move(chain.image));
+        auto chain = reconstruct_rpak_chain(path, {}, false);
+        auto package = parse_profiled_rpak(path, chain_storage(chain));
         package.storage_encoding = "patch-chain";
         const auto &original = chain.inputs.front().source_header;
         package.source_header.assign(original.begin(), original.end());
@@ -660,6 +708,12 @@ Package open_rpak(const fs::path &path)
                                    "image; source packages are preserved.");
         return package;
     }
+    if (const View h{head}; h.u16(4) == 6 || h.u16(4) == 7)
+        return open_legacy_rpak(path);
+    auto source = read_file(path);
+    count_package_read(source.size());
+    trace("read");
+    View{source}.require(0, 128);
     return parse_profiled_rpak(path, std::move(source));
 }
 // Map-provider open: uncompressed, unpatched v8 packages are memory-mapped (only the tables are
@@ -705,7 +759,7 @@ Package open_rpak_metadata(const fs::path &path)
             }
             else
             {
-                package = parse_shared(path, expanded_image(path, [&] { return expand_rpak_image(file_view(path)->span()); }), false);
+                package = parse_shared(path, expanded_image(path, [&] { return expand_rpak_image(path); }), false);
             }
         }
         catch (const std::exception &)
@@ -722,7 +776,7 @@ std::vector<std::uint64_t> rpak_asset_guids(const fs::path &path)
     std::vector<std::uint64_t> out;
     out.reserve(package.assets.size());
     for (const auto &a : package.assets)
-        if (a.guid)
+        if (a.guid && !a.part)
             out.push_back(a.guid);
     return out;
 }
@@ -783,5 +837,9 @@ ExportResult export_rpak(const Package &p, const Asset &a, bool raw)
     if (a.type == "mdl_" && model_version_profile(a.version))
         return export_studio_model(p, a);
     throw Error("Unsupported RPAK native export type/version");
+}
+std::uint64_t inspected_for_export()
+{
+    return export_checks.load(std::memory_order_relaxed);
 }
 }

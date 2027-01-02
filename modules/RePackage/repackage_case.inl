@@ -844,7 +844,9 @@ void pk_case_view(PkCase &c, ImVec2 a, ImVec2 b, const PkType *only)
         else if (u.visible.empty() && u.visibleGaps.empty())
         {
             const ImVec2 at = ImGui::GetCursorScreenPos();
-            plate::text(pc_type(plate::Face::Saira, 24), at, 40 * s, plate::kInk, "Nothing matches the filter");
+            plate::text(pc_type(plate::Face::Saira, 24), at, 40 * s, plate::kInk,
+                        u.rows.empty() ? "This list is empty. Drop files here or choose \"Add files\"."
+                                       : "Nothing matches the filter");
             ImGui::Dummy({w, 40 * s});
         }
         else
@@ -976,10 +978,9 @@ void pk_centre()
 {
     auto &u = pk();
     const float s = plate::sc();
-    const bool empty = u.rows.empty();
     const ImVec2 o = ImGui::GetCursorScreenPos(), size = ImGui::GetContentRegionAvail(),
                  end{o.x + size.x, o.y + size.y};
-    if (empty)
+    if (pk_start_shown())
     {
         pk_start(o, end);
         return;
@@ -1015,10 +1016,18 @@ void pk_centre()
         {
             if (texture && action("back", "Back to the case", kPcGhost, true))
                 pk_clear();
-            if (action("companions", "Find linked files", kPcGhost, worker == nullptr))
-                pk_discover();
-            RSR_TUT_CONTROL("repackage.find_companions");
-            tip("Look in the asset folder for files your assets need and add them.");
+            if (u.rows.empty())
+            {
+                if (action("start", "Start page", kPcGhost, worker == nullptr))
+                    u.listOpen = false;
+            }
+            else
+            {
+                if (action("companions", "Find linked files", kPcGhost, worker == nullptr))
+                    pk_discover();
+                RSR_TUT_CONTROL("repackage.find_companions");
+                tip("Look in the asset folder for files your assets need and add them.");
+            }
             if (!u.build.files.empty() && action("last-build", "Last build", kPcGhost, true))
             {
                 u.lastBuildOpen = true;

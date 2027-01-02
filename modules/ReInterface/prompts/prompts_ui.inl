@@ -122,7 +122,7 @@ struct Ui
     std::string done;                  // the last job that ended well, shown until the next change
     unsigned long long doneRev = 0;
     std::function<void()> pending; // waits for the answer about unsaved changes
-    std::future<Run> newJob, genJob, cmdJob;
+    rsr::map::Task<Run> newJob, genJob, cmdJob;
     std::string cmdName, cmdDir;
     J gen;
     bool hasGen = false;
@@ -496,7 +496,7 @@ void start_cmd(Ui &u, State &s, const std::string &name, std::vector<std::string
     u.cmdName = name;
     log(u, name + " started");
     u.cmdJob =
-        std::async(std::launch::async, [python = s.python, args = std::move(args)] { return run(python, args); });
+        rsr::map::map_async([python = s.python, args = std::move(args)] { return run(python, args); });
 }
 void new_doc(Ui &u, State &s)
 {
@@ -506,8 +506,7 @@ void new_doc(Ui &u, State &s)
     std::error_code ec;
     fs::remove(path_utf8(file), ec);
     u.cmdDir = file;
-    u.newJob = std::async(std::launch::async,
-                          [python = s.python, file] { return run(python, {"interact", "new", "--out", file}); });
+    u.newJob = rsr::map::map_async([python = s.python, file] { return run(python, {"interact", "new", "--out", file}); });
 }
 void report_issues(Ui &u, const V &d, const char *list, const char *label)
 {
@@ -621,8 +620,7 @@ void schedule_generate(Ui &u, State &s)
         return;
     }
     u.sentRev = u.rev;
-    u.genJob = std::async(std::launch::async,
-                          [python = s.python, args = doc_args("generate", file, s)] { return run(python, args); });
+    u.genJob = rsr::map::map_async([python = s.python, args = doc_args("generate", file, s)] { return run(python, args); });
 }
 void apply_generate(Ui &u, const Run &r)
 {
@@ -678,8 +676,8 @@ void do_install(Ui &u, State &s)
     if (busy(u))
         return;
     auto game = skit::game_root(s);
-    if (game.empty())
-        game = pick(true);
+    if (game.empty() && !(game = pick(true)).empty())
+        rsr::universal_save_game_install(game);
     if (game.empty())
     {
         u.notice = "Nothing was installed. Choose the folder with r5apex.exe in it, or set the game folder in "
@@ -1133,7 +1131,7 @@ struct HudSlot
     std::vector<double> times;
     bool done = false;
     double started = 0;
-    std::future<std::pair<std::shared_ptr<HudRui>, std::string>> job;
+    rsr::map::Task<std::pair<std::shared_ptr<HudRui>, std::string>> job;
     std::shared_ptr<HudRui> rui;
 };
 struct Hud
@@ -1141,7 +1139,7 @@ struct Hud
     std::map<std::string, HudSlot> slots;
     std::map<std::string, std::string> messages /* text to slot */;
     double loaded = -1; /* when the last load finished */
-    std::vector<std::future<std::pair<std::shared_ptr<HudRui>, std::string>>>
+    std::vector<rsr::map::Task<std::pair<std::shared_ptr<HudRui>, std::string>>>
         dropped; /* superseded loads still finishing */
 };
 using HudReply = RuiLiveReply;
@@ -1444,7 +1442,7 @@ Hud &hud_update(Ui &u)
             slot.done = false;
             slot.rui.reset();
             slot.key.clear();
-            slot.job = std::async(std::launch::async, [r, name, asset, args, mid, times = std::move(times),
+            slot.job = rsr::map::map_async([r, name, asset, args, mid, times = std::move(times),
                                                        send = slot.send, generation = [&] {
                                                            std::scoped_lock lock(slot.send->m);
                                                            return ++slot.send->generation;

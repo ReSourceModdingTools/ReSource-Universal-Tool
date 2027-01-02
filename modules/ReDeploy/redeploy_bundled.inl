@@ -22,7 +22,7 @@ void run_bundled(Ui &u, State &s, std::vector<std::string> a, std::string id, st
     u.notice.clear();
     u.bundleOwner = std::make_shared<State>();
     u.bundleStart = std::chrono::steady_clock::now();
-    u.cmdJob = std::async(std::launch::async, [owner = u.bundleOwner, python = s.python, a = with_game(u, s, std::move(a))] {
+    u.cmdJob = rsr::map::map_async([owner = u.bundleOwner, python = s.python, a = with_game(u, s, std::move(a))] {
         Run r;
         try
         {
@@ -196,5 +196,5 @@ void poll_bundled(Ui &u, State &s)
     if (!u.bundled || !source_games::read() || !u.hasScan || u.bundlesJob.valid() || u.scanJob.valid() || busy(u) || u.bundlesFor == u.scanRev)
         return;
     u.bundlesFor = u.scanRev;
-    u.bundlesJob = std::async(std::launch::async, [python = s.python, a = with_game(u, s, {"bundled", "list"})] { return run(python, a); });
+    u.bundlesJob = rsr::map::map_async([python = s.python, a = with_game(u, s, {"bundled", "list"})] { return run(python, a); });
 }

@@ -79,7 +79,7 @@ EfctPipelineReceipt run_efct_pipeline_probe(std::span<const Package> packages, s
     const auto &effects = packages[effect_package];
     std::vector<const Asset *> assets;
     for (const auto &asset : effects.assets)
-        if (asset.type == "efct")
+        if (asset.type == "efct" && !asset.part)
             assets.push_back(&asset);
     std::sort(assets.begin(), assets.end(), [](auto *a, auto *b) { return a->guid < b->guid; });
     receipt.total = assets.size();

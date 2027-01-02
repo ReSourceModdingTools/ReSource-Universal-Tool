@@ -35,7 +35,7 @@ import rut_paths  # noqa: E402
 import rut_scratch  # noqa: E402
 import universal_mod_files as modfiles  # noqa: E402
 from script_text import active_text  # noqa: E402
-from universal_transactions import sha256, write_atomic  # noqa: E402
+from universal_transactions import same_content, sha256, write_atomic  # noqa: E402
 
 CATALOG = rut_paths.MODS / 'packs.json'
 FORMAT = 'resource-mod-packs-v1'
@@ -111,6 +111,10 @@ def _mods(game):
     return Path(game) / _redeploy().MODS_DIR
 
 
+def mods_folder(game):
+    return _mods(game)
+
+
 def _home(game):
     return Path(game) / _redeploy().PACKS_DIR
 
@@ -158,6 +162,17 @@ def composed(mods):
     return {name: row for name, row in found.items() if row}
 
 
+def inside(mods):
+    """{part folder, case folded: pack folder} of the packs that stand in a mods folder without their parts, as when only mods was copied
+    from another game. Such a pack is 1 mod that holds what its parts hold, so none of them may stand beside it."""
+    found = {}
+    for path in sorted(Path(mods).glob('*/' + RECEIPT)):
+        row = _json(path, {})
+        if isinstance(row, dict) and row.get('format') == RECEIPT_FORMAT and not _receipt(path.parent):
+            found.update({part['folder'].casefold(): path.parent.name for part in row.get('parts', []) if part.get('on')})
+    return found
+
+
 def entries(mods):
     """What a mods folder holds with every pack taken apart: {name: path}, in the order the game would load them."""
     mods = Path(mods)
@@ -169,6 +184,12 @@ def entries(mods):
         for part in _below(parts_folder(mods, name)):
             out.setdefault(part.name, part)  # a folder of that name beside the pack was written later
     return dict(sorted(out.items(), key=lambda row: row[0].upper()))
+
+
+def with_parts(game, names):
+    """These mods by id, with a pack (by its id or its folder name) as the parts it holds."""
+    held = {name.casefold(): [p['id'] for p in row['parts']] for folder, row in composed(_mods(game)).items() for name in (row['id'], folder)}
+    return [ident for name in names for ident in held.get(name.casefold(), [name])]
 
 
 def folder(game, name):
@@ -215,10 +236,12 @@ def _flat_status(game):
     now, flat, packed = _read(_mods(game) / redeploy.STATUS_LIST), _read(home / FLAT), _read(home / PACKED)
     if flat is None:
         return now, asleep
-    if now == packed:
-        return flat or None, asleep
     flat = flat or None  # an empty file: there was no list
     text, values, before = redeploy.decoded(flat) if flat else None, _said(now), _said(packed)
+    for ident in _unlisted(game, text) if text is not None else ():
+        text = redeploy.status_text(text, ident, True)
+    if now == packed:
+        return redeploy._encode_like(flat, text) if text is not None else None, asleep
     packs = {p['id'].casefold(): p for p in catalog()['packs']}
     on = lambda value: value in ('', None) or redeploy.switched_on(value)  # noqa: E731
     for ident, value in values.items():
@@ -229,6 +252,22 @@ def _flat_status(game):
         elif ident in before and on(value) != on(before[ident]):
             text, asleep = _switch(text, asleep, packs[ident], on(value))
     return redeploy._encode_like(flat or b'', text) if text is not None else None, asleep
+
+
+def _unlisted(game, text):
+    """The ids of parts that mods.vdf with the parts does not name, as of a part that was copied in by hand. The game switches a mod on that
+    its list does not name, and lists it; it never lists a part, so that is done here: pack, merge and install then see the same mods."""
+    redeploy, mods = _redeploy(), _mods(game)
+    values, out = redeploy._status_values(text), []
+    for pack in composed(mods):
+        for part in _below(parts_folder(mods, pack)):
+            try:
+                ident = redeploy._settings(part)[0].get(redeploy.ID_KEY.casefold()) or ''
+            except (OSError, ValueError, IndexError):
+                continue  # the list of mods reports it
+            if ident and ident.casefold() not in values:
+                out.append(ident)
+    return out
 
 
 def _switch(text, asleep, pack, enabled):
@@ -608,9 +647,9 @@ def _make(game, value):
         raise ValueError(f'mods/{pack["folder"]} is there already and is not this pack')
     moved = []
     try:
-        for rel, path in value['links'].items():
-            (stage / rel).parent.mkdir(parents=True, exist_ok=True)
-            os.link(path, stage / rel)
+        if stage.exists():  # what an ended run left
+            rut_scratch.remove(stage)
+        rut_scratch.link_files([(path, stage / rel) for rel, path in value['links'].items()], f'pack {pack["label"]}')
         for rel, text in value['texts'].items():
             (stage / rel).parent.mkdir(parents=True, exist_ok=True)
             (stage / rel).write_bytes(modfiles.file_bytes(rel, text))
@@ -622,6 +661,7 @@ def _make(game, value):
                        'bundled': pack['members'][r['id'].casefold()]['bundled'], 'on': r['on']} for r in value['parts']],
             'left_out': value['left_out'], 'notes': value['notes'],
             'links': {rel: source[path] for rel, path in value['links'].items()},
+            'stamps': {rel: _stamp(stage / rel) for rel in value['links']},  # tells later which side of a link was changed
             'made': {rel: sha256(stage / rel) for rel in value['texts']},
         }
         (stage / RECEIPT).write_bytes(_bytes(receipt))
@@ -698,6 +738,31 @@ def _keep(game, pack, rel, path, warnings, why):
     warnings.append(f'{pack}: {why}. It is kept as {place.relative_to(Path(game)).as_posix()}')
 
 
+def _stamp(path):
+    found = path.stat()
+    return [found.st_size, found.st_mtime_ns]
+
+
+def _settle(game, name, rel, path, source, made, warnings):
+    """A file of a pack and the file of its part are 1 file until somebody changes either. The changed one counts. made: the
+    size and time of the file when the pack was made, None in a pack made before they were noted."""
+    part, there = f'{source.relative_to(_parts(_mods(game)) / name).as_posix()}', source.is_file()
+    if there and same_content(path, source):
+        return
+    if made and _stamp(path) == made:  # only the part was changed
+        warnings.append(f'{name}: {part} was {"changed" if there else "taken out"} in the part, so the older {rel} of the pack goes')
+        return
+    if there and not (made and _stamp(source) == made):  # both were changed, or nothing tells which one: the newer counts
+        newer = path.stat().st_mtime_ns > source.stat().st_mtime_ns
+        why = (f'{rel} of the pack and {part} of the part are different' + (' and both were changed' if made else '')
+               + f'. The newer one, of the {"pack" if newer else "part"}, is used')
+        _keep(game, name, rel, source if newer else path, warnings, why)
+        if not newer:
+            return
+    source.parent.mkdir(parents=True, exist_ok=True)
+    rut_scratch.replace(path, source)
+
+
 def _edits(game, name, root, receipt, warnings):
     """Files that somebody changed or added in a pack: a change of a part's file goes into the part, the rest is kept aside."""
     for path in sorted(p for p in root.rglob('*') if p.is_file()):
@@ -706,9 +771,9 @@ def _edits(game, name, root, receipt, warnings):
             continue
         if rel in receipt['links']:
             source = _parts(_mods(game)) / name / receipt['links'][rel]
-            if not source.is_file() or not path.samefile(source):
-                source.parent.mkdir(parents=True, exist_ok=True)
-                rut_scratch.replace(path, source)
+            _settle(game, name, rel, path, source, receipt.get('stamps', {}).get(rel), warnings)
+        elif rel not in receipt['made'] and rel in catalog().get('while_playing', ()):
+            path.unlink()  # a plugin writes it for 1 run of the game, and it stays after a crash
         elif rel not in receipt['made']:
             _keep(game, name, rel, path, warnings, f'{rel} was added to the pack, which is made from its parts')
         elif sha256(path) != receipt['made'][rel]:
@@ -743,6 +808,8 @@ def unpack(game):
 def _apart(game, parts, warnings):
     for part in _below(parts):
         place = _mods(game) / part.name
+        if place.exists() and not (place / _redeploy().SETTINGS_FILE).is_file():  # files that something left there are no mod
+            _keep(game, f'{parts.name} loose', part.name, place, warnings, f'mods/{part.name} holds files and no {_redeploy().SETTINGS_FILE}, so it is no mod and the part of the pack is used')
         if place.exists():
             _keep(game, parts.name, part.name, part, warnings, f'{part.name} was installed again beside the pack, so that newer one is used')
         else:
@@ -833,9 +900,12 @@ def _want(game, ids, action, out):
     redeploy = _redeploy()
     redeploy._game_closed(Path(game))
     _home(game).mkdir(parents=True, exist_ok=True)
+    inside = os.path.normcase(os.path.abspath(_mods(game))) in _open
     with flat(game) as report:
         with redeploy._begin(Path(game), action, ', '.join(ids) or 'packs') as txn:
             txn.change(home_route(WANTED), _bytes({'packs': ids}) if ids else None)
+    if inside:  # the packs are made where the block around this one ends, once for all its changes
+        return {**out, 'transaction': txn.id, 'backup': str(txn.folder)}
     made = {row['id'] for row in report['packs']}
     missing = [v['label'] for v in out['packs'] if v['id'] in ids and v['parts'] and v['id'] not in made]
     return {**out, 'packs': report['packs'], 'warnings': report['warnings'], 'transaction': txn.id, 'backup': str(txn.folder),

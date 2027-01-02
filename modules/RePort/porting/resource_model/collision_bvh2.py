@@ -4,10 +4,13 @@ Native StudioRender consumer facts establish vertex bases, material-result
 words and the coordinate codec. Target query-policy conversion remains separate.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 import struct
 from .format_profiles import studio, studio_shift_from
+from .model import SOURCE_VERSIONS
+
+MODEL_BOX = 104  # in the header: the 2 corners
 
 
 class BVH2Error(ValueError):
@@ -145,6 +148,46 @@ def decode_source_bvh2(tree):
     )
 
 
+def source_faces(data):
+    """The faces that shots use in a Source model, as the model stands in the game.
+
+    The file keeps them like the mesh, before any animation. A prop plays the first sequence, and its root turns the
+    whole model there (from Y up to Z up, for one). The hulls have that turn already, and so has the box of the model,
+    which tells a model whose parts hang on other roots: its faces fit as they are.
+    """
+    faces = decode_source_bvh2(parse_source_bvh2(data))
+    if not faces.present:
+        return faces
+    from .driven_bones import Library, _turn
+
+    library = Library(data)
+    clip = next(iter(library.clips.values()), ())
+    root = library.names[0]
+    frames = library.rotations(clip[0], [root]).get(root) if clip else None
+    if not frames:
+        return faces
+    at = struct.unpack_from('<3f', data, library.bone(root) + 32)
+    x, y, z, w = _turn(frames[0], library.rest(root))
+    if math.hypot(x, y, z) < 1e-4:
+        return faces
+
+    def turned(vertex):
+        a, b, c = (v - o for v, o in zip(vertex, at))
+        i, j, k = y * c - z * b + w * a, z * a - x * c + w * b, x * b - y * a + w * c
+        moved = a + 2 * (y * k - z * j), b + 2 * (z * i - x * k), c + 2 * (x * j - y * i)
+        return tuple(_f32(v + o) for v, o in zip(moved, at))
+
+    hull = struct.unpack_from('<6f', data, MODEL_BOX + studio('header_shift', library.version))
+
+    def distance(vertices):
+        points = [vertices[i] for triangle in faces.triangles for i in triangle.indices]
+        box = [pick(p[axis] for p in points) for pick in (min, max) for axis in range(3)]
+        return max(abs(a - b) for a, b in zip(box, hull))
+
+    vertices = tuple(map(turned, faces.vertices))
+    return replace(faces, vertices=vertices) if distance(vertices) < distance(faces.vertices) else faces
+
+
 def without_unreachable_tree(data):
     """The model without its per-triangle tree when no trace of the source game can hit that tree."""
     from .collision import source_tree_fields
@@ -239,33 +282,29 @@ def collision_mapping_for_target_query(convex, pertri, target_catalog, *, positi
             raise BVH2Error(f'Source surface result{word} has no exact source catalog identity')
         pertri_names[str(word)] = resolved
         names.add(resolved)
+    definitions = source_catalog.get('material_definitions') if isinstance(source_catalog, dict) else None
+    bases = {
+        ascii_name(key): ascii_name(row['value']['text'])
+        for key, rows in (definitions or {}).items()
+        for row in rows
+        if row['key'].lower() == 'base' and 'text' in row['value']
+    }
     surfaces = {}
-    fallback = []
-    native = (
-        isinstance(source_catalog, dict)
-        and source_catalog.get('profile') == 'titanfall2-native-registration-surface-ids'
-        and source_catalog.get('id_policy') == 'native-registration'
-    )
-    registered = {ascii_name(key): value for key, value in catalog(source_catalog, 'source').items()} if native else {}
+    replaced = []
     for resolved in sorted(names):
-        identity = target.get(ascii_name(resolved))
-        # The source engine resolves a surfaceprop name it never registered to
-        # its default entry (id 0), for convex bindings and triangle words
-        # alike. Mirror that from both catalogs instead of naming surfaces.
-        if (
-            identity is None
-            and native
-            and resolved.isascii()
-            and resolved.isprintable()
-            and not resolved.startswith('$')
-            and registered.get('default') == 0
-            and target.get('default') == 0
-            and ascii_name(resolved) not in registered
-        ):
-            identity = target['default']
-            fallback.append({'source_name': resolved, 'target_name': 'default'})
+        # A surface the target does not have becomes the nearest one it is based on, in the end the default one. That
+        # is what the engine does with a name it does not know, and the model keeps its collision.
+        nearest, seen = ascii_name(resolved), set()
+        while nearest not in target and nearest in bases and nearest not in seen:
+            seen.add(nearest)
+            nearest = bases[nearest]
+        if nearest not in target:
+            nearest = 'default'
+        identity = target.get(nearest)
         if type(identity) is not int or not 0 <= identity < 128:
             raise BVH2Error(f'Collision surface {resolved!r} is missing or outside verified target id0..127')
+        if nearest != ascii_name(resolved):
+            replaced.append({'source_name': resolved, 'target_name': nearest})
         surfaces[resolved] = {'flags': 0, 'surface_id': identity}
     mapping = {
         'profile': 'source53-collision-to-s3',
@@ -275,8 +314,8 @@ def collision_mapping_for_target_query(convex, pertri, target_catalog, *, positi
         'surfaces': surfaces,
         'pertri_surface_names': pertri_names,
     }
-    if fallback:
-        mapping['unregistered_default'] = fallback
+    if replaced:
+        mapping['replaced_surfaces'] = replaced
     return mapping
 
 
@@ -302,8 +341,8 @@ def parse_source_bvh2(data, *, source52_pointer_base='secondary-relative'):
     if raw(0, 4) != b'IDST':
         raise BVH2Error('Expected source IDST model')
     version = get('i', 4)[0]
-    if version not in (52, 53):
-        raise BVH2Error('Legacy BVH2 reader requires explicit Source52 or53 input')
+    if version not in SOURCE_VERSIONS:
+        raise BVH2Error('Legacy BVH2 reader requires explicit Source48, 49, 52 or53 input')
     surface_offset = studio('surfaceprop_index', version)
     surface_at = get('i', surface_offset)[0]
     if surface_at:
@@ -321,7 +360,7 @@ def parse_source_bvh2(data, *, source52_pointer_base='secondary-relative'):
         base = 0
         profile = 'file-relative'
     else:
-        secondary = get('i', 400)[0]
+        secondary = get('i', 400)[0] if version == 52 else 0  # Titanfall 1 is the first with a tree
         if not secondary:
             return SourceBVH2(version, 0, None, 'empty', (), (), (), (), (), b'', contents, surface, ())
         pointer, nodes, leaves, vertices = get('4i', secondary + 32)

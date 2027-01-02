@@ -6,7 +6,7 @@
 struct SeqMap
 {
     std::string path;                                     // file being shown or loading
-    std::shared_future<std::shared_ptr<rsr::map::MapWorldView>> job;
+    rsr::map::SharedTask<std::shared_ptr<rsr::map::MapWorldView>> job;
     std::shared_ptr<std::atomic_bool> cancel;
     std::shared_ptr<rsr::map::MapWorldView> view;         // shown map
     HWND shownIn = nullptr;                               // scene view the world was handed to
@@ -52,7 +52,7 @@ inline void seq_map_open(const std::string &path, std::shared_ptr<const std::vec
     device->AddRef();
     auto cancel = std::make_shared<std::atomic_bool>(false);
     m.cancel = cancel;
-    m.job = std::async(std::launch::async, [path, packages, device, cancel] {
+    m.job = rsr::map::map_async([path, packages, device, cancel] {
                 struct Release
                 {
                     ID3D11Device *d;

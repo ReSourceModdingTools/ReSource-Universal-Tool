@@ -359,6 +359,8 @@ static partial class StudioCompiler
         model.Align(4);
         WriteModelMetadata(asset, 54, size => { model.Align(4); return model.Reserve(size); },
             model.Int, model.Vec, model.String);
+        WriteHitboxSets(asset, 54, size => { model.Align(4); return model.Reserve(size); },
+            model.Int, model.Vec, model.String);
         model.Align(4);
         WriteApexEmbeddedBvh(model, asset.EmbeddedBvh, asset.Bones, boneTable);
         model.Int(0x50, model.Length);
@@ -544,7 +546,10 @@ static partial class StudioCompiler
         int extraBytes = extended ? checked(4 * meshes.Sum(mesh =>
             mesh.Corners.Sum(corner => Math.Max(0, (corner.Weights?.Length ?? 1) - 2)))) : 0;
         int extraTable = vg.Reserve(extraBytes);
-        int meshMetadata = vg.Reserve(48 * meshes.Length);
+        // 1 row for each mesh of a LOD, shared by all LODs: the engine makes room for that many meshes in every LOD and
+        // frees that many, also those no LOD filled.
+        int slots = meshes.Length / distances.Length;
+        int meshMetadata = vg.Reserve(48 * slots);
         int lod = vg.Reserve(8*distances.Length);
         int legacy = vg.Reserve(weighted ? checked(16 * count) : 0);
         int strips = vg.Reserve(stripSize * meshes.Length);
@@ -558,11 +563,10 @@ static partial class StudioCompiler
         vg.Section(48, indexTable, count);
         vg.Section(64, vertexTable, stride * count);
         vg.Section(80, extraTable, extraBytes);
-        vg.Section(96, meshMetadata, meshes.Length);
+        vg.Section(96, meshMetadata, slots);
         vg.Section(112, lod, distances.Length);
         vg.Section(128, legacy, weighted ? count : 0);
         vg.Section(144, strips, meshes.Length);
-        int slots=meshes.Length/distances.Length;
         for(int level=0;level<distances.Length;level++){
             vg.UShort(lod+8*level,checked((ushort)(slots*level)));
             vg.UShort(lod+8*level+2,checked((ushort)slots));

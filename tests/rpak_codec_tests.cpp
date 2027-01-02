@@ -1,5 +1,6 @@
 #include "formats/rpak.hpp"
 #include "formats/rpak_codec.hpp"
+#include "formats/rpak_chain.hpp"
 #include <fstream>
 #include <iostream>
 #include <chrono>
@@ -75,35 +76,47 @@ void test_rpak_codec()
     put(48, (uint64_t{1} << 30) + 1, 8);
     rejected(input);
 
-    // The IDs come from the table of an uncompressed package with 1 patch: nothing behind the table is read.
-    const size_t table = 128 + 8 + 18, stride = 80;
-    input.assign(table + 2 * stride + 5, 0xff);
-    std::fill(input.begin(), input.begin() + table + 2 * stride, uint8_t{0});
-    put(0, 0x6b615052, 4);
-    put(4, 8, 2);
-    put(24, input.size(), 8);
-    put(48, input.size(), 8);
-    put(80, 1, 2);
-    put(88, 2, 4);
-    put(table, 0x1122334455667788, 8);
-    put(table + stride, 7, 8);
-    std::copy_n("aseq", 4, input.begin() + table + 76);
-    std::copy_n("rui", 3, input.begin() + table + stride + 76);
-    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-    const auto path = fs::temp_directory_path() / ("rut-rpak-ids-" + std::to_string(stamp) + ".rpak");
-    std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char *>(input.data()), input.size());
-    std::vector<RpakAssetId> ids;
-    try
+    // The IDs come from the table of an uncompressed package with 1 patch: nothing behind the table is read. The files
+    // that the patch needs do not exist, so a reader that opens the package fails.
+    struct Layout
     {
-        ids = rpak_asset_ids(path);
-    }
-    catch (const Error &)
+        unsigned version, header, stride, unpacked, patches, assets;
+    };
+    for (const auto &layout : {Layout{8, 128, 80, 48, 80, 88}, Layout{7, 88, 72, 40, 62, 68}})
     {
+        const size_t table = layout.header + 8 + 18, stride = layout.stride;
+        input.assign(table + 2 * stride + 5, 0xff);
+        std::fill(input.begin(), input.begin() + table + 2 * stride, uint8_t{0});
+        put(0, 0x6b615052, 4);
+        put(4, layout.version, 2);
+        put(24, input.size(), 8);
+        put(layout.unpacked, input.size(), 8);
+        put(layout.patches, 1, 2);
+        put(layout.assets, 2, 4);
+        put(table, 0x1122334455667788, 8);
+        put(table + stride, 7, 8);
+        std::copy_n("aseq", 4, input.begin() + table + stride - 4);
+        std::copy_n("rui", 3, input.begin() + table + 2 * stride - 4);
+        const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+        const auto path = fs::temp_directory_path() / ("rut-rpak-ids-" + std::to_string(stamp) + ".rpak");
+        std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char *>(input.data()), input.size());
+        std::vector<RpakAssetId> ids;
+        bool other = true;
+        const auto read_before = package_bytes_read();
+        try
+        {
+            ids = rpak_asset_ids(path);
+            other = rpak_may_contain_type(path, "locl");
+        }
+        catch (const Error &)
+        {
+        }
+        std::error_code ignored;
+        fs::remove(path, ignored);
+        check(ids.size() == 2 && ids[0].guid == 0x1122334455667788 && ids[0].type == "aseq");
+        check(ids[1].guid == 7 && ids[1].type == "rui");
+        check(!other && package_bytes_read() == read_before);
     }
-    std::error_code ignored;
-    fs::remove(path, ignored);
-    check(ids.size() == 2 && ids[0].guid == 0x1122334455667788 && ids[0].type == "aseq");
-    check(ids[1].guid == 7 && ids[1].type == "rui");
 }
 }
 #ifdef RSR_RPAK_CODEC_TEST_MAIN

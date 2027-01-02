@@ -445,7 +445,7 @@ void sheetPlot(int id, ImVec2 origin, Param *trim)
             impulsePreview = {};
             impulsePath = fx.impulse;
             if (!impulsePath.empty())
-                impulseRead = std::async(std::launch::async, Audio::read, impulsePath);
+                impulseRead = rsr::map::map_async(Audio::read, impulsePath);
         }
         const auto &ir = impulsePreview;
         const bool exampleIR = demo && (fx.impulse.empty() || !captureLevels.empty());

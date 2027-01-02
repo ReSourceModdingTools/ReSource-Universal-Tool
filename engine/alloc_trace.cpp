@@ -2,6 +2,7 @@
 // new/delete with malloc/free forwarders (identical behaviour to the CRT defaults); only when RUT_ALLOC_TRACE is set do
 // they record each live block against its call stack. The tracker's own tables live on a private Win32 heap, so they
 // never recurse into operator new and are reported separately from the program's memory.
+#include "foundation/part_version.hpp"
 #include "foundation/alloc_trace.hpp"
 
 #ifndef NOMINMAX
@@ -22,6 +23,8 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+
+RUT_ASIDE_FROM_PARTS(alloc_trace);
 
 #ifndef RUT_RELEASE
 #pragma comment(lib, "dbghelp.lib")

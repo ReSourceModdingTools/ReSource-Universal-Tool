@@ -114,6 +114,7 @@ std::shared_ptr<const std::vector<Package>> ReferencePackages::open(const std::f
         {
             mine.set_exception(std::current_exception());
         }
+    map_wait(result);
     return result.get();
 }
 void pack_areas(std::vector<PackedArea> &areas, double gap_x, double gap_y, double &width, double &depth)

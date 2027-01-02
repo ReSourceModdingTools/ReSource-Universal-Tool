@@ -353,7 +353,8 @@ EfctMaterialLibrary::EfctMaterialLibrary(std::span<const Package> packages, ID3D
     implementation->base = packages.data();
     for (const auto &p : packages)
         for (const auto &a : p.assets)
-            implementation->guids[a.guid].push_back({&p, &a});
+            if (!a.part)
+                implementation->guids[a.guid].push_back({&p, &a});
     for_each_particle_material(packages, [&](std::size_t pi, std::size_t ai, std::string name, bool trail) {
         const Located item{&packages[pi], &packages[pi].assets[ai]};
         add_unique(implementation->names[{std::move(name), trail ? EfctMaterialKind::Trail : EfctMaterialKind::Sprite}],

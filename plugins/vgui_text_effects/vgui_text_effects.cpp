@@ -17,6 +17,7 @@
 #include "foundation/mod_packages.hpp"
 #include "foundation/plugin_mods.hpp"
 #include "foundation/plugin_output.hpp"
+#include "foundation/game_code.hpp"
 
 namespace
 {
@@ -149,10 +150,10 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
         if (!length || length == std::size(path))
             throw std::runtime_error("Windows does not tell the path of the game");
         const fs::path executable(path);
-        if (_wcsicmp(executable.filename().c_str(), L"r5apex.exe") != 0)
+        if (!game_code::draws())
         {
-            plugin_output::log("Nothing to do: this program draws no text");
-            return true;
+            plugin_output::not_needed("a dedicated server draws no text");
+            return false;
         }
         readEffects(executable.parent_path());
         if (effects.empty())

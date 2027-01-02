@@ -585,7 +585,11 @@ void draw_properties(MapNpcPanelState &s, const Editor &editor, Vec3 camera)
                         ImGui::EndCombo();
                     }
                 }
-                const auto settings = npc_ai_settings(cls);
+                // Only those the chosen game has, by itself or from a mod.
+                std::vector<std::string_view> settings;
+                for (const auto name : npc_ai_settings(cls))
+                    if (npc_in_game(cls, name))
+                        settings.push_back(name);
                 if (!settings.empty())
                 {
                     ImGui::SetNextItemWidth(-1);
@@ -599,7 +603,6 @@ void draw_properties(MapNpcPanelState &s, const Editor &editor, Vec3 camera)
                             }
                         ImGui::EndCombo();
                     }
-                    help("The target server must provide the selected AI settings and assets.");
                 }
             }
             if (key == "nodeid" && path_node(d.classname) && ImGui::SmallButton("Use next free ID"))

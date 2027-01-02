@@ -351,6 +351,16 @@ internal static class Geometry
         foreach (var bone in group.AsSpan(boneStart, boneCount))
             if (bone >= bones)
                 throw Other($"it uses bone {bone} and the model has {bones}");
+        // The engine makes room for as many meshes in each LOD as there are streaming rows, and frees that many: fewer rows
+        // than meshes write past that room, more of them free entries that nothing filled.
+        var (_, rowCount) = Section(96, 48);
+        if (lodCount > 0 && rowCount < vertices.Count)
+            throw Invalid(input, $"'{path}' has {rowCount} texture streaming rows for {vertices.Count} meshes. Compile the model again");
+        if (lodCount > 0 && rowCount > vertices.Count)
+        {
+            BinaryPrimitives.WriteInt64LittleEndian(group.AsSpan(104), vertices.Count);
+            Console.WriteLine($"note: {path} had {rowCount} texture streaming rows for {vertices.Count} meshes, which ends the game when the model is unloaded. The pak gets {vertices.Count}");
+        }
         for (var lod = 0; lod < lodCount; ++lod)
         {
             var first = BinaryPrimitives.ReadUInt16LittleEndian(group.AsSpan(lodStart + lod * lodSize));

@@ -11,6 +11,8 @@ struct LegacyRpakImage
     std::string encoding;
 };
 LegacyRpakImage normalize_legacy_rpak(Bytes source);
+// The same from a file that is unpacked already. stored_header: the start of the file on disk.
+LegacyRpakImage normalize_legacy_rpak(const Bytes &stored_header, std::span<const std::uint8_t> unpacked);
 Package open_legacy_rpak(const fs::path &path, Bytes source);
 Package open_legacy_rpak(const fs::path &path);
 }

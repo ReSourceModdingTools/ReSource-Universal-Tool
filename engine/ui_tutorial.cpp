@@ -2,6 +2,7 @@
 // Rules kept here: nothing runs, draws, allocates or reads a file while no tutorial is live (g_live is false and
 // frame() is 2 compares); the settings file is touched only on a module switch (one stat) and on a state change.
 #include "foundation/ui_tutorial.hpp"
+#include "foundation/map_parallel.hpp"
 #include "engine/ui_kit.hpp"
 #include "foundation/background.hpp"
 #include "engine/ui_command_palette.hpp"
@@ -676,7 +677,7 @@ void rebuild_folder(const char *folder, std::string &errors)
 
 struct Prep
 {
-    std::thread thread;
+    rsr::map::Worker thread;
     std::atomic<bool> running{false}, finished{false};
     std::mutex mutex;
     std::string errors; // guarded by mutex until finished
@@ -1520,7 +1521,7 @@ void begin_prepare(const TutorialData &t)
     for (const char *f : t.examples)
         if (f && std::find(folders.begin(), folders.end(), f) == folders.end())
             folders.emplace_back(f);
-    p.thread = std::thread([folders = std::move(folders)] {
+    p.thread = rsr::map::Worker([folders = std::move(folders)] {
         auto &q = prep();
         std::string errors;
         for (const auto &folder : folders)

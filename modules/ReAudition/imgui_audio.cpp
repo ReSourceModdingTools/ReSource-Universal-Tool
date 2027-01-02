@@ -88,9 +88,9 @@ void ImGuiAudioPanel::level(const AudioClip &clip, AudioPlayer &player, bool res
     else
         ImGui::TextUnformatted("Level");
     if (level_db_ <= -60.0f && peak_db_ <= -60.0f)
-        ImGui::TextUnformatted("RMS: -inf | Peak: -inf dBFS");
+        ImGui::TextUnformatted("RMS silent, peak silent");
     else
-        ImGui::Text("RMS: %.1f | Peak: %.1f dBFS", level_db_, peak_db_);
+        ImGui::Text("RMS %.1f, peak %.1f dBFS", level_db_, peak_db_);
     if (hovered)
         ImGui::SetTooltip(
             "Decoded PCM at the output cursor, after preview volume; RMS across channels and peak across any channel.\nRed: digital full scale / possible clipping (0.8 s hold).\nScale: -60 to 0 dBFS. Not LUFS or system-output loudness.");
@@ -105,7 +105,7 @@ void ImGuiAudioPanel::draw(const AudioClip &clip, AudioPlayer &player, bool focu
         previous_position_ = 0;
         player.play(clip);
     }
-    ImGui::Text("%u Hz | %u channels | %.3f seconds", clip.sample_rate, clip.channels, clip.duration());
+    ImGui::Text("%u Hz, %u channels, %.3f seconds", clip.sample_rate, clip.channels, clip.duration());
     const auto &io = ImGui::GetIO();
     bool toggle = focused && !io.WantTextInput && !ImGui::IsAnyItemActive() && rsr::keys::pressed("audio.play_pause");
     toggle |= rsr::aligned_button(player.playing() ? "Pause" : "Play", {90, 32});
@@ -142,14 +142,17 @@ void ImGuiAudioPanel::draw(const AudioClip &clip, AudioPlayer &player, bool focu
     float volume = player.volume() * 100.f;
     ImGui::SetNextItemWidth(200);
     if (ImGui::SliderFloat("Volume##AudioPreview", &volume, 0, 100, "%.0f%%", ImGuiSliderFlags_AlwaysClamp))
+    {
         player.volume(volume / 100.f);
+        preview_volume(volume / 100.f, false);
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit())
+        preview_volume(player.volume(), true);
     bool loop = player.looping();
     if (ImGui::Checkbox("Loop##AudioPreview", &loop))
         player.looping(loop);
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Repeat the entire sound. Retained for this session; game loop markers are not used.");
+        ImGui::SetTooltip("Repeat the whole sound");
     level(clip, player, changed);
-    for (const auto &warning : clip.warnings)
-        ImGui::TextWrapped("%s", warning.c_str());
 }
 }

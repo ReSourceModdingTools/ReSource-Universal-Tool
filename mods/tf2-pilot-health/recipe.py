@@ -13,5 +13,10 @@ HERE = Path(__file__).resolve().parent
 FOLDER = 'mods/ReSourcePilotHealth'
 
 
-def build(job):
+def scripts(job):
+    """Changes the scripts of the game. RUT also runs it by itself before an install, to find what does not fit."""
     npc_mods.edit_scripts(job.game, job.output / FOLDER, HERE / 'edits/scripts.json')
+
+
+def build(job):
+    scripts(job)

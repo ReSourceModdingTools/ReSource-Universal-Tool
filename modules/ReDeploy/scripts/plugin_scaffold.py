@@ -26,7 +26,7 @@ import subprocess
 
 SCAFFOLD = Path(__file__).resolve().parents[1] / 'plugins/scaffold'
 # Every plugin reports to the console through these, so a new one gets the same files.
-SHARED = ('plugin_output.hpp', 'plugin_output.cpp', 'plugin_host.hpp', 'plugin_host.cpp')
+SHARED = ('plugin_output.cpp', 'plugin_host.cpp')  # the files they include come along by themselves
 PROFILE = 'build-profile.json'
 FORMAT = 'resource-plugin-build-v1'
 SDK_MARKER = 'src/pluginsystem/ipluginsystem.h'
@@ -132,8 +132,11 @@ def new(name, out, chosen, game=None):
     core = SCAFFOLD / 'core'
     for path in sorted(p for p in core.iterdir() if p.is_file()):
         files[path.name] = path.read_text(encoding='utf-8')
-    for file in SHARED:
+    shared = list(SHARED)
+    for file in shared:  # grows while it runs: each file brings the files that it includes
         files[file] = (rut_paths.ROOT / 'foundation' / file).read_text(encoding='utf-8')
+        shared += [name for name in re.findall(r'(?m)^#include "([^"]+)"', files[file])
+                   if name not in shared and (rut_paths.ROOT / 'foundation' / name).is_file()]
     for row in rows:
         for file in row['files']:
             if file in files:

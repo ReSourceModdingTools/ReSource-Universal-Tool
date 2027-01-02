@@ -1,3 +1,4 @@
+#include "foundation/map_parallel.hpp"
 #include "formats/map_animated_props.hpp"
 #include "formats/animation_preview.hpp"
 #include "foundation/load_trace.hpp"
@@ -13,7 +14,6 @@
 #include <d3d11.h>
 #include <d3dcompiler.h>
 #include <deque>
-#include <execution>
 #include <map>
 #include <mutex>
 #include <numeric>
@@ -566,19 +566,19 @@ struct Job
     Origin origin;
     std::function<std::shared_ptr<const std::vector<Package>>()> reopen;
 };
-// Process lifetime: workers may still run while the process ends.
+PoolQueue::Job next_variant();
+// Process lifetime: jobs may still run while the process ends.
 struct Registry
 {
     std::mutex mutex;
-    std::condition_variable changed;
     std::unordered_map<std::uint64_t, Source> sources;
     std::unordered_map<std::string, Entry> entries;
     std::unordered_map<const ModelPreview *, std::weak_ptr<Holder>> holders;
     std::map<std::string, std::weak_ptr<const Core>> cores;
     std::deque<Job> jobs;
-    unsigned workers{}, idle{};
     std::atomic_uint64_t revision{};
     std::atomic_size_t unfinished{}; // variant jobs queued or running
+    PoolQueue queue{next_variant};
 };
 Registry &registry()
 {
@@ -781,18 +781,17 @@ void store(Registry &r, Entry &entry, std::shared_ptr<Holder> made, std::string 
     r.holders[&made->model] = made;
     r.cores[entry.core] = made->rig->core;
 }
-void work()
+PoolQueue::Job next_variant()
 {
     auto &r = registry();
-    std::unique_lock lock(r.mutex);
-    for (;;)
-    {
-        ++r.idle;
-        r.changed.wait(lock, [&] { return !r.jobs.empty(); });
-        --r.idle;
-        auto job = std::move(r.jobs.front());
-        r.jobs.pop_front();
-        lock.unlock();
+    std::lock_guard lock(r.mutex);
+    if (r.jobs.empty())
+        return {};
+    auto next = std::make_shared<Job>(std::move(r.jobs.front()));
+    r.jobs.pop_front();
+    r.queue.ready(r.jobs.size());
+    return [&r, next] {
+        auto &job = *next;
         std::shared_ptr<Holder> made;
         std::string why;
         const auto begin = std::chrono::steady_clock::now();
@@ -813,7 +812,7 @@ void work()
                                                             std::chrono::steady_clock::now() - begin)
                                                             .count()) + " ms"
                          : "stays static: " + why));
-        lock.lock();
+        std::lock_guard store_lock(r.mutex);
         // A newer catalog may have replaced the entry; its own job answers it.
         if (const auto it = r.entries.find(job.key);
             it != r.entries.end() && same_origin(it->second.origin, job.origin))
@@ -821,7 +820,7 @@ void work()
         job = {};
         ++r.revision;
         --r.unfinished;
-    }
+    };
 }
 } // namespace
 
@@ -926,12 +925,7 @@ Variant variant(const std::string &slot, const Request &request, const std::shar
     r.entries[key] = {origin, {}, true, false, {}, core_name};
     r.jobs.push_back(std::move(job));
     ++r.unfinished;
-    if (!r.idle && r.workers < std::max(1u, std::thread::hardware_concurrency() / 2))
-    {
-        ++r.workers;
-        std::thread(work).detach();
-    }
-    r.changed.notify_one();
+    r.queue.ready(r.jobs.size());
     return {{}, true, {}};
 }
 std::uint64_t revision() { return registry().revision; }
@@ -1040,34 +1034,21 @@ struct Player::Impl
     std::vector<Live *> shown, working;
     std::vector<std::pair<const Rig *, float>> steps;
     std::mutex mutex;
-    std::condition_variable changed;
-    bool busy{}, stop{};
+    bool busy{};
     double when{};
-    std::thread worker;
-    ~Impl()
-    {
-        {
-            std::lock_guard lock(mutex);
-            stop = true;
-        }
-        changed.notify_all();
-        if (worker.joinable())
-            worker.join();
-    }
+    PostedJobs posted; // last: its job uses the rest
     void run()
     {
-        std::unique_lock lock(mutex);
-        for (;;)
+        struct Ready
         {
-            changed.wait(lock, [&] { return stop || busy; });
-            if (stop)
-                return;
-            lock.unlock();
-            std::for_each(std::execution::par, working.begin(), working.end(),
-                          [&](Live *l) { l->evaluate_at(when); });
-            lock.lock();
-            busy = false;
-        }
+            Impl &i;
+            ~Ready()
+            {
+                std::lock_guard lock(i.mutex);
+                i.busy = false;
+            }
+        } ready{*this};
+        map_parallel_each(working, [&](Live *l) { l->evaluate_at(when); }, true);
     }
     static ComPtr<ID3D11UnorderedAccessView> raw_view(ID3D11Device *device, ID3D11Buffer *buffer)
     {
@@ -1220,9 +1201,7 @@ void Player::finish(ID3D11Device *device, ID3D11DeviceContext *context)
             i.when = std::chrono::duration<double>(std::chrono::steady_clock::now() - spawn).count();
             i.working = i.shown;
             i.busy = true;
-            if (!i.worker.joinable())
-                i.worker = std::thread([&i] { i.run(); });
-            i.changed.notify_one();
+            i.posted.post([&i] { i.run(); }, true); // the next picture waits for it
         }
     }
     lock.unlock();

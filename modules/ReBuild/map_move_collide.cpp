@@ -1,5 +1,6 @@
 // Editor move/placement collision: keeps moved and placed objects from passing into other objects. Editor behaviour
 // only; compiled contents, solidity and saved data are untouched.
+#include "modules/ReBuild/map_parallel.hpp"
 #include "modules/ReBuild/map_move_collide.hpp"
 #include "foundation/job_log.hpp"
 #include <algorithm>
@@ -366,50 +367,16 @@ void MoveCollider::build_all(const Document &document, const MoveSources &source
     std::vector<MoveConvex> volumes(sources.entity_shape ? document.entities.size() : 0);
     if (!volumes.empty())
     {
-        const std::size_t count = volumes.size();
-        const std::size_t workers = std::clamp<std::size_t>(std::thread::hardware_concurrency(), 1, count);
-        std::atomic<std::size_t> next{0};
-        constexpr std::size_t block = 1024;
-        auto run = [&] {
-            for (std::size_t begin; (begin = next.fetch_add(block)) < count;)
-                for (std::size_t ei = begin, end = std::min(count, begin + block); ei < end; ++ei)
-                {
-                    const auto &e = document.entities[ei];
-                    // The world entity is its brushes, never a volume of its own.
-                    if (e.brushes.empty() && e.property("classname") != "worldspawn" &&
-                        !sources.entity_shape(e, volumes[ei]))
-                        volumes[ei] = {};
-                }
-        };
-        std::vector<std::thread> pool;
-        std::exception_ptr failure;
-        std::mutex failure_mutex;
-        for (std::size_t w = 1; w < workers; ++w)
-            pool.emplace_back([&, place = rsr::job_log::here] {
-                const rsr::job_log::Bind bound(place);
-                try
-                {
-                    run();
-                }
-                catch (...)
-                {
-                    std::lock_guard lock(failure_mutex);
-                    failure = std::current_exception();
-                }
-            });
-        try
-        {
-            run();
-        }
-        catch (...)
-        {
-            std::lock_guard lock(failure_mutex);
-            failure = std::current_exception();
-        }
-        for (auto &t : pool)
-            t.join();
-        if (failure)
-            std::rethrow_exception(failure);
+        parallel::parallel_ranges(volumes.size(), 1024, [&](std::size_t begin, std::size_t end) {
+            for (std::size_t ei = begin; ei < end; ++ei)
+            {
+                const auto &e = document.entities[ei];
+                // The world entity is its brushes, never a volume of its own.
+                if (e.brushes.empty() && e.property("classname") != "worldspawn" &&
+                    !sources.entity_shape(e, volumes[ei]))
+                    volumes[ei] = {};
+            }
+        });
     }
     // Every object is an obstacle of the universe; a move marks its own (begin).
     owner_span_.reserve(document.entities.size() + document.terrains.size());
@@ -841,7 +808,7 @@ void MoveCollider::adopt(std::shared_ptr<Universe> u, std::uint64_t load_generat
         universe_revision_ >= revision)
     {
         // Not needed: freed on a worker (hundreds of MiB in many small blocks would stall the editing thread).
-        std::thread([u = std::move(u)]() mutable { u.reset(); }).detach();
+        rsr::map::Worker([u = std::move(u)]() mutable { u.reset(); }).detach();
         return;
     }
     forget();
@@ -900,7 +867,7 @@ void MoveCollider::release()
     excluded_.clear();
     dead_.clear();
     if (!old->obstacles.empty() || !old->shapes.empty() || !old->moving.empty())
-        std::thread([old = std::move(old)]() mutable { old.reset(); }).detach();
+        rsr::map::Worker([old = std::move(old)]() mutable { old.reset(); }).detach();
 }
 
 void MoveCollider::forget()
@@ -1064,10 +1031,10 @@ bool MoveCollider::blocks(const Document &document, std::size_t o)
 void MoveCollider::overlapping(const Document &document, Vec3 offset, std::vector<Hit> &hits, bool first_only)
 {
     hits.clear();
-    std::vector<std::uint32_t> near;
-    tree_.query(obstacle_bounds_, shifted(moving_box_, offset), near);
-    std::sort(near.begin(), near.end()); // document order, independent of the tree's shape
-    for (auto o : near)
+    std::vector<std::uint32_t> nearby;
+    tree_.query(obstacle_bounds_, shifted(moving_box_, offset), nearby);
+    std::sort(nearby.begin(), nearby.end()); // document order, independent of the tree's shape
+    for (auto o : nearby)
         if (!excluded_[o])
             for (std::size_t m = 0; m < moving_.size(); ++m)
         {
@@ -1115,10 +1082,10 @@ std::size_t MoveCollider::aim(const Document &document, Vec3 point)
     if (start_passable_ || !active() || !finite3(point))
         return 0;
     const MoveConvex at{{point}, {}, {}};
-    std::vector<std::uint32_t> near;
-    tree_.query(obstacle_bounds_, MoveSnapBounds{0, point, point}, near);
-    std::sort(near.begin(), near.end());
-    for (const auto o : near)
+    std::vector<std::uint32_t> nearby;
+    tree_.query(obstacle_bounds_, MoveSnapBounds{0, point, point}, nearby);
+    std::sort(nearby.begin(), nearby.end());
+    for (const auto o : nearby)
     {
         // Terrain triangles are flat: they hold no point inside.
         if (excluded_[o] || obstacles_[o].kind == Kind::Terrain)
@@ -1143,11 +1110,11 @@ std::size_t MoveCollider::aim(const Document &document, Vec3 point)
 double MoveCollider::first_contact(const Document &document, Vec3 from, Vec3 motion)
 {
     const Vec3 to = from + motion;
-    std::vector<std::uint32_t> near;
-    tree_.query(obstacle_bounds_, merged(shifted(moving_box_, from), shifted(moving_box_, to)), near);
-    std::sort(near.begin(), near.end()); // document order, independent of the tree's shape
+    std::vector<std::uint32_t> nearby;
+    tree_.query(obstacle_bounds_, merged(shifted(moving_box_, from), shifted(moving_box_, to)), nearby);
+    std::sort(nearby.begin(), nearby.end()); // document order, independent of the tree's shape
     double first = 1;
-    for (auto o : near)
+    for (auto o : nearby)
         if (!excluded_[o])
             for (std::size_t m = 0; m < moving_.size(); ++m)
         {

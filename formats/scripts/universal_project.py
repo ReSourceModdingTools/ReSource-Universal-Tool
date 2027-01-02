@@ -25,6 +25,7 @@ import re
 import stat
 import time
 import uuid
+import target_games
 import universal_project_store as store
 
 SCHEMA = 'resource-project-v1'
@@ -573,12 +574,23 @@ def _write_store(path, document, *, backup):
             createdUtc=document.get('createdUtc'),
             database=database.name,
         )
+        # The game it is made for; changed only when the user says so (foundation/target_game.hpp).
+        if game := _game_of(path) or document.get('game') or (target_games.current().game or {}).get('id'):
+            manifest['game'] = game
         store.write_atomic(path, (json.dumps(manifest, indent=1, ensure_ascii=True) + '\n').encode())
     except BaseException:
         store.remove_database(database)
         raise
     _cleanup_store_files(path, database)
     return database
+
+
+def _game_of(path):
+    try:
+        kind, value = store.read_manifest(path, _ram_bytes)
+    except (OSError, ValueError):
+        return None
+    return value.get('game') if kind else None
 
 
 def _resolve(path, *, create, name=None):
@@ -854,9 +866,6 @@ def _locked(path):
     if lock.is_symlink() or lock.is_junction():
         raise ValueError('Invalid project lock')
     with lock.open('a+b') as stream:
-        if stream.seek(0, 2) == 0:
-            stream.write(b'0')
-            stream.flush()
         deadline = time.monotonic() + 60
         while True:
             try:
@@ -1099,9 +1108,8 @@ def declared_companions(path):
 
 def ordered_io(function, paths):
     """Bound queued file work. Graph insertion and exceptions stay in input order."""
-    from concurrent.futures import ThreadPoolExecutor
     from itertools import chain, islice
-    from universal_resources import staging_workers
+    from universal_resources import file_threads, staging_workers
 
     jobs = len(paths) if hasattr(paths, "__len__") else float("inf")
     paths = iter(paths)
@@ -1114,7 +1122,7 @@ def ordered_io(function, paths):
     if workers < 2:
         yield from map(function, pending)
         return
-    with ThreadPoolExecutor(max_workers=workers) as pool:
+    with file_threads() as pool:
         while batch := list(islice(pending, workers * 4)):
             yield from pool.map(function, batch)
 

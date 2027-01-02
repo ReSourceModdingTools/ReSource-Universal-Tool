@@ -387,6 +387,7 @@ struct ScriptCalls
     };
     std::map<std::string, Function> functions; // global: name; file-local: file + newline + name
     std::set<std::string> references, base_references;
+    std::set<std::string> words, literals; // names and "texts" in the code of the scripts loaded on every map
 
     // One-time registrations of the script API: running the same one twice is an error or a duplicate handler.
     static bool registration_api(std::string_view name)
@@ -424,8 +425,11 @@ struct ScriptCalls
                     block = true, i += 2;
                 else if (c == '"')
                 {
+                    const auto from = i + 1;
                     for (++i; i < line.size() && line[i] != '"'; i += line[i] == '\\' ? 2 : 1)
                         ;
+                    if (base)
+                        literals.insert(line.substr(from, std::min(i, line.size()) - from));
                     ++i;
                 }
                 else if (std::isalpha(static_cast<unsigned char>(c)) || c == '_')
@@ -447,6 +451,9 @@ struct ScriptCalls
                 }
             }
         }
+        if (base)
+            for (const auto &t : tokens)
+                words.insert(t.text);
         // Definitions first: a name the file defines for itself is not a reference to another file's global.
         std::map<std::string, std::string> own; // name -> key
         std::set<std::string> declared;
@@ -807,6 +814,8 @@ std::shared_ptr<const Catalog> shipped_catalog(const std::filesystem::path &game
             if (b.init_blocked.empty() && script_calls.base_references.contains(f))
                 b.init_blocked = f;
     }
+    catalog->words = std::move(script_calls.words);
+    catalog->literals = std::move(script_calls.literals);
     for (const auto &g : level_globals)
         if (!base_globals.contains(g))
             catalog->level_only_globals.insert(g);
@@ -1107,6 +1116,8 @@ namespace
 #include "foundation/map_scripts_spawners.inl"
 #include "foundation/map_scripts_npc.inl"
 #include "foundation/map_scripts_bins.inl"
+#include "foundation/map_scripts_lift.inl"
+#include "foundation/map_scripts_lab.inl"
 #include "foundation/map_scripts_animated.inl"
 #include "foundation/map_scripts_music.inl"
 #include "foundation/map_scripts_hovertank.inl"
@@ -1485,7 +1496,9 @@ std::vector<File> compile(const Document &document, std::string_view map, const 
     std::map<std::string, std::string> shipped_global;
     npc_script_output(document, shipped_global, shipped_code, shipped_start);
     bin_script_output(document, shipped_code, shipped_start);
-    lower_bin_script_output(document, shipped_code, shipped_start);
+    lower_bin_script_output(document, catalog, shipped_code, shipped_start);
+    lift_script_output(document, shipped_code, shipped_start);
+    lab_script_output(document, catalog, shipped_code, shipped_start);
     animated_script_output(document, shipped_code, shipped_start);
     std::vector<File> camera_files;
     vgui_script_output(document, shipped_code, shipped_start, camera_files, map, warnings);
@@ -2189,6 +2202,45 @@ void test_map_scripts()
         for (const auto &f : compile(bins, "mp_bins", nullptr))
             text += f.text;
         need(text.find("ResourceMap_AddLowerBin") == std::string::npos, "0 items turns the lower compartment off");
+    }
+    {
+        // What a game's own scripts lack, the map brings; what they have is left to them.
+        Document d;
+        const auto add = [&](const char *classname, const char *script) -> Entity & {
+            Entity e;
+            e.id = d.next_id++;
+            e.set_property("classname", classname);
+            e.set_property("origin", "8 16 0");
+            e.set_property("script_name", script);
+            return d.entities.emplace_back(std::move(e));
+        };
+        add("info_target", "rut_gravity_lift").set_property("rut_lift_height", "640");
+        add("prop_door", "CausticLabDoor");
+        add("prop_dynamic", "CausticLabAccess");
+        auto &bin = add("prop_dynamic", "survival_lootbin");
+        bin.set_property("rut_bin_lower_loot", "Lower");
+        bin.set_property("rut_bin_lower_count", "2");
+        bin.set_property("rut_bin_lower_passives", "PAS_A");
+        Catalog without, with;
+        with.words.insert("isSecretLoot");
+        with.literals.insert("CausticLabAccess");
+        const auto written = [&](const Catalog &catalog) {
+            std::string text;
+            for (const auto &f : compile(d, "mp_lacking", &catalog))
+            {
+                text += f.text;
+                need(!f.path.ends_with("nut") || rewire::check_structure(f.text, f.path).empty(), "lift and lab structure");
+            }
+            return text;
+        };
+        const auto lacks = written(without), has = written(with);
+        need(lacks.find("ResourceMap_SetUpLab") != lacks.npos && has.find("ResourceMap_SetUpLab") == has.npos,
+             "the map brings the lab script only to a game without one");
+        need(lacks.find("isSecretLoot") == lacks.npos && has.find("isSecretLoot") != has.npos,
+             "an entity member is set only where the game has it");
+        for (const auto *text : {&lacks, &has})
+            need(text->find(", 70.0, 640.0, 450.0, $\"P_s2s_flap_wind\", \"HoverTank_Emit_EdgeWind\" )") != text->npos,
+                 "a lift takes its own keys, then the preset's");
     }
     {
         // Hover tanks placed twice: each has its own instance, 1 interior and 3 ground points, and is spawned once.

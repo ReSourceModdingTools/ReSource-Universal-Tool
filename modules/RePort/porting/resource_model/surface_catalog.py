@@ -8,7 +8,6 @@ import math
 from pathlib import Path
 import re
 
-from .collision import CollisionModel
 from .input_files import read_input
 import sys
 
@@ -255,56 +254,4 @@ def load_surface_catalog(manifest, *, engine_profile='apex-s3'):
         'definition_history': history,
         'surface_order': list(definitions),
         'runtime_validation': 'not performed',
-    }
-
-
-def collision_mapping_from_catalog(collision, catalog, *, position_tolerance):
-    """Select the explicit single-static convex policy using actual target IDs.
-
-    Stock group/surface flags0 and default selector0/fallback-1 are a bounded
-    conversion policy, not proof of runtime equivalence for arbitrary models.
-    """
-    if type(position_tolerance) not in (int, float) or not math.isfinite(position_tolerance) or position_tolerance < 0:
-        raise SurfaceCatalogError('Collision position tolerance must be finite and nonnegative')
-    if not isinstance(collision, CollisionModel) or len(collision.bindings) != 1 or not collision.sections:
-        raise SurfaceCatalogError('Catalog collision policy requires one nonempty static convex binding group')
-    binding = collision.bindings[0]
-    expected = set(range(collision.static_count))
-    indices = [section.source_index for section in collision.sections]
-    if (
-        binding.bone is not None
-        or collision.static_count < 1
-        or tuple(binding.section_indices) != tuple(range(collision.static_count))
-        or len(indices) != len(set(indices))
-        or set(indices) != expected
-    ):
-        raise SurfaceCatalogError(
-            'Per-bone, ambiguous, missing or extra source collision categories require an explicit verified mapping'
-        )
-    if (
-        not isinstance(catalog, dict)
-        or catalog.get('profile') != 'apex-s3-explicit-rson-surface-ids'
-        or not isinstance(catalog.get('surfaces'), dict)
-    ):
-        raise SurfaceCatalogError('Expected a parsed explicit target surface catalog')
-    try:
-        name = binding.surface.decode('utf8')
-    except (UnicodeError, AttributeError) as exc:
-        raise SurfaceCatalogError('Source collision surface name requires exact UTF-8 identity') from exc
-    if not name or name not in catalog['surfaces']:
-        raise SurfaceCatalogError(
-            'Source collision surface is absent from the exact-case target catalog: ' + repr(name)
-        )
-    identity = catalog['surfaces'][name]
-    if type(identity) is not int or not 0 <= identity < 128:
-        raise SurfaceCatalogError(
-            'Automatic collision mapping requires target id0..127; native high-id physical-property behavior requires explicit policy'
-        )
-    return {
-        'profile': 'stock-type8-convex',
-        'semantics': 'convex-volumes',
-        'group_flags': 0,
-        'position_tolerance': position_tolerance,
-        'surfaces': {name: {'flags': 0, 'surface_id': identity}},
-        'selectors': {'default': 0, 'trace_bit2': -1},
     }

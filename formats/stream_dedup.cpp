@@ -1,6 +1,8 @@
 #include "formats/stream_dedup.hpp"
 #include "formats/scratch.hpp"
 #include "formats/rpak.hpp"
+#include "formats/rpak_codec.hpp"
+#include "foundation/load_trace.hpp"
 #include "foundation/map_parallel.hpp"
 #include "foundation/map_vpk_source.hpp"
 #include "foundation/publish_rename.hpp"
@@ -11,7 +13,10 @@
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <memory>
 #include <set>
+#define NOMINMAX
+#include <Windows.h>
 
 namespace rsr
 {
@@ -120,27 +125,25 @@ void stop_if(const std::atomic_bool *cancel)
 {
     need(!cancel || !*cancel, "Cancelled");
 }
-// Names of the packages an executable asks for by name ("<name>.rpak").
-void package_names(Span image, std::set<std::string> &out)
+// Names of the packages an executable asks for by name ("<name>.rpak"), where the extension starts in [from, to).
+void package_names(Span image, std::size_t from, std::size_t to, std::set<std::string> &out)
 {
     constexpr std::string_view extension = ".rpak";
-    const auto name_byte = [](std::uint8_t c) { return std::isalnum(c) || c == '_'; };
-    for (auto at = image.begin();;)
+    const std::string_view text(reinterpret_cast<const char *>(image.data()), image.size());
+    const auto name_byte = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+    const auto reach = text.substr(0, std::min(text.size(), to + extension.size() - 1));
+    for (auto at = reach.find(extension, from); at != reach.npos; at = reach.find(extension, at + extension.size()))
     {
-        at = std::search(at, image.end(), extension.begin(), extension.end(),
-                         [](std::uint8_t a, char b) { return a == std::uint8_t(b); });
-        if (at == image.end())
-            return;
         auto first = at;
-        while (first != image.begin() && name_byte(*(first - 1)))
+        while (first && name_byte(text[first - 1]))
             --first;
-        at += std::ptrdiff_t(extension.size());
-        if (first + std::ptrdiff_t(extension.size()) < at && at != image.end() && *at == 0)
-            out.emplace(first, at);
+        const auto end = at + extension.size();
+        if (first < at && end < text.size() && !text[end])
+            out.emplace(text.substr(first, end - first));
     }
 }
-// Stream paths a package declares, {mandatory, optional}. The list sizes stand in the plain header, so a package
-// without streams is never decompressed.
+// Stream paths a package declares, {mandatory, optional}. The lists stand at the start of a package, so nothing behind
+// them is read or unpacked.
 std::array<std::vector<std::string>, 2> declared_streams(const fs::path &package)
 {
     Bytes head(Tables::header);
@@ -149,26 +152,10 @@ std::array<std::vector<std::string>, 2> declared_streams(const fs::path &package
     const View v{head};
     if (!in || v.u32(0) != 0x6b615052 || v.u16(4) != 8 || !(v.u16(72) || v.u16(74)))
         return {};
-    if (!(v.u16(6) & 0x8300) && v.u16(80) == 0)
-    {
-        Bytes lists(std::size_t(v.u16(72)) + v.u16(74));
-        in.read(reinterpret_cast<char *>(lists.data()), std::streamsize(lists.size()));
-        need(bool(in), "a package header is truncated");
-        const Span all{lists};
-        return {stream_paths(all.first(v.u16(72))), stream_paths(all.subspan(v.u16(72)))};
-    }
+    if (const auto lists = rpak_stream_lists(package))
+        return {stream_paths((*lists)[0]), stream_paths((*lists)[1])};
     const auto opened = open_rpak_metadata(package);
     return {opened.streaming_paths, opened.optional_streaming_paths};
-}
-bool game_root(const fs::path &folder)
-{
-    std::error_code ec;
-    if (!fs::is_directory(folder / L"paks" / L"Win64", ec))
-        return false;
-    for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec))
-        if (lower(path_text(it->path().extension())) == ".exe")
-            return true;
-    return false;
 }
 } // namespace
 
@@ -181,21 +168,40 @@ std::string stream_path_text(std::string_view declared)
 
 GameStreams::GameStreams(const fs::path &root) : root_(root)
 {
-    std::set<std::string> names;
+    constexpr std::size_t piece = std::size_t(1) << 20;
+    std::vector<StoragePtr> programs;
+    std::vector<std::pair<std::size_t, std::size_t>> pieces; // program, where the piece starts
     for (const auto &entry : fs::directory_iterator(root))
         if (entry.is_regular_file() && lower(path_text(entry.path().extension())) == ".exe")
-            package_names(file_view(entry.path())->span(), names);
+        {
+            programs.push_back(file_view(entry.path()));
+            for (std::size_t at = 0; at < programs.back()->size(); at += piece)
+                pieces.push_back({programs.size() - 1, at});
+        }
+    std::vector<std::set<std::string>> found(pieces.size());
+    map::map_parallel_for(pieces.size(), {}, [&](std::size_t i) {
+        const auto [program, at] = pieces[i];
+        package_names(programs[program]->span(), at, at + piece, found[i]);
+    });
+    std::set<std::string> names;
+    for (auto &part : found)
+        names.merge(part);
+    std::vector<fs::path> packages;
     for (const auto &name : names)
     {
-        const auto package = root / L"paks" / L"Win64" / path_utf8(name);
         std::error_code ec;
-        if (!fs::is_regular_file(package, ec))
-            continue;
-        const auto sets = declared_streams(package);
+        if (const auto package = root / L"paks" / L"Win64" / path_utf8(name); fs::is_regular_file(package, ec))
+            packages.push_back(package);
+    }
+    load_trace("streams: game packages named");
+    std::vector<std::array<std::vector<std::string>, 2>> declared_by(packages.size());
+    map::map_parallel_for(packages.size(), {}, [&](std::size_t i) { declared_by[i] = declared_streams(packages[i]); });
+    for (const auto &sets : declared_by)
         for (const bool optional : {false, true})
             for (const auto &declared : sets[optional])
             {
                 const auto file = root / checked_relative(declared);
+                std::error_code ec;
                 if (find(declared, optional) || !fs::is_regular_file(file, ec))
                     continue;
                 auto view = map_file_storage(file);
@@ -208,7 +214,6 @@ GameStreams::GameStreams(const fs::path &root) : root_(root)
                 entries.view = std::move(view);
                 entries_.push_back(std::move(entries));
             }
-    }
 }
 const GameStreamFile *GameStreams::find(std::string_view declared, bool optional) const
 {
@@ -462,20 +467,32 @@ StreamDedupReport deduplicate_streams(std::span<Bytes *const> packages, std::spa
             map::map_parallel_for(compared.size(), parallel(cancel),
                                   [&](std::size_t i) { keys[i] = page_key(range(compared[i]).data()); });
             stop_if(cancel);
-            std::map<std::pair<U, U>, std::vector<U>> alike; // size and key to the first copies
-            std::map<U, U> copy_of;
+            std::map<std::pair<U, U>, std::vector<U>> alike; // size and key to the entries, in file order
             for (std::size_t i = 0; i < compared.size(); ++i)
-            {
-                const auto data = range(compared[i]);
-                auto &first = alike[{data.size(), keys[i]}];
-                const auto twin = std::find_if(first.begin(), first.end(), [&](U at) {
-                    return !std::memcmp(range(at).data(), data.data(), data.size());
-                });
-                if (twin == first.end())
-                    first.push_back(compared[i]);
-                else
-                    copy_of.emplace(compared[i], *twin);
-            }
+                alike[{range(compared[i]).size(), keys[i]}].push_back(compared[i]);
+            std::vector<const std::vector<U> *> groups;
+            for (const auto &[key, group] : alike)
+                if (group.size() > 1)
+                    groups.push_back(&group);
+            std::vector<std::vector<std::pair<U, U>>> twins(groups.size()); // copy, first
+            map::map_parallel_for(groups.size(), parallel(cancel), [&](std::size_t g) {
+                std::vector<U> first;
+                for (const auto entry : *groups[g])
+                {
+                    const auto data = range(entry);
+                    const auto twin = std::find_if(first.begin(), first.end(), [&](U at) {
+                        return !std::memcmp(range(at).data(), data.data(), data.size());
+                    });
+                    if (twin == first.end())
+                        first.push_back(entry);
+                    else
+                        twins[g].push_back({entry, *twin});
+                }
+            });
+            stop_if(cancel);
+            std::map<U, U> copy_of;
+            for (const auto &found : twins)
+                copy_of.insert(found.begin(), found.end());
             U end = stream_page;
             for (const auto at : kept[b])
                 if (!copy_of.contains(at))
@@ -625,6 +642,58 @@ std::string leaf_text(std::string_view declared)
     const auto path = stream_path_text(declared);
     return path.substr(path.rfind('/') + 1);
 }
+// Writes the parts behind each other. Every piece has its place in the file, so they are read and written side by side.
+void write_parts(const fs::path &path, std::span<const Span> parts, const std::atomic_bool *cancel)
+{
+    constexpr std::size_t piece = std::size_t(8) << 20;
+    struct Run
+    {
+        Span bytes;
+        U at;
+    };
+    std::vector<Run> runs; // what lies beside each other in memory is 1 run
+    U size = 0;
+    for (const auto part : parts)
+    {
+        if (!runs.empty() && runs.back().bytes.data() + runs.back().bytes.size() == part.data())
+            runs.back().bytes = {runs.back().bytes.data(), runs.back().bytes.size() + part.size()};
+        else if (!part.empty())
+            runs.push_back({part, size});
+        size += part.size();
+    }
+    std::vector<std::vector<Run>> jobs; // small runs together, large ones in pieces
+    std::size_t room = 0;
+    for (auto run : runs)
+        while (!run.bytes.empty())
+        {
+            if (!room)
+                jobs.emplace_back(), room = piece;
+            const auto n = std::min(room, run.bytes.size());
+            jobs.back().push_back({run.bytes.first(n), run.at});
+            run = {run.bytes.subspan(n), run.at + n};
+            room -= n;
+        }
+    constexpr auto failed = "Cannot write the new package files";
+    using Handle = std::unique_ptr<void, decltype(&CloseHandle)>;
+    const HANDLE opened = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                                      FILE_ATTRIBUTE_NORMAL, nullptr);
+    need(opened != INVALID_HANDLE_VALUE, failed);
+    const Handle file(opened, &CloseHandle);
+    own_scratch(path);
+    if (!size)
+        return;
+    // Written through a view: writes that make a file longer go 1 after the other, those into a view do not.
+    const Handle room_of(CreateFileMappingW(opened, nullptr, PAGE_READWRITE, DWORD(size >> 32), DWORD(size), nullptr), &CloseHandle);
+    need(bool(room_of), failed);
+    const std::unique_ptr<void, decltype(&UnmapViewOfFile)> view(MapViewOfFile(room_of.get(), FILE_MAP_WRITE, 0, 0, 0),
+                                                                 &UnmapViewOfFile);
+    need(bool(view), failed);
+    map::map_parallel_for(jobs.size(), parallel(cancel), [&](std::size_t i) {
+        for (const auto &run : jobs[i])
+            std::memcpy(static_cast<std::uint8_t *>(view.get()) + run.at, run.bytes.data(), run.bytes.size());
+    });
+    stop_if(cancel);
+}
 // New files beside the ones they replace. Until `replace` returns the old files can be put back, and are when anything
 // fails; the staged and old files are removed in every case.
 class FileSwap
@@ -639,17 +708,12 @@ class FileSwap
         for (const auto &row : rows_)
             fs::remove(row.staged, ec);
     }
-    // `write` fills the new file; without it the file is removed.
-    void add(const fs::path &target, const std::function<void(std::ofstream &)> &write)
+    // `parts` are the bytes of the new file, in order; without them the file is removed.
+    void add(const fs::path &target, std::span<const Span> parts, const std::atomic_bool *cancel = nullptr)
     {
-        rows_.push_back({target, beside(target, L".rut-new"), beside(target, L".rut-old"), bool(write)});
-        if (!write)
-            return;
-        std::ofstream out(rows_.back().staged, std::ios::binary | std::ios::trunc);
-        own_scratch(rows_.back().staged);
-        write(out);
-        out.close();
-        need(bool(out), "Cannot write the new package files");
+        rows_.push_back({target, beside(target, L".rut-new"), beside(target, L".rut-old"), !parts.empty()});
+        if (!parts.empty())
+            write_parts(rows_.back().staged, parts, cancel);
     }
     void replace()
     {
@@ -704,15 +768,13 @@ class FileSwap
     }
     std::vector<Row> rows_;
 };
-void write_bytes(std::ofstream &out, Span bytes)
-{
-    out.write(reinterpret_cast<const char *>(bytes.data()), std::streamsize(bytes.size()));
-}
 }
 StreamDedupReport deduplicate_stream_files(std::span<const fs::path> packages, const std::atomic_bool *cancel)
 {
     StreamDedupReport total;
+    load_trace("streams: started");
     const auto game = game_streams_for(packages);
+    load_trace("streams: game read");
     struct Item
     {
         fs::path path;
@@ -778,15 +840,16 @@ StreamDedupReport deduplicate_stream_files(std::span<const fs::path> packages, c
                 else
                     ++it;
         }
-        std::vector<Bytes> images;
+        std::vector<Bytes> images(group.size());
         std::vector<Bytes *> pointers;
-        for (const auto &item : group)
-            images.push_back(read_file(item.path));
+        map::map_parallel_for(group.size(), parallel(cancel), [&](std::size_t i) { images[i] = read_file(group[i].path); });
+        stop_if(cancel);
         for (auto &image : images)
             pointers.push_back(&image);
         std::vector<StoragePtr> views;
         std::vector<StreamBank> banks;
         const std::vector<fs::path> bank_files(files.begin(), files.end());
+        load_trace("streams: packages read");
         for (const auto &file : bank_files)
         {
             views.push_back(file_view(file));
@@ -796,6 +859,7 @@ StreamDedupReport deduplicate_stream_files(std::span<const fs::path> packages, c
             banks.push_back(std::move(bank));
         }
         auto report = deduplicate_streams(pointers, banks, game.get(), cancel);
+        load_trace("streams: compared");
         total.bytes_before += report.bytes_before;
         total.bytes_after += report.bytes_after;
         for (auto &note : report.notes)
@@ -804,29 +868,29 @@ StreamDedupReport deduplicate_stream_files(std::span<const fs::path> packages, c
             continue;
         FileSwap swap;
         for (std::size_t i = 0; i < group.size(); ++i)
-            swap.add(group[i].path, [&](std::ofstream &out) { write_bytes(out, images[i]); });
+            swap.add(group[i].path, std::array{Span{images[i]}}, cancel);
         for (std::size_t b = 0; b < banks.size(); ++b)
         {
             const auto &bank = banks[b];
             if (!bank.changed)
                 continue;
-            if (bank.kept.empty())
-                swap.add(bank_files[b], {});
-            else
-                swap.add(bank_files[b], [&](std::ofstream &out) {
-                    write_bytes(out, bank.data.first(stream_page));
-                    for (const auto &range : bank.kept)
-                    {
-                        stop_if(cancel);
-                        write_bytes(out, bank.data.subspan(std::size_t(range.from), std::size_t(range.bytes)));
-                    }
-                    write_bytes(out, stream_directory(bank));
-                });
+            std::vector<Span> parts;
+            const auto directory = stream_directory(bank);
+            if (!bank.kept.empty())
+            {
+                parts.push_back(bank.data.first(stream_page));
+                for (const auto &range : bank.kept)
+                    parts.push_back(bank.data.subspan(std::size_t(range.from), std::size_t(range.bytes)));
+                parts.push_back(directory);
+            }
+            swap.add(bank_files[b], parts, cancel);
         }
+        load_trace("streams: written");
         for (auto &bank : banks)
             bank.data = {};
         views.clear(); // a mapped file cannot be replaced
         swap.replace();
+        load_trace("streams: replaced");
         total.changed = true;
         for (auto &file : report.game_files)
             if (std::none_of(total.game_files.begin(), total.game_files.end(),

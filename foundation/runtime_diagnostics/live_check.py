@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 
 import rut_paths
@@ -14,6 +15,11 @@ from universal_mod_files import CALLBACK_PREFIX, SCRIPT_ROOT, listed_scripts, mo
 
 KINDS = {'.nut', '.gnut'}
 OVERRIDES = 'overrides'
+NOT_CODE = re.compile(r'//[^\n]*|/\*.*?\*/|@?"(?:\\.|[^"\\\n])*"', re.DOTALL)
+MADE = re.compile(r'^[ \t]*(global[ \t]+)?(?:[^\n=(){};]*[ \t>])?function[ \t]+(\w+)[ \t]*\(', re.MULTILINE)
+GIVEN = re.compile(r'\bglobal[ \t]+function[ \t]+(\w+)')
+ALL_GIVEN = re.compile(r'^[ \t]*globalize_all_functions\b', re.MULTILINE)
+CALLED = re.compile(r'(?<![\w.$])([A-Za-z_]\w*)[ \t]*\(')
 
 
 class NoCheck(RuntimeError):
@@ -39,7 +45,7 @@ def program(arguments, given=''):
 
 def mods(game, on=(), off=()):
     """(id, folder) of every mod that is on, with the ones switched for this start."""
-    on, off = ({one.casefold() for one in names} for names in (on, off))
+    on, off = ({one.casefold() for one in packs.with_parts(game, names)} for names in (on, off))
     for root in packs.entries(Path(game) / 'mods').values():
         about = root / 'mod.vdf'
         if not about.is_file():
@@ -68,6 +74,43 @@ def game_scripts(root, replaced):
         script = path.relative_to(root / SCRIPT_ROOT).as_posix().casefold()
         if path.suffix.lower() in KINDS and script not in replaced:
             yield f"{path}\t{','.join(sides.get(script, ()))}\tenums"
+
+
+def code_of(path):
+    """A script without comments and texts, with its lines where they were."""
+    return NOT_CODE.sub(lambda found: '""' if found[0][-1] == '"' else '\n' * found[0].count('\n'), path.read_text(encoding='utf-8-sig', errors='replace'))
+
+
+def functions(code):
+    """(every function a script makes, the ones it gives to other scripts)"""
+    made = {found[2] for found in MADE.finditer(code)}
+    return made, made if ALL_GIVEN.search(code) else {*GIVEN.findall(code)}
+
+
+def private_calls(root, files, replaced):
+    """Calls of a function that only the script it stands in can use in this game. Versions of Season 3 differ in that."""
+    ours = {path: code_of(Path(path)) for path in files}
+    made, given = {path: functions(code) for path, code in ours.items()}, set()
+    private, stock = {}, {}
+    for path in (root / SCRIPT_ROOT).rglob('*'):
+        script = path.relative_to(root / SCRIPT_ROOT).as_posix().casefold()
+        if path.suffix.lower() in KINDS:
+            code = code_of(path)
+            if script in replaced:  # what the script of the game calls itself is not brought by the mod
+                stock[script] = {*CALLED.findall(code)}
+                continue
+            own, shown = functions(code)
+            given |= shown
+            private |= dict.fromkeys(own - shown - {'constructor'}, path.name)
+    for path, (own, shown) in made.items():
+        given |= shown
+    for path, code in ours.items():
+        before = stock.get(Path(path).as_posix().casefold().rpartition(SCRIPT_ROOT + '/')[2], ())
+        for found in CALLED.finditer(code):
+            name = found[1]
+            if name in private and name not in given and name not in before and name not in made[path][0] and not re.search(rf'\blocal[ \t]+{name}\b|\b{name}[ \t]*=[^=]|[ \t]{name}[ \t]*[,)]', code):
+                line = code.count('\n', 0, found.start()) + 1
+                yield path, line, f'{name} is a function that only {private[name]} can call in this game, it is not declared global there', found[0] + ' ... )'
 
 
 def check(game, on=(), off=()):
@@ -109,6 +152,12 @@ def check(game, on=(), off=()):
             name, sides = files.get(os.path.normcase(error['file']), ('', ()))  # a script of the game can read what a mod took out
             if not error['side'] or not sides or {*error['side'].split(', ')} & {*sides}:  # a side that never loads the file has no error
                 errors.append(dict(mod=name) | error | dict(inGame=of_script(error) in known))
+        try:
+            for path, line, message, code in private_calls(game / 'platform', files, replaced):
+                name, sides = files[path]
+                errors.append(dict(mod=name, side=', '.join(sides), file=path, line=line, column=0, message=message, code=code, inGame=False))
+        except OSError as error:
+            unread.append(f'The functions of the game: {error}')
     return dict(mods=count, checked=len(files), errors=errors, notRead=unread)
 
 
@@ -140,7 +189,7 @@ def text(found, whole=False):
     if 'sides' in found:
         lines += [f"{one['side']}: {'compiles' if one['passed'] else 'does not compile' if one['ran'] else 'not checked, ' + one['why']}" for one in found['sides']]
     else:
-        lines.append(f"Script check before the start: {found['checked']} files of {found['mods']} mods, {len(lines)} errors. Structure and enum members are checked")
+        lines.append(f"Script check before the start: {found['checked']} files of {found['mods']} mods, {len(lines)} errors. Structure, enum members and functions private to a script of the game are checked")
         if own:
             lines.append(f'The scripts of the game itself read {own} times an enum member that is not there, with or without mods: check --all names them')
     lines += [f'Not read: {one}' for one in found.get('notRead', ())]

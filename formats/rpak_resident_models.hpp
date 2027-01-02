@@ -1,5 +1,5 @@
 #pragma once
-// The room of the vertex data that a model keeps in its RPAK (Season 3, RPAK v8, mdl_ v10).
+// The room of the vertex data that a model keeps in its RPAK (Season 3, RPAK v8, mdl_ v9 and v10).
 // When such a package loads, MDLCache_OnModelAssetLoaded (r5apex 0x1401e3cf0) copies that data with the size of the
 // model's stream (mdl_ header +0x48), which is rounded up to 4,096 bytes. The packages of the game store the data
 // unrounded, so the copy also reads what lies behind it. That is harmless inside the memory of the package, but for the

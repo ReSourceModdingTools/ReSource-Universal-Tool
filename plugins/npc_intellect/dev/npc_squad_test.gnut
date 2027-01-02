@@ -3726,7 +3726,7 @@ void function NpcTest_Restore()
 	foreach ( entity door in file.testDoors )
 	{
 		if ( IsValid( door ) )
-			UnlockDoor( door )
+			NpcIntellect_SetDoorLocked( door, false )
 	}
 	file.testDoors.clear()
 	NpcTest_Unguard()
@@ -4482,7 +4482,7 @@ void function TestBreach_Thread( string method )
 		return
 	foreach ( entity door in doors )
 	{
-		LockDoor( door )
+		NpcIntellect_SetDoorLocked( door, true )
 		file.testDoors.append( door )
 	}
 	NpcTestDoorway doorway = NpcTest_DoorSides( doors )

@@ -19,7 +19,6 @@ struct Site
     unsigned offset, size;
     std::uint32_t value;
 };
-constexpr const char *kHostHash = "40e5bc721cd50341dfce0e7d32419f21d722d56ac2f46f00c83e08f4c1d3955f";
 constexpr std::uintptr_t kGlobals = 0x2723fb30, kMetadata = 0x27d40b30, kHashState = 0x27d57b70, kNativeInit = 0x442210;
 constexpr Site kSites[] = {
     {0x43ceb8, "4f8b8ccc00108000", Kind::TrackerOffset, 4, 4, 0},
@@ -49,11 +48,22 @@ constexpr Site kSites[] = {
     {0x440edf, "498b8ccf300ba427", Kind::TrackerModuleOffset, 4, 4, 0},
     {0x441031, "4c8d0cc5300ba427", Kind::TrackerModuleOffset, 4, 4, 0},
 };
-constexpr const char *kSdkHash = "0b2c4f8000b6a9fcbe6f23760dec5e4cd2b25ce53e1434c0c21676e307cbdc3e";
-constexpr Site kSdkSites[] = {
-    {0x68427, "3d00000200", Kind::Capacity, 1, 4, 131072},
-    {0x68436, "410fb684c910108000", Kind::TrackerOffset, 5, 4, 16},
-    {0x6939b, "4439a4ca0c108000", Kind::TrackerOffset, 4, 4, 12},
+// What the SDK does with the trackers. "code" is found by the tracker field it names, at byte "operand"; ?? is any byte.
+// The places to change are counted from the start of "code".
+constexpr std::uint32_t kStockTrackers = 0x801000;
+struct SdkPattern
+{
+    const char *code;
+    unsigned operand;
+    Site sites[2];
+};
+constexpr SdkPattern kSdkPatterns[] = {
+    // cmp eax, capacity; jae; lea rcx, [rax+rax*2]; movzx eax, [trackers + type]
+    {"3d000002000f83????????488d0c40410fb684c910108000",
+     20,
+     {{0, "3d00000200", Kind::Capacity, 1, 4, 131072}, {15, "410fb684c910108000", Kind::TrackerOffset, 5, 4, 16}}},
+    // cmp [trackers + asset], r12d
+    {"4439a4ca0c108000", 4, {{0, "4439a4ca0c108000", Kind::TrackerOffset, 4, 4, 12}}},
 };
 constexpr std::uintptr_t kMaterialRegistry = 0xc19a630, kMaterialBitmap = 0x27171d50;
 constexpr Site kMaterialSites[] = {

@@ -36,6 +36,14 @@ def _workspace():
 WORKSPACE = _workspace()
 
 
+def _shared_cache():
+    given, local = os.environ.get('RUT_SHARED_CACHE'), os.environ.get('LOCALAPPDATA')
+    return Path(given) if given else Path(local, 'ReSource', 'cache') if local else WORKSPACE / 'cache'
+
+
+SHARED_CACHE = _shared_cache()  # what does not depend on a workspace, 1 for all on this PC; native: rsr::shared_cache_folder()
+
+
 def user_settings():
     """What the user set in RUT (universal-settings.json), without the defaults."""
     path = Path(os.environ.get('RUT_SETTINGS', WORKSPACE / 'universal-settings.json'))
@@ -106,5 +114,31 @@ def bootstrap():
         sys.path.append(str(ROOT))
 
 
+def _guard_tests():
+    """A test has accounts of memory and cores of its own, also in the programs it starts, so that it never stops the work of
+    this PC. Each test method has RUT_TEST_SECONDS: after them the stacks of all threads are printed and the program ends."""
+    started = Path(sys.argv[0] if sys.argv and sys.argv[0] else '.').resolve()
+    if started.parent != ROOT / 'tests' and started.parent.name not in ('unittest', 'pytest'):
+        return
+    os.environ.setdefault('RUT_ACCOUNT', f'-test-{os.getpid()}')
+    import faulthandler
+    import unittest
+
+    run, seconds = unittest.TestCase.run, float(os.environ.get('RUT_TEST_SECONDS') or 300)
+
+    def limited(self, result=None):
+        try:  # sys.__stderr__, because a test may replace sys.stderr by something without a file
+            faulthandler.dump_traceback_later(seconds, exit=True, file=sys.__stderr__)
+        except (AttributeError, OSError, RuntimeError, ValueError):
+            return run(self, result)
+        try:
+            return run(self, result)
+        finally:
+            faulthandler.cancel_dump_traceback_later()
+
+    unittest.TestCase.run = limited
+
+
 _keep_compiled()
 bootstrap()
+_guard_tests()

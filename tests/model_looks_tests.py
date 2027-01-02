@@ -6,7 +6,9 @@ Usage: python tests/model_looks_tests.py
 from pathlib import Path
 import struct
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / p) for p in ('foundation/scripts', 'modules/RePort/porting')]
@@ -16,6 +18,7 @@ rut_paths.bootstrap()
 import bc7_blocks  # noqa: E402
 import model_looks  # noqa: E402
 import port_camos  # noqa: E402
+import rut_scratch  # noqa: E402
 import studio_skins  # noqa: E402
 
 
@@ -89,6 +92,37 @@ class Bc7(unittest.TestCase):
             packed = [int.from_bytes(bytes(t), 'little') for t in texels]
             back = [struct.unpack('4B', struct.pack('<I', t)) for t in bc7_blocks.decode_block(bc7_blocks.encode_block(packed))]
             self.assertLessEqual(max(abs(a - b) for x, y in zip(texels, back) for a, b in zip(x, y)), 6)
+
+
+class Links(unittest.TestCase):
+    def setUp(self):
+        self.place = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+    def file(self, name, text=''):
+        path = self.place / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text or name, encoding='ascii')
+        return str(path)
+
+    def test_the_first_file_counts_and_one_that_is_there_stays(self):
+        new = self.place / 'new'
+        there = self.file('new/there', 'old')
+        pairs = [(self.file('a/x'), str(new / 'x')), (self.file('b/x'), str(new / 'X')), (self.file('c/there'), there)]
+        self.assertEqual(2, rut_scratch.link_files(pairs, 'test'))
+        self.assertEqual('a/x', (new / 'x').read_text(encoding='ascii'))
+        self.assertEqual('old', Path(there).read_text(encoding='ascii'))
+
+    def test_all_ports_are_linked_in_1_run(self):
+        ports = []
+        for at in range(5):
+            sources, assets = self.place / f'{at}/sources', self.place / f'{at}/assets'
+            self.file(f'{at}/sources/m{at}.mdl'), self.file(f'{at}/sources/m{at}.txt')
+            self.file(f'{at}/assets/material/{at}.json'), self.file(f'{at}/assets/texture/{at}.dds')
+            ports.append(mock.Mock(sources=sources, assets=assets))
+        with mock.patch.object(rut_scratch, 'by_folder', wraps=rut_scratch.by_folder) as runs:
+            model_looks._source(ports, str(self.place / 'all'))
+        self.assertEqual(1, runs.call_count)
+        self.assertEqual(15, sum(p.is_file() for p in (self.place / 'all').rglob('*')))
 
 
 if __name__ == '__main__':

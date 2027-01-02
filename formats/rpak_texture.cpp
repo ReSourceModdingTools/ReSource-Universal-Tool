@@ -10,6 +10,7 @@
 #include "formats/rpak_other_codecs.hpp"
 #include "formats/wrap.hpp"
 #include <array>
+#include <atomic>
 #include <map>
 #include <limits>
 #include <mutex>
@@ -39,6 +40,8 @@ unsigned batches = 0;
 // A null entry is a file that could not be opened for shared reading: callers fall back to direct access.
 std::unordered_map<std::wstring, std::shared_ptr<Companion>> companions;
 std::unordered_map<std::wstring, fs::path> companion_paths;
+std::unordered_map<std::wstring, bool> companion_present;
+std::atomic_size_t companion_probes{0};
 
 std::shared_ptr<Companion> companion(const fs::path &path)
 {
@@ -80,6 +83,7 @@ CompanionReadScope::~CompanionReadScope()
     {
         companions.clear();
         companion_paths.clear();
+        companion_present.clear();
     }
 }
 fs::path cached_companion_path(const std::wstring &key, const std::function<fs::path()> &resolve)
@@ -95,6 +99,31 @@ fs::path cached_companion_path(const std::wstring &key, const std::function<fs::
     if (batches)
         companion_paths.emplace(key, path);
     return path;
+}
+// Whether the file is there, asked of the disk once per batch and file: each texture of a package asks for the same few files,
+// and every question goes through the file system and whatever watches it.
+bool companion_exists(const fs::path &path)
+{
+    {
+        std::shared_lock lock(companion_mutex);
+        if (batches)
+            if (const auto it = companion_present.find(path.native()); it != companion_present.end())
+                return it->second;
+    }
+    std::unique_lock lock(companion_mutex); // the others wait for the answer instead of asking too
+    if (batches)
+        if (const auto it = companion_present.find(path.native()); it != companion_present.end())
+            return it->second;
+    ++companion_probes;
+    std::error_code failed;
+    const bool there = fs::exists(path, failed) || failed;
+    if (batches && !failed)
+        companion_present.emplace(path.native(), there);
+    return there;
+}
+std::size_t companion_probe_count()
+{
+    return companion_probes;
 }
 fs::path cached_streaming_companion(const fs::path &package, std::string_view declared)
 {
@@ -182,6 +211,7 @@ struct Plan
     Format format{};
     std::vector<U> lengths;
     std::vector<Source> sources;
+    std::string absent; // why the largest mips of the asset are not in this plan
 };
 struct Directory
 {
@@ -235,11 +265,35 @@ std::shared_ptr<const Directory> starpak_directory(const fs::path &path, const C
     std::lock_guard lock(directoriesMutex);
     return directories[path] = std::move(next);
 }
-Source external(const Package &p, const std::vector<std::string> &paths, U handle, U bytes)
+fs::path external_path(const Package &p, const std::vector<std::string> &paths, U handle)
 {
     if (handle == UINT64_MAX || (handle & 4095) >= paths.size())
         throw Error("Texture STARPAK namespace/handle is invalid");
-    const auto path = cached_streaming_companion(p.path, paths[static_cast<std::size_t>(handle & 4095)]);
+    return cached_streaming_companion(p.path, paths[static_cast<std::size_t>(handle & 4095)]);
+}
+// The engine runs without an optional STARPAK: it shows the texture from the largest mip it has, and some games come
+// without these files. The plan then starts at that mip too. Returns how many mips it left out.
+unsigned drop_absent_mips(Plan &r, const Package &p, const Asset &a, unsigned optional)
+{
+    if (!optional || optional >= r.mips)
+        return 0;
+    const auto path = external_path(p, p.optional_streaming_paths, a.optional_streaming_offset);
+    if (companion_exists(path))
+        return 0;
+    const auto size = [&] { return std::to_string(r.width) + " x " + std::to_string(r.height); };
+    r.absent = size();
+    r.width = std::max(1u, r.width >> optional);
+    r.height = std::max(1u, r.height >> optional);
+    r.depth = std::max(1u, r.depth >> optional);
+    r.mips -= optional;
+    r.lengths.erase(r.lengths.begin(), r.lengths.begin() + optional);
+    r.absent = "Exported at " + size() + " instead of " + r.absent + ": the larger sizes are in " +
+               path_text(path.filename()) + ", which this game does not have.";
+    return optional;
+}
+Source external(const Package &p, const std::vector<std::string> &paths, U handle, U bytes)
+{
+    const auto path = external_path(p, paths, handle);
     handle &= ~U(4095);
     CachedFileStat current;
     try
@@ -354,7 +408,7 @@ Plan plan_v8(const Package &p, const Asset &a)
     }
     if (regularBytes)
         result.sources.push_back(external(p, p.streaming_paths, a.streaming_offset, regularBytes));
-    if (optionalBytes)
+    if (optionalBytes && !drop_absent_mips(result, p, a, optional))
         result.sources.push_back(external(p, p.optional_streaming_paths, a.optional_streaming_offset, optionalBytes));
     return result;
 }
@@ -434,7 +488,8 @@ Plan plan_later(const Package &p, const Asset &a)
     Source regularSource, optionalSource;
     if (regularStored)
         regularSource = external(p, p.streaming_paths, a.streaming_offset, regularStored);
-    if (optionalStored)
+    const unsigned absent = optionalStored ? drop_absent_mips(r, p, a, optional) : 0;
+    if (optionalStored && !absent)
         optionalSource = external(p, p.optional_streaming_paths, a.optional_streaming_offset, optionalStored);
     if (resident)
     {
@@ -450,7 +505,7 @@ Plan plan_later(const Package &p, const Asset &a)
             throw Error("Resident TXTR9/10 allocation exceeds owning page");
         v.require(a.data.offset, resident);
     }
-    r.mip_sources.resize(r.mips);
+    r.mip_sources.resize(allocation.size());
     U rpos = 0, opos = 0, ppos = 0;
     for (unsigned mip = 0; mip < streamed; ++mip)
     {
@@ -461,12 +516,13 @@ Plan plan_later(const Package &p, const Asset &a)
         offset += allocation[mip];
         r.mip_sources[mip] = {source, codecs[mip]};
     }
-    for (unsigned mip = r.mips; mip > streamed;)
+    for (unsigned mip = unsigned(allocation.size()); mip > streamed;)
     {
         --mip;
         r.mip_sources[mip] = {{{}, {a.data.offset + ppos, allocation[mip]}}, 0};
         ppos += allocation[mip];
     }
+    r.mip_sources.erase(r.mip_sources.begin(), r.mip_sources.begin() + absent);
     return r;
 }
 Plan plan(const Package &p, const Asset &a)
@@ -598,6 +654,8 @@ ExportResult export_rpak_texture(const Package &p, const Asset &a)
             cursor += info.lengths[i];
         }
     ExportResult result;
+    if (!info.absent.empty())
+        result.warnings.push_back(info.absent);
     result.files.push_back({"texture/0x" + hex64(a.guid) + ".dds", std::move(dds)});
     return result;
 }

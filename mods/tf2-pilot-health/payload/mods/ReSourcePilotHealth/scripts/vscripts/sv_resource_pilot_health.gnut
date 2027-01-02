@@ -20,6 +20,19 @@ void function CodeCallback_ReSourcePilotHealth_ModInit()
 {
 	AddCallback_OnClientConnected( ResourcePilotHealth_OnConnected )
 	AddCallback_OnClientDisconnected( ResourcePilotHealth_OnDisconnected )
+	Offer( "setFastRegen", "ResourcePilotHealth_SetFastRegen" )
+}
+
+// Other mods find what is offered under this name, whether they are there or not and whoever loads first.
+void function Offer( string name, var offered )
+{
+	if ( !( "resourceOffers" in getroottable() ) )
+		getroottable()[ "resourceOffers" ] <- {}
+	table offers = expect table( getroottable()[ "resourceOffers" ] )
+	if ( !( name in offers ) )
+		offers[ name ] <- []
+	array list = expect array( offers[ name ] )
+	list.append( offered )
 }
 
 void function ResourcePilotHealth_OnConnected( entity player )

@@ -24,12 +24,8 @@
         "cpu",
         "capacity"
       ],
-      "capacityHashFiles": {
-        "kHostHash": "r5apex.exe",
-        "kSdkHash": "gamesdk.dll"
-      },
       "liveTest": {
-        "arguments": "-dev -devsdk -developer +fatal_script_errors 0 +script_retry_after_compile_errors 1",
+        "arguments": "-offline -dev -devsdk -developer +fatal_script_errors 0 +fatal_script_errors_client 0 +fatal_script_errors_server 0 +script_retry_after_compile_errors 1",
         "noErrorBox": "-nomessagebox",
         "apart": {
           "arguments": "-multiple -allowmultiple -port {port} +clientport {clientPort}",
@@ -104,6 +100,17 @@
           {
             "env": "LOCALAPPDATA",
             "path": "Programs/R5VLibrary"
+          },
+          {
+            "key": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\R5Reloaded_is1",
+            "value": "InstallLocation",
+            "file": "R5R Launcher/launcher_data/cfg/launcherConfig.ini",
+            "setting": "Library_Location",
+            "path": "R5R Library"
+          },
+          {
+            "env": "ProgramFiles",
+            "path": "R5Reloaded/R5R Library"
           }
         ],
         "registry": [

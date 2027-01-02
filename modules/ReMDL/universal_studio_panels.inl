@@ -323,7 +323,7 @@ void studio_open_animation(State &s, StudioPageUi &v)
     if (!studio_ends_with(file, ".rseq"))
     {
         v.sequenceError.clear();
-        v.sequencePending = std::async(std::launch::async, [file, python = s.python] {
+        v.sequencePending = rsr::map::map_async([file, python = s.python] {
             return studio_source_preview(file, python, true);
         });
         return;
@@ -356,7 +356,7 @@ void studio_sequences_section(State &s, StudioPageUi &v)
     {
         v.sequencesRead = v.sequencesOf = v.previewPath;
         v.sequenceError.clear();
-        v.sequencePending = std::async(std::launch::async, [file = v.previewPath, python = s.python] {
+        v.sequencePending = rsr::map::map_async([file = v.previewPath, python = s.python] {
             return studio_source_preview(file, python, true);
         });
     }

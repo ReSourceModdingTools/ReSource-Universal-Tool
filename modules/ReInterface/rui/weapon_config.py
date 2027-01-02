@@ -261,11 +261,15 @@ def adapt_s3_shot_type(text: str) -> str:
     """Say that a weapon without a projectile fires bullets, as every such weapon does in TF2.
 
     S3 has 1 setting for the shot the engine fires by itself and for FireWeapon_Default. Without it the shot is a
-    projectile, and a weapon without a projectile model then stops the match with a script error.
+    projectile, and a weapon without a projectile model then stops the match with a script error. A weapon whose shot no
+    script fires and that gives no launch speed fires bullets too, whatever model it names: as a projectile the shot
+    stays where it is made, and hits nothing.
     """
     document = parse_weapon_config(text)
     settings = {k.casefold(): value for k, value in scalar_settings(text).items()}
-    if 'ballistic_type' in settings or settings.get('projectilemodel') or re.search(r'(?im)^\s*"?#base\b', text[: document.weapon.key.start]):
+    flies = settings.get('projectilemodel') and any(
+        value and re.match('projectile_launch_speed|(server|client)_vscript|onweapon.*(attack|toss)', key) for key, value in settings.items())
+    if 'ballistic_type' in settings or flies or re.search(r'(?im)^\s*"?#base\b', text[: document.weapon.key.start]):
         return text
     return rewrite_weapon_config(text, settings={'ballistic_type': 'hitscan'})
 

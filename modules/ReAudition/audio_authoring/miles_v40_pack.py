@@ -13,7 +13,7 @@ import struct
 import sys
 import wave
 import audio_profiles
-from bank_states import free_start, moved, state_size
+from bank_states import GROUP, free_start, game_layout, moved, refit, state_size
 from miles_v13_mix import write_voice_class
 from miles_v40_occlusion import (
     chain_controllers,
@@ -322,7 +322,9 @@ def play_action(layers, routes, plays, gain_db, state_index, container_states, r
         struct.pack_into("<I", play, at, node_offsets[index])
         struct.pack_into("<f", play, at + 8, level)
         struct.pack_into("<2I", play, at + 0x18, 0xFFFFFFFF, 0x7F7FFFFF)
-    struct.pack_into("<4I", play, group_at, 22, len(layers), 1, 0x01000000)
+    # The first word is the name of the group: the first name of the bank (a word that is no start of a name of this bank
+    # would be read from the middle of another one).
+    struct.pack_into("<4I", play, group_at, 0, len(layers), 1, 0x01000000)
     struct.pack_into("<I", play, group_at + 0x2C, 0xFFFFFFFF)
     struct.pack_into("<2I", play, group_at + 0x40, plays, 1)
     struct.pack_into("<5IH", play, group_at + 0x58, *([0xFFFFFFFF] * 5), 0xFFFF)
@@ -429,6 +431,24 @@ def overflow_flag(value):
     return int(value == "virtualize")
 
 
+def voice_class_stride(project):
+    """Bytes per voice class of a sound project. Builds of the game differ (0x40 and 0x44), and the project does not state it, so the rows do:
+    the smallest row with an id of its own and a readable name in every row."""
+    table, strings, count = u32(project, 0x80), u32(project, 0x18), project[0xF3]
+    if not count:
+        raise ValueError("The sound project has no voice class")
+
+    def named(ref):
+        at = strings + ref
+        return ref == 0xFFFFFFFF or (at < len(project) and 32 <= project[at] < 127)
+
+    for stride in range(0x18, (len(project) - table) // count + 1, 4):
+        rows = range(table, table + stride * count, stride)
+        if len({project[at + 0x17] for at in rows}) == count and all(named(u32(project, at)) for at in rows):
+            return stride
+    raise ValueError("The voice classes of the sound project are not readable")
+
+
 def install_voice_classes(project, voices):
     keys(voices, (), ("physical_limit", "virtual_limit", "overflow", "classes"))
     if "physical_limit" in voices:
@@ -440,10 +460,13 @@ def install_voice_classes(project, voices):
     definitions = voices.get("classes", {})
     if not isinstance(definitions, dict):
         raise ValueError("Voice classes must be an object with 1 definition per name")
+    if not definitions:
+        return {}
     table, strings, count = u32(project, 0x80), u32(project, 0x18), project[0xF3]
-    rows = bytearray(project[table : table + 0x44 * count])
-    ids = {rows[i * 0x44 + 0x17] for i in range(count)}
-    names = {project_name(project, strings, u32(rows, i * 0x44)).casefold() for i in range(count)}
+    stride = voice_class_stride(project)
+    rows = bytearray(project[table : table + stride * count])
+    ids = {rows[i * stride + 0x17] for i in range(count)}
+    names = {project_name(project, strings, u32(rows, i * stride)).casefold() for i in range(count)}
     authored = {}
     free = iter(sorted(set(range(U8_MAX)) - ids))
     for name, spec in sorted(definitions.items()):
@@ -455,7 +478,7 @@ def install_voice_classes(project, voices):
         slot = next(free, None)
         if slot is None or count + len(authored) >= U8_MAX:
             raise ValueError(f"A sound project holds up to {U8_MAX} voice classes: {count} are its own, so {name} has no place")
-        row = bytearray(rows[parent * 0x44 : (parent + 1) * 0x44])
+        row = bytearray(rows[parent * stride : (parent + 1) * stride])
         ref = append(project, name.encode("ascii") + b"\0", 1) - strings
         struct.pack_into("<I", row, 0, ref)
         struct.pack_into(
@@ -471,7 +494,7 @@ def install_voice_classes(project, voices):
         authored[name] = slot
     if authored:
         struct.pack_into("<Q", project, 0x80, append(project, rows))
-        project[0xF3] = len(rows) // 0x44
+        project[0xF3] = len(rows) // stride
     return authored
 
 
@@ -1341,6 +1364,7 @@ def build_project(ship, spec, base, out, *, legacy_source_event=None, stock_proj
         selection_bytes = 4
     state_start = free_start(ship, bank_name, selection_bytes // 4)
     event_data_bytes = moved(event_directory, event_data_bytes, state_start)
+    event_directory, event_data_bytes = refit(event_directory, event_data_bytes, GROUP, game_layout(ship))  # as the game's own plays
     selection_bytes += 4 * state_start
     initial_read = len(stream)
     stream[:0x20] = stream_header(-1, initial_read, build_tag)

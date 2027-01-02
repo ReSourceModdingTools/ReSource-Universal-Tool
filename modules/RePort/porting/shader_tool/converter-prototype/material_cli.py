@@ -4,11 +4,22 @@ import argparse
 import json
 from pathlib import Path
 import struct
-from concurrent.futures import ThreadPoolExecutor
 import os
 
 from import_tf2_material import import_material
 from material_creator import S3_MATERIAL_TYPES, create_custom_project, pack_project
+
+
+def _convert(job):
+    row, output, package, policy = job
+    destination = output / row['id']
+    try:
+        manifest = destination / 'build.json'
+        if not manifest.is_file():
+            manifest = import_material(Path(row['source']), destination, package, row['material'], policy=policy)
+        return dict(id=row['id'], source=row['source'], manifest=str(manifest), status='converted')
+    except (OSError, ValueError, TypeError, AssertionError, RuntimeError, KeyError, struct.error) as error:
+        return dict(id=row['id'], source=row['source'], status='blocked', error=str(error))
 
 
 def main():
@@ -62,25 +73,10 @@ def main():
         if request.get('schema') != 'resource-material-batch-v1' or args.workers < 1:
             batch.error('Expected resource-material-batch-v1 and at least 1 worker')
         args.output.mkdir(parents=True, exist_ok=True)
+        from universal_resources import python_jobs
 
-        def convert(row):
-            destination = args.output / row['id']
-            try:
-                manifest = destination / 'build.json'
-                if not manifest.is_file():
-                    manifest = import_material(
-                        Path(row['source']),
-                        destination,
-                        request.get('package', 'converted_materials'),
-                        row['material'],
-                        policy=request.get('policy', 'compatible'),
-                    )
-                return dict(id=row['id'], source=row['source'], manifest=str(manifest), status='converted')
-            except (OSError, ValueError, TypeError, AssertionError, RuntimeError, KeyError, struct.error) as error:
-                return dict(id=row['id'], source=row['source'], status='blocked', error=str(error))
-
-        with ThreadPoolExecutor(max_workers=args.workers) as pool:
-            rows = list(pool.map(convert, request['materials']))
+        shared = args.output, request.get('package', 'converted_materials'), request.get('policy', 'compatible')
+        rows = python_jobs(_convert, ((row, *shared) for row in request['materials']))
         result = dict(
             schema='resource-material-batch-result-v1',
             materials=rows,

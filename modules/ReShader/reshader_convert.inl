@@ -493,17 +493,35 @@ void reshader_start(ShaderDesigner &d, ShaderWorkspace &w, ImVec2 size)
          [](ShaderDesigner &, ShaderWorkspace &space) { reshader_show_tab(space, ReShaderTab::Convert); }},
         {"open", "Open a saved shader", "Carry on with a shader design", ui::Icon::File,
          [](ShaderDesigner &design, ShaderWorkspace &) { design.cmd = ShaderDesignCmd::Open; }}};
-    const float rowH = 88 * s, gap = 12 * s, head = 112 * s, all = head + std::size(ways) * (rowH + gap) - gap;
-    float y = o.y + std::max(16 * s, (size.y - all) * .5f);
-    const auto title = look::type(look::Face::Saira, 38);
-    for (const auto &[off, ink] : {std::pair{2 * s, look::rgb(0x000000, 120)}, std::pair{0.f, look::kWhite}})
-        look::text_within(title, {x, y + off}, 52 * s, x + w0, ink, "Make a surface look the way you want");
-    look::text_within(look::type(look::Face::Body, 19), {x, y + 54 * s}, 30 * s, x + w0, look::kSteelText,
-                      "Add effects, move sliders and watch it change on a real material.");
+    const auto title = look::type(look::Face::Saira, 38), lead = look::type(look::Face::Body, 19),
+               wayTitle = look::type(look::Face::Saira, 24), wayDetail = look::type(look::Face::Body, 17);
+    const auto titleLines = look::wrap(title, "Make a surface look the way you want", w0),
+               leadLines = look::wrap(lead, "Add effects, move sliders and watch it change on a real material.", w0);
+    std::vector<std::vector<std::string>> names, details;
+    const float gap = 12 * s, head = 52 * s * float(titleLines.size()) + 30 * s * float(leadLines.size()) + 30 * s;
+    float all = head - gap;
+    const auto way_height = [&](size_t i) {
+        return std::max(88 * s, 28 * s + 34 * s * float(names[i].size()) + 26 * s * float(details[i].size()));
+    };
+    for (size_t i = 0; i < std::size(ways); ++i)
+    {
+        names.push_back(look::wrap(wayTitle, ways[i].title, w0 - 104 * s));
+        details.push_back(look::wrap(wayDetail, ways[i].detail, w0 - 104 * s));
+        all += way_height(i) + gap;
+    }
+    const float top = std::max(16 * s, (size.y - all) * .5f);
+    float y = o.y + top;
+    for (size_t i = 0; i < titleLines.size(); ++i)
+        for (const auto &[off, ink] : {std::pair{2 * s, look::rgb(0x000000, 120)}, std::pair{0.f, look::kWhite}})
+            look::text(title, {x, y + 52 * s * float(i) + off}, 52 * s, ink, titleLines[i]);
+    for (size_t i = 0; i < leadLines.size(); ++i)
+        look::text(lead, {x, y + 52 * s * float(titleLines.size()) + 2 * s + 30 * s * float(i)}, 30 * s, look::kSteelText,
+                   leadLines[i]);
     y += head;
-    for (size_t i = 0; i < std::size(ways); ++i, y += rowH + gap)
+    for (size_t i = 0; i < std::size(ways); ++i)
     {
         const auto &way = ways[i];
+        const float rowH = way_height(i);
         const ImVec2 a{x, y}, b{x + w0, y + rowH};
         const bool hit = look::area(way.id, a, b), over = ImGui::IsItemHovered(), first = i == 0;
         RSR_TUT_TARGET_N("reshader.start.", way.id);
@@ -519,9 +537,12 @@ void reshader_start(ShaderDesigner &d, ShaderWorkspace &w, ImVec2 size)
         }
         const ImU32 ink = first ? look::kAccentInk : look::kInk;
         ui::draw_icon(look::dl(), way.icon, {a.x + 43 * s, (a.y + b.y) * .5f}, 30 * s, ink);
-        look::text_within(look::type(look::Face::Saira, 24), {a.x + 84 * s, a.y + 14 * s}, 34 * s, b.x - 20 * s, ink, way.title);
-        look::text_within(look::type(look::Face::Body, 17), {a.x + 84 * s, a.y + 47 * s}, 26 * s, b.x - 20 * s,
-                          first ? look::kAccentInk : look::kInkDim, way.detail);
+        float line = a.y + 14 * s;
+        for (const auto &text : names[i])
+            look::text(wayTitle, {a.x + 84 * s, line}, 34 * s, ink, text), line += 34 * s;
+        for (const auto &text : details[i])
+            look::text(wayDetail, {a.x + 84 * s, line - s}, 26 * s, first ? look::kAccentInk : look::kInkDim, text), line += 26 * s;
+        y += rowH + gap;
         if (hit)
             way.go(d, w);
     }

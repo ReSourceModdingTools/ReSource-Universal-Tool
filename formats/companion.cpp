@@ -2,6 +2,7 @@
 #include <formats/core/render/preview/efct_sheet_data.h>
 #include <algorithm>
 #include <bit>
+#include <charconv>
 #include <cmath>
 #include <iomanip>
 #include <set>
@@ -55,9 +56,9 @@ struct Reader
         const auto value = f(at);
         if (!std::isfinite(value))
             return "nonfinite:0x" + hex64(v.u32(at));
-        std::ostringstream out;
-        out << std::setprecision(9) << value;
-        return out.str();
+        // Not a stream: each one takes the lock of the locale, and a font has thousands of numbers.
+        char out[32];
+        return {out, std::to_chars(out, std::end(out), value, std::chars_format::general, 9).ptr};
     }
     std::string json_number(U at) const
     {

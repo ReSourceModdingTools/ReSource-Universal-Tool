@@ -8,7 +8,6 @@ import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 import rut_scratch  # noqa: E402
 
 
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import hashlib
 import json
@@ -41,7 +40,7 @@ def release_textures(stage):
     # Each worker holds one whole DDS; admit workers by the largest file and free RAM.
     largest = max((p.stat().st_size for p in paths), default=0)
     workers = universal_resources.pool_workers(None, len(paths), worker_mib=largest // (1 << 20) + 1)
-    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+    with universal_resources.file_threads(max(1, workers)) as pool:
         for path, entry in zip(paths, pool.map(_ledger_entry, paths)):
             rows[path.relative_to(stage).as_posix()] = entry
     temporary = ledger.with_suffix('.tmp')
@@ -128,8 +127,7 @@ def _world(root, read, receipts):
     assets, routes = _routes(root / 'convert-materials', read)
     # The converter renames the original DDS by material slot. Bind by the
     # staged input bytes before opening the target. Preserve equal-byte aliases.
-    workers = universal_resources.pool_workers(None, max(1, len(routes)), worker_mib=8)
-    with ThreadPoolExecutor(max_workers=workers) as pool:
+    with universal_resources.file_threads() as pool:
         hashes = pool.map(_digest, ((assets / name).with_suffix('.dds') for name in routes.values()))
         return {
             guid: dict(route=routes[guid], sha256=h, providers=providers[h], origin='world')

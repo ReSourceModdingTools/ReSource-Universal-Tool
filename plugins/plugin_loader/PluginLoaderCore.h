@@ -8,7 +8,7 @@
 class PluginLoader
 {
 public:
-    enum class Status { Disabled, InPack, Missing, LoadFailed, MissingEntry, Rejected, Loaded };
+    enum class Status { Disabled, InPack, BySdk, Missing, LoadFailed, MissingEntry, Rejected, Loaded };
     struct Plugin
     {
         std::filesystem::path filename;
@@ -17,7 +17,7 @@ public:
         HMODULE module = nullptr;
     };
 
-    void Load(const std::filesystem::path& directory, const char* sdkModule);
+    void Load(const std::filesystem::path& directory, const char* sdkModule, const std::filesystem::path& sdkPlugins = {});
     bool Unload();
     [[nodiscard]] const std::vector<Plugin>& Detected() const { return detected; }
     [[nodiscard]] const std::vector<std::string>& Warnings() const { return warnings; }

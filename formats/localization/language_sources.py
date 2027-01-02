@@ -6,7 +6,6 @@ files is assumed. Nothing here raises for missing, locked or damaged game data: 
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -16,13 +15,14 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import time
 
 import rut_paths
 import rut_scratch
 from formats.localization.language_text import FORMAT, decode_bytes, string_to_guid
 from formats.resource_kv.resource_kv import Entry, parse
-from formats.resource_kv.vpk_reader import decode_entries, package_chunks, package_entries, run_host
+from formats.resource_kv.vpk_reader import decode_entries, host_executable, package_chunks, package_entries, run_host
 
 RULE, KV, SRC, LOCL = FORMAT['discovery'], FORMAT['keyvalues'], FORMAT['sources'], FORMAT['locl']
 DEFAULT_LANGUAGE = FORMAT['compare']['default_reference_language']
@@ -143,7 +143,7 @@ def _head(path):
 
 
 def _cache_folder():
-    return rut_paths.ROOT / RULE['cache_folder']
+    return rut_paths.SHARED_CACHE / Path(RULE['cache_folder']).name  # 1 for all: what is kept names the package and its state
 
 
 def _load_json(path):
@@ -211,10 +211,10 @@ def _folder_current(path, mtime):
 
 def _folders_current(folders):
     """Whether every folder still has its time. Windows answers many threads at once, and an install has thousands."""
-    from universal_resources import pool_workers
+    from universal_resources import file_threads, pool_workers
 
     count = max(1, pool_workers(None, len(folders), worker_mib=1))
-    with ThreadPoolExecutor(count) as pool:
+    with file_threads() as pool:
         return all(pool.map(lambda at: all(_folder_current(*item) for item in folders[at::count]), range(count)))
 
 
@@ -268,9 +268,9 @@ def _find_index(root, progress):
             return 'problem', f'{path}: {error}'
         return None, None
 
-    from universal_resources import pool_workers
+    from universal_resources import file_threads
 
-    with ThreadPoolExecutor(max(1, pool_workers(None, len(files), worker_mib=16))) as pool:
+    with file_threads() as pool:
         for done, (path, (kind, value)) in enumerate(zip(files, pool.map(check, files)), 1):
             if kind == 'text':
                 out['text'][path] = value
@@ -345,31 +345,64 @@ def _rpak_holders(packages):
         return a[0] | b[0], a[1] + b[1]
 
 
+def _rpak_candidates(packages):
+    """Those of these RPAKs whose asset table names a locl asset or cannot be read. The tables alone are unpacked for it."""
+    from universal_resources import find_runner
+
+    find_runner()
+    from research_argv import command  # a command line holds only so many names
+
+    host = host_executable()
+    if not host.is_file():
+        return packages  # who reads them says what is missing
+    with rut_scratch.TemporaryDirectory() as folder:
+        call = command([host, 'list', *packages, '--type', SRC['export_type'], '--format', 'guids'], Path(folder) / 'list.json')
+        done = subprocess.run(call, capture_output=True, text=True, encoding='utf-8', errors='replace',
+                              creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    rows = done.stdout.splitlines()
+    if not rows:
+        return packages
+    names = {row.split(',', 2)[2].casefold() for row in rows[1:]}
+    unread = tuple(line.removeprefix('Not read: ') for line in done.stderr.splitlines() if line.startswith('Not read: '))
+    return [p for p in packages if os.path.basename(p).casefold() in names or any(line.startswith(f'{p}: ') for line in unread)]
+
+
+def _rpak_language(package, folder_of):
+    """{cached file: language} of the locl assets of 1 RPAK."""
+    kept = {}
+    _cache_folder().mkdir(parents=True, exist_ok=True)
+    with rut_scratch.TemporaryDirectory(dir=_cache_folder()) as work:
+        run_host(['export', package, '--type', SRC['export_type'], '--out', Path(work) / 'out'])
+        for file in sorted(Path(work, 'out').rglob('*' + SRC['locl_suffix'])):
+            if row := _keep(folder_of(package), file.name, file.read_bytes()):
+                kept[row[0]] = row[1]
+    return kept
+
+
 def _rpak_text(packages, folder_of, progress):
-    out, problems = {}, []
-    step = max(1, os.cpu_count() or 1)  # the host decodes one package per core
-    for at in range(0, len(packages), step):
-        batch = packages[at : at + step]
-        progress('Looking for language text in RPAKs', at, len(packages))
-        holders, failed = _rpak_holders(batch)
-        problems += failed
-        bad = {line.split(': ', 1)[0] for line in failed}
-        for package in batch:
-            if package in bad:
-                continue
-            kept = {}
-            if os.path.normcase(os.path.normpath(package)) in holders:
-                try:
-                    _cache_folder().mkdir(parents=True, exist_ok=True)
-                    with rut_scratch.TemporaryDirectory(dir=_cache_folder()) as work:
-                        run_host(['export', package, '--type', SRC['export_type'], '--out', Path(work) / 'out'])
-                        for file in sorted(Path(work, 'out').rglob('*' + SRC['locl_suffix'])):
-                            if row := _keep(folder_of(package), file.name, file.read_bytes()):
-                                kept[row[0]] = row[1]
-                except (OSError, ValueError) as error:
-                    problems.append(f'{package}: {error}')
-                    continue
-            out[package] = (kept, True)
+    from universal_resources import file_threads
+
+    progress('Looking for language text in RPAKs', 0, len(packages))
+    candidates = _rpak_candidates(packages)
+    holders, problems = _rpak_holders(candidates) if candidates else (set(), [])
+    bad = {line.split(': ', 1)[0] for line in problems}
+    out = {package: ({}, True) for package in packages if package not in bad}
+    holding = [package for package in out if os.path.normcase(os.path.normpath(package)) in holders]
+
+    def read(package):
+        try:
+            return _rpak_language(package, folder_of), None
+        except (OSError, ValueError) as error:
+            return None, f'{package}: {error}'
+
+    with file_threads() as pool:
+        for done, (package, (kept, problem)) in enumerate(zip(holding, pool.map(read, holding)), 1):
+            progress('Reading language text in RPAKs', done, len(holding))
+            if problem:
+                problems.append(problem)
+                del out[package]
+            else:
+                out[package] = (kept, True)
     return out, problems
 
 

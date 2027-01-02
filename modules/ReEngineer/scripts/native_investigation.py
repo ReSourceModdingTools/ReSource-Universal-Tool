@@ -202,7 +202,10 @@ def _run(options, items, grant, desired):
     cache = Path(options.cache or os.environ.get('RESOURCE_NATIVE_CACHE', default_cache)).resolve()
     cache.mkdir(parents=True, exist_ok=True)
     os.environ.setdefault('RESOURCE_NATIVE_ADAPTER_CACHE', str(cache / 'adapters'))
-    from modules.RePort.porting.resource_model.concurrency import available_workers, available_memory
+    from universal_resources import find_runner
+
+    find_runner()
+    from resource_model.concurrency import available_workers, available_memory
 
     cpu = grant['cpu']
     memory = grant['ram'] // 1024**2

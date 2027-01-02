@@ -93,10 +93,10 @@ class ScriptScaffold(unittest.TestCase):
         self.assertEqual(scaffold.mod_files.read_mod_id(self.mod / 'mod.vdf'), 'Test.Scaffold')
         script = self.text(SCRIPTS + 'ui/ui_mymenu.gnut')
         layout = 'scripts/resource/ui/menus/mymenu.menu'
-        self.assertIn(f'AddMenu( "MyMenu", $"{layout}", MyMenu_InitMenu, "My menu" )', script)
+        self.assertIn(f'AddMenu( "MyMenu", $"{layout}", null, "My menu" )', script)
         self.assertTrue(self.text(layout).startswith(layout + '\n{'))
         self.assertNotIn('SetupDevFunc', script)
-        self.assertNotIn('uiGlobal', script)
+        self.assertNotIn('_AddFooterEntry', script)
         listed = self.text(SCRIPTS + 'scripts.rson')
         self.assertIn('When: "UI"', listed)
         order = re.findall(r'^\s+(\S+\.gnut)$', listed, re.M)
@@ -109,9 +109,12 @@ class ScriptScaffold(unittest.TestCase):
         script = self.text(SCRIPTS + 'ui/ui_mymenu.gnut')
         start = script.index('void function MyMenu_Init()')
         init = script[start:script.index('\n}', start)]
-        self.assertIn('\tMyMenu_AddFooterEntry()', init)
-        self.assertIn('\tAddUICallback_OnDevMenuLoaded( MyMenu_AddDevEntry )', init)
-        self.assertIn('GetMenu( "InGameMPMenu" ), LEFT, BUTTON_X, true, "%[X_BUTTON|]% MyMenu", "MyMenu"', script)
+        self.assertIn('\tthread MyMenu_AddFooterEntry( "InGameMPMenu", BUTTON_X, ', init)
+        self.assertIn('\tthread MyMenu_AddFooterEntry( "DevMenu", BUTTON_X, ', init)
+        self.assertEqual(init.count('BUTTON_X, "%[X_BUTTON|]% MyMenu" )'), 2)
+        self.assertEqual(script.count('function MyMenu_AddFooterEntry('), 1)
+        # Hooks that not every game of Season 3 has.
+        self.assertNotRegex(script, 'AddUICallback_On(InitMenus|DevMenuLoaded)')
 
     def test_existing_mod(self):
         scaffold.new_menu(self.mod, 'First', **NEW)

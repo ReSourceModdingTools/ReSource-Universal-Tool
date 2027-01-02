@@ -541,8 +541,7 @@ def prepare_source_test_candidate(profile_path, out, *, compare_delivery=None):
     total = sum(workflow.path(path).stat().st_size for path, _, _, _ in inputs)
     if total > shutil.disk_usage(out.parent).free:
         raise ValueError('Insufficient disk space for source test candidate')
-    from concurrent.futures import ThreadPoolExecutor
-    from universal_resources import staging_workers
+    from universal_resources import file_threads, staging_workers
 
     workers = staging_workers(len(inputs))
     stage_out = out.parent / ('.resource-source-candidate-' + uuid.uuid4().hex)
@@ -598,7 +597,7 @@ def prepare_source_test_candidate(profile_path, out, *, compare_delivery=None):
         results = [None] * len(inputs)
         pending = {}
         next_index = 0
-        with ThreadPoolExecutor(max_workers=workers) as pool:
+        with file_threads() as pool:
             while next_index < len(inputs) or pending:
                 while next_index < len(inputs) and len(pending) < workers * 2:
                     pending[pool.submit(copied, *inputs[next_index])] = next_index

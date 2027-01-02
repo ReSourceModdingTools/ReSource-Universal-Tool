@@ -18,7 +18,10 @@ bool function ClientCommand_TitanDev( entity player, array<string> args )
 	switch ( args[0] )
 	{
 		case "meter":
-			SafeCallFunction( "ResourceTF2EarnMeter_Add", [ "GetEntByIndex( " + player.GetEntIndex() + " )", "0.0", "1.0" ] )
+			foreach ( string offer in ResourceTF2Titan_Offers( "addMeter" ) )
+				SafeCallFunction( offer, [ "GetEntByIndex( " + player.GetEntIndex() + " )", "0.0", "1.0" ] )
+			if ( ResourceTF2Titan_Offers( "addMeter" ).len() == 0 )
+				ResourceTF2TitanCall_SetAvailable( player, true )
 			break
 		case "call":
 			ResourceTF2TitanPoint point = ResourceTF2TitanCall_FindPoint( player )

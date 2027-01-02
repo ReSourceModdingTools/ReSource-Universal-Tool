@@ -7,8 +7,8 @@ WeaponData
 	"description"						"Kunai"
 	"longdesc"							"Kunai"
 
-	"viewmodel"							"mdl/weapons/kunai/ptpov_kunai.rmdl"
-	"playermodel"						"mdl/weapons/kunai/w_kunai.rmdl"
+	"viewmodel"							"@models/weapons/kunai/ptpov_kunai.mdl@"
+	"playermodel"						"@models/weapons/kunai/w_kunai.mdl@"
 	"impact_effect_table"				"melee_human"
 	"melee_anim_1p_number"				"1" // the activity of the attack clips of this model
 	"melee_sound_attack_1p"				"player_melee_kick_1p" // its clips have no sounds

@@ -3045,8 +3045,10 @@ def _legacy_section(data, offset, frames, version, bones, bone_table, additive, 
     seen = set()
     while True:
         if version == 53:
-            r.slice(offset, 32)
             bone, flags = r.unpack("<BB", offset + 4)
+            if bone == 255:  # no bone moves, and the record ends here
+                break
+            r.slice(offset, 32)
             next_delta = r.i32(offset + 28)
             fields = {"position": offset + 16, "rotation": offset + 8, "scale": offset + 22}
             raw_bits = {"position": 2, "rotation": 4, "scale": 8}

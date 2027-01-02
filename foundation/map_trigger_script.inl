@@ -79,18 +79,17 @@ void function ResourceMap_PlaceEntered( entity player, int zoneId, string name, 
 
 void function ResourceMap_Place( string zone, string name, int tier )
 {
-    if ( MapZones_GetCount() == 0 )
-        return // the mode has no map zones
-    int zoneId = MapZones_GetZoneIdForTriggerName( zone )
-    if ( zoneId < 0 )
-        return
-    bool zoneIsLive = MapZones_GetTierForZone( zoneId ) >= 0
     foreach ( entity trigger in GetEntArrayByClass_Expensive( "trigger_multiple" ) )
     {
-        if ( GetEditorClass( trigger ) != "trigger_pve_zone" || !trigger.HasKey( "zone_name" ) )
+        if ( !IsValid( trigger ) || GetEditorClass( trigger ) != "trigger_pve_zone" || !trigger.HasKey( "zone_name" ) )
             continue
         if ( trigger.GetValueForKey( "zone_name" ) != zone )
             continue
+        // Asked only for a trigger that is still there: a mode that refuses the zone table removes them all
+        int zoneId = MapZones_GetZoneIdForTriggerName( zone )
+        if ( zoneId < 0 )
+            return
+        bool zoneIsLive = MapZones_GetTierForZone( zoneId ) >= 0
         trigger.ConnectOutput( "OnStartTouch", void function( entity self, entity activator, entity caller, var value ) : ( zoneId, name, tier, zoneIsLive )
         {
             ResourceMap_PlaceEntered( activator, zoneId, name, tier, zoneIsLive )
@@ -174,8 +173,7 @@ void trigger_script_output(const Document &document, std::map<std::string, std::
         start("{\n" + calls + "}\n");
         if (!places.own_table)
             for (const auto realm : {"SERVER", "CLIENT"}) // both read their own copy of the table
-                shipped_start[realm] += "    if ( MapZones_GetCount() == 0 )\n        " +
-                                        std::string(profile.places.register_function) + "( $" +
+                shipped_start[realm] += "    " + std::string(profile.places.register_function) + "( $" +
                                         squirrel_string(place_table_name(std::string(map))) + " )\n";
     }
     if (log)

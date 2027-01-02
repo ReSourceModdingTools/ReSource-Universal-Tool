@@ -505,7 +505,7 @@ class Export:
             title, number = short.removesuffix(game_materials.SKINNED), 2
             while home + title + game_materials.SKINNED in taken:
                 title, number = f'{short}_{number}', number + 1
-            look = game_materials.make(material, home + title, assets, self.tool, self.game)
+            look = game_materials.make(material, home + title, assets, self.library)
             self.new.append(short if name else f'{mesh.name} without a material')
             self.lost += look.missing
             if look.approximate:

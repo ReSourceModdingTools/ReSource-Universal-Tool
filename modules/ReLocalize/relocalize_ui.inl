@@ -326,7 +326,7 @@ struct Ui
     std::map<std::string, Edits> stash;
     std::map<std::string, std::string> written; // language -> its choices and edits as last written to a file
     Model m;
-    std::future<Job> job;
+    rsr::map::Task<Job> job;
     unsigned pending = 0, running = 0;
     bool writeQueued = false, writeMerged = false;
     std::vector<Output> outputs;
@@ -625,7 +625,7 @@ void start(Ui &u, State &s, unsigned what)
     for (const auto &st : j.steps)
         u.log.push_back({"run", "relocalize " + st.args[1]});
     u.running = what;
-    u.job = std::async(std::launch::async, run, std::move(j), s.python);
+    u.job = rsr::map::map_async(run, std::move(j), s.python);
 }
 // Writes the selected language to the new file: merge (conflict choices kept) then the pending edits.
 // Files are only written under a new name, so a name in use gets the next free number.
@@ -670,7 +670,7 @@ void start_write(Ui &u, State &s, bool withEdits)
     for (const auto &st : j.steps)
         u.log.push_back({"run", "relocalize " + st.args[1]});
     u.running = 0;
-    u.job = std::async(std::launch::async, run, std::move(j), s.python);
+    u.job = rsr::map::map_async(run, std::move(j), s.python);
 }
 
 // ---------------------------------------------------------------- results

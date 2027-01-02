@@ -134,5 +134,8 @@ def close(process, timeout, desktop=None):
         return 'closed'
     except subprocess.TimeoutExpired:
         process.terminate()
-        process.wait(timeout)
+        try:
+            process.wait(timeout)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError(f'Process {process.pid} has ended, but Windows still holds its memory and files after {2 * timeout:g} s. Its folder is free once it is gone') from None
         return 'ended'

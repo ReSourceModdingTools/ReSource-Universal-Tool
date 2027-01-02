@@ -51,6 +51,9 @@ SavedPatch save_next_patch(const EditedPackage &edited, const fs::path &folder, 
 // The game reads the catalogue of a mod only once it is about to start its first level. False when nothing in the game
 // or in the mod shows that the package is loaded later than that: such a package needs the full save.
 bool loads_after_mods(const fs::path &package, const fs::path &folder = {});
+// False for a file the game never opens: its patch list names another number of the package, or none, which means the
+// file without a number. True without a patch list beside the package, and when the file it names is missing.
+bool game_opens(const fs::path &package);
 // The folder in which the game keeps its own packages.
 bool game_package_folder(const fs::path &folder);
 // The game in which the mod with this package folder is installed; empty when it is in none.

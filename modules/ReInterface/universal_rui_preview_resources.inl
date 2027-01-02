@@ -636,7 +636,7 @@ class SpriteCatalog
     std::map<Entry, std::string> textureFailures;
     std::map<fs::path, std::string> packageFailures;
     std::set<std::string> missing;
-    std::map<DirectoryKey, std::shared_future<std::shared_ptr<const SpriteDirectory>>> directories;
+    std::map<DirectoryKey, rsr::map::SharedTask<std::shared_ptr<const SpriteDirectory>>> directories;
     std::set<DirectoryKey> unresolvedDirectories;
     std::optional<std::vector<fs::path>> availableVpks;
     // Reader device for shared game scenes, created once per catalog on the preview adapter and dropped
@@ -650,7 +650,7 @@ class SpriteCatalog
         // A folder's write time changes when a package is added, removed or replaced, which starts a new index.
         using JobKey = std::pair<DirectoryKey, fs::file_time_type>;
         static std::mutex guard;
-        static std::map<JobKey, std::shared_future<std::shared_ptr<const SpriteDirectory>>> jobs;
+        static std::map<JobKey, rsr::map::SharedTask<std::shared_ptr<const SpriteDirectory>>> jobs;
         const DirectoryKey key{folder, kind};
         auto [catalog, fresh] = directories.try_emplace(key);
         if (fresh)
@@ -666,7 +666,7 @@ class SpriteCatalog
             std::lock_guard lock(guard);
             auto [job, start] = jobs.try_emplace(JobKey{key, changed});
             if (start)
-                job->second = std::async(std::launch::async, [key] {
+                job->second = rsr::map::map_async([key] {
                                   return key.second == Discovery::installed
                                              ? wait_for_installed_assets()
                                              : index_sprite_directory(key.first, key.second == Discovery::artwork);
@@ -1060,7 +1060,7 @@ class SpriteCatalog
 
     auto pending_directories() const
     {
-        std::vector<std::shared_future<std::shared_ptr<const SpriteDirectory>>> pending;
+        std::vector<rsr::map::SharedTask<std::shared_ptr<const SpriteDirectory>>> pending;
         for (const auto &key : unresolvedDirectories)
             pending.push_back(directories.at(key));
         return pending;

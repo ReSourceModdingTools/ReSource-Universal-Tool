@@ -1322,7 +1322,8 @@ void function TF2Loadout_ModBackdropClicked(var button)
 void function TF2Loadout_ModOpen()
 {
     var frame = Hud_GetChild(file.modSelection, "ButtonFrame")
-    Hud_SetPos(frame, Hud_GetAbsX(file.modOriginButton), Hud_GetAbsY(file.modOriginButton))
+    if (file.modOriginButton != null) // the menu can open without the button that leads to it
+        Hud_SetPos(frame, Hud_GetAbsX(file.modOriginButton), Hud_GetAbsY(file.modOriginButton))
     var frameRui = Hud_GetRui(frame)
     RuiSetImage(frameRui, "basicImage", TF2Loadout_Image("rui/borders/menu_border_button"))
     RuiSetFloat3(frameRui, "basicImageColor", <0,0,0>)

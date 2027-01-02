@@ -111,9 +111,11 @@ class ResolutionCache:
                 listing = work / 'inventory.json'
 
                 def read(lacking):
-                    found = work / 'lacking.json'
+                    # Several parts of the packages are listed side by side: each has its own files.
+                    own = Path(rut_scratch.make('lacking-', work))
+                    found = own / 'lacking.json'
                     port_packages.run_external(
-                        [rsx_exe, 'list', *lacking, '--list', found], work, log, emit=emit, cancel=cancel
+                        [rsx_exe, 'list', *lacking, '--list', found], own, own / 'inventory.log', emit=emit, cancel=cancel
                     )
                     return json.loads(found.read_bytes())['assets']
 
@@ -128,9 +130,9 @@ class ResolutionCache:
             _check(self._key(rsx_exe, packages) == key, 'Source packages changed during inventory.')
             reports = self.workspace / 'inventories' / key
             reports.mkdir(parents=True)
-            for source in (listing, log):
+            for source in (listing, log, *sorted(work.glob('lacking-*/inventory.log'))):
                 if source.is_file():
-                    shutil.copy2(source, reports / source.name)
+                    shutil.copy2(source, reports / (source.name if source.parent == work else f'{source.parent.name}.log'))
         self._inventories[key] = [dict(row) for row in rows]
         self.stats['inventory_runs'] += 1
         return [dict(row) for row in rows], False
@@ -713,7 +715,10 @@ def resolve_vpk_materials(
                     if meta.get('type') == 'matl'
                 )
                 exported.update(_copy_export(export, root, source_evidence, evidence))
-                shutil.copytree(export / '.port-reports', reports / f'export-bulk-{index}', copy_function=_link)
+                receipts = export / '.port-reports'
+                rut_scratch.link_files(
+                    ((file, reports / f'export-bulk-{index}' / os.path.relpath(file, receipts)) for file in rut_scratch.files_in(receipts)),
+                    'receipts of the exported materials')
             _check(set(chosen) <= found, 'Bulk material export is missing selected hash-bound identities.')
     else:
         for index, (guid, key) in enumerate(sorted(chosen.items())):

@@ -3,6 +3,7 @@
 #include "formats/asset_locator.hpp"
 #include "formats/material.hpp"
 #include "foundation/map_vpk_source.hpp"
+#include "foundation/map_parallel.hpp"
 #include "foundation/runtime_settings.hpp"
 #include "rapidjson/document.h"
 #include "rapidjson/stringbuffer.h"
@@ -236,7 +237,7 @@ void bring_up_to_date(Library &lib)
         return;
     lib.started = lib.running = lib.status.reading = true;
     lib.status.done = lib.status.total = 0;
-    std::thread([&lib] { read_library(lib); }).detach();
+    rsr::map::Worker([&lib] { read_library(lib); }).detach();
 }
 }
 MaterialReferencePackage material_reference_groups(const Package &package)

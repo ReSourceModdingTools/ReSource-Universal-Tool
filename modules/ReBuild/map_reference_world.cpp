@@ -2,6 +2,7 @@
 #include "formats/map_material_tiling.hpp"
 #include "map_reference_world.hpp"
 #include "foundation/load_trace.hpp"
+#include "foundation/map_parallel.hpp"
 #include "map_editor_internal.hpp"
 #include "foundation/rb_entity_schema_s3.hpp"
 #include "formats/map_annotations.hpp"
@@ -188,7 +189,7 @@ struct Search
     fs::path game;
     std::atomic_bool assets{}, materials{}; // stage 1: names, sizes and properties; stage 2: decoded materials
     std::atomic_bool trees{}; // the trees of the profile are looked up, after stage 2
-    std::jthread worker, tree_worker;
+    rsr::map::StopWorker worker, tree_worker;
 };
 Search &search()
 {
@@ -792,7 +793,7 @@ void start_search()
     s.game = game;
     s.found = {};
     s.assets = s.materials = s.trees = false;
-    s.worker = std::jthread([game](std::stop_token stop) { run(stop, game); });
+    s.worker = rsr::map::StopWorker([game](std::stop_token stop) { run(stop, game); });
 }
 bool assets_ready()
 {
@@ -819,7 +820,7 @@ bool trees_ready()
     std::string why;
     const auto index = installed_asset_index(&why);
     if (index)
-        s.tree_worker = std::jthread([game = s.game, index](std::stop_token stop) { find_trees(stop, game, index); });
+        s.tree_worker = rsr::map::StopWorker([game = s.game, index](std::stop_token stop) { find_trees(stop, game, index); });
     else if (!why.empty())
     {
         {

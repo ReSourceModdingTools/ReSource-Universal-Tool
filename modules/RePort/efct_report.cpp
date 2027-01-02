@@ -1,11 +1,10 @@
 #include "formats/efct.hpp"
+#include "formats/parallel_open.hpp"
 #include <algorithm>
-#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <map>
 #include <sstream>
-#include <thread>
 
 namespace rsr
 {
@@ -13,8 +12,8 @@ EfctCoverageReport efct_coverage_report(std::span<const Package> packages,
                                         std::span<const std::pair<std::size_t, std::size_t>> selected, unsigned workers,
                                         std::optional<double> sample_time, std::uint32_t seed)
 {
-    if (!workers) // 0 = auto: one worker per hardware thread
-        workers = std::max(1u, std::thread::hardware_concurrency());
+    if (!workers) // 0 = auto: every core the program may use
+        workers = map::map_available_cpus();
     if (sample_time && (!std::isfinite(*sample_time) || *sample_time < 0))
         throw Error("EFCT sample time must be finite and nonnegative");
     const auto started = std::chrono::steady_clock::now();
@@ -35,65 +34,57 @@ EfctCoverageReport efct_coverage_report(std::span<const Package> packages,
         std::size_t frames = 0;
     };
     std::vector<Observation> observations(jobs.size());
-    std::atomic_size_t next{0};
-    {
-        std::vector<std::jthread> threads;
-        for (std::size_t t = 0; t < std::min<std::size_t>(workers, jobs.size()); ++t)
-            threads.emplace_back([&] {
-                for (;;)
+    parallel_for_budgeted(
+        jobs.size(), {}, 0,
+        [&](std::size_t i) {
+            const auto [pi, ai] = jobs[i];
+            const auto &package = packages[pi];
+            const auto &asset = package.assets[ai];
+            auto &result = observations[i];
+            std::string name = asset.name;
+            std::size_t elements = 0, maximum_live = 0;
+            try
+            {
+                const auto definition = inspect_efct(package, asset);
+                result.parsed = true;
+                name = definition.name;
+                elements = definition.elements.size();
+                const auto compile = compile_efct(definition, packages);
+                result.compiled = bool(compile.program);
+                result.partial = result.compiled && !compile.blocker.empty();
+                result.blocker = compile.blocker;
+                if (compile.program)
                 {
-                    const auto i = next.fetch_add(1);
-                    if (i >= jobs.size())
-                        return;
-                    const auto [pi, ai] = jobs[i];
-                    const auto &package = packages[pi];
-                    const auto &asset = package.assets[ai];
-                    auto &result = observations[i];
-                    std::string name = asset.name;
-                    std::size_t elements = 0, maximum_live = 0;
-                    try
+                    const auto times = sample_time ? std::vector<double>{*sample_time}
+                                                   : efct_sample_times(*compile.program, true);
+                    for (const auto time : times)
                     {
-                        const auto definition = inspect_efct(package, asset);
-                        result.parsed = true;
-                        name = definition.name;
-                        elements = definition.elements.size();
-                        const auto compile = compile_efct(definition, packages);
-                        result.compiled = bool(compile.program);
-                        result.partial = result.compiled && !compile.blocker.empty();
-                        result.blocker = compile.blocker;
-                        if (compile.program)
-                        {
-                            const auto times = sample_time ? std::vector<double>{*sample_time}
-                                                           : efct_sample_times(*compile.program, true);
-                            for (const auto time : times)
-                            {
-                                const auto sample = sample_efct(*compile.program, time, seed);
-                                ++result.frames;
-                                maximum_live = std::max(maximum_live, sample.particles.size());
-                            }
-                            result.sampled = true;
-                            result.live = maximum_live > 0;
-                        }
+                        const auto sample = sample_efct(*compile.program, time, seed);
+                        ++result.frames;
+                        maximum_live = std::max(maximum_live, sample.particles.size());
                     }
-                    catch (const std::exception &error)
-                    {
-                        result.blocker = error.what();
-                    }
-                    std::ostringstream json;
-                    json << "{\"guid\":" << json_string(hex64(asset.guid)) << ",\"name\":" << json_string(name)
-                         << ",\"package\":" << json_string(path_text(package.path)) << ",\"elements\":" << elements
-                         << ",\"parsed\":" << (result.parsed ? "true" : "false")
-                         << ",\"cpuCompatible\":" << (result.compiled ? "true" : "false") << ",\"simulation\":"
-                         << json_string(!result.compiled ? "blocked"
-                                        : result.partial ? "partial"
-                                                         : "simulated")
-                         << ",\"sampled\":" << (result.sampled ? "true" : "false")
-                         << ",\"sampleCount\":" << result.frames << ",\"maximumLiveParticles\":" << maximum_live
-                         << ",\"firstBlocker\":" << json_string(result.blocker) << "}";
-                    result.json = json.str();
+                    result.sampled = true;
+                    result.live = maximum_live > 0;
                 }
-            });
-    }
+            }
+            catch (const std::exception &error)
+            {
+                result.blocker = error.what();
+            }
+            std::ostringstream json;
+            json << "{\"guid\":" << json_string(hex64(asset.guid)) << ",\"name\":" << json_string(name)
+                 << ",\"package\":" << json_string(path_text(package.path)) << ",\"elements\":" << elements
+                 << ",\"parsed\":" << (result.parsed ? "true" : "false")
+                 << ",\"cpuCompatible\":" << (result.compiled ? "true" : "false") << ",\"simulation\":"
+                 << json_string(!result.compiled ? "blocked"
+                                : result.partial ? "partial"
+                                                 : "simulated")
+                 << ",\"sampled\":" << (result.sampled ? "true" : "false")
+                 << ",\"sampleCount\":" << result.frames << ",\"maximumLiveParticles\":" << maximum_live
+                 << ",\"firstBlocker\":" << json_string(result.blocker) << "}";
+            result.json = json.str();
+        },
+        workers);
     std::size_t parsed = 0, compiled = 0, partial = 0, sampled = 0, live = 0, frames = 0, errors = 0;
     std::map<std::string, std::size_t> blockers;
     for (const auto &result : observations)

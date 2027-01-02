@@ -49,8 +49,8 @@ void enqueue(Job job)
         std::lock_guard lock(s.qm);
         s.jobs.push(std::move(job));
         ++queued;
+        s.queue.ready(s.paused ? 0 : s.jobs.size());
     }
-    s.cv.notify_all();
 }
 void publish_later(const Handle &p, Image image, unsigned dim, Kind kind)
 {
@@ -153,26 +153,21 @@ void execute(const Job &j)
         (pin_job ? p.pin_retry : p.retry).fail();
     }
 }
-void worker()
+rsr::map::PoolQueue::Job next_job()
 {
-    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     auto &s = st();
-    for (;;)
-    {
-        Job j;
-        {
-            std::unique_lock lock(s.qm);
-            s.cv.wait(lock, [&] { return s.stop || (!s.paused && !s.jobs.empty()); });
-            if (s.stop)
-                return;
-            j = s.jobs.top();
-            s.jobs.pop();
-            ++running;
-            --queued;
-        }
+    std::lock_guard lock(s.qm);
+    if (s.stop || s.paused || s.jobs.empty())
+        return {};
+    Job j = s.jobs.top();
+    s.jobs.pop();
+    ++running;
+    --queued;
+    s.queue.ready(s.jobs.size());
+    return [j = std::move(j)] {
         execute(j);
         --running;
-    }
+    };
 }
 // Coordinator only. Scheduling an eviction never changes the visible image.
 void retire(const Handle &p)
@@ -417,7 +412,7 @@ void ensure_workers(ID3D11Device *device)
 {
     auto &s = st();
     std::lock_guard lock(s.qm);
-    if (!s.threads.empty())
+    if (s.coordinator.joinable())
         return;
     ComPtr<IDXGIDevice> dx;
     if (SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(&dx))))
@@ -427,17 +422,9 @@ void ensure_workers(ID3D11Device *device)
     // Sample before the first admission. Otherwise a cold load starts with
     // zero allowance and unnecessarily reads the first textures twice.
     sample(s);
-    D3D11_FEATURE_DATA_THREADING threading{};
-    const bool concurrent =
-        SUCCEEDED(device->CheckFeatureSupport(D3D11_FEATURE_THREADING, &threading, sizeof threading)) &&
-        threading.DriverConcurrentCreates;
-    // Keep headroom for decode and rendering. Scale concurrent resource
-    // creation only on drivers that can perform it in parallel.
-    const unsigned ceiling = concurrent && budget.load() >= (8ull << 30) ? 6u : 3u;
-    const auto count = std::clamp(
-        unsigned(double(std::thread::hardware_concurrency()) * rsr::runtime_setting("textureDecodeCpuShare", 0.25)), 1u,
-        ceiling);
-    s.threads.emplace_back(coordinator);
-    for (unsigned i = 0; i < count; ++i)
-        s.threads.emplace_back(worker);
+    // Every core that has nothing else to do, unless the user allows fewer: the allowance of video memory decides how
+    // many textures are under way.
+    const unsigned all = rsr::map::map_available_cpus();
+    s.queue.limit(std::clamp(unsigned(double(all) * rsr::runtime_setting("textureDecodeCpuShare", 1.0)), 1u, all));
+    s.coordinator = std::thread(coordinator); // mostly waits: it looks at what the picture needs 50 times a second
 }

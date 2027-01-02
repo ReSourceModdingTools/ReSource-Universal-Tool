@@ -5,10 +5,11 @@ This structure is separate from the external PHY and old per-triangle BVH2.
 
 from dataclasses import dataclass
 import math
+from pathlib import Path
 import struct
 import sys
 
-from .format_profiles import limit
+from .format_profiles import limit, studio, studio_shift_from
 
 
 class CollisionError(ValueError):
@@ -43,6 +44,135 @@ class CollisionModel:
     bindings: tuple
     source_offset: int
     static_count: int
+
+
+EMBEDDED_HULLS = 53  # from this version on a model holds its hulls itself
+HULL_TOLERANCE = 0.001  # how far a corner may move onto the grid of the target where that grid is fine enough
+METRE = 1 / 0.0254  # a Valve PHY stores metres, a model inches
+
+
+def _float32(value):
+    return struct.unpack('<f', struct.pack('<f', value))[0]
+
+
+def physics_file(source, data):
+    """The PHY bytes whose hulls are the collision of this model: of the file beside it, else those inside it."""
+    from .input_files import read_input
+    from .model import embedded_companions
+
+    beside = Path(source).with_suffix('.phy')
+    return read_input(beside) if beside.is_file() else embedded_companions(data).get('physics', b'')
+
+
+def _physics_solids(physics):
+    """The hulls of each solid of a PHY file, as (corners, triangles) in the axes and units of a model."""
+    from .physics import parse_s3_physics, parse_valve_physics
+
+    if struct.unpack_from('<2i', physics, 0) == (20, 1):  # Season 3's own form already has the units of a model
+        return [
+            [
+                (hull['vertices'], [(side[0], *side[i : i + 2]) for side in hull['sides'] for i in range(1, len(side) - 1)])
+                for hull in group['solids']
+            ]
+            for group in parse_s3_physics(physics)['groups']
+        ]
+    return [
+        [
+            ([tuple(_float32(METRE * x) for x in (v[0], v[2], -v[1])) for v in ledge['vertices']], ledge['triangles'])
+            for ledge in solid['ledges']
+            if not ledge['flags'] & 3  # joins other ledges, no hull of its own
+        ]
+        for solid in parse_valve_physics(physics)['surfaces']
+    ]
+
+
+def _hull(index, vertices, sides):
+    """The hull with these corners and triangles."""
+    used = sorted({i for triangle in sides for i in triangle})
+    place = {}
+    for i in used:  # 2 corners at the same place are 1 corner
+        place.setdefault(vertices[i], len(place))
+    triangles = [tuple(place[vertices[i]] for i in triangle) for triangle in sides]
+    triangles = [t for t in triangles if len(set(t)) == 3]
+    corners = tuple(place)
+    if len(corners) < 4 or len(triangles) < 4:
+        raise CollisionError(f'Hull {index} of the PHY file is flat')
+    middle = [sum(v[k] for v in corners) / len(corners) for k in range(3)]
+    planes, faces = [], []
+    for a, b, c in triangles:
+        u = [corners[b][k] - corners[a][k] for k in range(3)]
+        v = [corners[c][k] - corners[a][k] for k in range(3)]
+        normal = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
+        length = math.hypot(*normal)
+        if not length:
+            raise CollisionError(f'Hull {index} of the PHY file has a flat side')
+        normal = [x / length for x in normal]
+        if sum(normal[k] * (middle[k] - corners[a][k]) for k in range(3)) > 0:
+            b, c, normal = c, b, [-x for x in normal]
+        faces.append((a, b, c))
+        planes.append((*normal, sum(normal[k] * corners[a][k] for k in range(3))))
+    return CollisionSection(index, corners, tuple(faces), tuple(faces), (7,) * len(faces), tuple(planes), b'', b'')
+
+
+def physics_collision(data, physics):
+    """The collision of a model whose hulls are in its PHY file: every version before 53, and a finished model.
+
+    Titanfall 2 writes the same hulls into the model: a solid with the name of a bone is the collision of that bone,
+    any other solid that of the whole model.
+    """
+    from . import shared_scripts  # noqa: F401
+    from model_break_pieces import _blocks, property_text
+
+    version = struct.unpack_from('<i', data, 4)[0]
+    solids = _physics_solids(physics)
+    names = {}
+    for kind, rows in _blocks(property_text(physics)):
+        if kind == 'solid':
+            fields = {key: value for key, value, *_ in rows}
+            names[int(fields.get('index', len(names)))] = fields.get('name', '')
+
+    def text(at):
+        end = data.find(b'\0', at) if 0 < at < len(data) else -1
+        return bytes(data[at:end]) if end >= 0 else b''
+
+    def surface(base, field):
+        relative = struct.unpack_from('<i', data, base + field)[0]
+        return text(base + relative) if relative else b''
+
+    count, start = struct.unpack_from('<2i', data, 160 - studio_shift_from(54, version))
+    stride = studio('bone_stride', version)
+    if not 0 <= count <= limit('bones') or start < 0 or start + count * stride > len(data):
+        raise CollisionError('The bones of the model are outside the file')
+    bones = {}
+    for index in range(count):
+        at = start + index * stride
+        bones.setdefault(text(at + struct.unpack_from('<i', data, at)[0]).decode('latin-1').casefold(), index)
+    sections, groups = [], {}
+    for index, solid in enumerate(solids):
+        bone = bones.get(names.get(index, '').casefold())
+        for hull in solid:
+            groups.setdefault(bone, []).append(len(sections))
+            sections.append(_hull(len(sections), *hull))
+    whole = surface(0, studio('surfaceprop_index', version))
+    bindings = []
+    for bone, indices in sorted(groups.items(), key=lambda row: -1 if row[0] is None else row[0]):
+        at = None if bone is None else start + bone * stride
+        bindings.append(
+            CollisionBinding(
+                bone,
+                tuple(indices),
+                struct.unpack_from('<I', data, studio('contents', version) if bone is None else at + studio('bone_contents', version))[0],
+                whole if bone is None else surface(at, studio('bone_surfaceprop', version)) or whole,
+            )
+        )
+    return CollisionModel(tuple(sections), tuple(bindings), 0, len(groups.get(None, ())))
+
+
+def source_collision(data, physics=b'', *, position_tolerance=0.0):
+    """The hulls of a Source or Titanfall model, which are inside it or in its PHY file."""
+    if struct.unpack_from('<i', data, 4)[0] >= EMBEDDED_HULLS:
+        return parse_source53_collision(data, position_tolerance=position_tolerance)
+    return physics_collision(data, physics) if physics else CollisionModel((), (), 0, 0)
 
 
 def source_tree_fields(data):
@@ -132,8 +262,6 @@ def parse_source53_collision(data, *, position_tolerance=0.0):
             raise CollisionError('Unterminated collision surface name')
         return data[at:end]
 
-    if raw(0, 4) == b'IDST' and get('i', 4)[0] == 52:
-        return CollisionModel((), (), 0, 0)  # Version 52 has its hulls in the PHY file; only the tree is in the model.
     if raw(0, 4) != b'IDST' or get('i', 4)[0] != 53:
         raise CollisionError('Embedded convex section reader requires actual Source53 IDST')
     offset, static_count = get('ii', 460)
@@ -265,6 +393,7 @@ def parse_source53_collision(data, *, position_tolerance=0.0):
         referenced = set().union(*adjacency)
         if len(referenced) - edge_count + face_count != 2:
             raise CollisionError('Collision section fails closed convex Euler invariant')
+        concave = False
         for i, normal in enumerate(planes):
             for j, v in enumerate(vertices):
                 cut = sum(normal[k] * v[k] for k in range(3)) - normal[3]
@@ -276,10 +405,18 @@ def parse_source53_collision(data, *, position_tolerance=0.0):
                 # so for them only the stored disagreement itself counts.
                 allowed = budget * (2 if i < face_count and j in referenced else 1)
                 if cut > allowed * lengths[i]:
+                    if j in referenced and i < face_count and position_tolerance:
+                        concave = True
+                        continue
                     raise CollisionError(
                         'Collision section face/bevel plane cuts the reconstructed convex hull within source precision'
                     )
                 plane_error = max(plane_error, cut / lengths[i])
+        if concave:  # the source's own corners stand out of its own faces: their hull leaves no corner out
+            from .bvh import _quantized_convex_hull
+
+            sections.append(_hull(index, *_quantized_convex_hull(tuple(vertices[j] for j in sorted(referenced)))))
+            continue
         sections.append(
             CollisionSection(
                 index,

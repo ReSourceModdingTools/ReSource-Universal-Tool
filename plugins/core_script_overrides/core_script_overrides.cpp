@@ -15,6 +15,7 @@
 #include <vector>
 #include "foundation/plugin_mods.hpp"
 #include "foundation/plugin_output.hpp"
+#include "vendor/rapidjson/document.h"
 
 namespace fs = std::filesystem;
 namespace
@@ -60,7 +61,7 @@ void writeLog(std::string_view message)
     // One append stream for the plugin lifetime; mounting logs every override file.
     static std::ofstream out;
     if (!out.is_open())
-        out.open(gameRoot / "platform" / "ResourceCoreScriptOverrides.log", std::ios::app);
+        out.open(plugin_output::own_file(gameRoot / "platform" / "ResourceCoreScriptOverrides.log"), std::ios::app);
     out << message << '\n';
     out.flush();
 }
@@ -355,6 +356,28 @@ template <class Read> void readMod(const fs::path &folder, Read &&read)
     }
 }
 
+constexpr const char *MergedFor = "merged_for.vdf";
+constexpr const char *PartsFolder = "platform/RUT-mod-parts/parts"; // the mods a pack was made of, see foundation/profiles/redeploy/mod-system.json
+
+// The mods in a pack that are on: their IDs and folder names. None when the folder is no pack.
+std::vector<std::pair<std::string, fs::path>> packParts(const fs::path &folder)
+{
+    std::vector<std::pair<std::string, fs::path>> result;
+    const auto list = folder / "pack.json";
+    if (!fs::is_regular_file(list))
+        return result;
+    rapidjson::Document pack;
+    pack.Parse(modfiles::readText(list).c_str());
+    const auto parts = pack.IsObject() ? pack.FindMember("parts") : rapidjson::Value::MemberIterator();
+    if (!pack.IsObject() || parts == pack.MemberEnd() || !parts->value.IsArray())
+        throw std::runtime_error("its pack.json has no list of parts");
+    for (const auto &part : parts->value.GetArray())
+        if (part.IsObject() && part.HasMember("id") && part["id"].IsString() && part.HasMember("folder") && part["folder"].IsString() &&
+            part.HasMember("on") && part["on"].IsBool() && part["on"].GetBool())
+            result.emplace_back(lower(part["id"].GetString()), modfiles::pathOf(part["folder"].GetString()));
+    return result;
+}
+
 void mountEnabledMods()
 {
     const auto mods = gameRoot / "mods";
@@ -366,12 +389,11 @@ void mountEnabledMods()
         int priority;
     };
     std::map<std::string, ModRoot> roots;
+    std::map<std::string, fs::path> enabled; // every mod that is on, also one without overrides: its lines can be in a merge of another
     std::set<std::string> duplicateIds;
     for (const auto &folder : modfiles::modFolders(mods, [](const std::string &text) { log(text); }))
         readMod(folder, [&] {
             const auto root = folder / "overrides";
-            if (!fs::is_directory(root))
-                return;
             const auto metadata = readVdf(folder / "mod.vdf", "mod");
             const auto id = metadata.find("id");
             if (id == metadata.end())
@@ -379,6 +401,9 @@ void mountEnabledMods()
             const auto normalized = lower(id->second);
             const auto status = statuses.find(normalized);
             if (status == statuses.end() || status->second != "1")
+                return;
+            enabled.emplace(normalized, folder);
+            if (!fs::is_directory(root))
                 return;
             int priority = 0;
             const auto configured = metadata.find("overridepriority");
@@ -407,11 +432,61 @@ void mountEnabledMods()
     std::sort(ordered.begin(), ordered.end(), [](const ModRoot &a, const ModRoot &b) {
         return a.priority != b.priority ? a.priority < b.priority : a.id < b.id;
     });
+    // ReSource writes into its merge which mods each file was merged from. Lines of a mod that is off now call what nothing defines,
+    // so the server would not compile: a merge of other mods stays out as a whole. A pack stands for the mods it was made of.
+    const auto otherMerge = [&](const ModRoot &merge) -> std::string {
+        const auto record = merge.root.parent_path() / MergedFor;
+        if (!fs::is_regular_file(record))
+            return {};
+        std::set<std::string> on;
+        std::map<std::string, fs::path> holders; // the mods with files of their own that can be looked at, without the merge itself
+        for (const auto &[modId, folder] : enabled)
+        {
+            const auto parts = packParts(folder);
+            on.insert(modId);
+            if (parts.empty() && folder != merge.root.parent_path() && !duplicateIds.contains(modId))
+                holders.emplace(modId, folder / "overrides");
+            for (const auto &[id, name] : parts)
+            {
+                on.insert(id);
+                const auto part = gameRoot / PartsFolder / folder.filename() / name;
+                if (!fs::is_regular_file(part / MergedFor))
+                    holders.emplace(id, part / "overrides");
+            }
+        }
+        size_t wrong = 0;
+        std::string first;
+        const auto tell = [&](const std::string &problem) {
+            if (!wrong++)
+                first = problem;
+        };
+        for (const auto &[path, made] : readVdf(record, "mergedfor"))
+        {
+            std::set<std::string> from;
+            std::istringstream names(made);
+            for (std::string id; std::getline(names, id, '|');)
+                from.insert(id);
+            for (const auto &id : from)
+                if (!on.contains(id))
+                    tell(path + " has lines of " + id + ", which is off");
+            for (const auto &[id, root] : holders)
+                if (!from.contains(id) && fs::is_regular_file(root / modfiles::pathOf(path)))
+                    tell(path + " lacks the lines of " + id + ", which is on");
+        }
+        return wrong ? std::to_string(wrong) + " differences to the mods that are on now: " + first : std::string();
+    };
     std::map<std::string, std::string> claimed;
     for (const auto &mod : ordered)
     {
         const auto &id = mod.id;
         const auto &root = mod.root;
+        std::string other;
+        readMod(root.parent_path(), [&] { other = otherMerge(mod); });
+        if (!other.empty())
+        {
+            log("FAIL left out the merged files of " + id + ": " + other + ". Open ReSource to merge again");
+            continue;
+        }
         if (duplicateIds.contains(id))
         {
             log("FAIL skipped duplicate mod ID: " + id);

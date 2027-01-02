@@ -35,13 +35,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 
 
+import game_libraries
 import rut_paths
-from concurrent.futures import ThreadPoolExecutor
+import rut_scratch
+import rut_job_log
+import target_games
 from pathlib import Path, PurePosixPath
 import argparse
-import filecmp
+import contextlib
+import functools
 import json
 import os
+import pickle
 import re
 import struct
 import sys
@@ -53,16 +58,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'modules/RePort/por
 sys.path.append(str(Path(__file__).resolve().parents[3] / 'modules/ReInterface/rui'))  # rui_engine_slots
 sys.path.append(str(Path(__file__).resolve().parents[3] / 'modules/ReInterface/vgui'))
 
+import kept_results  # noqa: E402
+import merge_ahead  # noqa: E402
 import universal_mod_archives as archives  # noqa: E402
+import step_graph  # noqa: E402
+import universal_mod_fit as modfit  # noqa: E402
 import universal_mod_files as modfiles  # noqa: E402
 import universal_mod_merge as modmerge  # noqa: E402
 import universal_mod_packs as packs  # noqa: E402
+import universal_mod_rebase as modrebase  # noqa: E402
 import universal_patch_lists as patchlists  # noqa: E402
+import universal_map_names as mapnames  # noqa: E402
 import universal_shared_audio as sharedaudio  # noqa: E402
 import vgui_hud  # noqa: E402
-from universal_resources import pool_workers  # noqa: E402
+from universal_resources import file_threads, program_jobs  # noqa: E402
 from universal_rpak_models import models_past_memory  # noqa: E402
-from universal_transactions import BACKUP_HELP, Store, asked, keeps_backups, inside as _inside, rel as _rel, sha256 as _sha256  # noqa: E402
+from universal_transactions import BACKUP_HELP, Change, Store, asked, keeps_backups, inside as _inside, last_change, rel as _rel, same_content, sha256 as _sha256, write_atomic  # noqa: E402
 
 PROFILE_FILE = (Path(__file__).resolve().parents[3] / 'foundation/profiles/redeploy/mod-system.json')
 SETTINGS_KEY = 'redeploy'  # universal-settings.json key deep-merged over PROFILE_FILE
@@ -233,34 +244,56 @@ def _once(read, path):
 
 
 def configured_game_roots():
-    """Game roots derivable from RUT settings (dependencies.gamePaks and its parents), then launcher libraries."""
+    """The game chosen in RUT (dependencies.gamePaks or a folder above it, and the name of the game); without one, the launcher libraries."""
+    wanted = None
     try:
         import universal_worker
 
         value = universal_worker.settings()
+        wanted = target_games.find(value.get('game'))
         for key in GAME['settings_path']:
             value = (value or {}).get(key) if isinstance(value, dict) else None
     except (ImportError, OSError, ValueError):
         value = None
     found = [Path(value), *Path(value).parents] if isinstance(value, str) and value else []
-    # Then the launcher libraries of the game profile: builds holding its executable.
-    game = game_profile()
+    game, stores = game_profile(), _game_profiles().get('discovery', {})
     executable = game.get('executable')
-    for library in (game.get('discovery') or {}).get('libraryRoots', ()):
-        base = os.environ.get(library.get('env', ''))
-        folder = Path(base) / library.get('path', '') if base else None
-        if folder and folder.is_dir() and executable:
+    # The chosen game is the answer, also before it has a mod.
+    if executable and (chosen := [p for p in found if (p / executable).is_file()]):
+        return chosen[:1]
+    if wanted:  # its folder is gone or was never set: looked for, and never replaced by another game
+        if folder := target_games.installed(wanted):
+            return [folder]
+        raise ValueError(target_games.missing(wanted))
+    # Then the launcher libraries of the game profile: builds holding its executable.
+    for folder in game_libraries.roots((game.get('discovery') or {}).get('libraryRoots', ()), stores.get('registryHives', ())):
+        if folder.is_dir() and executable:
             found += sorted(p for p in folder.iterdir() if (p / executable).is_file())
     return found
 
 
+def _game_profiles():
+    try:
+        return json.loads((HOME / GAME['game_profiles']).read_text(encoding='utf-8-sig'))
+    except (OSError, ValueError):
+        return {}
+
+
 def game_profile():
     """The runtime game profile named by game.profile (executable, discovery)."""
-    try:
-        games = json.loads((HOME / GAME['game_profiles']).read_text(encoding='utf-8-sig'))['games']
-    except (OSError, ValueError, KeyError):
-        return {}
+    games = _game_profiles().get('games', {})
     return games.get(GAME['profile']) or next((g for g in games.values() if GAME['profile'] in g.get('aliases', ())), {})
+
+
+def _timed(name):
+    """How often a step on the whole game ran and how long it took stands in the log of the job."""
+    def wrap(step):
+        @functools.wraps(step)
+        def run(*args, **options):
+            with rut_job_log.part(name, Path(args[0]).name):
+                return step(*args, **options)
+        return run
+    return wrap
 
 
 def _home(path):
@@ -271,11 +304,16 @@ def _home(path):
     return Path(os.path.abspath(path))
 
 
+GAME_ENV = 'RUT_BUILD_GAME'  # the game that a running build is for, also for the programs it starts
+
+
 def game_root(value=None):
-    candidates = [Path(value)] if value else configured_game_roots()
+    value = value or os.environ.get(GAME_ENV)
+    candidates = [target_games.folder_of(value)] if value else configured_game_roots()
     executable = game_profile().get('executable')
     for folder in candidates:
-        if (folder / MODS_DIR).is_dir() or (value and executable and (folder / executable).is_file()):
+        if (folder / MODS_DIR).is_dir() or (executable and (folder / executable).is_file()):
+            target_games.tell(_home(folder))
             return _home(folder)
     if value:
         raise ValueError(f'Not a game folder (it has no {MODS_DIR} folder and no game program): {value}')
@@ -673,7 +711,7 @@ def _mod(game, root, files, order, status, required, verify):
     if verify:
         hash_key = MANIFEST['hash_key']
         targets = [(r, rel_files[r['path']]) for r in rows if r['path'] in declared and declared[r['path']][1].get(hash_key)]
-        with ThreadPoolExecutor(min(32, (os.cpu_count() or 1) + 4)) as pool:
+        with file_threads() as pool:
             for (row, _), digest in zip(targets, pool.map(lambda t: _sha256(t[1]), targets)):
                 row['state'] = 'verified' if digest == declared[row['path']][1][hash_key] else 'modified'
     present = {r['path'] for r in rows}
@@ -690,8 +728,61 @@ def _mod(game, root, files, order, status, required, verify):
     return mod
 
 
+_lists = {}  # game: [how many blocks keep its list, (what it was made from, the list)]
+
+
+@contextlib.contextmanager
+def kept_list(game):
+    """In this block scan() reads the mods again only when something changed in the game since the last time."""
+    key = _batch_key(_home(game))
+    row = _lists.setdefault(key, [0, None])
+    row[0] += 1
+    try:
+        yield
+    finally:
+        row[0] -= 1
+        if not row[0]:
+            del _lists[key]
+
+
+def _listed_from(game):
+    """What a list of the mods depends on: the names, sizes and times of the files of the mods and plugins, and the changes of this program."""
+    found, folders = [], [str(game / MODS_DIR), str(game / 'plugins')]
+    while folders:
+        try:
+            with os.scandir(folder := folders.pop()) as entries:
+                for entry in entries:
+                    if entry.is_dir():  # Windows writes its time later, and what is in it tells the same
+                        found.append((entry.path, None, None))
+                        folders.append(entry.path)
+                    else:
+                        stat = entry.stat()
+                        found.append((entry.path, stat.st_size, stat.st_mtime_ns))
+        except FileNotFoundError:
+            found.append((folder, None, None))
+    for path in (game / BACKUP_DIR / DUE, game / SOUNDS['game_list']):
+        stat = path.stat() if path.is_file() else None
+        found.append((str(path), stat and stat.st_size, stat and stat.st_mtime_ns))
+    return last_change(), sorted(found, key=lambda row: row[0])
+
+
 def scan(game, *, verify=False, files=False):
+    """The mods of a game. In a block of kept_list() it is read once for as long as nothing changes; each caller gets a copy of its own."""
     game = _home(game)
+    row = None if verify else _lists.get(_batch_key(game))
+    if row is None:
+        return _scan(game, verify, files)
+    made_from = _listed_from(game)  # before the list is read: a change beside it counts for the next time
+    if (kept := row[1]) is None or kept[0] != made_from:
+        row[1] = kept = made_from, pickle.dumps(_scan(game, False, True))
+    result = pickle.loads(kept[1])
+    for mod in () if files else result['mods']:
+        mod.pop('files', None)
+    return result
+
+
+@_timed('list of the mods')
+def _scan(game, verify, files):
     mods_root = game / MODS_DIR
     result = {'ok': True, 'schema': SCHEMA, 'game': str(game), 'mods_folder': str(mods_root), 'order_basis': ORDER_BASIS}
     if not mods_root.is_dir():
@@ -746,6 +837,8 @@ def scan(game, *, verify=False, files=False):
             'kind': 'sound_files', 'severity': rule.get('severity', 'warning'), 'key': SOUNDS['dir'],
             'mods': [m['folder'] for m in bank_mods], 'winner': None, 'message': _sound_text(count)})
     result['unreadable'] = unreadable
+    result['older_scripts'] = [  # renew() puts all of them right
+        *older_scripts(game), *(f'changed in {change}' for change in due(game)), *(f'merged from other mods: {route}' for route in other_mods(game, roots))]
     result['loose_files'] = loose
     result['totals'] = {
         'mods': len(mods),
@@ -776,16 +869,88 @@ def _loaded_paks(root, paks):
 
 
 def game_paks(game):
-    """The paks of the game itself, each in its newest version."""
-    out = []
+    """The paks of the game itself, each in the version the game opens."""
+    import package_listings
+
+    out, lists = [], {}
     for folder in sorted(p for p in (game / PAKS_DIR).iterdir() if p.is_dir()) if (game / PAKS_DIR).is_dir() else ():
         # name(01).rpak is a patch of name.rpak: the last one stands for the whole chain.
         chains = {}
-        for pak in (p for p in folder.iterdir() if p.suffix.casefold() == PAKS['suffix'].casefold()):
+        # An update can leave patches behind that the game does not open any more.
+        for pak in (p for p in folder.iterdir() if p.suffix.casefold() == PAKS['suffix'].casefold() and not package_listings.never_opened(p, lists)):
             stem, revision = re.fullmatch(r'(.*?)(?:\((\d+)\))?', pak.stem).groups()
             chains.setdefault(stem.casefold(), []).append((int(revision or 0), pak))
         out += [max(chain)[1] for _, chain in sorted(chains.items())]
     return out
+
+
+def _pak_size(pak):
+    return pak.stat().st_size
+
+
+def _images(pak):
+    """([[guid, [[hash, name]]]], cause): what a package draws does not change until the package does."""
+    import atlas_names
+    import package_listings
+    try:
+        return package_listings.remembered(rut_paths.HOST, pak, 'atlases', lambda path: [
+            [a['guid'], list(a['names'].items())] for a in atlas_names.atlases(path, rut_paths.HOST)]), None
+    except (ValueError, OSError) as exc:
+        return [], str(exc)
+
+
+_early = {}  # (game, part): the thread that reads what every install asks of the game itself
+
+
+def _early_packages(game):
+    """Read the packages of the game for shared_images()."""
+    import package_listings
+    import universal_tf2port as tf2port
+
+    tools, paks = tf2port.Tools(), game_paks(game)
+    rows = package_listings.listed(rut_paths.HOST, paks, tools.list, tools.cache, {}) if paks else []
+    drawn = list(dict.fromkeys(Path(row['package']) for row in rows if row['type'] == 'uimg'))
+    with program_jobs('atlases', size=_pak_size) as pool:
+        list(pool.map(_images, drawn))
+
+
+def _early_scripts(game):
+    """Read the scripts and programs of the game for rebase_plan()."""
+    import script_faults
+
+    found = script_faults.script_set(game, {**OVERRIDES, 'mods_dir': MODS_DIR})
+    jobs = [script_faults.faults_later(found), script_faults.program_names_later(game)]
+    script_faults.functions_made(found)
+    for job in jobs:
+        job()
+
+
+EARLY = {'packages': _early_packages, 'scripts': _early_scripts}
+
+
+def start_early(game):
+    """Read the packages and scripts of the game itself beside the making of the mods: no mod changes what is found, and it stays for the
+    next time. Who needs a part waits with wait_early(); what fails here is read again there, and is reported there."""
+    import threading
+
+    game = _home(game)
+
+    def run(part):
+        started = time.time()
+        try:
+            EARLY[part](game)
+        except Exception as error:  # the step that needs it does it again and says what is wrong
+            print(f'The early look at the {part} of the game stopped: {error}', file=sys.stderr, flush=True)
+        print(f'The {part} of the game were read beside the other work in {time.time() - started:.1f} s', file=sys.stderr, flush=True)
+    for part in EARLY:
+        if (key := (_batch_key(game), part)) not in _early:
+            _early[key] = threading.Thread(target=run, args=(part,), daemon=True)
+            _early[key].start()
+
+
+def wait_early(game, part):
+    if thread := _early.get((_batch_key(game), part)):
+        thread.join()
 
 
 def shared_images(game, added=(), without=(), unread=None):
@@ -819,6 +984,7 @@ def shared_images(game, added=(), without=(), unread=None):
     new = {str(pak.resolve()) for pak in fresh} if added else of_mods
     paks += game_paks(game)
     paks = list(dict.fromkeys(paks))
+    wait_early(game, 'packages')
     rows = assets(paks)
     drawn = {row['package'] for row in rows if row['type'] == 'uimg'}
     found, unreadable, widgets = [], result['unreadable'], {}
@@ -826,19 +992,9 @@ def shared_images(game, added=(), without=(), unread=None):
         if row['type'] == 'ui' and row['package'] in of_mods:
             widgets.setdefault(row['name'], set()).add(row['package'])
 
-    def images(pak):
-        """([[guid, [[hash, name]]]], cause): what a package draws does not change until the package does."""
-        try:
-            return package_listings.remembered(rut_paths.HOST, pak, 'atlases', lambda path: [
-                [a['guid'], list(a['names'].items())] for a in atlas_names.atlases(path, rut_paths.HOST)]), None
-        except (ValueError, OSError) as exc:
-            return [], str(exc)
-
-    from universal_resources import pool_workers
-
     wanted = [pak for pak in paks if str(pak.resolve()) in drawn]
-    with ThreadPoolExecutor(max_workers=max(1, pool_workers(None, len(wanted), worker_mib=512))) as pool:
-        for pak, (rows_of, cause) in zip(wanted, pool.map(images, wanted)):
+    with program_jobs('atlases', size=_pak_size) as pool:
+        for pak, (rows_of, cause) in zip(wanted, pool.map(_images, wanted)):
             found += [{'package': str(pak), 'guid': guid, 'names': dict(map(tuple, names))} for guid, names in rows_of]
             if cause:
                 failed[pak] = cause
@@ -933,10 +1089,12 @@ def check_effect_names(game, added, without=(), unread=None):
 def _unread_texts(game, unread, own):
     """A line for each file of another mod, or of the game, that the checks went on without. A file below own, the folders of the mods that
     are turned on, is an error: the game could not read it either."""
-    texts = {path: f'{_short(Path(path), game)} cannot be read: {cause}' for path, cause in unread.items()}
+    mods = game / MODS_DIR
+    texts = {path: f'{_short(Path(path), game)} ' + ('cannot be read: ' if Path(path).is_relative_to(mods) else 'of the game cannot be read, so no mod was compared with it: ')
+             + cause for path, cause in unread.items()}
     if mine := [text for path, text in texts.items() if any(Path(path).resolve().is_relative_to(Path(root).resolve()) for root in own)]:
         raise ValueError('; '.join(mine))
-    return [text + '. Its mod was not compared with the others' for text in texts.values()]
+    return [text + ('. Its mod was not compared with the others' if Path(path).is_relative_to(mods) else '') for path, text in texts.items()]
 
 
 def _resolve_streams(mods):
@@ -1235,12 +1393,13 @@ def _status_values(text):
     return {e.key.casefold(): (e.value or '').strip() for e in (entries[0].children if entries else ())}
 
 
-def merge_plan(game, text):
-    """The generated mod for the overrides that status list text mounts, and that text with the mod's own status."""
+def _mounted(game, text, roots=None):
+    """[{folder, id, priority}] of the mods whose overrides status list text mounts, in mount order: the last one is read. Without the generated mod.
+    roots: the mod folders, when a walk found them already."""
     merge = OVERRIDES['merge']
     values, ids = _status_values(text), {}
     unreadable = []
-    for root in _walk(game / MODS_DIR, unreadable)[0]:
+    for root in _walk(game / MODS_DIR, unreadable)[0] if roots is None else roots:
         if OVERRIDES['direct_children_only'] and '/' in packs.route(game / MODS_DIR, root):
             continue
         if root.name.casefold() == merge['folder'].casefold() or not (root / OVERRIDES_DIR).is_dir():
@@ -1254,14 +1413,21 @@ def merge_plan(game, text):
         if mod_id and re.fullmatch(r'[+-]?\d+', priority):
             ids.setdefault(mod_id.casefold(), []).append({'folder': packs.route(game / MODS_DIR, root), 'id': mod_id, 'priority': int(priority)})
     mounted = [g[0] for key, g in ids.items() if len(g) == 1 and values.get(key) in OVERRIDES['status_values']]
-    mounted.sort(key=lambda m: (m['priority'], m['id'].casefold()))
+    return sorted(mounted, key=lambda m: (m['priority'], m['id'].casefold()))
+
+
+@_timed('merge of the scripts')
+def merge_plan(game, text):
+    """The generated mod for the overrides that status list text mounts, and that text with the mod's own status."""
+    mounted, values = _mounted(game, text), _status_values(text)
     value = modmerge.plan(game, mounted, {**OVERRIDES, 'mods_dir': MODS_DIR, 'settings_file': SETTINGS_FILE})
-    own = merge['mod'][ID_KEY]
+    own = OVERRIDES['merge']['mod'][ID_KEY]
     if value['enabled'] or own.casefold() in values:
         text = status_text(text, own, value['enabled'])
     return value, text
 
 
+@_timed('shared sounds')
 def audio_plan(game, text):
     """The shared sound bank for the mods that status list text enables, and that text with the mod's own status."""
     values, rows, askers, unreadable = _status_values(text), [], [], []
@@ -1282,6 +1448,7 @@ def audio_plan(game, text):
     return value, text
 
 
+@_timed('patch lists')
 def patch_plan(game, text):
     """The shared patch list for the mods that status list text leaves on, and that text with the mod's own status."""
     values, mods, unreadable = _status_values(text), [], []
@@ -1307,46 +1474,389 @@ def patch_plan(game, text):
     return value, text
 
 
+@_timed('lists of maps')
+def names_plan(game, text):
+    """The maps of the mods that status list text enables in the game's own lists of map names, and that text with the mod's own status."""
+    own, values, folders = mapnames.profile(), _status_values(text), []
+    for root in _walk(game / MODS_DIR, [])[0]:
+        try:
+            mod_id = _settings(root)[0].get(ID_KEY.casefold()) or ''
+        except (OSError, ValueError, IndexError):
+            continue
+        if root.name.casefold() != own['folder'].casefold() and values.get(mod_id.casefold()) in OVERRIDES['status_values']:
+            folders.append(packs.route(game / MODS_DIR, root))
+    value = mapnames.plan(game, folders, {**OVERRIDES, 'mods_dir': MODS_DIR, 'settings_file': SETTINGS_FILE})
+    if value['maps'] or own['mod'][ID_KEY].casefold() in values:
+        text = status_text(text, own['mod'][ID_KEY], bool(value['maps']))
+    return value, text
+
+
 def _needed(audio):
     """What to say about the banks that are in the shared bank although their mod is off."""
     return [f'The sound bank {bank} stays in the shared bank although its mod is off: {root} asks for {len(events)} of its events, such as {events[0]}'
-            for bank, asked in sorted(audio['needed'].items()) for root, events in asked.items()]
+            for bank, asked in sorted(audio['needed'].items()) for root, events in asked.items()] + [
+                f'{PurePosixPath(root).name} names the sound bank {name}, which the game does not have, so its sounds are silent. Install the mod again'
+                for root, names in sorted(audio['absent'].items()) for name in names]
 
 
-def _finish(game, txn, raw, text):
-    """(merged files, warnings): write the merged overrides, the shared sound bank and then the status list, once, in an open transaction."""
+@_timed('check of the name lists')
+def broken_lists(game, text):
+    """What is wrong with the lists of names that the game reads with the mods that status list text enables. It ends a level load on them."""
+    merge, rules = OVERRIDES['merge'], {**OVERRIDES, 'mods_dir': MODS_DIR, 'settings_file': SETTINGS_FILE}
+    roots = [packs.folder(game, mod['folder']) for mod in _mounted(game, text)]
+    if _status_values(text).get(merge['mod'][ID_KEY].casefold()) in OVERRIDES['status_values'] and (made := packs.folder(game, merge['folder'])).is_dir():
+        roots.append(made)
+    return modrebase.list_faults(game, roots, rules)
+
+
+@_timed('mods onto the scripts of this game')
+def rebase_plan(game):
+    """What puts the overrides of every installed mod onto the scripts the game has now, for example after an update of the game."""
+    folders = []
+    for root in _walk(game / MODS_DIR, [])[0]:
+        name = packs.route(game / MODS_DIR, root)
+        if name.casefold() not in (OVERRIDES['merge']['folder'].casefold(), mapnames.profile()['folder'].casefold()):  # made new from the others
+            folders.append(name)
+    wait_early(game, 'scripts')
+    began = time.time()
+    value = modrebase.plan(game, folders, {**OVERRIDES, 'mods_dir': MODS_DIR})
+    kept_results.drop_unused(game, began)
+    return value
+
+
+_complete = set()  # the games whose last merge read everything as it is now
+MERGED = 'merged-state.json'  # in the folder of the backups: what the game and RUT were like when the last merge ended, and its answer
+CODE = ('app', 'foundation', 'modules')
+CHANGING = ('logs', 'screenshots')  # folders that a running game writes
+
+
+def merged_state(game):
+    """{part: digest} of everything a merge can read, by name, size and time: the game with its mods and packs, and the code and rules of RUT."""
+    game = _home(game)
+    own = BACKUP_DIR.casefold().strip('/') + '/'
+    rows = [row for row in kept_results.tree(game) if not (name := row[0].casefold()).startswith(own)
+            and not any(part in CHANGING for part in name.split('/')) and not name.endswith(('/', '.log'))]
+    code = [[row for row in kept_results.tree(rut_paths.ROOT / place) if row[0].endswith(('.py', '.json'))] for place in CODE]
+    host = [(str(path), path.stat().st_size, path.stat().st_mtime_ns) for path in [Path(rut_paths.HOST)] if path.is_file()]
+    top = {}
+    for name, *row in rows:
+        place = '/'.join(name.split('/')[:2 if name.casefold().startswith(f'{MODS_DIR}/'.casefold()) else 1])
+        top.setdefault(place, []).append([name, *row])
+    parts = {**top, 'RUT': [sys.version, PROFILE, code, host]}
+    return {name: kept_results.digest(json.dumps(value)) for name, value in parts.items()}
+
+
+def _whole_merge(game, others):
+    """A merge read everything as it is now, unless another program wrote into the mods meanwhile: others, from _others_wrote."""
+    if others:
+        print(f'The next merge reads everything again: {", ".join(others[:5])} came into the mods while this one ran', file=sys.stderr, flush=True)
+    else:
+        _complete.add(_batch_key(game))
+
+
+def _others_wrote(game, began, txn=None):
+    """The files that another program wrote into the mods while a merge ran. It may have read them before that."""
+    ours = {row['path'].casefold() for row in txn.journal['files']} if txn else set()
+    return [route for route, _, stamp in kept_results.tree(game / MODS_DIR) if stamp >= began and f'{MODS_DIR}/{route}'.casefold() not in ours]
+
+
+def _note_merged(game, answer):
+    """The merge of a game is complete and its packs are made: the next one with the same state has this answer."""
+    key = _batch_key(_home(game))
+    if key not in _complete:
+        return
+    _complete.discard(key)
+    try:
+        if not due(game):
+            answer = {name: value for name, value in answer.items() if name not in ('backup', 'packs')}
+            answer.update(changed=False, transaction=None, voices=[], rebased=[])
+            write_atomic(_home(game) / BACKUP_DIR / MERGED, json.dumps({'state': merged_state(game), 'answer': answer}).encode())
+    except (OSError, TypeError) as error:
+        print(f'The end of the merge could not be noted, so the next one reads everything again: {error}', file=sys.stderr, flush=True)
+
+
+def _merged_before(game):
+    """The answer of the last merge when nothing that it reads has changed since, else None."""
+    try:
+        kept = json.loads((_home(game) / BACKUP_DIR / MERGED).read_bytes())
+        if due(game):
+            return None
+        now, then = merged_state(game), kept['state']
+        if now == then:
+            return kept['answer']
+        other = sorted(name for name in {*now, *then} if now.get(name) != then.get(name))
+        print(f'Changed since the last merge: {", ".join(other[:8])}' + (f' and {len(other) - 8} more' if len(other) > 8 else ''), file=sys.stderr, flush=True)
+        return None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+@_timed('packages that lack assets')
+def fit_plan(game, folder):
+    """What makes the packages of every installed mod load in this game, with its own files and what RUT brings. folder: for the new packages,
+    None to make none."""
+    return modfit.plan(game, {**PAKS, 'mods_dir': MODS_DIR}, folder)
+
+
+def _fit_text(value):
+    """Lines for the user about a fit_plan."""
+    return [f"{row['package']}: {len(row['added'])} assets that this game lacks added, {len(row['taken'])} that need what it lacks left out"
+            for row in value['files']] + value['warnings']
+
+
+def older_scripts(game):
+    """The files of mods that were made from another version of a file than the game has now. merge puts that right."""
+    out = []
+    for root in packs.entries(game / MODS_DIR).values():
+        for route, raw in modrebase.read_bases(root).items():
+            path = modrebase.game_file(game, route, OVERRIDES)
+            if path and (path.stat().st_size != len(raw) or path.read_bytes() != raw):
+                out.append(f'{root.name}: {route}')
+    return out
+
+
+def other_mods(game, roots=None):
+    """The merged files that were made from other mods than mods.vdf switches on now, as after an edit by hand. merge puts that right.
+    roots: as in _mounted()."""
+    text, merge = decoded(packs.status(game) or b''), OVERRIDES['merge']
+    found = modmerge.unfit(game, _mounted(game, text, roots), {**OVERRIDES, 'mods_dir': MODS_DIR, 'settings_file': SETTINGS_FILE})
+    if not found and (packs.real(game, f"{MODS_DIR}/{merge['folder']}") / modmerge.MERGED_FOR).is_file() \
+            and _status_values(text).get(merge['mod'][ID_KEY].casefold()) not in OVERRIDES['status_values']:
+        return [merge['folder']]  # the merge fits, and is switched off itself
+    return found
+
+
+def renew(game):
+    """merge, only when the game has other scripts now than the mods in it were put onto, as after an update of the game, when other mods
+    are switched on than the merge was made from, or when the program that changed mods was ended before its merge. RUT does it by
+    itself when it starts and before it starts a game."""
+    home = _home(game)
+    older, left, other = older_scripts(home), due(home), other_mods(home)
+    found = {'older': older, 'other_mods': other}
+    if older or left or other or due(home, 'voices'):
+        return {**merge(game), **found, 'due': left}
+    return {'ok': True, 'changed': False, **found, 'warnings': broken_lists(home, decoded(packs.status(home) or b''))}
+
+
+def _rebase_text(value):
+    """Lines for the user about a rebase_plan."""
+    count = len({(row['mod'], row['path']) for row in value['files']})
+    return ([f'{count} changed game files of your mods were put onto the files of this game'] if count else []) + value['warnings']
+
+
+DUE = 'merge-due.json'  # in the folder of the backups: what changed since the work on the whole game was last done
+_batches = {}  # game: its open Batch
+
+
+class Batch:
+    """Several changes of the mods of 1 game, with the work that reads all mods once, at the end. See batch()."""
+
+    def __init__(self, game):
+        self.game, self.due, self.project, self.parts, self.open = game, [], _project_hash(game), False, contextlib.ExitStack()
+        self.voices = []  # the rules of voices that a plugin of this batch brings: made once, for the sound project as it is at the end
+        self.merged = None  # the answer of the merge of this batch
+        self.packs = {'packs': [], 'warnings': []}  # what became of the packs, filled at its end
+        self.later = False  # another program changes the next mod: the last one, or renew(), does the work
+
+    def take_apart(self):
+        """The packs are taken apart by the first change and made again at the end of the batch."""
+        if not self.parts:
+            self.packs = self.open.enter_context(packs.flat(self.game))
+            self.parts = True
+
+    def note(self, what):
+        """what: the id of a change."""
+        if what not in self.due:
+            self.due.append(what)
+            _note_due(self.game, self.due)
+
+    def note_voices(self, rules, wanted):
+        """Voices that are made at the end, or not any more because their plugin is taken out again."""
+        self.voices = [*(row for row in self.voices if row != rules), *([rules] if wanted else [])]
+        _note_due(self.game, self.due, self.voices)
+
+    def settle(self, report=None):
+        """Do the work that is due now: {merged, warnings, voices, transaction}. A caller that undoes its changes when it fails calls it itself.
+        report: with it, an open game is waited for, and the function is told so. Without it, an open game is an error."""
+        if not self.due and not self.voices:
+            return {'merged': [], 'warnings': [], 'voices': [], 'transaction': None}
+        self.take_apart()
+        del _batches[_batch_key(self.game)]
+        try:
+            value = self.merged = merge_now(self.game, project=self.project, report=report)
+        finally:
+            _batches[_batch_key(self.game)] = self
+        self.due, self.voices, self.project = [], [], _project_hash(self.game)
+        return value
+
+
+def open_batch(game):
+    """The batch that this program has open for a game, or None."""
+    return _batches.get(_batch_key(game))
+
+
+def _note_due(game, changes, voices=None):
+    path = game / BACKUP_DIR / DUE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_atomic(path, json.dumps({'changes': sorted({*due(game), *changes}), 'voices': due(game, 'voices') if voices is None else voices}).encode('utf-8'))
+
+
+def _batch_key(game):
+    return os.path.normcase(os.path.abspath(game))
+
+
+def due(game, what='changes'):
+    """The changes whose work on the whole game is still to come, as after a program that was stopped in a batch. Or the 'voices'."""
+    try:
+        return json.loads((Path(game) / BACKUP_DIR / DUE).read_text(encoding='utf-8')).get(what, [])
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError, AttributeError):  # cut short by a stop: something was due
+        return ['a stopped change'] if what == 'changes' else []
+
+
+@contextlib.contextmanager
+def batch(game):
+    """For a block that changes several mods of a game. Each change in it only notes that the work on the whole game is due: the merge
+    and check of the scripts, the packages that lack assets, the lists of maps and patches, the shared sounds and the voices. It runs
+    once at the end, also when a change or the block fails. A program that is ended before it leaves a note: renew() does it then."""
+    game = _home(game)
+    key = _batch_key(game)
+    if key in _batches:
+        yield _batches[key]
+        return
+    here = _batches[key] = Batch(game)
+    try:
+        with kept_list(game), here.open:
+            try:
+                yield here
+            except BaseException as error:
+                try:
+                    here.settle()
+                except (ValueError, OSError, RuntimeError) as left:
+                    error.add_note(f'The scripts of the mods are not merged yet, this is done at the next start: {left}')
+                    print(f'Warning: the scripts of the mods are not merged yet, this is done at the next start: {left}', file=sys.stderr, flush=True)
+                raise
+            if not here.later:
+                here.settle()
+    finally:
+        del _batches[key]
+    if here.merged:
+        _note_merged(game, here.merged)
+
+
+def _changes(change):
+    """packs.on_parts for a function of this module that changes mods: in a batch the packs stay apart until its end."""
+    inner = packs.on_parts(change)
+
+    @functools.wraps(change)
+    def run(game, *args, **options):
+        here = _batches.get(_batch_key(_home(game)))
+        if here and not options.get('dry_run'):
+            here.take_apart()
+        return inner(game, *args, **options)
+    return run
+
+
+def _status(game, txn, raw, text):
+    data = _encode_like(raw or b'', text)
+    if data != raw:
+        txn.change(f'{MODS_DIR}/{STATUS_LIST}', data, edited=True)
+
+
+def _finish(game, txn, raw, text, rebased=None):
+    """(merged files, warnings): put the overrides onto the scripts of this game, write the merged overrides, the shared sound bank
+    and then the status list, once, in an open transaction. In a batch only the status list, and the rest is done at its end."""
+    if here := _batches.get(_batch_key(game)):
+        here.note(txn.id)
+        txn.journal['merged_later'] = True
+        _status(game, txn, raw, text)
+        return [], []
+    with rut_scratch.TemporaryDirectory(prefix='mod-fit-') as work:
+        return _whole(game, txn, raw, text, rebased, fit_plan(game, work))
+
+
+def _whole(game, txn, raw, text, rebased, fitted, ahead=None):
+    rebased = rebased or rebase_plan(game)
+    for route, data in rebased['writes'].items():
+        txn.change(route, data, edited=True)
+    for route, file in fitted['writes'].items():
+        txn.change(route, source=file, edited=True)
+    names, text = names_plan(game, text)  # before the merge: another mod can change the same script
+    for route, data in names['writes'].items():
+        txn.change(route, data)
     value, text = merge_plan(game, text)
     for route, data in value['writes'].items():
         txn.change(route, data)
     audio, text = audio_plan(game, text)
-    sharedaudio.write(game, txn, audio)
+    sharedaudio.write(game, txn, audio, ahead)
     patches, text = patch_plan(game, text)
     patchlists.write(txn, patches)
-    data = _encode_like(raw or b'', text)
-    if data != raw:
-        txn.change(f'{MODS_DIR}/{STATUS_LIST}', data, edited=True)
-    return value['files'], _needed(audio)
+    _status(game, txn, raw, text)
+    return value['files'], _rebase_text(rebased) + _fit_text(fitted) + _needed(audio) + names['warnings'] + broken_lists(game, text)
 
 
-@packs.on_parts
-def merge(game, dry_run=False):
-    """Rebuild the merged overrides now, for example after a mod or a game file was edited by hand."""
-    game = _home(game)
+def merge(game, dry_run=False, project=None):
+    """Rebuild the merged overrides now, for example after a mod or a game file was edited by hand. With nothing changed since the last
+    merge its answer holds, and no mod is read."""
+    whole = not dry_run and _batch_key(_home(game)) not in _batches
+    if whole and (kept := _merged_before(game)) is not None:
+        print('Nothing that the merge reads has changed since the last one, so its result stands', file=sys.stderr, flush=True)
+        return kept
+    value = merge_now(game, dry_run, project)
+    if whole:
+        _note_merged(game, value)
+    return value
+
+
+@_changes
+def merge_now(game, dry_run=False, project=None, report=None):
+    game, began = _home(game), time.time_ns()
+    if not dry_run and (here := _batches.get(_batch_key(game))):
+        here.note('merge')
+        return {'ok': True, 'changed': False, 'merged': [], 'warnings': [], 'dry_run': False, 'transaction': None}
+    brought, project = due(game, 'voices'), project or _project_hash(game)  # project: of before the batch that this ends
     raw = packs.status(game)
     before = decoded(raw) if raw is not None else None
-    value, text = merge_plan(game, before)
+    names, text = names_plan(game, before)
+    value, text = merge_plan(game, text)
     audio, text = audio_plan(game, text)
-    patches, text = patch_plan(game, text)
-    changed = bool(value['writes'] or audio['writes'] or audio['build'] or patches['writes'] or patches['build']) or text != before
-    out = {'ok': True, 'changed': changed, 'merged': value['files'], 'shared_audio': audio['banks'], 'patches': patches['merged'], 'dry_run': dry_run, 'transaction': None,
-           'warnings': _needed(audio)}
-    if dry_run or not changed:
-        return out
-    _game_closed(game)
-    project = _project_hash(game)
-    with _begin(game, 'merge', OVERRIDES['merge']['mod'][ID_KEY]) as txn:
-        out['merged'], out['warnings'] = _finish(game, txn, raw, before)
-    return {**out, 'voices': refresh_voices(game, project), 'transaction': txn.id, 'backup': str(txn.folder)}
+    # The sounds read no script, and the scripts read no sound: the sounds are made beside the work on the scripts.
+    with contextlib.nullcontext() if dry_run else merge_ahead.Ahead(game, audio, text, functools.partial(_voices_due, game, project, brought)) as ahead, \
+            rut_scratch.TemporaryDirectory(prefix='mod-fit-') as work:
+        patches, text = patch_plan(game, text)
+        # The one reads only the scripts of the mods, the other only their packages.
+        steps = step_graph.run([
+            step_graph.Step('scripts', lambda: rebase_plan(game)),
+            step_graph.Step('packages', lambda: fit_plan(game, None if dry_run else work)),
+        ], 'plans of a merge')
+        rebased, fitted = steps['scripts'], steps['packages']
+        changed = bool(rebased['writes'] or names['writes'] or value['writes'] or audio['writes'] or audio['build'] or patches['writes'] or patches['build']
+                       or fitted['chosen']) or text != before
+        out = {'ok': True, 'changed': changed, 'merged': value['files'], 'shared_audio': audio['banks'], 'patches': patches['merged'], 'dry_run': dry_run, 'transaction': None,
+               'rebased': rebased['files'], 'map_names': names['maps'], 'warnings': rebased['warnings'] + _needed(audio) + names['warnings']}
+        if not changed:
+            out['warnings'] = out['warnings'] + broken_lists(game, text)
+        if dry_run:
+            return out
+        if not changed:
+            ours = _others_wrote(game, began)
+            out['voices'] = refresh_voices(game, project, brought, ahead)
+            (game / BACKUP_DIR / DUE).unlink(missing_ok=True)
+            _whole_merge(game, ours)
+            return out
+        if report:
+            wait_until_closed(game, report)  # the plans are made, and the game changes only from here on
+        else:
+            _game_closed(game)
+        with _begin(game, 'merge', OVERRIDES['merge']['mod'][ID_KEY]) as txn:
+            txn.journal['merges'] = due(game)
+            out['merged'], out['warnings'] = _whole(game, txn, raw, before, rebased, fitted, ahead)
+        ours = _others_wrote(game, began, txn)
+        voices = refresh_voices(game, project, brought, ahead)
+        (game / BACKUP_DIR / DUE).unlink(missing_ok=True)
+        _whole_merge(game, ours)
+        return {**out, 'voices': voices, 'transaction': txn.id, 'backup': str(txn.folder)}
 
 
 def _begin(game, action, target):
@@ -1359,19 +1869,30 @@ def _project_hash(game):
     return _sha256(path) if path.is_file() else None
 
 
-def refresh_voices(game, before):
-    """Voice banks hold a copy of the game's sound project, so they are made again when its hash is not the one before."""
-    if _project_hash(game) in (None, before):
-        return []
+def _voices_due(game, before, brought, now):
+    """The files of rules of the voices that have to be made when the sound project was before and is now. now None: any that may have to be."""
     import universal_replug as replug
-    return replug.refresh_voices(game)
+    again = now is None or now != before or replug.voices_misfit(game)
+    return [replug.ROOT / rules for _, rules in replug.voices_to_make(game, brought, again)]
+
+
+@_timed('voices')
+def refresh_voices(game, before, brought=(), ahead=None):
+    """Voice banks hold a copy of the game's sound project, so they are made again when its hash is not the one before,
+    and when one has its plays as another build of the game reads them. ahead: merge_ahead.Ahead that may have them already."""
+    import universal_replug as replug
+    if _batch_key(game) in _batches:
+        return []
+    if _project_hash(game) is None or _project_hash(game) == before and not replug.voices_misfit(game):
+        return replug.refresh_voices(game, brought, False, ahead) if brought else []
+    return replug.refresh_voices(game, brought, True, ahead)
 
 
 def _needs_text(mod):
     return [f'{mod["folder"]}: {issue["message"]}' for issue in mod.get('issues', ()) if issue['kind'] == 'needs_plugin']
 
 
-@packs.on_parts
+@_changes
 def set_enabled(game, ident, enabled, force=False):
     game = _home(game)
     state = scan(game)
@@ -1434,7 +1955,7 @@ def set_enabled(game, ident, enabled, force=False):
     }
 
 
-@packs.on_parts
+@_changes
 def uninstall(game, ids, files=()):
     """Delete the folders of these mods and the given files, and take the mods out of the status list, in one transaction."""
     game = _home(game)
@@ -1447,8 +1968,7 @@ def uninstall(game, ids, files=()):
     project = _project_hash(game)
     with _begin(game, 'uninstall', ', '.join(ids)) as txn:
         routes = [_rel(f, game) for folder in folders for f in _tree(game / MODS_DIR / folder)]
-        for route in dict.fromkeys([*routes, *files]):
-            txn.change(route)
+        txn.changes(map(Change, dict.fromkeys([*routes, *files])))
         if text is not None:
             for ident in ids:
                 text = without_status(text, ident)
@@ -1465,7 +1985,7 @@ def _drop_folders(root):
     _drop_empty(root)
 
 
-@packs.on_parts
+@_changes
 def remove(game, ident):
     """Take 1 mod out of the game. One that comes with RUT goes with the files and plugins RUT installed for it."""
     game = _home(game)
@@ -1512,7 +2032,7 @@ def _with_priority(text, value):
     return text[: beside.end()] + f'{line}{beside[1]}"{key}"\t"{value}"' + text[beside.end():]
 
 
-@packs.on_parts
+@_changes
 def prefer(game, ident, over):
     """Let 1 mod win the files it shares with others, in one transaction. A changed game file (overrides) follows the
     priority of the mod. A loose file follows the folder order, which other RUT parts find a mod by, so the copies in front
@@ -1562,9 +2082,26 @@ def history(game):
     return {'ok': True, 'schema': SCHEMA, 'game': str(game), 'backups': str(game / BACKUP_DIR), 'transactions': rows}
 
 
-@packs.on_parts
+@_changes
 def rollback(game, transaction):
     game = _home(game)
+    _, journal = BACKUPS._named(game, transaction)
+    if journal.get('merged_later') and not journal.get('rolled_back_by'):  # its part of the merged files goes with it
+        with batch(game) as here:
+            for _, later in list(BACKUPS._journals(game))[::-1]:
+                if transaction in later.get('merges', ()) and not later.get('rolled_back_by') and BACKUPS.can_undo(game, later['id']):
+                    _roll_back(game, later['id'])
+                    for other in later['merges']:
+                        here.note(other)
+            here.note(transaction)
+            return _roll_back(game, transaction)
+    out = _roll_back(game, transaction)
+    if journal.get('merges'):  # the mods stay, so the next start merges them again
+        _note_due(game, journal['merges'])
+    return out
+
+
+def _roll_back(game, transaction):
     project = _project_hash(game)
 
     def make(txn):
@@ -1575,7 +2112,7 @@ def rollback(game, transaction):
     return {**out, 'voices': refresh_voices(game, project)}
 
 
-@packs.on_parts
+@_changes
 def restore(game, transaction):
     """Put back what a transaction without a backup replaced and RUT did not write, then fit the generated files to it."""
     game = _home(game)
@@ -1588,10 +2125,15 @@ def restore(game, transaction):
 
 def _tree(folder):
     """Every regular file below folder (no links followed), sorted."""
-    out = []
-    for base, dirs, names in os.walk(folder):
-        dirs.sort()
-        out += [Path(base) / n for n in sorted(names) if (Path(base) / n).is_file() and not (Path(base) / n).is_symlink()]
+    out, left = [], [str(folder)]
+    while left:
+        try:
+            with os.scandir(left.pop()) as found:
+                entries = sorted(found, key=lambda entry: entry.name)
+        except OSError:  # it went away
+            continue
+        out += [Path(entry.path) for entry in entries if entry.is_file(follow_symlinks=False)]
+        left += [entry.path for entry in reversed(entries) if entry.is_dir(follow_symlinks=False) and not entry.is_junction()]
     return out
 
 
@@ -1711,8 +2253,8 @@ def install_plan(game, source, *, folder=None, replace=False, without=(), take_o
             collisions.append({'kind': 'sound_files', 'blocking': False, 'path': SOUNDS['dir'], 'message': _sound_text(count)})
     copy, identical, overwrite = [], [], []
     there = [(src, at(rel)) for src, rel in entries if at(rel).is_file()]
-    with ThreadPoolExecutor(max(1, pool_workers(None, len(there), worker_mib=1))) as pool:
-        same = dict(zip((dest for _, dest in there), pool.map(lambda pair: filecmp.cmp(*pair, shallow=False), there)))
+    with file_threads() as pool:
+        same = dict(zip((dest for _, dest in there), pool.map(lambda pair: same_content(*pair), there)))
     own = tuple(f'{target}/'.casefold() for target in targets.values())
     for src, rel in entries:
         if PurePosixPath(rel).suffix.casefold() == '.rpak':
@@ -1778,7 +2320,7 @@ def install_plan(game, source, *, folder=None, replace=False, without=(), take_o
     }
 
 
-@packs.on_parts
+@_changes
 def install(game, source, *, folder=None, replace=False, enable=None, dry_run=False, voices=True, without=(), other_mods=None, take_over=(), assets_only=False):
     """Copy a mod or overlay folder into the game as one transaction, then enable its mods.
 
@@ -1788,6 +2330,7 @@ def install(game, source, *, folder=None, replace=False, enable=None, dry_run=Fa
     install stops with a replaced_names.Question before it changes anything.
     take_over: folders of installed mods by somebody else, or with another id, that the user agreed to replace. Without it they stay
     and the install is refused.
+    A caller that changes several mods does it in a batch(): the merged files are then made once, at its end.
     assets_only: the installed mod keeps its settings, scripts and every pak the new version lacks; only paks and sounds are updated or added.
     """
     import replaced_names
@@ -1796,7 +2339,9 @@ def install(game, source, *, folder=None, replace=False, enable=None, dry_run=Fa
     off = {m['id'].casefold() for m in installed if m['valid'] and m['load_state'] == 'disabled'} if enable == 'keep' else set()
     left = {name.casefold() for name in without}
     without = [m['folder'] for m in installed if left & {m['folder'].casefold(), m['id'].casefold()}]
-    plan = install_plan(game, source, folder=folder, replace=replace, without=without, take_over=take_over, assets_only=assets_only)
+    shown = folder or Path(source).name
+    with rut_job_log.part('compare with the game', shown):
+        plan = install_plan(game, source, folder=folder, replace=replace, without=without, take_over=take_over, assets_only=assets_only)
     writes, lists = plan.pop('_writes'), plan.pop('_lists')
     enable = INSTALL['enable'] if enable is None else enable
     turned_on = [m for m in plan['mods'] if enable and m['id'].casefold() not in off]
@@ -1807,10 +2352,13 @@ def install(game, source, *, folder=None, replace=False, enable=None, dry_run=Fa
     unread, drawn, later = {}, {}, []  # files the checks went on without; drawn: of which only the images count
     if turned_on:
         added = {mod['folder']: mod['source'] for mod in turned_on}
-        check_images(game, added, without, drawn)
-        check_effect_names(game, added, without, unread)
+        with rut_job_log.part('check of image names', shown):
+            check_images(game, added, without, drawn)
+        with rut_job_log.part('check of effect names', shown):
+            check_effect_names(game, added, without, unread)
     sources = {mod['folder']: mod['source'] for mod in plan['mods']}
-    names = replaced_names.find(game, sources, without, assets_only=assets_only, unread=unread, later=later if without else None)
+    with rut_job_log.part('names that other mods use', shown):
+        names = replaced_names.find(game, sources, without, assets_only=assets_only, unread=unread, later=later if without else None)
     plan.setdefault('warnings', []).extend(_unread_texts(game, unread, sources.values()) + _unread_texts(game, {
         pak: cause for pak, cause in drawn.items() if pak not in unread}, ()))
     plan.update(replaced_names=names, replaced_later=later, updated_mods=[])
@@ -1822,13 +2370,16 @@ def install(game, source, *, folder=None, replace=False, enable=None, dry_run=Fa
         raise replaced_names.Question(names)
     _game_closed(game)
     project = _project_hash(game)
-    with _begin(game, 'install', ', '.join(m['id'] for m in plan['mods'])) as txn:
-        for rel in plan['files']['remove']:
-            txn.change(rel, None)
-        for src, rel in writes:
-            txn.change(rel, source=src)
-        for rel, data in lists.items():
-            txn.change(rel, data)
+    with rut_scratch.TemporaryDirectory(prefix='sounds-', dir=rut_paths.WORKSPACE) as sounds, _begin(game, 'install', ', '.join(m['id'] for m in plan['mods'])) as txn:
+        with rut_job_log.part('sound banks that come along', shown):
+            files, said = sharedaudio.brought(game, source, [mod['source'] for mod in plan['mods']], sounds)
+        if files:
+            have = {route.casefold() for route in files}
+            writes = [row for row in writes if row[1].casefold() not in have] + [(path, route) for route, path in files.items()]
+            plan['sound_banks'] = sorted(PurePosixPath(route).stem for route in files if route.endswith('.mbnk'))
+        plan.setdefault('warnings', []).extend(said)
+        txn.changes([*(Change(rel) for rel in plan['files']['remove']), *(Change(rel, source=src) for src, rel in writes),
+                     *(Change(rel, data) for rel, data in lists.items())])
         if other_mods == 'update':
             plan['updated_mods'] = replaced_names.update(game, txn, names)
         path = game / MODS_DIR / STATUS_LIST
@@ -1840,6 +2391,9 @@ def install(game, source, *, folder=None, replace=False, enable=None, dry_run=Fa
             plan['merged'], needed = _finish(game, txn, raw, text)
             plan.setdefault('warnings', []).extend(needed)
     plan.update(transaction=txn.id, backup=str(txn.folder))
+    plan['warnings'] = plan.get('warnings', []) + txn.said
+    import package_listings
+    package_listings.copied(rut_paths.HOST, [(src, game / rel) for src, rel in writes])
     if voices:
         plan['voices'] = refresh_voices(game, project)
     state = scan(game)
@@ -1915,7 +2469,7 @@ def install_from(game, source, **options):
 
 # ---------------------------------------------------------------- CLI
 
-READ_ONLY = ('scan', 'inspect', 'conflicts', 'history', 'locate', 'images', 'map')
+READ_ONLY = ('scan', 'inspect', 'conflicts', 'history', 'locate', 'images', 'missing', 'map')
 
 
 def add_other_mods(command):
@@ -1947,6 +2501,8 @@ def parser():
     q.add_argument('--verify', action='store_true')
     add('conflicts', 'Only the conflicts between mods')
     add('images', 'Image names that are in more than 1 atlas of the enabled mods and the game: these hang the game when it closes')
+    q = add('missing', 'Assets that the enabled mods name or need and that neither they nor this game have, and those the game loads for some maps only. Changes nothing')
+    q.add_argument('--built', action='append', default=[], help='Check the built mods in this folder instead of the installed ones; can be given more than once')
     q = add('map', 'Write a page with every installed mod and plugin: what it does, what it needs and what could go. Changes nothing in the game')
     q.add_argument('--output', required=True, help='Folder for index.html and installed-map.md')
     q.add_argument('--notes', help='JSON with your own descriptions of mods and plugins (default: notes.json in the output folder)')
@@ -1974,8 +2530,10 @@ def parser():
                    help='Replace the installed mod in this folder although it is another mod or by another author')
     q.add_argument('--no-enable', dest='enable', action='store_false', default=None, help='Copy only; leave the status list untouched')
     q.add_argument('--dry-run', action='store_true', help='Report the plan and collisions without writing')
+    q.add_argument('--merge-later', action='store_true', help='More mods follow: the last install without this, or merge --when-older, merges the scripts of all')
     q = add('merge', 'Rebuild the generated mod that combines files several enabled mods override')
     q.add_argument('--dry-run', action='store_true', help='Report what would be merged without writing')
+    q.add_argument('--when-older', action='store_true', help='Only when the game has other scripts now than the mods were put onto')
     for name, text in (('pack', 'Make 1 mod of the installed mods that belong together (packs). Their files, names and settings stay'),
                        ('unpack', 'Make separate mods of the packs again')):
         q = add(name, text)
@@ -2002,6 +2560,9 @@ def run(opts):
         return {'ok': True, 'schema': SCHEMA, 'game': result['game'], 'conflicts': result['conflicts']}
     if opts.action == 'images':
         return {'schema': SCHEMA, **shared_images(game)}
+    if opts.action == 'missing':
+        import name_audit
+        return {'schema': SCHEMA, **name_audit.missing(game, opts.built), **({} if opts.built else {'lists': broken_lists(game, decoded(packs.status(game) or b''))})}
     if opts.action == 'map':
         import installed_map
         return installed_map.make(game, opts.output, opts.notes)
@@ -2023,8 +2584,15 @@ def run(opts):
         done = BACKUPS.compress_backups(_home(game))
         return {'ok': True, **done, 'warnings': done['problems']}
     if opts.action == 'install':
-        return install_from(game, opts.source, folder=opts.folder, replace=opts.replace, enable=opts.enable, dry_run=opts.dry_run,
-                            other_mods=opts.other_mods, take_over=opts.take_over, assets_only=opts.assets_only)
+        put_in = functools.partial(install_from, game, opts.source, folder=opts.folder, replace=opts.replace, enable=opts.enable, dry_run=opts.dry_run,
+                                   other_mods=opts.other_mods, take_over=opts.take_over, assets_only=opts.assets_only)
+        if opts.dry_run or not (opts.merge_later or due(_home(game))):
+            return put_in()
+        with batch(game) as here:  # without --merge-later this does also what the installs before it left
+            here.later = opts.merge_later
+            return put_in()
+    if opts.action == 'merge' and opts.when_older and not opts.dry_run:
+        return renew(game)
     if opts.action == 'merge':
         return merge(game, dry_run=opts.dry_run)
     if opts.action == 'pack':

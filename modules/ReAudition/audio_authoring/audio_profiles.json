@@ -16,7 +16,7 @@
       "registry_names": ["Apex", "Apex Legends"],
       "bank_folders": ["audio/ship", "audio"],
       "executable": "r5apex.exe",
-      "launcher_libraries": ["Programs/R5VLibrary"]
+      "game": "apex"
     },
     {
       "id": "tf2",
@@ -33,7 +33,7 @@
       "registry_names": ["Titanfall2", "Titanfall 2"],
       "bank_folders": ["r2/sound"],
       "steam_app": 1237970,
-      "launcher_libraries": []
+      "game": "tf2"
     }
   ],
   "install_registry": {

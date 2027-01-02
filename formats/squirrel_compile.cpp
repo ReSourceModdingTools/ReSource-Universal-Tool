@@ -22,6 +22,7 @@
 // session log folder the SDK opened is removed. Only the processes started here are stopped, by handle.
 #include "foundation/squirrel_compile.hpp"
 #include "foundation/job_log.hpp"
+#include "foundation/map_parallel.hpp"
 #include "foundation/map_mod_rpak_only.hpp"
 #include "foundation/runtime_settings.hpp"
 #include <windows.h>
@@ -516,7 +517,10 @@ Events run(const Host &host, const fs::path &game, const fs::path &job, const st
     const auto wanted = names(host.report);
     for (;;)
     {
-        exited = WaitForSingleObject(pi.hProcess, 200) == WAIT_OBJECT_0;
+        {
+            const map::PermitPause pause; // the core belongs to the program now
+            exited = WaitForSingleObject(pi.hProcess, 200) == WAIT_OBJECT_0;
+        }
         e = readEvents(job);
         const bool done =
             std::all_of(wanted.begin(), wanted.end(), [&](const std::string &n) { return e.ended.count(n) > 0; });

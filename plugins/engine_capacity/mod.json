@@ -8,5 +8,15 @@
   "plugins": [
     "engine_capacity",
     "s3-atlas-limit"
-  ]
+  ],
+  "usedBy": {
+    "over": {
+      "all": 131072,
+      "matl": 32000,
+      "scripts/weapons/[!_]*.txt": 255
+    },
+    "ownInUse": {
+      "scripts/weapons/[!_]*.txt": 127
+    }
+  }
 }

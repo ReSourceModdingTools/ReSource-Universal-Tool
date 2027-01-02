@@ -6,6 +6,8 @@ global function ResourceTF2TitanPlayers_RegisterNetworking
 global function ResourceTF2Rodeo_GetPilot
 global function ResourceTF2Rodeo_SpotCount
 global function ResourceTF2Titan_PlayerHasFastEmbark
+global function ResourceTF2Titan_Offers
+global function ResourceTF2Titan_ReadKits
 global function ResourceTF2Titan_Route
 global function ResourceTF2Titan_Chosen
 #if SERVER
@@ -19,18 +21,21 @@ global function ResourceTF2Titan_StoreWeaponLooks
 global function ResourceTF2Titan_RestoreWeaponLooks
 global function ResourceTF2Titan_RestorePilot
 global function ResourceTF2Titan_TakePilotBody
+global function ResourceTF2Titan_StartPilotMove
+global function ResourceTF2Titan_PilotMoveLength
+global function ResourceTF2Titan_WaitPilotMove
 global function ResourceTF2Titan_CountMoves
 global function ResourceTF2Titan_EmbarkMove
 global function ResourceTF2Rodeo_NeedsHold
 global function ResourceTF2Titan_ReturnPilotBody
 global function ResourceTF2Titan_ReadPilots
-global function ResourceTF2Titan_ReadKits
 global function ResourceTF2Titan_RestorePilotPassives
 global function ResourceTF2Titan_GiveSoulPassives
 global function ResourceTF2Titan_Stagger
 #endif
 #if CLIENT
 global function ServerCallback_ResourceTF2Titan_PaintArms
+global function ServerCallback_ResourceTF2Titan_Ready
 global function ServerCallback_RodeoerEjectWarning
 global function ServerCallback_TitanLostHealthSegment
 global function ServerCallback_ResourceTF2Rodeo_Event
@@ -67,6 +72,8 @@ const string FAST_EMBARK_KIT = "pas_fast_embark"
 const int HATCH_BOLTS = 6
 const float SPOT_HINT_TIME = 5.0
 const float HOLD_HINT_TIME = 0.25
+const string TITAN_BUTTON = "scriptCommand5"
+const float READY_MESSAGE_TIME = 6.0
 const string HOLD_HINT = "Hold %use% to rodeo"
 const string SPOT_HINT = "%moveleft% or %moveright% to climb to another spot"
 const asset HATCH_BOLT_FX = $"resource/tf2/titan_gameplay/xo_spark_bolt"
@@ -108,6 +115,7 @@ struct HeldKey
 struct
 {
 	bool started = false
+	array<string> kits // the answer of the last question
 #if SERVER
 	table< entity, array<int> > pilotPassives
 	table< entity, PilotBody > pilotLooks
@@ -118,9 +126,6 @@ struct
 	array<entity> thirdPersonEmbarks
 	table< entity, int > rodeoHolds
 	array<PilotBody> pilotBodies
-	array<string> kits
-	// Asked once, because each question to a mod that is not there writes an error into the log.
-	bool noLoadouts = false
 #else
 	bool utilityHeld = false
 	array<HeldKey> cockpitKeys
@@ -133,10 +138,14 @@ void function ResourceTF2TitanPlayers_Init()
 	if ( file.started )
 		return
 	file.started = true
+	foreach ( asset model in ResourceTF2TitanData_PilotBodies() )
+		PrecacheModel( model )
+	Offer( "pilotBodies", "ResourceTF2TitanData_PilotBodies" )
 
 #if SERVER
 	AddCallback_OnPlayerRespawned( PlayerRespawned )
 	ResourceTF2TitanCalls_Init()
+	Offer( "setTitanAvailable", "ResourceTF2TitanCall_SetAvailable" ) // void function( entity player, bool available ), for the mod that counts for the Titan
 	ResourceTF2TitanLooks_Init()
 	ResourceTF2Rodeo_Init()
 	ResourceTF2TitanDev_Init()
@@ -151,7 +160,7 @@ void function ResourceTF2TitanPlayers_Init()
 	foreach ( ResourceTF2TitanClass row in ResourceTF2TitanList_Classes() )
 		AddTitanCockpitModelName( GetGlobalSettingsAsset( row.settings, "cockpitModel" ) )
 	// The character button of the keyboard and of the gamepad (down) is the Titan button.
-	RegisterConCommandTriggeredCallback( "+scriptCommand5", TitanButtonPressed )
+	RegisterConCommandTriggeredCallback( "+" + TITAN_BUTTON, TitanButtonPressed )
 	// The jump button makes a Titan dash.
 	RegisterConCommandTriggeredCallback( "+jump", TitanDashPressed )
 	// The ultimate button is the third ability of a Titan: Season 3 has no key for its slot.
@@ -189,6 +198,7 @@ void function ResourceTF2TitanPlayers_RegisterNetworking()
 	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_RodeoerEjectWarning" )
 	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_ResourceTF2Rodeo_Event" )
 	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_ResourceTF2Titan_PaintArms" )
+	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_ResourceTF2Titan_Ready" )
 	ResourceTF2TitanAnimProbe_Init()
 }
 
@@ -234,20 +244,55 @@ entity function ResourceTF2Rodeo_GetPilot( entity titan )
 #endif
 }
 
+// Other mods and the Titans themselves find what is offered under this name, whoever loads first.
+void function Offer( string name, var offered )
+{
+	if ( !( "resourceOffers" in getroottable() ) )
+		getroottable().resourceOffers <- {}
+	table offers = expect table( getroottable().resourceOffers )
+	if ( !( name in offers ) )
+		offers[ name ] <- []
+	array list = expect array( offers[ name ] )
+	list.append( offered )
+}
+
+// What other mods offer to the Titans. A mod that has something to offer adds the name of its global function to a list in the
+// table "resourceOffers" of the root table, in any order of loading and without knowing who asks:
+//   "kitsOfPlayer"  array<string> function( entity player )   the passives of the kits that the player has
+//   "pilotBodies"   array<asset> function()                   body and arms in turn, of Pilots with the moves on a Titan
+//   "resetMeter"    void function( entity player )            the Titan is spent
+//   "addMeter"      void function( entity player, float earned, float owned )
+//   "hasBattery"    bool function( entity player )
+//   "giveBattery"   void function( entity player )
+//   "dropBattery"   entity function( entity player )
+// Without an offer the list is empty and nothing is called.
+array<string> function ResourceTF2Titan_Offers( string name )
+{
+	array<string> names
+	if ( !( "resourceOffers" in getroottable() ) )
+		return names
+	table offers = expect table( getroottable().resourceOffers )
+	if ( name in offers )
+	{
+		foreach ( var offered in expect array( offers[ name ] ) )
+			names.append( expect string( offered ) )
+	}
+	return names
+}
+
+void function ResourceTF2Titan_ReadKits( array<string> kits )
+{
+	file.kits.extend( kits )
+}
+
 bool function ResourceTF2Titan_PlayerHasFastEmbark( entity player )
 {
 	if ( PlayerHasPassive( player, ePassives.PAS_FAST_EMBARK ) )
 		return true
-#if SERVER
-	// The kits come from the Pilot loadouts, if that mod is on.
-	if ( file.noLoadouts )
-		return false
 	file.kits.clear()
-	file.noLoadouts = !SafeCallFunction( "ResourceTF2Titan_ReadKits", [ "TF2PilotLoadouts_GetSelected( GetEntByIndex( " + player.GetEntIndex() + " ) )" ] )
+	foreach ( string offer in ResourceTF2Titan_Offers( "kitsOfPlayer" ) )
+		SafeCallFunction( "ResourceTF2Titan_ReadKits", [ offer + "( GetEntByIndex( " + player.GetEntIndex() + " ) )" ] )
 	return file.kits.contains( FAST_EMBARK_KIT )
-#else
-	return player == GetLocalClientPlayer() && SafeCallFunctionBool( "TF2PilotLoadouts_HasAppliedKit", false, [ "\"" + FAST_EMBARK_KIT + "\"" ] )
-#endif
 }
 
 // The Titan that this player gets with the next call, $"" while no mod brings Titans.
@@ -462,6 +507,12 @@ void function TitanCockpitCreated( entity cockpit )
 void function TitanWeaponSelected( entity weapon )
 {
 	thread PaintTitanArms()
+}
+
+// For a Titan that comes without a HUD mod. SendHudMessage of the server draws nothing in Season 3.
+void function ServerCallback_ResourceTF2Titan_Ready()
+{
+	AnnouncementMessageSweep( GetLocalClientPlayer(), "Your Titan is ready", "Press %" + TITAN_BUTTON + "% to call it", <1, 1, 1>, $"", SFX_HUD_ANNOUNCE_QUICK, READY_MESSAGE_TIME )
 }
 
 void function ServerCallback_ResourceTF2Titan_PaintArms()
@@ -687,27 +738,13 @@ void function Announce( entity player, string title, string name )
 
 #if SERVER
 // A player without a Pilot loadout has none of these fields.
-void function ResourceTF2Titan_ReadKits( table selected )
+void function ResourceTF2Titan_ReadPilots( array<asset> models )
 {
-	foreach ( string slot in [ "passive1", "passive2" ] )
-	{
-		if ( slot in selected )
-			file.kits.append( expect string( selected[ slot ].passive ) )
-	}
-}
-
-void function ResourceTF2Titan_ReadPilots( table catalog )
-{
-	table pilots = expect table( catalog.pilot )
-	array<string> names = []
-	foreach ( var name, var pilot in pilots )
-		names.append( expect string( name ) )
-	names.sort()
-	foreach ( string name in names )
+	for ( int i = 0; i + 1 < models.len(); i += 2 )
 	{
 		PilotBody body
-		body.body = expect asset( pilots[ name ].bodyModel )
-		body.arms = expect asset( pilots[ name ].armsModel )
+		body.body = models[ i ]
+		body.arms = models[ i + 1 ]
 		if ( ModelIsPrecached( body.body ) && ModelIsPrecached( body.arms ) )
 			file.pilotBodies.append( body )
 	}
@@ -817,8 +854,11 @@ string function ResourceTF2Titan_TakePilotBody( entity player, string move, stri
 	int most = player.Anim_HasSequence( move ) ? ResourceTF2Titan_CountMoves( player, wanted ) : 0
 	if ( most == wanted.len() )
 		return FirstPersonMove( player, firstPersonMove )
-	if ( file.pilotBodies.len() == 0 && !file.noLoadouts )
-		file.noLoadouts = !SafeCallFunction( "ResourceTF2Titan_ReadPilots", [ "TF2PilotLoadouts_GetCatalog()" ] )
+	if ( file.pilotBodies.len() == 0 )
+	{
+		foreach ( string offer in ResourceTF2Titan_Offers( "pilotBodies" ) )
+			SafeCallFunction( "ResourceTF2Titan_ReadPilots", [ offer + "()" ] )
+	}
 	PilotBody own = LookOf( player )
 	int skin = player.GetSkin()
 	int camo = player.GetCamo()
@@ -876,6 +916,35 @@ string function ResourceTF2Titan_TakePilotBody( entity player, string move, stri
 		return FirstPersonMove( player, firstPersonMove )
 	printt( "No Pilot body in the game has the move", move, file.pilotBodies.len() )
 	return ""
+}
+
+// Without any body that has the move the character keeps to the hatch for as long as the Titan moves, so that he gets in
+// and out all the same. Returns whether the move plays.
+bool function ResourceTF2Titan_StartPilotMove( entity player, entity titan, FirstPersonSequenceStruct sequence )
+{
+	if ( player.Anim_HasSequence( sequence.thirdPersonAnim ) )
+	{
+		thread FirstPersonSequence( sequence, player, titan )
+		return true
+	}
+	printt( "[Embark] without a move", player, player.GetModelName(), sequence.thirdPersonAnim, "Titan plays", titan.GetCurrentSequenceName() )
+	player.SetParent( titan, sequence.attachment, false, sequence.blendTime )
+	return false
+}
+
+float function ResourceTF2Titan_PilotMoveLength( entity player, entity titan, string move, bool plays )
+{
+	return plays ? player.GetSequenceDuration( move ) : titan.GetSequenceDuration( titan.GetCurrentSequenceName() )
+}
+
+void function ResourceTF2Titan_WaitPilotMove( entity player, entity titan, bool plays, float length )
+{
+	if ( plays )
+	{
+		WaittillAnimDone( player )
+		return
+	}
+	WaitSignalTimeout( player, length, "ScriptAnimStop" ) // what the end of an embark signals
 }
 
 int function ResourceTF2Titan_CountMoves( entity player, array<string> moves )

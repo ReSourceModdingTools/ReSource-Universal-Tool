@@ -310,12 +310,13 @@ void function UtilityWheel_Select( entity player, string id )
 	player.ClientCommand( USE_COMMAND + " " + id )
 }
 
-void function UtilityWheel_SetSlot( var slot, entity player, string id )
+// The names of the 3 values differ: the menu of some builds has 1 display for each slot, that of others 1 for all.
+void function UtilityWheel_SetSlot( var rui, string text, string tier, string enabled, entity player, string id )
 {
 	int count = UtilityWheel_GetCount( player, id )
-	RuiSetString( slot, "text", string( count ) )
-	RuiSetInt( slot, "tier", UtilityWheel_CanUse( player, id ) ? 0 : -1 )
-	RuiSetBool( slot, "isEnabled", UtilityWheel_CanUse( player, id ) )
+	RuiSetString( rui, text, string( count ) )
+	RuiSetInt( rui, tier, UtilityWheel_CanUse( player, id ) ? 0 : -1 )
+	RuiSetBool( rui, enabled, UtilityWheel_CanUse( player, id ) )
 }
 
 // The slot of the heal key on the survival HUD shows what the pilot throws.

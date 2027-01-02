@@ -1,3 +1,4 @@
+#include "formats/rpak_chain.hpp"
 #include "foundation/core.hpp"
 #include <fstream>
 #include <chrono>
@@ -114,6 +115,20 @@ void test_rpak()
          "exact payload");
     auto raw = export_rpak(p, a, true);
     need(raw.files.size() == 2 && raw.files[0].bytes.size() == 40, "raw fragment and manifest");
+    {
+        // An export of a few assets looked into every texture, model and animation of its package first.
+        auto patches = good;
+        std::copy_n("Ptch", 4, patches.begin() + 172 + 76);
+        const auto looked = [&](std::uint64_t guid) {
+            const PackageWantScope::Wanted wanted = [&](const Asset &asset) { return asset.guid == guid; };
+            const PackageWantScope scope(guid ? &wanted : nullptr);
+            const auto before = inspected_for_export();
+            (void)load(patches);
+            return inspected_for_export() - before;
+        };
+        need(!looked(1), "an export looked into an asset that is not wanted");
+        need(looked(0x123456789abcdef0ULL) == 1 && looked(0) == 1, "a wanted asset was not looked into");
+    }
     auto rejects = [&](Bytes b) {
         bool rejected = false;
         try

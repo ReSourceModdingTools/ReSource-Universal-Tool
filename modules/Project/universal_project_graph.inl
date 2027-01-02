@@ -964,7 +964,7 @@ void project_edits_save(State &s, ProjectUi &v)
     if (v.saving.valid())
         v.saving.get();
     const bool keep = std::exchange(v.editsUnread, false);
-    v.saving = std::async(std::launch::async, [file = project_edits_file(s), body = json(doc), keep] {
+    v.saving = rsr::map::map_async([file = project_edits_file(s), body = json(doc), keep] {
         if (keep)
             fs::copy_file(file, path_utf8(path_text(file) + ".unreadable"), fs::copy_options::overwrite_existing);
         auto next = path_utf8(path_text(file) + ".tmp");

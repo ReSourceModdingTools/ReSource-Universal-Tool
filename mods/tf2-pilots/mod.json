@@ -6,9 +6,9 @@
   "order": 50,
   "needs": [
     "core-script-overrides",
-    "dev-menu",
     "tf2-hud-parts",
-    "vmt-materials"
+    "vmt-materials",
+    "repaint-companion"
   ],
   "sources": [
     "tf2"

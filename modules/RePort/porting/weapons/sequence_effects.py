@@ -4,6 +4,7 @@ Season 3 has many effects of Titanfall 2 under the same names but without their 
 that starts one of those shows the error material, so it has to name the converted effect of its own game.
 """
 
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -14,6 +15,7 @@ import rut_scratch
 import effect_identity
 from effect_event_links import relink_project, started_effects
 from pilots import effects
+from resource_model.concurrency import worker_pool
 import universal_tf2port as tf2port
 from weapons import assets
 
@@ -42,6 +44,20 @@ def changed_copy(manifest, suffix):
     return folder / manifest.name
 
 
+def each_project(change, manifests):
+    """change(path) of each converted project, in order. They share no file, so every core takes 1."""
+    manifests = [Path(m) for m in manifests]
+    if len(manifests) < 2:
+        return [change(m) for m in manifests]
+    with worker_pool() as pool:
+        return list(pool.map(change, manifests))
+
+
+def _relinked(aliases, manifest):
+    manifest = changed_copy(manifest, '_events')
+    return manifest, relink_project(manifest, aliases)
+
+
 def linked(manifests, known, final, begin):
     """(copies of the projects whose sequences start the converted effects, the names that the source game lacks).
 
@@ -49,15 +65,26 @@ def linked(manifests, known, final, begin):
     written = {n: f'{begin}/{n}'.casefold() for n in known}
     aliases, changed, unresolved = {n: final.get(name, name) for n, name in written.items()}, [], set()
     ours = {n.casefold() for n, name in written.items() if name in final}
-    for manifest in map(Path, manifests):
-        manifest = changed_copy(manifest, '_events')
+    for manifest, found in each_project(partial(_relinked, aliases), manifests):
         changed.append(manifest)
-        found = relink_project(manifest, aliases)
         for row in (c for edit in found['edits'] for c in edit['changes']):
             if row['source'].casefold() not in ours:
                 raise ValueError(f'The effect {row["source"]} of a sequence was not in the source models')
         unresolved |= set(found['unresolved'])
     return changed, unresolved
+
+
+def change(read, take):
+    """The change step of a port that runs linked(). read(): its known, final and begin. take(names) gets those that the source game lacks."""
+    def step(manifests):
+        changed, unresolved = linked(manifests, *read())
+        return changed, sorted(unresolved)
+
+    def reads():
+        known, final, begin = read()
+        return sorted(known), final, begin
+
+    return tf2port.Change(step, reads, take)
 
 
 class SequenceEffects:
@@ -88,11 +115,13 @@ class SequenceEffects:
             started = {n.casefold() for n in started_effects(Path(file).read_bytes())}
             self.names.update({n: self.known[n] for n in started & self.known.keys()})
 
-    def link(self, manifests):
-        changed, unresolved = linked(manifests, self.known.values(), self.final, effect_identity.prefix(self.files.source))
-        if unresolved:
-            self.report(f'{self.port["source"].data["label"]} itself does not have the effects ' + ', '.join(sorted(unresolved)))
-        return changed
+    @property
+    def link(self):
+        def say(unresolved):
+            if unresolved:
+                self.report(f'{self.port["source"].data["label"]} itself does not have the effects ' + ', '.join(unresolved))
+
+        return change(lambda: (self.known.values(), self.final, effect_identity.prefix(self.files.source)), say)
 
     def paks(self, routes):
         """The effects and what draws them, in load order. routes: {source path: route} of the models that the mod has already."""

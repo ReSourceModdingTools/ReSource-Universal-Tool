@@ -1,5 +1,6 @@
 // S3 map cubemap VTF writer: BC6H encoding of the captured cube array, the per-cube ambient table and the file
 // layout. The layout and its evidence are in rsr/map_cubemap_vtf.hpp.
+#include "foundation/map_parallel.hpp"
 #include "modules/ReBuild/map_cubemap_vtf.hpp"
 #include "foundation/job_log.hpp"
 #include <algorithm>
@@ -465,28 +466,15 @@ bool map_cubemap_vtf_from_dds(std::span<const std::uint8_t> dds, unsigned worker
                 tasks.push_back({dds.data() + dds_header + layer * source_face + source_mip, out.data() + cursor, size});
         }
         need(cursor == out.size(), "Cubemap VTF byte count mismatch");
-        std::atomic_size_t next{tasks.size()};
+        rsr::map::ParallelOptions options;
+        options.workers = workers;
+        options.memory_budget_bytes = rsr::map::map_parallel_max_memory; // the faces are written into `out`
+        options.bytes_per_worker = 1;
         // Largest faces are at the end of the list; take them first.
-        auto work = [&] {
-            for (;;)
-            {
-                auto left = next.load();
-                do
-                {
-                    if (!left)
-                        return;
-                } while (!next.compare_exchange_weak(left, left - 1));
-                const auto &task = tasks[left - 1];
-                encode_face(task.pixels, task.size, task.out);
-            }
-        };
-        const std::size_t wanted = workers ? workers : std::max(1u, std::thread::hardware_concurrency());
-        {
-            std::vector<std::jthread> pool;
-            for (std::size_t n = 1; n < std::min(wanted, tasks.size()); ++n)
-                pool.emplace_back(rsr::job_log::carried([&] { work(); }));
-            work();
-        }
+        rsr::map::map_parallel_for(tasks.size(), options, [&](std::size_t at) {
+            const auto &task = tasks[tasks.size() - 1 - at];
+            encode_face(task.pixels, task.size, task.out);
+        });
         vtf = std::move(out);
         return true;
     }

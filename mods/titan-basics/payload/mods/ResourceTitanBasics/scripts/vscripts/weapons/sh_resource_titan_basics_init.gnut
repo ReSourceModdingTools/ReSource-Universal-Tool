@@ -1,0 +1,33 @@
+untyped
+
+#if SERVER
+global function CodeCallback_ResourceTitanBasics_ModInit
+void function CodeCallback_ResourceTitanBasics_ModInit() { ResourceTitanBasics_ModInit() }
+#endif
+#if CLIENT
+global function ClientCodeCallback_ResourceTitanBasics_ModInit
+void function ClientCodeCallback_ResourceTitanBasics_ModInit() { ResourceTitanBasics_ModInit() }
+#endif
+
+void function ResourceTitanBasics_ModInit()
+{
+	// The core meter of the game reads it for every Titan of a player. Only its owner gets it: the numbers for all are full in Season 3.
+	RegisterNetworkedVariable( "coreMeterModifier", SNDC_PLAYER_EXCLUSIVE, SNVT_FLOAT_RANGE_OVER_TIME, 0.0, 0.0, 1.0 )
+	foreach ( asset model in ResourceTitanBasics_GetModels() )
+		PrecacheModel( model )
+	foreach ( asset effect in ResourceTitanBasics_GetEffects() )
+		PrecacheParticleSystem( effect )
+	foreach ( string weapon in ResourceTitanBasics_GetWeapons() )
+		PrecacheWeapon( weapon )
+	AddCallback_EntitiesDidLoad( ResourceTitanBasics_EntitiesDidLoad )
+}
+
+// The callback of a mod runs before the weapon scripts of the game start, so the rest waits for the entities.
+void function ResourceTitanBasics_EntitiesDidLoad()
+{
+	#if SERVER
+		Smokescreen_Init()
+	#endif
+	MpTitanAbilitySmoke_Init()
+	MeleeTitanShared_Init()
+}

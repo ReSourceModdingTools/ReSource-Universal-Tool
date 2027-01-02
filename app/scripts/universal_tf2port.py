@@ -20,8 +20,7 @@ import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 
 
 import argparse
-from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-import filecmp
+from concurrent.futures import FIRST_COMPLETED, wait
 import fnmatch
 import functools
 import hashlib
@@ -37,16 +36,19 @@ import tempfile
 import threading
 import weakref
 
+import game_libraries
 import package_listings
 import rut_job_log
 import rut_paths
+import rut_reads
 import rut_scratch
 import source_folders
 from universal_cleanup import cache_session
 import universal_redeploy as redeploy
+from universal_resources import file_threads
 from universal_mod_archives import opened
 from universal_mod_files import mod_vdf
-from universal_transactions import inside, sha256
+from universal_transactions import inside, same_content, sha256
 
 ROOT = Path(__file__).resolve().parents[2]
 PROFILE_FILE = (Path(__file__).resolve().parents[2] / 'modules/ReDeploy/profiles/tf2port/source-content.json')
@@ -128,7 +130,7 @@ class Tools:
         if loose:
             packed = [p for p in packages if p not in loose]
             return [row for folder in loose for row in loose_files(folder, *filters)] + (self.list(packed, *filters) if packed else [])
-        return package_listings.assets(self._json(['list', *packages, *filters]))
+        return package_listings.together(lambda some: package_listings.assets(self._json(['list', *some, *filters])), packages)
 
     def listed(self, packages, failed=None):
         """list() for packages of a game: type, GUID, name, package and dependencies, kept until the package changes.
@@ -214,8 +216,11 @@ class Tools:
 
 def export_data(tools, package, options, folder):
     """Export tables, settings or other small assets of a package, chosen by options, into a new folder. ReSearch unpacks the
-    whole package for them, so they are kept until a package beside it or ReSearch changes. Returns the result of ReSearch."""
+    whole package for them, so they are kept until a package beside it or ReSearch changes. Returns the result of ReSearch.
+    package: can also be a list of packages of 1 folder, for assets that need each other."""
     folder = Path(folder)
+    package, *more = package if isinstance(package, (list, tuple)) else [package]
+    options = [*map(str, more), *options]
 
     def produce():
         result = tools._json(['export', package, *options, '--no-auto-dependencies', '--out', folder])
@@ -235,18 +240,57 @@ def export_data(tools, package, options, folder):
 
         with store.cache_scope(cache) as held:
             key = held and port_jobs.data_key(tools.host, package, options)
-            return port_jobs.project(held, key, folder, produce)[0]
+            found, _ = port_jobs.project(held, key, folder, produce)
+            if key:
+                store.used_for(held, ['export', str(package), *map(str, options)], Path(package).parent, key)
+            return found
     except Unfinished as found:
         return found.args[0]
 
 
+NATIVE_SOURCES = {'.cpp', '.hpp', '.inl', '.h', '.c'}  # they are in the native program, which says itself when it changes
+PORT_CODE = ('app/scripts', 'foundation/scripts', 'modules/RePort', 'modules/RePackage', 'modules/ReMDL')
+
+
 @functools.lru_cache(maxsize=None)
-def port_code(host):
-    """The state of every file of RUT that takes part in a port, for finished paks. A conversion inside one looks closer
-    at the code that it uses, so a new version of RUT only packs again."""
-    folders = [rut_paths.ROOT / name for name in ('app/scripts', 'foundation/scripts', 'modules/RePort', 'modules/RePackage', 'modules/ReMDL')]
-    files = [p for folder in folders for p in source_folders.files_below(folder) if p.suffix != '.pyc']
-    return file_states([Path(host), *files])
+@rut_reads.unseen
+def port_code(folders=PORT_CODE):
+    """What every file of RUT in these folders holds, for a finished step of which it is not known what it used."""
+    files = [p for name in folders for p in source_folders.files_below(rut_paths.ROOT / name) if p.suffix not in {'.pyc', *NATIVE_SOURCES}]
+    files = sorted((p.relative_to(rut_paths.ROOT).as_posix(), p) for p in files)
+    return [[name, hashlib.sha256(path.read_bytes()).hexdigest()] for name, path in files]
+
+
+def code_versions():
+    """{name: function() that gives its value} of what steps use of RUT more closely than by whole files, see rut_reads.changed()."""
+    _porter_modules()
+    import port_jobs
+
+    return {'converter': functools.cache(lambda: port_jobs.converter_version(rut_paths.WORKSPACE / 'cache/source-content'))}
+
+
+class _Used:
+    """Which files of RUT the last run of a step used. code: what stands for them in the key of its kept result."""
+
+    def __init__(self, folder, inputs, folders):
+        self.inputs = hashlib.sha256(json.dumps(inputs).encode()).hexdigest()
+        self.file = folder / (hashlib.sha256(json.dumps(inputs['place'][1:] and inputs['place'] or inputs).encode()).hexdigest()[:40] + '.json')
+        try:
+            held = json.loads(self.file.read_bytes())
+        except (OSError, ValueError):
+            held = {}
+        self.record = held.get('record') if held.get('inputs') == self.inputs else None
+        self.why = rut_reads.changed(self.record, code_versions()) if self.record else ''
+        if self.record and not self.why:
+            self.code = held['code']
+        else:
+            self.code = hashlib.sha256(json.dumps([folders() if callable(folders) else port_code(folders), rut_reads.now(self.record)]).encode()).hexdigest()
+
+    def made(self, write):
+        """The step ran: note what it used, when that is known and nothing of it changed meanwhile."""
+        self.record = rut_reads.used()
+        if self.record:
+            write(self.file, json.dumps({'inputs': self.inputs, 'code': self.code, 'record': self.record}).encode())
 
 
 def file_states(files):
@@ -254,9 +298,47 @@ def file_states(files):
     return [[os.path.normcase(str(p)), info.st_size, info.st_mtime_ns] for p in sorted(set(map(Path, files))) for info in (p.stat(),)]
 
 
-def made_once(tools, folder, asked, files, make):
-    """The finished pak of make(), and what it says about it in JSON, from the new folder that keeps both. It is made again
-    when RUT, what was asked or one of the files that it can read changed. make() returns (pak, about) or raises."""
+def game_files(game):
+    """The packages of the target game with what they stream: what a conversion can read there."""
+    return [p for p in (Path(game) / 'paks/Win64').iterdir() if p.is_file()] if game else []
+
+
+def kept_folder(tools, folder, asked, files, make, code=PORT_CODE, label='', place=()):
+    """What make() says in JSON, with the new folder that it fills. Both are taken from the last time as long as what it reads
+    is the same: what was asked, the files that it can read, RUT's program and the files of RUT that the step used the last time.
+    As long as those are not known, all in the folders `code` count, or what code() gives. The log names a step that runs.
+
+    place: (game folder, names of the mod and the step). Of each place only the result of the newest run stays kept."""
+    _porter_modules()
+    from porting_core import shader_module
+
+    store = shader_module('batch_work_cache')
+    import port_jobs  # it needs the folder of the store
+
+    folder, label = Path(folder), label or Path(folder).name
+    asked = json.loads(json.dumps(asked, default=str))
+    with rut_job_log.timed('step', f'finished {label}'), store.cache_scope(getattr(tools, 'cache', None)) as held:
+        inputs = {'program': file_states([Path(tools.host)]), 'asked': asked, 'files': file_states(files), 'place': [label, *map(str, place)]}
+        used = held and _Used(held / 'used-of-rut', inputs, code)
+        inputs['code'] = used and used.code
+        key = held and port_jobs.asked(store._identity('jobs', inputs)[1], ' '.join((label, *map(str, place))), inputs)
+        found, hit = port_jobs.project(held, key, folder, make)
+        if key and place:
+            store.used_for(held, [label, *map(str, place[1:])], place[0], key)
+        if used:
+            if hit:
+                rut_reads.also(used.record)  # a mod that is kept whole depends on it too
+            else:
+                used.made(store._atomic)
+    if used and used.why:
+        rut_job_log.info(f'{label}: {used.why}')
+    rut_job_log.info(f'{label}: {"nothing that it reads changed, so it is the one of the last time" if hit else "made"}')
+    return found
+
+
+def made_once(tools, folder, asked, files, make, place=()):
+    """The finished pak of make(), and what it says about it in JSON, from the new folder that keeps both, see kept_folder().
+    make() returns (pak, about) or raises. place: as in kept_folder()."""
     folder = Path(folder)
 
     def produce():
@@ -266,17 +348,41 @@ def made_once(tools, folder, asked, files, make):
             shutil.move(path, folder / path.name)
         return {'pak': str(folder / pak.name), 'about': about}
 
-    _porter_modules()
-    from porting_core import shader_module
-
-    store = shader_module('batch_work_cache')
-    import port_jobs  # it needs the folder of the store
-
-    asked = json.loads(json.dumps(asked, default=str))
-    with rut_job_log.timed('step', 'finished pak'), store.cache_scope(getattr(tools, 'cache', None)) as held:
-        key = held and store._identity('jobs', {'code': port_code(tools.host), 'asked': asked, 'files': file_states(files)})[1]
-        made, _ = port_jobs.project(held, key, folder, produce)
+    made = kept_folder(tools, folder, asked, files, produce, label='pak', place=place)
     return Path(made['pak']), made['about']
+
+
+class Change:
+    """A step between the conversion and the packing of a port that says what it reads, so that the finished pak can be kept.
+
+    step(manifests) returns (the manifests to pack, what it found as JSON), reads() what it depends on besides the manifests
+    as JSON: it may wait for that. take(found) gets what was found, also when the pak is the one of the last time."""
+
+    def __init__(self, step, reads, take=lambda found: None):
+        self.step, self.reads, self.take, self.found = step, reads, take, None
+
+    def __call__(self, manifests):
+        manifests, self.found = self.step(manifests)
+        self.take(self.found)
+        return manifests
+
+
+def in_turn(*steps):
+    """1 change step that runs these in their order, or None without any. Its pak can be kept when each of them is a Change."""
+    steps = [step for step in steps if step]
+    if len(steps) < 2:
+        return steps[0] if steps else None
+    if not all(isinstance(step, Change) for step in steps):
+        return lambda manifests: functools.reduce(lambda made, step: step(made), steps, manifests)
+
+    def run(manifests):
+        found = []
+        for one in steps:
+            manifests, out = one.step(manifests)
+            found.append(out)
+        return manifests, found
+
+    return Change(run, lambda: [one.reads() for one in steps], lambda found: [one.take(out) for one, out in zip(steps, found)])
 
 
 class Unfinished(Exception):
@@ -301,22 +407,6 @@ def loose_files(folder, *filters):
 
 
 # ---------------------------------------------------------------- the source install
-
-
-def _registry_values(discovery, hives):
-    try:
-        import winreg
-    except ImportError:
-        return
-    for row in discovery.get('registry', ()):
-        for hive in hives:
-            for view in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):
-                try:
-                    with winreg.OpenKey(getattr(winreg, hive), row['key'], 0, winreg.KEY_READ | view) as key:
-                        for value in row['values']:
-                            yield winreg.QueryValueEx(key, value)[0]
-                except OSError:
-                    continue
 
 
 def _steam_install(source_id):
@@ -347,11 +437,10 @@ def installed_source(profile, source_id):
     def candidates():
         if steam := _steam_install(source['id']):
             yield steam
-        yield from map(Path, _registry_values(discovery, stores['registryHives']))
-        for store in stores['storeRoots']:
-            if base := os.environ.get(store['env']):
-                for name in discovery.get('folderNames', ()):
-                    yield Path(base) / store['path'] / name
+        yield from map(Path, game_libraries.registry_values(discovery, stores['registryHives']))
+        for store in game_libraries.roots(stores['storeRoots'], stores['registryHives']):
+            for name in discovery.get('folderNames', ()):
+                yield store / name
 
     return next((Path(os.path.abspath(c)) for c in candidates()
                  if (c / game['executable']).is_file() and any((c / n).is_dir() for n in source['content'])), None)
@@ -439,7 +528,7 @@ class Source:
         self._companions, self._reading_companions = None, threading.Lock()
         self._cockpits, self._reading_cockpits = None, threading.Lock()
         self._files, self._store = {}, None  # (archive, name): (file, SHA-256), and the folder that holds the files
-        self._once, self._lock, self._pool = threading.Lock(), threading.Lock(), ThreadPoolExecutor(max_workers=os.cpu_count())
+        self._once, self._lock, self._pool = threading.Lock(), threading.Lock(), file_threads()
         self.unreadable = []
 
     @functools.cached_property
@@ -634,7 +723,7 @@ class Source:
             if lacking:
                 if self._store is None:
                     self._store = rut_scratch.TemporaryDirectory()
-                    weakref.finalize(self, self._store.cleanup)  # also at the end of the process
+                    weakref.finalize(self, self._store.dropped)  # also at the end of the process
                 for found in side_by_side(read, lacking.items(), 'export'):
                     self._files.update(found)
         return [self._files[tuple(row)] for row in rows]
@@ -938,6 +1027,7 @@ class Run:
 
     def __init__(self, units, mode, pack, number, folder):
         self.units, self.mode, self.pack, self.number, self.folder, self.result = units, mode, pack, number, folder, None
+        self.again = False  # a second try after an error that was not about the units
 
 
 class Port:
@@ -1176,23 +1266,38 @@ class Port:
 
     def port(self, units, name):
         """(pak or None, ported units, blocked units). When every unit is needed (whole), it stops at the first one that cannot be ported."""
-        if self.change or getattr(self.tools, 'cache', None) is None or not (files := self.source.packed_files()):
+        kept = isinstance(self.change, Change) or not self.change
+        if not kept or getattr(self.tools, 'cache', None) is None or not (files := self.source.packed_files()):
             return self.make(units, name)
         surfaces = Path(self.surfaces).read_bytes().hex() if self.surfaces else None
-        asked = [units, name, self.profile, self.whole, self.outside, surfaces]
+        options = {key: value for key, value in vars(self.tools).items() if key != 'cache'}
+        asked = [units, name, self.profile, self.whole, self.outside, surfaces, options]
+        ready = None
 
         def make():
-            pak, ported, blocked = self.make(units, name)
+            pak, ported, blocked = ready or self.make(units, name)
             if blocked or not pak:
                 raise Unfinished(pak, ported, blocked)
-            return pak, [public(u) for u in ported]
+            return pak, [[public(u) for u in ported], self.change and self.change.found]
 
         try:
+            if self.change:
+                seen = Path(self.tools.cache) / 'asked' / hashlib.sha256(json.dumps(asked, sort_keys=True, default=str).encode()).hexdigest()
+                if not seen.is_file():  # Nothing is kept, so the conversion does not wait for what the change step reads.
+                    ready = self.make(units, name)
+                asked.append(self.change.reads())
             # A pak streams what the game has from the files beside the packages that hold it.
             beside = [p for folder in {Path(t).parent for t in self.targets} for p in folder.iterdir() if p.is_file()]
-            return *made_once(self.tools, self.work / 'finished', asked, [*files, *beside], make), []
-        except Unfinished as found:
-            return found.args
+            pak, (ported, found) = made_once(self.tools, self.work / 'finished', asked, [*files, *beside], make,
+                                            place=(Path(self.targets[0]).parent, name) if self.targets else ())
+        except Unfinished as error:
+            return error.args
+        if self.change:
+            if self.change.found is None:
+                self.change.take(found)
+            seen.parent.mkdir(parents=True, exist_ok=True)
+            seen.touch()
+        return pak, ported, []
 
     def make(self, units, name):
         """port() without a look at what is kept."""
@@ -1256,6 +1361,12 @@ class Port:
         """More porter options for a run, or None while it has to wait for one of the earlier runs."""
         return []
 
+    @staticmethod
+    def units_size(units):
+        """How much there is to convert, for the order of the runs and the memory they need: materials, and the megabytes of the models."""
+        models = [Path(u['file']) for u in units if u.get('file')]
+        return 1 + len({m for u in units for m in u.get('materials') or ()}) + sum(p.stat().st_size for p in models if p.is_file()) // 2**20
+
     def convert(self, runs, blocked, name):
         """Convert every run without a result, together as far as memory allows. runs keeps its order, so the pak does not
         depend on which run ends first. Runs that fail leave it; what cannot be ported goes to blocked."""
@@ -1266,13 +1377,16 @@ class Port:
         report = lambda: stage('convert', sum(len(r.units) for r in runs if r.result), total)  # noqa: E731
         report()
         started = {}
-        with ProgramPool() as pool:
+        # The largest first, so that no long run is left over when the others are done.
+        sizes = {}
+        size = lambda run: sizes.get(run.number) or sizes.setdefault(run.number, self.units_size(run.units))  # noqa: E731
+        with ProgramPool(name='porter', size=lambda units, *_: self.units_size(units)) as pool:
             while True:
                 full = False
-                for at, run in enumerate(runs) if not (self.whole and blocked) else ():
+                for at, run in sorted(enumerate(runs), key=lambda row: -size(row[1])) if not (self.whole and blocked) else ():
                     if run.result or run in started.values() or (extra := self.extra(run, runs[:at])) is None:
                         continue
-                    if full := not pool.fits():
+                    if full := not pool.fits(size(run)):
                         break
                     started[pool.submit(self.run, run.units, run.mode, run.pack, name, run.number, extra)] = run
                 if not started:
@@ -1287,23 +1401,62 @@ class Port:
         if result.get('status') == 'complete':
             run.result = result
             return
-        self.drop(run.folder)
         members, retry = run.units, []
-        if result.get('fault'):
+        if result.get('status') == 'cancelled':
+            raise InterruptedError(porter_reason(result))
+        refused = self.refused(members, result)
+        ours = result.get('cause') == 'program' and not refused and not self.named(members, result)
+        if result.get('fault') or ours and run.again:
             # Only a model that cannot be carried as it is gets another try. Without this, a fault in RUT would end as a good
             # port that lacks the collision of every model.
+            self.drop(run.folder)
             names = ', '.join(u['name'] for u in members[:3]) + (f' and {len(members) - 3} more' if len(members) > 3 else '')
             raise RuntimeError(f'{names}: {porter_reason(result)}')
-        if len(members) > 1:
+        if ours:
+            say(f'This is not about a model, the same {len(members)} are tried 1 more time: {porter_reason(result)}')
+            retry = [self.new_run(members, run.mode, run.pack)]
+            retry[0].again = True
+        elif refused or len(members) == 1:
+            # The porter says which ones it cannot make: only those get another try, all with the same mode in 1 run.
+            modes = {}
+            for unit in members:
+                reason = refused.get(unit['source']) or (porter_reason(result) if len(members) == 1 else None)
+                if reason is None:
+                    continue
+                if unit['type'] == 'mdl_' and (left := self.other_modes(unit, run.mode)):
+                    modes.setdefault(left[0], []).append({**unit, 'collision': left[0], 'tried': [*unit.get('tried', ()), run.mode]})
+                else:
+                    blocked.append({**unit, 'reason': reason})
+            retry = [self.new_run(units, mode) for mode, units in modes.items()]
+            if good := [u for u in members if u['source'] not in refused] if len(members) > 1 else []:
+                if result.get('manifest') and not (run.pack and retry):
+                    run.units, run.result = good, result
+                    retry.insert(0, run)
+                else:
+                    retry.insert(0, self.new_run(good, run.mode))
+        else:
             # A run stops at its first problem. Halves find it in few runs, and what converts stays converted.
             half = len(members) // 2
             retry = [self.new_run(part, run.mode) for part in (members[:half], members[half:])]
-        elif members[0]['type'] == 'mdl_' and (left := self.other_modes(members[0], run.mode)):
-            retry = [self.new_run([{**members[0], 'collision': left[0], 'tried': [*members[0].get('tried', ()), run.mode]}], left[0])]
-        else:
-            blocked.append({**members[0], 'reason': porter_reason(result)})
+        if run not in retry:
+            self.drop(run.folder)
         at = runs.index(run)
         runs[at:at + 1] = retry
+
+    @staticmethod
+    def refused(units, result):
+        """{source: reason} of the units the porter refused by name. Empty when it names one that is not among the units."""
+        files = {_same_file(u['file']): u['source'] for u in units if u.get('file')}
+        rows = {files.get(_same_file(row['path'])): str(row['reason']) for row in result.get('failed') or ()}
+        return {} if None in rows else rows
+
+    @staticmethod
+    def named(units, result):
+        """Whether an error names a model, a material or a package of these units."""
+        text = porter_reason(result).replace('\\', '/').casefold()
+        names = {str(n).replace('\\', '/').casefold() for u in units for n in (u['name'], u['source'], *u.get('materials', ()), *u.get('packages', ()))}
+        return any(name in text or name.rpartition('/')[2] in text for name in names if name) or any(
+            str(name_guid(m)).casefold() in text for u in units for m in u.get('materials', ()))
 
     def find_unpackable(self, runs, blocked, name):
         """Check what each run converted on its own, without converting it again. Returns whether a run was at fault."""
@@ -1312,7 +1465,7 @@ class Port:
         from resource_model.concurrency import ProgramPool
 
         at_fault, waiting, started = False, list(runs), {}
-        with ProgramPool() as pool:
+        with ProgramPool(name='porter merge') as pool:
             while waiting or started:
                 while waiting and pool.fits():
                     run = waiting.pop(0)
@@ -1348,7 +1501,7 @@ def check_effects(paks, game=None, report=lambda text: None):
         return rows
     elsewhere = check_materials(effects, {int(row['guid'], 16) for found in rows.values() for row in found if row.get('guid')})
     if game and elsewhere:
-        lists, unread = readable_lists(tools, sorted((Path(game) / 'paks/Win64').glob('*.rpak')))
+        lists, unread = readable_lists(tools, package_listings.opened(Path(game) / 'paks/Win64'))
         for pak, error in unread.items():
             report(f'{pak.name} was not searched for particle materials: {error}')
         known = {guid_key(row['guid']) for found in lists.values() for row in found if row['type'] == 'matl'}
@@ -1475,12 +1628,13 @@ def live_materials(pak, report):
         return port_vmt_live.packaged(port_sounds._flat(pak, work))
 
 
-def stage_paks(paks, folder, platform, preload=True, installed=None, *, game=None, report=lambda text: None):
+def stage_paks(paks, folder, platform, preload=True, installed=None, *, game=None, report=lambda text: None, after=()):
     """Copy paks and their stream files into a mod folder and list them for loading. The list is written for exactly these paks.
 
     A pak names the place of its stream files, and only a game that draws opens them. So all platforms of a mod folder use 1 copy.
 
     installed: the name of the mod folder in the game, when this folder has another one for now.
+    after: names of paks that are in this folder already and load before these.
     game, report: see check_effects. With the game a pak is also dated after the ones it replaces there.
     """
     paks = [Path(p) for p in paks]
@@ -1491,12 +1645,13 @@ def stage_paks(paks, folder, platform, preload=True, installed=None, *, game=Non
         # the packer streams what the game already has from the game's own files
         streams = {s.name: s for row in redeploy.rpak_info(pak).get('streams', ()) if (s := stream_beside(pak, row['ref']))}
         home = next((d for d in sorted(target.parent.iterdir()) if d != target and not any(
-            not (d / s).is_file() or not filecmp.cmp(path, d / s, shallow=False) for s, path in streams.items())), target)
+            not (d / s).is_file() or not same_content(path, d / s) for s, path in streams.items())), target)
         for stream, path in streams.items():
-            if home == target:
-                shutil.copyfile(path, target / stream)
-            else:
-                (target / stream).unlink(missing_ok=True)
+            if (target / stream).is_file() and os.path.samefile(path, target / stream):
+                continue
+            (target / stream).unlink(missing_ok=True)
+            if home == target:  # nothing writes into a stream file, so 1 file can be in both places
+                rut_scratch.link_files([(path, target / stream)], stream)
         place = f'{redeploy.MODS_DIR}/{installed or Path(folder).name}/{redeploy.PAKS_DIR}/{home.name}'
         bind_streams(pak, target / pak.name, place, streams)
         if game:
@@ -1518,7 +1673,7 @@ def stage_paks(paks, folder, platform, preload=True, installed=None, *, game=Non
 
     material_models.write_all(folder, target, paks, content, report)
     if preload:
-        rows = ''.join(f'    {Path(p).name}\n' for p in paks)
+        rows = ''.join(f'    {Path(p).name}\n' for p in [*after, *paks])
         (target / redeploy.PAKS['preload_list']).write_text(f'{redeploy.PAKS["preload_key"]}:\n[\n{rows}]\n', encoding='utf-8', newline='\n')
 
 
@@ -1575,8 +1730,7 @@ def port_models(names, folder, pack, *, game, source_root, work, source_id=None,
         report(f'{old - len(units)} of {old} models are installed already')
         if not units:
             return {}
-        steps = [step for step in (change, lambda manifests: addition.leave_out(manifests, report)) if step]
-        change = lambda manifests: functools.reduce(lambda found, step: step(found), steps, manifests)  # noqa: E731
+        change = in_turn(change, addition.leaves_out(report))
     try:
         report(f'Converting {len(units)} models from {label}')
         Path(work).mkdir(parents=True, exist_ok=True)
@@ -1607,24 +1761,27 @@ def listings(tools, paks, kept=True):
     rows = (tools.listed if kept else tools.list)(paks)
     if len(paks) == 1:
         return {paks[0]: rows}
-    files = {}  # {package as a row names it: its rows}
-    for row in rows:
-        files.setdefault(row['package'], []).append(row)
-    files = {_same_file(package): found for package, found in files.items()}
+    files = _by_file(rows)
     return {pak: files.get(_same_file(pak), []) for pak in paks}
 
 
+def _by_file(rows):
+    """{the file of a package: its rows}. Windows is asked once for each package, not for each of its many rows."""
+    named, files = {}, {}  # {package as a row names it: its rows}
+    for row in rows:
+        named.setdefault(row['package'], []).append(row)
+    for package, found in named.items():
+        files.setdefault(_same_file(package), []).extend(found)
+    return files
+
+
 def readable_lists(tools, paks):
-    """({pak: its assets}, {pak: why it cannot be read}) of paks of a game. A list of several fails as a whole, so the paks
-    are halved around those that fail."""
-    try:
-        return listings(tools, paks), {}
-    except (RuntimeError, OSError) as error:
-        if len(paks) == 1:
-            return {}, {paks[0]: error}
-    half = len(paks) // 2
-    (lists, failed), (more, others) = (readable_lists(tools, part) for part in (paks[:half], paks[half:]))
-    return {**lists, **more}, {**failed, **others}
+    """({pak: its assets}, {pak: why it cannot be read}) of paks of a game."""
+    paks, causes = list(dict.fromkeys(paks)), {}
+    files = _by_file(tools.listed(paks, causes) if paks else ())
+    causes = {_same_file(pak): cause for pak, cause in causes.items()}
+    failed = {pak: cause for pak in paks if (cause := causes.get(_same_file(pak)))}
+    return {pak: files.get(_same_file(pak), []) for pak in paks if pak not in failed}, failed
 
 
 def by_guid(rows):
@@ -1800,8 +1957,12 @@ class Installed:
         self.routes.update((name, routes[0]) for name, routes in found.items() if routes)
         return [u for u in units if not found[u['name']]]
 
-    def leave_out(self, manifests, report=lambda text: None):
-        """The manifests without the assets that are installed: a change step of port_models. The files stay where they are."""
+    def leaves_out(self, report=lambda text: None):
+        """The change step of port_models that takes the assets that are installed out of the manifests."""
+        return Change(self.leave_out, lambda: sorted(self.assets), lambda count: report(f'{count} assets come from the installed mods'))
+
+    def leave_out(self, manifests):
+        """(the manifests without the assets that are installed, how many those are). The files stay where they are."""
         _porter_modules()
         from port_packages import _entry_guid
 
@@ -1816,8 +1977,7 @@ class Installed:
                 manifest.write_text(json.dumps(build, indent=2) + '\n', encoding='utf-8')
             if build['files']:
                 result.append(manifest)
-        report(f'{len(left)} assets come from the installed mods')
-        return result
+        return result, len(left)
 
 
 def load_order(folder):

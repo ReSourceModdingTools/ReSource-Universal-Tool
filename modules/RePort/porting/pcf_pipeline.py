@@ -237,10 +237,11 @@ def parser():
     action.add_argument('--bundle', metavar='FILE.json', required=True)
     action.add_argument('--readiness', metavar='FILE.json', required=True)
     action.add_argument('--out', metavar='NEW_FILE.json', required=True)
-    action = sub.add_parser('port', help='Convert PCFs to 1 checked S3 RPAK: every step from the PCF to the package')
+    action = sub.add_parser('port', help='Convert PCFs to a mod with the effects and the materials and models that they draw')
     action.add_argument('--input', metavar='PATH', action='append', required=True, help='PCF file or directory; repeat for batches')
     action.add_argument('--out', metavar='FOLDER', required=True, help='New folder for the RPAK and the reports of the steps')
     action.add_argument('--system', action='append', help='Only this particle system; repeat for more')
+    action.add_argument('--game', metavar='FOLDER', help='The game that gets the effects (default: the one of the settings)')
     action.add_argument('--namespace', help='Private output namespace (default: ports/<name of the PCF>_<digest of the PCFs>)')
     action.add_argument('--workers', type=int, default=0, help='0 uses the available CPU and memory budget')
     action = sub.add_parser('compare', help='Compare PCF serialization with native EFCT records in parallel')
@@ -271,8 +272,8 @@ def explain(rows):
 
 
 def port(args, out):
-    """The steps from PCFs to a package, each with its own report in 1 folder. Effects that cannot be converted are named
-    and left out; the rest is packed."""
+    """The steps from PCFs to a mod folder with the effects and all that they draw, each with its own report in 1 folder. Effects that
+    cannot be converted are named and left out; the rest is packed. So is a material or model that no source game has."""
     out.mkdir(parents=True)
     source, compiled = out / 'source.json', out / 'effects.json'
     workers = ['--workers', str(args.workers)]
@@ -293,10 +294,19 @@ def port(args, out):
     blocked = [effect['name'] for effect in converted['blockedEffects']]
     if not converted['effects']:
         raise ValueError(f'None of the {len(blocked)} effects can be converted. The lines above say why.')
+    from effect_mod import complete
+
+    pcfs = [row['path'] for row in json.loads(source.read_text(encoding='utf-8'))['documents'] if row['passed']]
+    drawn, mod, lacking = complete(converted, pcfs, namespace, name, out, game=args.game, report=lambda text: print(text, file=sys.stderr, flush=True))
+    compiled = out / 'effects-drawn.json'
+    compiled.write_text(json.dumps(drawn, indent=2), encoding='utf-8', newline='\n')
+    explain((row['name'], f"the {row['kind']} is lacking ({row['reason']}). Drawn without it: {', '.join(row['effects'])}") for row in lacking)
     step('dependencies', '--manifest', compiled, '--out', out / 'dependencies.json')
+    report = json.loads((out / 'dependencies.json').read_text(encoding='utf-8'))
+    (out / 'dependencies.json').write_text(json.dumps(report | {'dependenciesResolved': not lacking, 'lacking': lacking}, indent=2), encoding='utf-8', newline='\n')
     if step('pack', '--manifest', compiled, '--out', package):
         raise ValueError(f'The package did not pass its check. {package}.validation.json says why.')
-    print(json.dumps(dict(package=str(package), effects=len(converted['effects']), blocked=blocked, folder=str(out))))
+    print(json.dumps(dict(package=str(package), effects=len(drawn['effects']), blocked=blocked, lacking=lacking, mod=str(mod), folder=str(out))))
     return 0
 
 

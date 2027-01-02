@@ -40,15 +40,18 @@ void function UICodeCallback_~MOD_ModInit()
 
 void function SourceUI_Begin()
 {
-	AddUICallback_OnInitMenus( SourceUI_OnInitMenus )
+	thread SourceUI_MakeHost()
 	AddUICallback_LevelShutdown( SourceUI_OnLevelShutdown )
 	AddUICallback_OnDevMenuLoaded( SourceUI_OnDevMenu )
 	printt( "[Menus] ~MOD is there. Setting ~SETTING: \"" + GetConVarString( "~SETTING" ) + "\"" )
 }
 
-void function SourceUI_OnInitMenus()
+void function SourceUI_MakeHost()
 {
-	file.host = AddMenu( "~KEYS_Host", $"~HOST", SourceUI_InitHost )
+	// Some games start the mods before they make their own menus, some after. By the next frame the menus are there in each.
+	WaitFrame()
+	file.host = AddMenu( "~KEYS_Host", $"~HOST" )
+	SourceUI_InitHost( file.host )
 	thread SourceUI_Watch()
 }
 

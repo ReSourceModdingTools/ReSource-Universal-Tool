@@ -6,8 +6,8 @@
   "order": 95,
   "needs": [
     "asset-limits",
-    "dev-menu",
-    "vmt-materials"
+    "repaint-companion",
+    "core-script-overrides"
   ],
   "sources": [
     "tf2"

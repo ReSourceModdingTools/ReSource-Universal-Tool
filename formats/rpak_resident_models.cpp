@@ -70,7 +70,8 @@ std::vector<ResidentModelRoom> resident_model_room(std::span<const std::uint8_t>
     for (U i = 0; i < assets; ++i)
     {
         const auto row = asset_table + i * asset_row;
-        if (v.u32(row + 76) != 0x5f6c646d || (v.u32(row + 72) & 0xff) != 10) // "mdl_"
+        const auto version = v.u32(row + 72) & 0xff;
+        if (v.u32(row + 76) != 0x5f6c646d || (version != 9 && version != 10)) // "mdl_"
             continue;
         const auto place = [&](U field) {
             const U page = v.u32(field);

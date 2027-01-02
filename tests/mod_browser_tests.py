@@ -332,6 +332,25 @@ class Install(Case):
             redeploy.rollback(self.game, row['id'])
         self.assertEqual(['1.0.0'], [r['version'] for r in self.good('installed', '--offline')['packages']], 'the record went back with the files')
 
+    def test_all_packages_of_an_install_are_merged_once(self):
+        """Also when the last one fails, and when the merge does, each goes in by itself."""
+        files = [self.file(f'{name}.zip', pack(self.mod(name))) for name in ('First', 'Second', 'Third')]
+        files.append(self.file('Nothing.zip', pack([('readme.txt', 'x')])))
+        whole, calls = redeploy.rebase_plan, []
+        with mock.patch.object(redeploy, 'rebase_plan', side_effect=lambda *a: calls.append(1) or whole(*a)):
+            self.assertIn('no mod', self.bad('install', *files))
+        self.assertEqual((len(calls), self.folders()), (1, ['First', 'Second', 'Third']))
+
+        def stops(game, *rest):
+            if (game / 'mods/Fourth').is_dir():
+                raise ValueError('its script cannot be merged')
+            return whole(game, *rest)
+
+        more = [self.file(f'{name}.zip', pack(self.mod(name))) for name in ('Fourth', 'Fifth')]
+        with mock.patch.object(redeploy, 'rebase_plan', side_effect=stops):
+            self.assertIn('Fourth.zip was not installed: its script cannot be merged', self.bad('install', *more))
+        self.assertEqual((self.folders(), redeploy.due(self.game)), (['Fifth', 'First', 'Second', 'Third'], []))
+
     def test_a_failure_stops_only_what_needs_it(self):
         self.site.add('Lib', 'Base', '1.0.0', self.mod('Base'))
         self.site.add('Team', 'Main', '1.0.0', [('Main/mod.vdf', '"Mod"\n{\n\t"name"\t"x"\n}\n')], ['Lib-Base-1.0.0'])

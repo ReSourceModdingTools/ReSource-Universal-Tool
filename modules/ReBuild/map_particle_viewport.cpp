@@ -27,7 +27,6 @@ namespace rsr::map
 namespace
 {
 using Microsoft::WRL::ComPtr;
-using parallel::RangePool;
 using Float3 = std::array<float, 3>;
 std::string folded(std::string_view text)
 {
@@ -498,7 +497,7 @@ struct Simulation
         std::vector<Instance *> all;
         std::vector<char> create;
         std::size_t warming = 0;
-        const std::size_t width = RangePool::get().workers() + 1;
+        const std::size_t width = map_available_cpus();
         for (auto &[id, i] : instances)
         {
             i.batches.clear();
@@ -519,7 +518,9 @@ struct Simulation
             // Unseen effects start (their warm-up is the expensive part) as many per step as there are threads.
             create.push_back(i.live || i.visible || !i.spec->effect || warming++ < width);
         }
-        RangePool::get().run(all.size(), [&](std::size_t n) {
+        ParallelOptions options;
+        options.prompt = true; // the viewport shows this step next
+        map_parallel_for(all.size(), options, [&](std::size_t n) {
             auto &i = *all[n];
             try
             {
@@ -983,7 +984,7 @@ void MapParticleViewport::step(const ParticleViewFrame &view,
     o.fov_degrees = float(2 * std::atan(1. / view.projection_x) * 180 / 3.14159265358979323846);
     s.shared->running = true;
     // The step owns what it needs, so closing the viewport never waits for it.
-    RangePool::get().post([shared = s.shared, step = std::make_shared<Step>(std::move(step))] {
+    map_parallel_post([shared = s.shared, step = std::make_shared<Step>(std::move(step))] {
         std::unique_ptr<Result> result;
         try
         {
@@ -996,7 +997,7 @@ void MapParticleViewport::step(const ParticleViewFrame &view,
         std::lock_guard lock(shared->mutex);
         shared->finished = std::move(result);
         shared->running = false;
-    });
+    }, true);
 }
 bool MapParticleViewport::draws() const
 {
@@ -1059,7 +1060,7 @@ void MapParticleViewport::draw(const ParticleViewFrame &view)
         if (!missing.empty() && !s.preparing->exchange(true))
         {
             s.problems_dirty = true;
-            RangePool::get().post([owner = owner, preparing = s.preparing, missing = std::move(missing)] {
+            map_parallel_post([owner = owner, preparing = s.preparing, missing = std::move(missing)] {
                 try
                 {
                     owner->prepare(missing);

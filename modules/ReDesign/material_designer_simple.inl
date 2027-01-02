@@ -210,12 +210,14 @@ void redesign_simple_list(ShaderWorkspace &w, ImVec2 size)
     redesign_library_status();
     static std::vector<int> shown;
     static std::string filter;
-    static std::uint64_t version = 0;
+    static std::uint64_t version = 0, shownVersion = 0;
+    static look::Rows rows;
     if (version != w.libraryVersion || filter != w.filter)
     {
         version = w.libraryVersion;
         filter = w.filter;
         shown.clear();
+        ++shownVersion;
         for (int i = 0; i < int(w.library_items.size()); ++i)
             if (contains_nocase(w.library_items[i].label.c_str(), w.filter) ||
                 contains_nocase(w.library_items[i].family.c_str(), w.filter))
@@ -227,14 +229,13 @@ void redesign_simple_list(ShaderWorkspace &w, ImVec2 size)
     constexpr float high = 76;
     const float gap = 8 * m.scale;
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {gap, gap});
-    ImGuiListClipper clip;
-    clip.Begin(int(shown.size()), high * m.scale + gap);
-    while (clip.Step())
-        for (int line = clip.DisplayStart; line < clip.DisplayEnd; ++line)
-        {
+    const auto texts = [&](size_t line) {
+        const auto &it = w.library_items[shown[line]];
+        return std::pair{it.label.substr(it.label.find_last_of("/\\") + 1), it.family};
+    };
+    rows.draw(shown.size(), shownVersion, high, gap, texts, [&](size_t line) {
             const auto &it = w.library_items[shown[line]];
-            const auto slash = it.label.find_last_of("/\\");
-            const auto name = slash == std::string::npos ? it.label : it.label.substr(slash + 1);
+            const auto name = texts(line).first;
             std::string failure;
             ImGui::PushID(shown[line]);
             if (look::row("row", name, it.family, it.name == w.referenceName, high, [&](ImVec2 a, ImVec2 b) {
@@ -261,8 +262,7 @@ void redesign_simple_list(ShaderWorkspace &w, ImVec2 size)
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("%s%s%s", it.label.c_str(), failure.empty() ? "" : "\n", failure.c_str());
             ImGui::PopID();
-        }
-    clip.End();
+        });
     ImGui::PopStyleVar();
     ImGui::EndChild();
     ImGui::EndChild();
@@ -372,21 +372,26 @@ void redesign_simple_models(ShaderWorkspace &w, const ShaderLibraryItem &materia
     constexpr float high = 64;
     const float gap = 6 * m.scale, line = high * m.scale + gap;
     const auto *shown = v.onModel ? redesign_model(found.models) : nullptr;
+    static look::Rows rows;
+    static std::string shownFor;
+    static std::uint64_t version = 0;
+    std::string now = w.referenceName + (found.reading ? "*" : "") + std::to_string(found.models.size());
+    if (shownFor != now)
+        shownFor = std::move(now), ++version;
+    const auto texts = [&](size_t i) {
+        const auto &full = found.models[i].name;
+        const auto cut = full.find_last_of("/\\") + 1, dot = full.rfind('.');
+        return std::pair{full.substr(cut, dot == std::string::npos || dot < cut ? dot : dot - cut), full.substr(0, cut ? cut - 1 : 0)};
+    };
     // 3 and a half, so that a longer list looks like one.
-    ImGui::BeginChild("material-models", {0, std::min(3.5f, float(found.models.size())) * line});
+    const float all = rows.version == version ? rows.tops.back() : float(found.models.size()) * line;
+    ImGui::BeginChild("material-models", {0, std::min(3.5f * line, all)});
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {gap, gap});
-    ImGuiListClipper clip;
-    clip.Begin(int(found.models.size()), line);
-    while (clip.Step())
-        for (int i = clip.DisplayStart; i < clip.DisplayEnd; ++i)
-        {
-            const auto &model = found.models[std::size_t(i)];
-            const auto slash = model.name.find_last_of("/\\");
-            const auto cut = slash == std::string::npos ? 0 : slash + 1;
-            const auto dot = model.name.rfind('.');
-            ImGui::PushID(i);
-            if (look::row("row", model.name.substr(cut, dot == std::string::npos || dot < cut ? dot : dot - cut),
-                          model.name.substr(0, cut ? cut - 1 : 0), shown == &model, high, [&](ImVec2 a, ImVec2 b) {
+    rows.draw(found.models.size(), version, high, gap, texts, [&](size_t i) {
+            const auto &model = found.models[i];
+            const auto [name, folder] = texts(i);
+            ImGui::PushID(int(i));
+            if (look::row("row", name, folder, shown == &model, high, [&](ImVec2 a, ImVec2 b) {
                               MaterialPreviewRequest r;
                               std::string error;
                               if (!material_model_request(model, r, error))
@@ -412,8 +417,7 @@ void redesign_simple_models(ShaderWorkspace &w, const ShaderLibraryItem &materia
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("%s", model.name.c_str());
             ImGui::PopID();
-        }
-    clip.End();
+        });
     ImGui::PopStyleVar();
     ImGui::EndChild();
     ImGui::Dummy({0, m.space_xs});

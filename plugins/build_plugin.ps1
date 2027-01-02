@@ -5,6 +5,7 @@
 # Paths in the profile are relative to it, "sdk..." ones to the SDK. The same source gives the same DLL, byte for byte.
 # A plugin.json with "parts" is a pack: the plugins it names, in that order, in 1 DLL (foundation/plugin_pack.hpp).
 # Each keeps its own folder, sources and build-profile.json, and builds on its own as well.
+# Every DLL says from which sources it was built, plugins/plugin_sources.py compares that with the sources here.
 [CmdletBinding(PositionalBinding = $false)]
 param(
     [Parameter(Mandatory)] [string] $Plugin,
@@ -20,6 +21,7 @@ param(
     [string] $ObjectsDirectory = '',
     # Where everything in between goes, in a folder of its own that is deleted at the end.
     [string] $WorkDirectory = [IO.Path]::GetTempPath(),
+    [string] $Python = 'python',
     # Compiles a pack without linking it, to find errors or to get the object files.
     [switch] $CompileOnly,
     # What follows goes to the test programs, such as a game program to check patterns against.
@@ -128,6 +130,16 @@ function Invoke-PartCompiler([string] $name, [string[]] $arguments, [string[]] $
     $names
 }
 
+# The source that holds the mark of the DLL, and the option that keeps the linker from leaving it out.
+$markOption = '/INCLUDE:rut_plugin_sources'
+function New-MarkSource {
+    $mark = & $Python -B (Join-Path $PSScriptRoot 'plugin_sources.py') --mark $Plugin
+    if ($LASTEXITCODE -ne 0 -or "$mark" -notmatch '^[0-9a-f]{64}$') { throw "The sources of $Plugin have no mark: $mark" }
+    $path = Join-Path $work 'rut_plugin_sources.cpp'
+    [IO.File]::WriteAllText($path, "extern `"C`" extern const char rut_plugin_sources[] = `"RUT-PLUGIN-SOURCES:$mark`";`n")
+    $path
+}
+
 function Build-Pack([string] $result) {
     $inFolder = { param($path, $names) @($names | Where-Object { $path.StartsWith([IO.Path]::GetFullPath((Join-Path $root $_)) + '\') }).Count }
     $perPart = @(& $under $root $packRules.perPart)
@@ -165,11 +177,11 @@ function Build-Pack([string] $result) {
         'const PackPart kPackParts[] = {') + $rows + @('};', "const std::size_t kPackPartCount = $($packed.Count);", '}')))
     $base = @("/std:$($packRules.standard)", "/I$root", '/external:W0') + @($packRules.hostDefines | ForEach-Object { "/D$_" }) +
         @(& $under $SdkRoot $packRules.hostSdkIncludes | ForEach-Object { "/external:I$_" })
-    $objects += Invoke-PartCompiler 'pack_host' $base ($hostSources + $table)
+    $objects += Invoke-PartCompiler 'pack_host' $base ($hostSources + $table + (New-MarkSource))
     if ($shared.Count) { $objects += Invoke-PartCompiler 'pack_shared' ($base + $hooks) $shared }
     if ($CompileOnly) { return }
     $libraries += @(& $under $SdkRoot $packRules.hostSdkLibraries) + @($packRules.hostLibraries)
-    $lines = @('/NOLOGO', '/DLL', '/Brepro', "/OUT:$result", "/IMPLIB:$work\import.lib") + $options + $objects + $libraries
+    $lines = @('/NOLOGO', '/DLL', '/Brepro', "/OUT:$result", "/IMPLIB:$work\import.lib", $markOption) + $options + $objects + $libraries
     $response = Write-Response (Join-Path $work 'link') @($lines | Where-Object { $_ } | Select-Object -Unique)
     & (Join-Path (Split-Path $compiler) 'link.exe') "@$response" | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "The linker stopped with code $LASTEXITCODE." }
@@ -221,9 +233,9 @@ try {
         $built = Join-Path $work $name
         if ($packed) { Build-Pack $built }
         else {
-            $sources = @(& $under $folder $buildProfile.sources) + @(& $under $SdkRoot $buildProfile.sdkSources)
+            $sources = @(& $under $folder $buildProfile.sources) + @(& $under $SdkRoot $buildProfile.sdkSources) + (New-MarkSource)
             Invoke-Compiler $built (@(Get-CompileArguments $buildProfile $folder) + '/LD' + $sources) `
-                (@($buildProfile.linkOptions) + @(Get-SdkLibraries $buildProfile) + @($buildProfile.libraries))
+                (@($markOption) + @($buildProfile.linkOptions) + @(Get-SdkLibraries $buildProfile) + @($buildProfile.libraries))
         }
         if ($ObjectsDirectory) {
             New-Item -ItemType Directory -Path $ObjectsDirectory -Force | Out-Null
@@ -240,5 +252,6 @@ try {
 finally {
     $env:INCLUDE = $oldInclude
     $env:LIB = $oldLib
-    Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+    # Not with Remove-Item: it also lists the parent, which a user may not do in the Windows folder for temporary files.
+    if ([IO.Directory]::Exists($work)) { [IO.Directory]::Delete($work, $true) }
 }

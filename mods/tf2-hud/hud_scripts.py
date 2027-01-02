@@ -440,22 +440,6 @@ def titan_data(titans, weapons, core_displays, aliases):
     return '\n'.join(lines)
 
 
-# A text key in a script. One that ends in _ and a joined value stands for every key that starts so.
-TEXT_KEY = re.compile(r'"#([A-Za-z0-9_]+)"(\s*\+)?')
-
-
-def used_texts(scripts, known, words):
-    """{key: text} the scripts name, the source game has and this Season 3 has not. known: keys, words: {key: text}, all in lower case."""
-    found = {}
-    for script in scripts:
-        for key, joined in TEXT_KEY.findall(script):
-            key = key.casefold()
-            for name in ([k for k in words if k.startswith(key)] if joined else [key]):
-                if name in words and name not in known:
-                    found[name] = words[name]
-    return found
-
-
 def keycaps(source, routes):
     """(UI script, client script). source is the key list of Season 3 (ui/_embedded_text.nut), routes {key cap widget: route}."""
     rows = re.findall(r'^\s*InitEmbeddedKeyRui\( \$"ui/([^"\n]+)\.rpak", "([^"\n]+)", ("(?:\\.|[^"\\])*") \)', source, re.M)

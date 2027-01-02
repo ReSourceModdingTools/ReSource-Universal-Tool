@@ -31,10 +31,13 @@ def _state(path):
 
 
 def _take(path):
-    odd_since = None
+    odd_since = waits = None
     while True:
         try:
-            return os.open(path, _FLAGS)
+            handle = os.open(path, _FLAGS)
+            if waits:
+                waits.end()
+            return handle
         except (FileExistsError, PermissionError) as error:
             state, now = _state(path), time.monotonic()
             if state == 'folder':
@@ -51,6 +54,11 @@ def _take(path):
                 if state == 'absent':
                     raise
                 raise Abandoned(f'A stopped program left this lock. Delete it and start again: {path}') from error
+            if waits is None:
+                import rut_job_log  # only who waits needs it
+
+                waits = rut_job_log.Waiting(f'the lock {path}')
+            waits.look(lambda: rut_job_log.holders(path))
             time.sleep(PAUSE)
 
 

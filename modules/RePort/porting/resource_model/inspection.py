@@ -4,6 +4,8 @@ from pathlib import Path
 import hashlib
 import struct
 
+import file_facts
+
 from .companions import SOURCE_COMPANIONS
 from .model import parse_model, embedded_companions
 from .rigs import check_metadata, parse_skeleton, reshaped_hitboxes
@@ -65,25 +67,14 @@ def inspect_source_model(path, *, root=None, physics_mode=None, collision_tolera
             if not file.is_file():
                 raise ValueError(f'Expected regular source file: {file}')
             size = file.stat().st_size
-            digest = hashlib.sha256()
-            seen = 0
-            chunks = []
-            header = b''
-            with file.open('rb') as stream:
-                while chunk := stream.read(1024**2):
-                    if not seen:
-                        header = chunk[:64]
-                    seen += len(chunk)
-                    if seen > size:
-                        raise ValueError(f'Source changed while being inspected: {file}')
-                    digest.update(chunk)
-                    if keep_raw:
-                        chunks.append(chunk)
-            if seen != size:
+            with file.open('rb', buffering=0 if not keep_raw else -1) as stream:
+                start = stream.read() if keep_raw else stream.read(64)
+            digest = file_facts.fact(file, 'sha256', None, data=start if keep_raw else None)
+            if file.stat().st_size != size or keep_raw and len(start) != size:
                 raise ValueError(f'Source changed while being inspected: {file}')
-            cache[key] = {'path': key, 'bytes': size, 'sha256': digest.hexdigest(), 'header': header}
+            cache[key] = {'path': key, 'bytes': size, 'sha256': digest, 'header': start[:64]}
             if keep_raw:
-                cache[key]['raw'] = b''.join(chunks)
+                cache[key]['raw'] = start
         if keep_raw and 'raw' not in cache[key]:
             # A streamed companion may now need its complete bounded structure.
             # Recheck the captured size and digest rather than trusting a later read.
@@ -141,11 +132,12 @@ def inspect_source_model(path, *, root=None, physics_mode=None, collision_tolera
             draw_family='rgdc' if model.flags & 0x10 else 'sknp',
             role='model' if vertices else 'animation-library',
         )
-        if result['role'] == 'model' and version in (52, 53) and physics_mode != 'omit':
-            from .collision import source_tree_fields
+        from .collision import source_tree_fields
 
-            fields = source_tree_fields(data)
-            counts = struct.unpack_from('<3i', data, fields + 4) if fields is not None else (0, 0, 0)
+        fields = source_tree_fields(data)
+        counts = struct.unpack_from('<3i', data, fields + 4) if fields is not None else (0, 0, 0)
+        result['has_collision_tree'] = any(counts)
+        if result['role'] == 'model' and physics_mode != 'omit':
             result['per_triangle_collision_counts'] = dict(zip(('nodes', 'leaves', 'vertices'), counts))
             if any(counts):
                 from .collision_bvh2 import parse_source_bvh2, decode_source_bvh2
@@ -158,18 +150,17 @@ def inspect_source_model(path, *, root=None, physics_mode=None, collision_tolera
                     'Verified Source per-triangle geometry requires target surface mapping; Apex native query tolerances and hit ordering apply',
                     'warning',
                 )
-            if version == 53:
-                from .collision import parse_source53_collision
+            from .collision import physics_file, source_collision
 
-                convex = parse_source53_collision(data, position_tolerance=collision_tolerance)
-                result['convex_collision_sections'] = len(convex.sections)
-                result['convex_collision_requires_mapping'] = bool(convex.sections)
-                if convex.sections:
-                    diagnostic(
-                        'explicit_convex_collision_mapping',
-                        'Model conversion requires an explicit target surface-ID/query mapping and convex position tolerance; source collision is never silently omitted',
-                        'warning',
-                    )
+            convex = source_collision(data, physics_file(source, data), position_tolerance=collision_tolerance)
+            result['convex_collision_sections'] = len(convex.sections)
+            result['convex_collision_requires_mapping'] = bool(convex.sections)
+            if convex.sections:
+                diagnostic(
+                    'explicit_convex_collision_mapping',
+                    'Model conversion requires an explicit target surface-ID/query mapping and convex position tolerance; source collision is never silently omitted',
+                    'warning',
+                )
         controllers = struct.unpack_from('<i', data, studio('bonecontroller_count', version))[0]
         result['bone_controllers'] = controllers
         if controllers:

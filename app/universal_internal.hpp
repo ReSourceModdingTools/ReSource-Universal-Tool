@@ -10,6 +10,7 @@
 #include <windows.h>
 #include "formats/parallel_open.hpp"
 #include "foundation/close_questions.hpp"
+#include "foundation/map_parallel.hpp"
 #include "foundation/job_log.hpp"
 #include "foundation/job_queue.hpp"
 #include "foundation/prepared_record.hpp"
@@ -271,16 +272,17 @@ struct State
         bool cancelled = false;
         bool looks = false; // reads or checks its input and makes nothing
         std::string projectFile;
-        std::shared_future<void> settings; // the save the command waits for before it starts
+        rsr::map::SharedTask<void> settings; // the save the command waits for before it starts
+        std::wstring game; // the game it works for, as it was chosen when the job was asked for
         std::shared_ptr<JobRun> run;
     };
-    std::shared_future<void> settingsSave; // the last save of the settings file, until it has ended
+    rsr::map::SharedTask<void> settingsSave; // the last save of the settings file, until it has ended
     std::vector<QueuedJob> queue;
     QueuedJob current; // the job that runs; the UI thread owns it
     std::map<int, std::string> reports;
     std::map<int, int> reportCodes;
     std::vector<job_queue::Finished> history;
-    std::thread worker;
+    rsr::map::Worker worker;
     std::mutex mutex;
     std::atomic<bool> running = false, cancel = false;
     std::atomic<HANDLE> job = nullptr;
@@ -316,6 +318,8 @@ std::wstring wide(const std::string &s);
 std::string pick(bool folder = false, bool save = false);
 void tip(const char *s);
 const std::string &python_in_use();
+// Writes where the time of an ended job went into its log folder, beside the work and after it.
+bool start_job_report(const std::string &id);
 int process(const std::vector<std::string> &args, const std::string &python, std::string *output, State *owner,
             const std::string &projectFile = {}, bool mergeStderr = false, const std::string *input = nullptr);
 std::shared_ptr<State::JobRun> enqueue(State &s, std::vector<std::string> args, bool recordInProject = true);
@@ -545,6 +549,7 @@ void draw(State &s);
 bool loading();
 void capture_sample(State &s);
 void show_plugins();
+void renew(State &s);
 } // namespace redeploy
 #endif
 #ifndef RUT_UNIVERSAL_TU_REARMORY

@@ -37,20 +37,32 @@ def game_folder(tool):
     return found[1].strip()
 
 
-def packs(folder):
-    """The newest patch of every pack: {file name: [size, time]}."""
+def opened(tool, folder, names):
+    """Of these packs of a folder, the ones the game opens. An update can leave patches of older versions behind."""
+    if not any(PACK.fullmatch(name)[2] for name in names):
+        return names
+    result = run(tool, 'packages', folder)
+    if result.returncode:
+        raise GameError(f'The packs in {folder} could not be read: {result.stderr.strip()}')
+    known = {os.path.basename(line.strip()).lower() for line in result.stdout.splitlines()}
+    return [name for name in names if name.lower() in known]
+
+
+def packs(tool, folder):
+    """The newest patch of every pack that the game opens: {file name: [size, time]}."""
     newest = {}
     with os.scandir(folder) as entries:
-        for entry in entries:
+        entries = {entry.name: entry for entry in entries if PACK.fullmatch(entry.name) and entry.is_file()}
+        for entry in map(entries.get, opened(tool, folder, list(entries))):
             name = PACK.fullmatch(entry.name)
-            if name and entry.is_file():
+            if name:
                 number = int(name[2] or 0)
                 if number >= newest.get(name[1].lower(), (0,))[0]:
                     newest[name[1].lower()] = (number, entry.name, entry.stat())
     return {name: [stat.st_size, stat.st_mtime_ns] for _, name, stat in newest.values()}
 
 
-def pack_files(folder, skipped=()):
+def pack_files(tool, folder, skipped=()):
     """{pack path: [size, time]} of the game and its mods, without the skipped mods."""
     found = {}
     places = [root for root, _, _ in os.walk(os.path.join(folder, 'paks', 'Win64'))]
@@ -63,7 +75,7 @@ def pack_files(folder, skipped=()):
                 places += [root for root, _, _ in os.walk(entry.path)
                            if 'win64' in os.path.relpath(root, entry.path).lower().replace('\\', '/').split('/')]
     for place in places:
-        for name, stamp in packs(place).items():
+        for name, stamp in packs(tool, place).items():
             found[os.path.join(place, name).replace('\\', '/')] = stamp
     return found
 
@@ -128,7 +140,7 @@ def assets(tool, folder, kind, index, skipped=()):
     """{pack: [[size, time], [[asset name, guid]]]} of 1 asset type, kept in the index file until a pack changes."""
     known = load(index, {})
     known = known.get('packs', {}) if known.get('folder') == folder else {}
-    now = pack_files(folder, skipped)
+    now = pack_files(tool, folder, skipped)
     changed = [path for path in now if known.get(path, [None])[0] != now[path]]
     if changed or len(known) != len(now):
         listed = in_groups(lambda names: list_assets(tool, kind, names), changed)
@@ -177,7 +189,7 @@ def refresh(tool, folder):
         known = {}
         shutil.rmtree(os.path.join(STORE, 'packs'), ignore_errors=True)
     known = known.get('packs', {})
-    now = pack_files(folder)
+    now = pack_files(tool, folder)
     changed = [name for name in now if known.get(name, [None])[0] != now[name]]
     gone = [name for name in known if name not in now]
     if not changed and not gone:

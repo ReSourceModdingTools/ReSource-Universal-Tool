@@ -2,7 +2,6 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
-#include <bcrypt.h>
 #include <cstdint>
 #include <cstring>
 #include <array>
@@ -12,6 +11,10 @@
 #include <algorithm>
 #include <cstdio>
 #include "../../foundation/plugin_output.hpp"
+#include "../../foundation/game_code.hpp"
+#include "../network_slots/network_slots.hpp"
+#include "../r5reloaded/fixes.hpp"
+#include "fix_owner.hpp"
 #include "tracker_storage.hpp"
 #include "tracker_migration.hpp"
 #include "material_allocator.hpp"
@@ -29,7 +32,6 @@
 #include "key_callbacks.hpp"
 #include "particle_effect_names.hpp"
 #include "hud_elements.hpp"
-#pragma comment(lib, "bcrypt.lib")
 namespace
 {
 #include "profile.inl"
@@ -51,6 +53,7 @@ KeyCallbacks keyCallbacks;
 ParticleEffectNames particleEffectNames;
 HudElements hudElements;
 std::uintptr_t host = 0, sdkHost = 0;
+std::vector<Site> sdkSites;
 bool prepared = false;
 std::size_t patchedPlaces = 0;
 std::string status = "Not prepared";
@@ -112,7 +115,7 @@ void logStatus(const std::string &value, plugin_output::Level level = plugin_out
     status = value;
     std::string line = "ReSource Asset Tracker: " + status + "\n";
     plugin_output::say(level, value);
-    std::wstring full = platformFile(GetModuleHandleW(L"r5apex.exe"), L"resource_asset_tracker.log");
+    std::wstring full = platformFile(GetModuleHandleW(nullptr), L"resource_asset_tracker.log");
     if (full.empty())
         return;
     HANDLE file = CreateFileW(full.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
@@ -123,63 +126,6 @@ void logStatus(const std::string &value, plugin_output::Level level = plugin_out
         WriteFile(file, line.data(), static_cast<DWORD>(line.size()), &written, nullptr);
         CloseHandle(file);
     }
-}
-std::string fileHash(const wchar_t *path)
-{
-    HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                              OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
-    require(file != INVALID_HANDLE_VALUE, "Cannot read host executable");
-    BCRYPT_ALG_HANDLE alg = nullptr;
-    BCRYPT_HASH_HANDLE hash = nullptr;
-    std::vector<unsigned char> object;
-    std::array<unsigned char, 32> digest{};
-    bool good = false;
-    if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) >= 0)
-    {
-        DWORD size = 0, actual = 0;
-        if (BCryptGetProperty(alg, BCRYPT_OBJECT_LENGTH, reinterpret_cast<PUCHAR>(&size), sizeof(size), &actual, 0) >=
-            0)
-        {
-            object.resize(size);
-            if (BCryptCreateHash(alg, &hash, object.data(), size, nullptr, 0, 0) >= 0)
-            {
-                std::array<unsigned char, 65536> bytes{};
-                DWORD read = 0;
-                good = true;
-                for (;;)
-                {
-                    if (!ReadFile(file, bytes.data(), DWORD(bytes.size()), &read, nullptr))
-                    {
-                        good = false;
-                        break;
-                    }
-                    if (!read)
-                        break;
-                    if (BCryptHashData(hash, bytes.data(), read, 0) < 0)
-                    {
-                        good = false;
-                        break;
-                    }
-                }
-                if (good)
-                    good = BCryptFinishHash(hash, digest.data(), DWORD(digest.size()), 0) >= 0;
-            }
-        }
-    }
-    if (hash)
-        BCryptDestroyHash(hash);
-    if (alg)
-        BCryptCloseAlgorithmProvider(alg, 0);
-    CloseHandle(file);
-    require(good, "Host SHA256 computation failed");
-    std::string out;
-    constexpr char digits[] = "0123456789abcdef";
-    for (auto b : digest)
-    {
-        out += digits[b >> 4];
-        out += digits[b & 15];
-    }
-    return out;
 }
 bool isUninitialized()
 {
@@ -336,34 +282,72 @@ std::vector<Write> makeReplacement()
     append(host, kSites);
     append(host, kMaterialSites);
     append(host, kFeedbackSites);
-    append(sdkHost, kSdkSites);
+    append(sdkHost, sdkSites);
     return result;
 }
-// The file a module was loaded from must be the one the patches were made for.
-void checkBuild(const std::wstring &path, const char *name, const char *expected)
+// The SDK reads the trackers too, at other places in each of its builds. So its code is searched: each place that names a
+// field of a stock tracker has to be one of the known kinds, with the capacity check that belongs to it.
+void findSdkSites()
 {
-    const std::string found = fileHash(path.c_str());
-    if (found != expected)
-        throw std::runtime_error("This plugin was made for another build of " + std::string(name) +
-                                 ". It stays off and the game keeps its own limits. Expected SHA-256 " + expected +
-                                 ", found " + found);
+    sdkSites.clear();
+    const auto *dos = reinterpret_cast<const IMAGE_DOS_HEADER *>(sdkHost);
+    const auto *nt = reinterpret_cast<const IMAGE_NT_HEADERS64 *>(sdkHost + dos->e_lfanew);
+    const auto *section = IMAGE_FIRST_SECTION(nt);
+    std::size_t unknown = 0;
+    for (const auto *end = section + nt->FileHeader.NumberOfSections; section != end; ++section)
+    {
+        if (!(section->Characteristics & IMAGE_SCN_MEM_EXECUTE))
+            continue;
+        const auto *code = reinterpret_cast<const unsigned char *>(sdkHost + section->VirtualAddress);
+        const std::size_t size = section->Misc.VirtualSize;
+        const auto known = [&](std::size_t at) {
+            for (const auto &pattern : kSdkPatterns)
+            {
+                const std::string_view text = pattern.code;
+                const auto length = text.size() / 2;
+                if (at < pattern.operand || at - pattern.operand + length > size)
+                    continue;
+                const auto *start = code + at - pattern.operand;
+                bool same = true;
+                for (std::size_t i = 0; same && i < length; ++i)
+                    same = text[i * 2] == '?' || unhex(std::string(text.substr(i * 2, 2)).c_str())[0] == start[i];
+                if (!same)
+                    continue;
+                for (const auto &site : pattern.sites)
+                    if (site.before)
+                    {
+                        sdkSites.push_back(site);
+                        sdkSites.back().rva += static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(start) - sdkHost);
+                    }
+                return true;
+            }
+            return false;
+        };
+        for (std::size_t at = 0; at + 4 <= size; ++at)
+        {
+            std::uint32_t value;
+            std::memcpy(&value, code + at, sizeof(value));
+            if (value - kStockTrackers >= trackerStride || known(at))
+                continue;
+            ++unknown;
+            plugin_output::warn("The SDK reads the trackers at 0x%zx in a way this plugin does not know",
+                                section->VirtualAddress + at);
+        }
+    }
+    plugin_output::log("SDK: %zu places found to change, %zu unknown", sdkSites.size(), unknown);
+    require(!unknown, "The SDK has unknown code for the trackers; no changes made and the game keeps its own limits");
 }
-bool install()
+// The loader takes gamesdk.dll or, with -noserverdll, bin\x64_retail\client.dll; the SDK tells its plugins which.
+bool install(const char *sdk)
 {
     if (prepared)
         return true;
-    auto module = GetModuleHandleW(L"r5apex.exe");
-    require(module != nullptr, "Verified S3 r5apex.exe required");
+    auto module = GetModuleHandleW(nullptr);
+    require(module != nullptr, "The program of the game was not found");
     host = reinterpret_cast<std::uintptr_t>(module);
-    std::wstring path = modulePath(module);
-    require(!path.empty(), "Cannot determine executable path");
-    checkBuild(path, "r5apex.exe", kHostHash);
-    auto sdkModule = GetModuleHandleA("gamesdk.dll");
-    require(sdkModule != nullptr, "Client gamesdk.dll unavailable");
+    const auto sdkModule = sdk ? GetModuleHandleA(sdk) : nullptr;
+    require(sdkModule != nullptr, "The SDK module that loads this plugin was not found");
     sdkHost = reinterpret_cast<std::uintptr_t>(sdkModule);
-    path = modulePath(sdkModule);
-    require(!path.empty(), "Cannot determine current SDK path");
-    checkBuild(path, "gamesdk.dll", kSdkHash);
     // Every place is compared, so that each one that differs is named.
     bool known = true;
     const auto check = [&known](const char *area, std::uintptr_t base, const auto &sites) {
@@ -377,8 +361,8 @@ bool install()
     check("tracker", host, kSites);
     check("material_registry", host, kMaterialSites);
     check("texture_feedback", host, kFeedbackSites);
-    check("sdk", sdkHost, kSdkSites);
     require(known, "The code of the game is not the expected one; no changes made");
+    findSdkSites();
     const bool uninitialized = isUninitialized();
     PakGuard lock;
     if (!uninitialized)
@@ -391,10 +375,13 @@ bool install()
     // Material allocation has an independent 32000-record pool. Keep live
     // records stable and reserve the last two 16-bit indices for native sentinels.
     weaponModNames.Prepare(host);
-    materialAllocator.Prepare(host);
-    for (auto &patch : materialMapping.Prepare(host, materialAllocator))
-        replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});
+    // A dedicated server registers no materials and no menu images: their pools are never made there.
+    const bool drawn = game_code::draws();
+    if (drawn)
     {
+        materialAllocator.Prepare(host);
+        for (auto &patch : materialMapping.Prepare(host, materialAllocator))
+            replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});
         // Loaded-asset records (32 bytes, native data pointer at +0x10) span the
         // global block up to the stock tracker backing; trackers must not hold
         // atlas pointers. Both are scanned before the UIMG pool moves.
@@ -409,8 +396,8 @@ bool install()
              atlasMetadata.Prepare(host, {loadedAssets, std::size_t(trackerBacking - loadedAssets)}, 32, 0x10, foreign))
             replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});
     }
-    auto cubemapRelease = partialMapCleanup.Prepare(host);
-    replacement.push_back({cubemapRelease.address, std::move(cubemapRelease.before), std::move(cubemapRelease.after)});
+    if (auto release = partialMapCleanup.Prepare(host))
+        replacement.push_back({release->address, std::move(release->before), std::move(release->after)});
     for (auto &patch : serverSounds.Prepare(host, [](const char *line) { logStatus(line); }))
         replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});
     for (auto &patch : soundBanks.Prepare(host, [](const char *line) { logStatus(line); }))
@@ -510,9 +497,12 @@ bool install()
         *reinterpret_cast<NativeHash *>(host + kHashState) = migration.hash;
     }
     weaponModNames.Publish();
-    materialAllocator.Publish();
-    materialMapping.Publish();
-    atlasMetadata.Publish();
+    if (drawn)
+    {
+        materialAllocator.Publish();
+        materialMapping.Publish();
+        atlasMetadata.Publish();
+    }
     partialMapCleanup.Publish();
     serverSounds.Publish();
     soundBanks.Publish();
@@ -539,7 +529,7 @@ bool install()
         "%s%u native + %u current-SDK sites: capacity %u -> %u; trackers=%p hashItems=%p preservedLive=%u "
         "migratedFree=%u stockLoadedGuidSlots/hashBuckets unchanged at %u%s",
         uninitialized ? "Prepared pre-init " : "Migrated under native FIFO ",
-        unsigned(std::size(kSites) + std::size(kMaterialSites) + std::size(kFeedbackSites)), unsigned(std::size(kSdkSites)), stockCapacity,
+        unsigned(std::size(kSites) + std::size(kMaterialSites) + std::size(kFeedbackSites)), unsigned(sdkSites.size()), stockCapacity,
         expandedCapacity, storage.trackers, storage.hashItems, migration.oldUsed, migration.freeCount,
         expandedCapacity,
         restored ? "" : "; page protection restoration failed, restart required");
@@ -559,14 +549,19 @@ bool install()
                   "relocated; TLS context cache no longer overlaps",
                   stockMaterialSlots, materialSlots);
     logStatus(text);
-    logStatus("UIMG replacement/unload owns image lookup metadata; released pak payload is never read for removal");
-    std::snprintf(
-        text, sizeof(text),
-        "UIMG atlas pool relocated %u -> %u slots (native 1-byte atlas index) at %p; %u operands, live=%u, "
-        "owner records moved=%u; exhaustion reports instead of writing past the pool",
-        AtlasMetadataLifetime::nativeCapacity, atlasMetadata.Capacity(), atlasMetadata.Storage(),
-        atlasMetadata.OperandCount(), atlasMetadata.LiveAtPrepare(), atlasMetadata.OwnersMoved());
-    logStatus(text);
+    if (drawn)
+    {
+        logStatus("UIMG replacement/unload owns image lookup metadata; released pak payload is never read for removal");
+        std::snprintf(
+            text, sizeof(text),
+            "UIMG atlas pool relocated %u -> %u slots (native 1-byte atlas index) at %p; %u operands, live=%u, "
+            "owner records moved=%u; exhaustion reports instead of writing past the pool",
+            AtlasMetadataLifetime::nativeCapacity, atlasMetadata.Capacity(), atlasMetadata.Storage(),
+            atlasMetadata.OperandCount(), atlasMetadata.LiveAtPrepare(), atlasMetadata.OwnersMoved());
+        logStatus(text);
+    }
+    else
+        logStatus("Material and menu image pools: not needed, a dedicated server makes none");
     logStatus(
         "Partial map cleanup skips only an uncreated cubemap texture release; remaining native teardown is preserved");
     std::snprintf(text, sizeof(text),
@@ -592,12 +587,15 @@ bool install()
     std::snprintf(text, sizeof(text), "HUD elements of each script engine expanded %d -> %zu; memory follows what is used",
                   HudElements::stockElements, HudElements::elements);
     logStatus(text);
-    std::snprintf(
-        text, sizeof(text),
-        "Material object pool expanded %u -> %u; original live pointers preserved=%u; "
-        "bounded native overflow pool active",
-        MaterialAllocatorExtension::nativeCapacity, materialAllocator.Capacity(), materialAllocator.OriginalUsed());
-    logStatus(text);
+    if (drawn)
+    {
+        std::snprintf(
+            text, sizeof(text),
+            "Material object pool expanded %u -> %u; original live pointers preserved=%u; "
+            "bounded native overflow pool active",
+            MaterialAllocatorExtension::nativeCapacity, materialAllocator.Capacity(), materialAllocator.OriginalUsed());
+        logStatus(text);
+    }
     return true;
 }
 bool active()
@@ -608,17 +606,79 @@ bool active()
     auto &hash = *reinterpret_cast<const NativeHash *>(host + kHashState);
     return pool.buffer == storage.trackers && pool.capacity == expandedCapacity && pool.stride == trackerStride &&
            hash.items == storage.hashItems && hash.capacity == expandedCapacity && hash.bucketMask == 0x3ffff &&
-           materialAllocator.Active() && weaponModNames.Active() && atlasMetadata.Active() &&
+           (!game_code::draws() || (materialAllocator.Active() && atlasMetadata.Active())) && weaponModNames.Active() &&
            serverSounds.Active() && soundBanks.Active() && bulletLimit.Active() && thinkResult.Active() && boundsJobs.Active() && dependentsIndex.Active() &&
            weaponTypes.Active() && keyCallbacks.Active() && particleEffectNames.Active() &&
            hudElements.Active();
 }
 }
+// Fixes that stand alone: each works where the asset limits do not fit, such as in the dedicated server, and the other way round.
+// On R5 Reloaded the plugin with the engine fixes for that game has them, and they are left to it.
+struct OwnFix
+{
+    const char *name, *mark; // text in every DLL that has the fix
+    fixes::Result (*set)(const std::filesystem::path &executable);
+    void (*remove)();
+};
+constexpr OwnFix ownFixes[] = {
+    {"slots", network_slots::marker,
+     [](const std::filesystem::path &executable) {
+         const auto result = network_slots::start(executable);
+         return fixes::Result{result.set ? fixes::Outcome::set : fixes::Outcome::notNeeded, result.detail};
+     },
+     [] { network_slots::stop(); }},
+    {"running_map", "running_map_kept", [](const std::filesystem::path &executable) { return fixes::runningMap.set(fixes::Game(executable)); },
+     [] { fixes::runningMap.remove(); }},
+};
+bool setOwnFixes()
+{
+    static bool isSet[std::size(ownFixes)]{};
+    const auto fileOf = [](HMODULE module) {
+        std::wstring path(32768, L'\0');
+        path.resize(GetModuleFileNameW(module, path.data(), static_cast<DWORD>(path.size())));
+        return std::filesystem::path(path);
+    };
+    for (std::size_t i = 0; i < std::size(ownFixes); ++i)
+    {
+        const auto &fix = ownFixes[i];
+        if (isSet[i])
+            continue;
+        try
+        {
+            HMODULE own{};
+            if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                    reinterpret_cast<const wchar_t *>(&setOwnFixes), &own))
+                throw std::runtime_error("Windows does not tell the folder of the plugins");
+            if (fix_owner::leftToEngineFixes(fileOf(own).parent_path().parent_path() / "plugin-packages", fix.mark))
+            {
+                plugin_output::say(plugin_output::Level::log, std::string(fix.name) + ": left to r5reloaded");
+                continue;
+            }
+            const auto result = fix.set(fileOf(nullptr));
+            isSet[i] = result.outcome == fixes::Outcome::set;
+            plugin_output::say(plugin_output::Level::log, std::string(fix.name) + (isSet[i] ? " set: " : " not needed: ") + result.detail);
+            if (isSet[i] && !GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                                                reinterpret_cast<const wchar_t *>(&setOwnFixes), &own))
+            {
+                fix.remove();
+                isSet[i] = false;
+                throw std::runtime_error("the plugin could not be kept loaded");
+            }
+        }
+        catch (const std::exception &e)
+        {
+            plugin_output::say(plugin_output::Level::warn, std::string(fix.name) + " refused: " + e.what());
+        }
+    }
+    return std::any_of(std::begin(isSet), std::end(isSet), [](bool set) { return set; });
+}
 extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const char *sdk)
 {
+    bool ownSet = false;
     try
     {
         plugin_output::start("ResourceAssetLimit");
+        ownSet = setOwnFixes();
         plugin_output::value("active", [] { return std::string(active() ? "true" : "false"); });
         plugin_output::value("patched_places", [] { return std::to_string(patchedPlaces); });
         plugin_output::value("asset_capacity", [] { return std::to_string(prepared ? expandedCapacity : stockCapacity); });
@@ -631,9 +691,7 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
         plugin_output::value("hud_elements_stock", [] { return std::to_string(HudElements::stockElements); });
         plugin_output::value("hud_elements_used", [] { return HudElements::Used(); });
         plugin_output::value("hud_elements_most", [] { return std::to_string(HudElements::Most()); });
-        require(sdk && _stricmp(sdk, "gamesdk.dll") == 0 && GetModuleHandleA(sdk),
-                "Client gamesdk.dll startup plugin required");
-        return install();
+        return install(sdk) || ownSet;
     }
     catch (const std::exception &e)
     {
@@ -655,7 +713,7 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
             materialAllocator.DiscardUnpublished();
         }
         logStatus(e.what(), plugin_output::Level::warn);
-        return false;
+        return ownSet;
     }
 }
 extern "C" __declspec(dllexport) bool PluginInstance_OnUnload()

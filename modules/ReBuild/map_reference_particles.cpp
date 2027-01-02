@@ -2,7 +2,9 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include "foundation/map_parallel.hpp"
 #include "map_reference_exhibits.hpp"
+#include "formats/package_parts.hpp"
 #include "foundation/load_trace.hpp"
 #include "map_reference_particles.hpp"
 
@@ -280,7 +282,7 @@ struct Search
     std::weak_ptr<const std::vector<Package>> searched; // the same set afterwards, only to be recognized
     std::shared_ptr<const std::vector<Package>> providers; // packages opened for the materials of candidates
     std::shared_ptr<const AssetLocator> index;
-    std::jthread worker; // last: joined before what it uses goes
+    rsr::map::StopWorker worker; // last: joined before what it uses goes
 };
 bool fits(const Behaviour &b)
 {
@@ -381,6 +383,14 @@ bool complete(Search &s)
     return std::all_of(kinds.begin(), kinds.end(), [&](const KindSpec &k) { return s.found.contains(k.kind); });
 }
 // Simulates the effects in parallel and takes them in name order, so the choice does not depend on thread timing.
+// Each effect of a package that can be asked for by its name.
+void each_effect(const Package &package, const auto &use)
+{
+    const auto divided = divided_assets(package);
+    for (const auto &a : package.assets)
+        if (a.type == "efct" && a.guid && !a.name.empty() && (a.part || !divided.contains(a.index)))
+            use(a);
+}
 void consider(Search &s, const std::stop_token &stop, std::vector<std::pair<const Package *, const Asset *>> effects,
               std::span<const Package> packages, const WithdrawnEffects &withdrawn)
 {
@@ -397,86 +407,90 @@ void consider(Search &s, const std::stop_token &stop, std::vector<std::pair<cons
         s.providers = std::make_shared<const std::vector<Package>>(std::move(providers));
     }
     std::vector<std::optional<Behaviour>> results(effects.size());
-    std::atomic<std::size_t> next{0};
+    struct Relock
+    {
+        std::unique_lock<std::mutex> &lock;
+        explicit Relock(std::unique_lock<std::mutex> &held) : lock(held) {}
+        ~Relock() { lock.lock(); }
+    };
     std::atomic_bool enough{false};
     std::mutex order;
     std::size_t taken = 0;
-    const auto work = [&] {
-        for (;;)
+    bool taking = false; // a job takes the results in order; the others go on with the next effect meanwhile
+    map_parallel_each(effects, [&](const auto &effect) {
+        const auto n = std::size_t(&effect - effects.data());
+        if (enough || stop.stop_requested())
+            return;
+        Behaviour b;
+        try
         {
-            const auto n = next.fetch_add(1);
-            if (n >= effects.size() || enough || stop.stop_requested())
-                return;
-            Behaviour b;
+            const auto &[package, asset] = effect;
+            if (withdrawn.covers(asset->name, efct_provider_references(*package, *asset).materials))
+                b.rejected = "were withdrawn from the map or look like one that was";
+            else
+                b = behaviour_of(*package, *asset, packages);
+        }
+        catch (const std::exception &e)
+        {
+            b.kind.clear();
+            b.rejected = "could not be read or simulated";
+            b.detail = e.what();
+        }
+        std::unique_lock lock(order);
+        results[n] = std::move(b);
+        if (taking)
+            return;
+        taking = true;
+        for (; !enough && taken < results.size() && results[taken]; ++taken)
+        {
+            const auto &r = *results[taken];
+            lock.unlock(); // nobody else touches this result or `taken`
+            const Relock again(lock);
+            const auto &name = effects[taken].second->name;
+            std::string reason = r.kind.empty() ? r.rejected : std::string(), detail = r.detail;
+            {
+                std::lock_guard found(s.mutex);
+                ++s.examined;
+                if (!r.kind.empty() && s.found.contains(r.kind))
+                    continue;
+            }
+            if (reason.empty() && !fits(r))
+                reason = "are too large or too small for the exhibit";
+            if (reason.empty() && r.rise < kind_spec(r.kind).rise)
+                reason = "do not rise as their kind should";
+            double light = 0;
             try
             {
-                const auto &[package, asset] = effects[n];
-                if (withdrawn.covers(asset->name, efct_provider_references(*package, *asset).materials))
-                    b.rejected = "were withdrawn from the map or look like one that was";
-                else
-                    b = behaviour_of(*package, *asset, packages);
+                if (reason.empty() && !plays_in_game(name, s.providers, detail))
+                    reason = "miss something they need to play in game";
+                if (reason.empty() && !((light = lit_share(s, r, *s.providers)) > 0))
+                    reason = "only bend the light behind them or draw nothing bright";
             }
             catch (const std::exception &e)
             {
-                b.kind.clear();
-                b.rejected = "could not be read or simulated";
-                b.detail = e.what();
+                reason = "miss something they need to play in game";
+                detail = e.what();
             }
-            std::lock_guard lock(order);
-            results[n] = std::move(b);
-            for (; !enough && taken < results.size() && results[taken]; ++taken)
             {
-                const auto &r = *results[taken];
-                const auto &name = effects[taken].second->name;
-                std::string reason = r.kind.empty() ? r.rejected : std::string(), detail = r.detail;
+                std::lock_guard found(s.mutex);
+                if (reason.empty() && light < kind_spec(r.kind).light)
                 {
-                    std::lock_guard found(s.mutex);
-                    ++s.examined;
-                    if (!r.kind.empty() && s.found.contains(r.kind))
-                        continue;
+                    reason = "are too faint to be seen clearly";
+                    if (auto &best = s.dimmer[r.kind]; light > best.first)
+                        best = {light, {name, r.low, r.high}};
                 }
-                if (reason.empty() && !fits(r))
-                    reason = "are too large or too small for the exhibit";
-                if (reason.empty() && r.rise < kind_spec(r.kind).rise)
-                    reason = "do not rise as their kind should";
-                double light = 0;
-                try
-                {
-                    if (reason.empty() && !plays_in_game(name, s.providers, detail))
-                        reason = "miss something they need to play in game";
-                    if (reason.empty() && !((light = lit_share(s, r, *s.providers)) > 0))
-                        reason = "only bend the light behind them or draw nothing bright";
-                }
-                catch (const std::exception &e)
-                {
-                    reason = "miss something they need to play in game";
-                    detail = e.what();
-                }
-                {
-                    std::lock_guard found(s.mutex);
-                    if (reason.empty() && light < kind_spec(r.kind).light)
-                    {
-                        reason = "are too faint to be seen clearly";
-                        if (auto &best = s.dimmer[r.kind]; light > best.first)
-                            best = {light, {name, r.low, r.high}};
-                    }
-                    if (reason.empty())
-                        s.found[r.kind] = {name, r.low, r.high};
-                    else
-                        ++s.rejected[reason];
-                }
-#ifdef RMP_PROBE
-                RMP_PROBE(name, r, reason, detail);
-#endif
-                enough = complete(s);
+                if (reason.empty())
+                    s.found[r.kind] = {name, r.low, r.high};
+                else
+                    ++s.rejected[reason];
             }
+#ifdef RMP_PROBE
+            RMP_PROBE(name, r, reason, detail);
+#endif
+            enough = complete(s);
         }
-    };
-    // Half of the threads: the editor stays responsive while the map fills in.
-    std::vector<std::jthread> helpers;
-    for (unsigned n = std::max(1u, std::thread::hardware_concurrency() / 2); n > 1; --n)
-        helpers.emplace_back(work);
-    work();
+        taking = false;
+    });
 }
 void search(std::stop_token stop, Search &s)
 {
@@ -493,9 +507,7 @@ void search(std::stop_token stop, Search &s)
         {
             seen.insert(p.path);
             if (reference_game_package(p.path))
-                for (const auto &a : p.assets)
-                    if (a.type == "efct" && a.guid && !a.name.empty())
-                        effects.push_back({&p, &a});
+                each_effect(p, [&](const Asset &a) { effects.push_back({&p, &a}); });
         }
         consider(s, stop, std::move(effects), packages, withdrawn);
         if (s.index && !complete(s))
@@ -519,9 +531,7 @@ void search(std::stop_token stop, Search &s)
                     continue;
                 }
                 effects.clear();
-                for (const auto &a : packages.back().assets)
-                    if (a.type == "efct" && a.guid && !a.name.empty())
-                        effects.push_back({&packages.back(), &a});
+                each_effect(packages.back(), [&](const Asset &a) { effects.push_back({&packages.back(), &a}); });
                 consider(s, stop, std::move(effects), packages, withdrawn);
                 packages.pop_back();
             }
@@ -560,7 +570,7 @@ bool search_ready(const std::string &kind)
         s->loaded = map_assets_packages();
         s->searched = s->loaded;
         s->index = std::move(index);
-        s->worker = std::jthread([&search_state = *s](std::stop_token stop) { search(std::move(stop), search_state); });
+        s->worker = rsr::map::StopWorker([&search_state = *s](std::stop_token stop) { search(std::move(stop), search_state); });
         return false;
     }
     if (s->done)

@@ -292,10 +292,10 @@ void let_go(std::shared_ptr<const void> gone)
         background::post([gone = std::move(gone)] {});
 }
 // Null when it fails: the scene does the work itself then and reports what it cannot show.
-std::future<Prepared> prepare_picture(ID3D11Device *device, std::shared_ptr<const EfctProgram> program, PackageSet set,
+rsr::map::Task<Prepared> prepare_picture(ID3D11Device *device, std::shared_ptr<const EfctProgram> program, PackageSet set,
                                       Prepared previous)
 {
-    return std::async(std::launch::async, [device = Microsoft::WRL::ComPtr<ID3D11Device>(device),
+    return rsr::map::map_async([device = Microsoft::WRL::ComPtr<ID3D11Device>(device),
                                            program = std::move(program), set = std::move(set),
                                            previous = std::move(previous)]() -> Prepared {
         try
@@ -308,7 +308,7 @@ std::future<Prepared> prepare_picture(ID3D11Device *device, std::shared_ptr<cons
         }
     });
 }
-bool ready(const std::future<Prepared> &work)
+bool ready(const rsr::map::Task<Prepared> &work)
 {
     return work.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
 }
@@ -319,18 +319,18 @@ struct Studio
     std::deque<StillRequest> queue;
     std::optional<StillRequest> active;
     // The materials of the next picture and of the hero, read on a worker; the last ones lend their library.
-    std::future<Prepared> preparing, heroPreparing;
+    rsr::map::Task<Prepared> preparing, heroPreparing;
     Prepared prepared;
     int settled = 0;
     std::map<std::string, Still> stills;
-    std::future<Showcase> worker;
+    rsr::map::Task<Showcase> worker;
     std::shared_ptr<const Showcase> showcase;
     std::shared_ptr<Showcase> audition; // read, waiting for its stills to choose the best
     std::map<std::string, EffectImpression> impressions;
     const void *showcaseFor = nullptr;
     bool showcaseTried = false;
     std::shared_ptr<StillFeed> feed;
-    std::future<std::optional<StartPictures>> recall;
+    rsr::map::Task<std::optional<StartPictures>> recall;
     std::shared_ptr<const StartPictures> kept;
     const void *keptFor = nullptr;
     bool keptTried = false, keepNext = false;
@@ -666,31 +666,28 @@ Showcase make_showcase(PackageSet set, const std::shared_ptr<const AssetLocator>
             out.shown.clear(); // chosen again below
         }
     // The richest effects first: many different sprites set off by one parent.
-    std::atomic<std::size_t> next{0};
-    std::vector<std::jthread> threads;
-    for (unsigned i = 0; i < std::max(1u, std::thread::hardware_concurrency()); ++i)
-        threads.emplace_back([&] {
-            for (std::size_t k; (k = next++) < all.size() && !stop.stop_requested();)
-                try
-                {
-                    const auto def = inspect_efct((*set)[all[k].first], (*set)[all[k].first].assets[all[k].second]);
-                    std::set<std::string> materials;
-                    std::size_t links = 0;
-                    for (const auto &el : def.elements)
-                    {
-                        links += el.children.size();
-                        if (!el.material.empty() && !el.groups[2].empty())
-                            materials.insert(el.material);
-                    }
-                    std::lock_guard hold(lock);
-                    candidates.push_back({all[k].first, all[k].second, materials.size() * std::min(links, def.elements.size())});
-                }
-                catch (const std::exception &)
-                {
-                    continue; // unreadable effects are reported when they are opened, not on the start page
-                }
-        });
-    threads.clear();
+    rsr::map::map_parallel_each(all, [&](const auto &one) {
+        if (stop.stop_requested())
+            return;
+        try
+        {
+            const auto def = inspect_efct((*set)[one.first], (*set)[one.first].assets[one.second]);
+            std::set<std::string> materials;
+            std::size_t links = 0;
+            for (const auto &el : def.elements)
+            {
+                links += el.children.size();
+                if (!el.material.empty() && !el.groups[2].empty())
+                    materials.insert(el.material);
+            }
+            std::lock_guard hold(lock);
+            candidates.push_back({one.first, one.second, materials.size() * std::min(links, def.elements.size())});
+        }
+        catch (const std::exception &)
+        {
+            // unreadable effects are reported when they are opened, not on the start page
+        }
+    });
     std::sort(candidates.begin(), candidates.end(), [](auto &a, auto &b) {
         return std::tuple(b.score, a.package, a.asset) < std::tuple(a.score, b.package, b.asset);
     });
@@ -1002,7 +999,7 @@ void showcase_frame(const State &st, ID3D11Device *device)
     {
         q.keptTried = true;
         q.keptFor = want;
-        q.recall = std::async(std::launch::async, recall_start, start_name(loaded ? set : nullptr));
+        q.recall = rsr::map::map_async(recall_start, start_name(loaded ? set : nullptr));
         return;
     }
     if ((q.showcaseTried && want == q.showcaseFor) || ui().loader.valid())
@@ -1031,7 +1028,7 @@ void showcase_frame(const State &st, ID3D11Device *device)
     q.first.clear();
     std::erase_if(q.stills, [](const auto &item) { return item.first.starts_with("try "); });
     q.feed = std::make_shared<StillFeed>();
-    q.worker = std::async(std::launch::async, [set, index, common, kept = q.kept, feed = q.feed, stop = q.stop.get_token()] {
+    q.worker = rsr::map::map_async([set, index, common, kept = q.kept, feed = q.feed, stop = q.stop.get_token()] {
         return make_showcase(set, index, common, kept, feed, stop);
     });
 }

@@ -257,7 +257,8 @@ def _modern_model_ownership(contract, outputs, *, verify_sources):
         verify_external_model_contract(proof)
 
 
-def validate_bundle(directory, *, verify_sources=False, receipt=None):
+def validate_bundle(directory, *, verify_sources=False, receipt=None, contents=None):
+    """contents: the bytes of each output, for a caller that has just read them."""
     root = Path(directory).resolve()
     receipt = read_control(root / 'conversion.json') if receipt is None else receipt
     if not isinstance(receipt, dict):
@@ -274,9 +275,12 @@ def validate_bundle(directory, *, verify_sources=False, receipt=None):
         size = expected.get('size')
         if type(size) is not int or size < 0:
             raise FormatError('Invalid output size in receipt')
-        raw = read_input(path, maximum=size)
-        if len(raw) != expected['size'] or hashlib.sha256(raw).hexdigest() != expected['sha256']:
-            raise FormatError('Output hash/size mismatch: ' + name)
+        if contents is None:
+            raw = read_input(path, maximum=size)
+            if len(raw) != expected['size'] or hashlib.sha256(raw).hexdigest() != expected['sha256']:
+                raise FormatError('Output hash/size mismatch: ' + name)
+        else:
+            raw = contents[name]
         outputs[name] = raw
         if name.endswith(('.rmdl', '.rrig', '.rseq')):
             guid = asset_guid(name)

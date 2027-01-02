@@ -15,11 +15,13 @@ $build = Join-Path $PSScriptRoot 'obj-local-port'
 New-Item -ItemType Directory -Path $build -Force | Out-Null
 $usings = 'System','System.Collections.Generic','System.IO','System.Linq','System.Net.Http','System.Threading','System.Threading.Tasks'
 $usings | ForEach-Object { "global using global::$_;" } | Set-Content (Join-Path $build 'GlobalUsings.cs')
-$arguments = @('/deterministic+','/debug-',('/pathmap:"' + $PSScriptRoot + '=/_/RePackage"'),'/nostdlib+','/target:exe','/optimize+','/nullable:enable','/langversion:preview',
+$arguments = @('/deterministic+','/debug-',('/pathmap:"' + $PSScriptRoot + '=/_/RePackage,' + [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../../foundation')) + '=/_/foundation"'),'/nostdlib+','/target:exe','/optimize+','/unsafe+','/nullable:enable','/langversion:preview',
     ('/out:"' + (Join-Path $output 'RePackage.Port.dll') + '"'))
 $arguments += Get-ChildItem (Join-Path $reference.FullName 'ref/net10.0') -Filter '*.dll' |
     ForEach-Object { '/reference:"' + $_.FullName + '"' }
 $arguments += Get-ChildItem $source -Filter '*.cs' | ForEach-Object { '"' + $_.FullName + '"' }
+$foundation = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../../foundation'))
+$arguments += '"' + (Join-Path $foundation 'SharedCores.cs') + '"'
 $arguments += '"' + (Join-Path $build 'GlobalUsings.cs') + '"'
 $response = Join-Path $build 'compile.rsp'
 $arguments | Set-Content $response

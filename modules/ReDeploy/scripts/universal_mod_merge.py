@@ -5,6 +5,7 @@ module compares each mod's copy with the game's own file and writes the sum of t
 mounted last. The mods and the game's own files are never edited. Names and rules: mod-system.json "overrides.merge".
 """
 
+import functools
 import sys
 from pathlib import Path
 
@@ -144,14 +145,56 @@ def merge_keyvalues(base, ours, theirs):
 # ---------------------------------------------------------------- plain text
 
 
+def _both(first, last):
+    """Lines that 2 mods put in at the same place: what both have is there once."""
+    for short, long in ((first, last), (last, first)):
+        rest = iter(long)
+        if all(line in rest for line in short):
+            return long
+    if any(c in line for line in first + last for c in '{}'):
+        return first + last  # whole functions, which stay in 1 piece
+    out = []
+    for tag, i, j, x, y in SequenceMatcher(None, first, last, autojunk=False).get_opcodes():
+        out += first[i:j] if tag == 'equal' else first[i:j] + last[x:y]
+    return out
+
+
+@functools.lru_cache(None)
+def _changes(base, other):
+    """What other changed in base, by lines. The same 2 texts are compared once in a job, however many steps ask."""
+    b, o = ([line.rstrip('\r') for line in text.split('\n')] for text in (base, other))
+    rows = SequenceMatcher(None, b, o, autojunk=False).get_opcodes()
+    return tuple((i, j, tuple(o[x:y])) for tag, i, j, x, y in rows if tag != 'equal')
+
+
+def _fuller(base, left, right):
+    """Of 2 changes of the same lines the one that holds all of the other and only adds lines to it, else None."""
+    short, long = sorted((left, right), key=len)
+    kept = set(base)
+    rest = iter(long)
+    if all(line in kept for line in short) or not all(line in rest for line in short):
+        return None
+    return long if [x for x in short if x in kept] == [x for x in long if x in kept] else None
+
+
 def merge_lines(base, ours, theirs):
     """(merged text, [line ranges of base both changed differently]); theirs wins those."""
+    text, clashes = _merged_lines(base, ours, theirs)
+    return text, list(clashes)
+
+
+@functools.lru_cache(None)
+def _merged_lines(base, ours, theirs):
+    text, clashes = _merge_lines(base, ours, theirs)
+    return text, tuple(clashes)
+
+
+def _merge_lines(base, ours, theirs):
     newline = '\r\n' if '\r\n' in ours else '\n'
-    b, o, t = ([line.rstrip('\r') for line in text.split('\n')] for text in (base, ours, theirs))
+    b = [line.rstrip('\r') for line in base.split('\n')]
 
     def changes(other):
-        rows = SequenceMatcher(None, b, other, autojunk=False).get_opcodes()
-        return [(i, j, other[x:y]) for tag, i, j, x, y in rows if tag != 'equal']
+        return [(i, j, list(lines)) for i, j, lines in _changes(base, other)]
 
     def applied(rows, low, high):
         out, at = [], low
@@ -160,7 +203,7 @@ def merge_lines(base, ours, theirs):
             at = j
         return out + b[at:high]
 
-    mine, other = changes(o), changes(t)
+    mine, other = changes(ours), changes(theirs)
     out, clashes, at = [], [], 0
     while mine or other:
         low = min(rows[0][0] for rows in (mine, other) if rows)
@@ -174,7 +217,21 @@ def merge_lines(base, ours, theirs):
         out += b[at:low]
         left, right = applied(a_rows, low, high), applied(b_rows, low, high)
         if a_rows and b_rows and left != right:
-            clashes.append(f'lines {low + 1} to {max(high, low + 1)}')
+            # Lines that are only put in before or after what the other one changed do not clash: both stay.
+            first = [lines for i, j, lines in b_rows if i == j == low] if all(i == j and i in (low, high) for i, j, _ in b_rows) else None
+            if first is not None:
+                last = [lines for i, j, lines in b_rows if i == j == high != low]
+                if all(i == j == low for i, j, _ in a_rows) and high == low:
+                    right = _both(sum(first, []), left)
+                else:
+                    right = sum(first, []) + left + sum(last, [])
+            elif all(i == j and i in (low, high) for i, j, _ in a_rows):
+                right = (sum((lines for i, _, lines in a_rows if i == low), []) + right
+                         + sum((lines for i, _, lines in a_rows if i == high != low), []))
+            elif (fuller := _fuller(b[low:high], left, right)) is not None:
+                left = right = fuller
+            else:
+                clashes.append(f'lines {low + 1} to {max(high, low + 1)}')
         out += right if b_rows else left
         at = high
     return newline.join(out + b[at:]), clashes
@@ -193,10 +250,16 @@ def merge_files(base, copies, keyvalues, script=False):
                 merged = merge_keyvalues(base_text, text, theirs)
             except ValueError:
                 pass  # not KeyValues after all: merged by lines below
+        before = text
         text, found = merged or merge_lines(base_text, text, theirs)
+        if script:
+            import universal_script_names  # noqa: PLC0415  it imports this module
+            text = universal_script_names.joined(text, before, theirs)
         clashes += [{'mod': mod, 'where': where} for where in found]
     if script:
-        text = globals_first(text, base_text)
+        import universal_script_names  # noqa: PLC0415  it imports this module
+        newline = '\r\n' if '\r\n' in text else '\n'  # 2 mods can each open the same function to all scripts
+        text = universal_script_names._shared_once(globals_first(text, base_text).replace('\r\n', '\n')).replace('\n', newline)
     return encode(text, encoding), clashes
 
 
@@ -207,6 +270,49 @@ def _files(folder):
     return {p.relative_to(folder).as_posix(): p for p in sorted(folder.rglob('*')) if p.is_file()} if folder.is_dir() else {}
 
 
+MERGED_FOR = 'merged_for.vdf'  # in the generated mod: which mods each of its files was merged from. The game leaves out a merge of other mods.
+
+
+def _shared(game, mods, rules):
+    """(route, rows, copies, base, reason) of each file that several of these mounted mods have in different forms, in mount order."""
+    import universal_mod_rebase  # noqa: PLC0415  it imports this module
+    supplied = {}
+    for mod in mods:
+        for route, path in _files(packs.folder(game, mod['folder']) / rules['dir']).items():
+            supplied.setdefault(route.casefold(), (route, []))[1].append((mod, path))
+    for _, (route, rows) in sorted(supplied.items()):
+        if len(rows) < 2:
+            continue
+        copies = [(mod['folder'], path.read_bytes()) for mod, path in rows]
+        if len({raw for _, raw in copies}) < 2:
+            continue
+        base = next((p.read_bytes() for p in (game / r / route for r in rules['merge']['base_roots']) if p.is_file()), None)
+        if base is None:  # a file of the game the mods were made for: they hold it
+            held = {raw for mod, _ in rows if (raw := universal_mod_rebase.read_bases(packs.folder(game, mod['folder'])).get(route)) is not None}
+            base = held.pop() if len(held) == 1 else None
+        reason = None
+        if base is None:
+            reason = 'The game has no loose copy of this file to compare with'
+        elif any(b'\0' in raw and raw[:2] not in (b'\xff\xfe', b'\xfe\xff') for raw in (base, *(raw for _, raw in copies))):
+            reason = 'Not a text file'
+        yield route, rows, copies, base, reason
+
+
+def _sources(rows):
+    return '|'.join(mod['id'].casefold() for mod, _ in rows)
+
+
+def unfit(game, mods, rules):
+    """The files whose merge in the game was made from other mods than these, as plan() takes them. One without MERGED_FOR fits no mods."""
+    record = packs.real(game, f"{rules['mods_dir']}/{rules['merge']['folder']}") / MERGED_FOR
+    try:
+        made = {row.key.value: row.value.value for node in parse_keyvalues(decode(record.read_bytes())[0]).nodes for row in node.children if row.value is not None}
+    except (FileNotFoundError, ValueError):  # a merge from before this file, or a damaged one
+        made = {}
+    now = {route: _sources(rows) for route, rows, _, _, reason in _shared(game, mods, rules) if not reason}
+    return sorted(route for route in {*made, *now} if made.get(route) != now.get(route))
+
+
 def plan(game, mods, rules):
     """What the generated mod has to hold for these mounted mods.
 
@@ -215,33 +321,33 @@ def plan(game, mods, rules):
     """
     merge = rules['merge']
     root = f"{rules['mods_dir']}/{merge['folder']}"
-    supplied = {}
-    for mod in mods:
-        for route, path in _files(packs.folder(game, mod['folder']) / rules['dir']).items():
-            supplied.setdefault(route.casefold(), (route, []))[1].append((mod, path))
-    wanted, report = {}, []
-    for _, (route, rows) in sorted(supplied.items()):
-        copies = [(mod['folder'], path.read_bytes()) for mod, path in rows]
-        if len({raw for _, raw in copies}) < 2:
-            continue
+    wanted, report, sources = {}, [], []
+    import universal_mod_rebase  # noqa: PLC0415  it imports this module
+    import universal_script_names  # noqa: PLC0415  it imports this module
+    lists = {route.casefold() for route in universal_mod_rebase.script_lists(game, rules)}
+    for route, rows, copies, base, reason in _shared(game, mods, rules):
         row = {'path': route, 'mods': [name for name, _ in copies], 'merged': False, 'clashes': []}
         report.append(row)
-        base = next((p for p in (game / r / route for r in merge['base_roots']) if p.is_file()), None)
-        if base is None:
-            row['reason'] = 'The game has no loose copy of this file to compare with'
+        if reason:
+            row['reason'] = reason
             continue
-        raws = [base.read_bytes(), *(raw for _, raw in copies)]
-        if any(b'\0' in raw and raw[:2] not in (b'\xff\xfe', b'\xfe\xff') for raw in raws):
-            row['reason'] = 'Not a text file'
-            continue
-        data, row['clashes'] = merge_files(raws[0], copies, Path(route).suffix.casefold() in merge['keyvalues'],
-                                            Path(route).suffix.casefold() in merge['scripts'])
+        if rule := universal_mod_rebase.list_rule(route):  # lines without values: read as KeyValues, 2 names would be 1 pair
+            data = universal_mod_rebase.joined_lists(base, copies, rule)
+        else:
+            data, row['clashes'] = merge_files(base, copies, Path(route).suffix.casefold() in merge['keyvalues'],
+                                                Path(route).suffix.casefold() in merge['scripts'])
+            if route.casefold() in lists:
+                text, encoding = decode(data)
+                data = encode(universal_script_names.listed_once(text, decode(base)[0], universal_mod_rebase._rules()['sides']), encoding)
         row['merged'] = True
         wanted[f"{root}/{rules['dir']}/{route}"] = data
+        sources.append((route, _sources(rows)))
     if wanted:
         fields = {**merge['mod'], rules['priority_key']: str(max(m['priority'] for m in mods) + 1)}
         body = ''.join(f'\t"{key}"\t\t"{value}"\n' for key, value in fields.items())
         wanted[f"{root}/{rules['settings_file']}"] = f'"Mod"\n{{\n{body}}}\n'.encode()
+        body = ''.join(f'\t"{route}"\t\t"{names}"\n' for route, names in sources)
+        wanted[f'{root}/{MERGED_FOR}'] = f'"MergedFor"\n{{\n{body}}}\n'.encode()
     present = {f'{root}/{route}': path for route, path in _files(packs.real(game, root)).items()}
     writes = {route: None for route in present if route.casefold() not in {w.casefold() for w in wanted}}
     writes.update({r: d for r, d in wanted.items() if not packs.real(game, r).is_file() or packs.real(game, r).read_bytes() != d})

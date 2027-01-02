@@ -40,7 +40,7 @@ struct Ui
     bool restored = false, allFiles = false;
     std::vector<fs::path> files;
     Node tree;
-    std::future<std::vector<fs::path>> scanJob;
+    rsr::map::Task<std::vector<fs::path>> scanJob;
     bool rescan = false;
     std::vector<std::unique_ptr<Open>> docs;
     int active = -1, select = -1;
@@ -61,7 +61,7 @@ struct Ui
     std::vector<sq::FileMatch> results;
     std::vector<Row> rows;
     std::size_t resultFiles = 0;
-    std::future<std::vector<sq::FileMatch>> searchJob;
+    rsr::map::Task<std::vector<sq::FileMatch>> searchJob;
     std::shared_ptr<std::atomic_bool> searchCancel;
     std::shared_ptr<std::atomic_size_t> searched;
     double searchDue = 0;
@@ -69,7 +69,7 @@ struct Ui
     std::vector<Replaced> undo;
     // compile
     unsigned contexts = sq::context_server | sq::context_client | sq::context_ui;
-    std::future<sq::CompileResult> compileJob;
+    rsr::map::Task<sq::CompileResult> compileJob;
     fs::path reveal; // one-shot: the file tree opens the folders on this file's path and scrolls its row into view
     std::atomic_bool compileCancel{false};
     std::mutex progressLock;
@@ -126,7 +126,7 @@ int find_open(const Ui &u, const fs::path &p)
 namespace refs // rewire_file_checks.inl
 {
 void start_index(Ui &u);
-void poll_checks(Ui &u);
+void poll_checks(Ui &u, const fs::path &game);
 bool listed(const Ui &u, std::size_t i);
 bool binary(const Ui &u, std::size_t i);
 }
@@ -142,7 +142,7 @@ void start_scan(Ui &u)
         return;
     }
     u.scanJob =
-        std::async(std::launch::async, [folder = u.workspace, all = u.allFiles] { return sq::scan(folder, all); });
+        rsr::map::map_async([folder = u.workspace, all = u.allFiles] { return sq::scan(folder, all); });
 }
 void set_workspace(Ui &u, State &s, const fs::path &folder)
 {
@@ -443,7 +443,7 @@ void start_search(Ui &u)
         buffers[d->doc.path] = d->doc.text;
     u.searchCancel = std::make_shared<std::atomic_bool>(false);
     u.searched = std::make_shared<std::atomic_size_t>(0);
-    u.searchJob = std::async(std::launch::async, [files = u.files, buffers = std::move(buffers), q = u.wsQuery,
+    u.searchJob = rsr::map::map_async([files = u.files, buffers = std::move(buffers), q = u.wsQuery,
                                                   o = u.wsOptions, cancel = u.searchCancel, done = u.searched] {
         return sq::search_files(files, buffers, q, o, cancel.get(), done.get());
     });
@@ -559,7 +559,7 @@ void start_compile(Ui &u, State &s)
         game = pick(true);
         if (game.empty())
             return;
-        s.deps["gamePaks"] = game;
+        rsr::universal_save_game_install(game);
         game = skit::game_root(s);
     }
     u.notice.clear();
@@ -581,7 +581,7 @@ void start_compile(Ui &u, State &s)
         u.progress = "Starting";
     }
     sq::CompileRequest request{path_utf8(game), u.workspace, u.contexts};
-    u.compileJob = std::async(std::launch::async, [&u, request] {
+    u.compileJob = rsr::map::map_async([&u, request] {
         rsr::job_log::Job log("rewire", "check the scripts of " + path_text(request.workspace, false), &u.compileCancel);
         auto result = sq::compile(request, u.compileCancel, [&u](const std::string &text) {
             rsr::job_log::beat();
@@ -673,7 +673,7 @@ void poll(Ui &u, State &s)
         }
         u.compiled = true;
     }
-    refs::poll_checks(u);
+    refs::poll_checks(u, path_utf8(skit::game_root(s)));
     watch_disk(u);
 }
 

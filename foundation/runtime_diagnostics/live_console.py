@@ -13,7 +13,7 @@ import re
 import secrets
 import time
 
-from . import live_game
+from . import live_files, live_game
 from .live_log import FOLDER, GAMES, SCRIPT_ERROR, PluginLog, Reader, count_errors, expect, group_errors, open_log, wait, want
 
 # ConVar flags of the SDK, public/tier1/iconvar.h.
@@ -146,7 +146,7 @@ class Console:
     def _remember(self, values):
         if values:
             text = json.dumps(dict(started=self.log.header['started'], values=values), indent=1)
-            self._changed.write_text(text, encoding='utf-8')
+            live_files.write(self._changed, text)
         else:
             self._changed.unlink(missing_ok=True)
 

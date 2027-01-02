@@ -22,7 +22,7 @@ struct PkStartSample
 struct PkStart
 {
     std::shared_ptr<const PkStartSample> sample;
-    std::future<std::shared_ptr<const PkStartSample>> load;
+    rsr::map::Task<std::shared_ptr<const PkStartSample>> load;
     std::string reason;
     bool asked = false, settled = false, rendering = false;
 };
@@ -169,7 +169,7 @@ void pk_start_poll()
             return;
         }
         v.asked = true;
-        v.load = std::async(std::launch::async, [installed] { return pk_start_read(*installed); });
+        v.load = rsr::map::map_async([installed] { return pk_start_read(*installed); });
     }
     if (v.load.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
         return;

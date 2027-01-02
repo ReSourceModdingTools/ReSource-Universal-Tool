@@ -387,7 +387,7 @@ void register_core_entries(Host& host)
         const std::string asked(args.text_or("file", "script-reference.md"));
         const std::filesystem::path name = std::filesystem::path(asked).filename();
         const std::filesystem::path path = host.game_folder() / "platform" / "npc_intellect" / name;
-        std::ofstream file(path, std::ios::out | std::ios::trunc | std::ios::binary);
+        std::ofstream file(plugin_output::own_file(path), std::ios::out | std::ios::trunc | std::ios::binary);
         if (!file || !(file << host.registry().markdown()))
         {
             error = "the file cannot be written: " + path.string();

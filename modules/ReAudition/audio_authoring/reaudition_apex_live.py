@@ -12,11 +12,8 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-from miles_s3_mod import file_hash
 from miles_v40_pack import checked_event_name, number
 from reaudition_tooltips import tip
-
-NETCON_SHA = "1531ca167a0861e61e0aea8386cf8c4926d91ffe8f74d50f753e20616d3c9d4c"
 
 
 def server_command(action, event, player, value):
@@ -55,9 +52,11 @@ class LocalNetConsole:
         if type(port) is not int or not 1 <= port <= 65535:
             raise ValueError("Enter the local Apex hostport from 1 to 65535.")
         password, key = validate_password(password), validate_key(key)
+        # Each game's netcon.exe speaks the protocol of its own gamesdk.dll, so
+        # the program of the chosen installation is the only right one.
         program = install / "bin" / "netcon.exe"
-        if not program.is_file() or file_hash(program) != NETCON_SHA:
-            raise ValueError("Set the Miles audio folder to a game installation with the supported SDK netcon.exe.")
+        if not program.is_file():
+            raise ValueError("Set the Miles audio folder to a game installation with the SDK's bin/netcon.exe.")
         self.notifications = SimpleQueue()
         self.authorized = False
         self.password = password

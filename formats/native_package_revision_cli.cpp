@@ -135,14 +135,7 @@ int run_native_package_revision_cli(std::span<const std::string> args)
         MapAssetIsolationOptions options;
         options.map_name = text(doc, "map");
         options.created = package_time_after(package_time(base.files.at(0).bytes));
-        options.read_stream = [&](std::size_t i, const Asset &a, U count, bool optional) {
-            need(i < packages.size(), "Revision stream owner is invalid");
-            return read_asset_stream(packages[i], a, count, optional);
-        };
-        options.read_stream_into = [&](std::size_t i, const Asset &a, std::span<std::uint8_t> out, bool optional) {
-            need(i < packages.size(), "Revision stream owner is invalid");
-            read_asset_stream_into(packages[i], a, out, optional);
-        };
+        read_streams_of(packages, options);
         options.game_streams = game_streams_for({});
         MapAssetIsolationResult revised;
         std::string error;

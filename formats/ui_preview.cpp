@@ -1,6 +1,7 @@
 #include "formats/ui_preview.hpp"
 #include "formats/native_blocks.hpp"
 #include "formats/ui_image_profiles.hpp"
+#include <charconv>
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -77,10 +78,8 @@ const char *type_name(unsigned type)
 }
 std::string number(float f)
 {
-    std::ostringstream s;
-    s.precision(9);
-    s << f;
-    return s.str();
+    char out[32];
+    return {out, std::to_chars(out, std::end(out), f, std::chars_format::general, 9).ptr};
 }
 std::string value_json(const UiArgumentValue &value)
 {

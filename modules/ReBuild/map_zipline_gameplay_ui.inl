@@ -1,7 +1,6 @@
 // Included in map_zipline_ui.cpp alongside its width-fitting controls.
 namespace
 {
-#include "map_zipline_gameplay_server.inl"
 #include "map_zipline_gameplay_inspector.inl"
 void refresh_gameplay(const Editor &editor, ZiplineGameplayState &d)
 {
@@ -151,14 +150,6 @@ ZiplinePanelAction gameplay_panel(Editor &editor, MapZiplinePanelState &state, V
     ImGui::TextWrapped("%s", current->note);
     const bool pairedDoor = d.kind == Kind::DoubleDoor || d.kind == Kind::VaultSet;
     const bool leaf = d.kind == Kind::VaultDoor || d.kind == Kind::VaultRight;
-    if (d.kind == Kind::Lift || leaf || d.kind == Kind::VaultPanel || d.kind == Kind::VaultSet)
-    {
-        ImGui::TextWrapped(
-            "This needs a server script. Copy it, load it together with sh_space_elevator.gnut and call "
-            "RUT_Gameplay_Init() once before entities load.");
-        if (ImGui::Button("Copy the server script", {-1, 0}))
-            ImGui::SetClipboardText(gameplayServer);
-    }
     // Placed with the cursor hologram: no typed or camera position. A rope's end is an offset from its start.
     (void)camera;
     bool option = false;

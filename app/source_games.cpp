@@ -1,4 +1,5 @@
 #include "foundation/source_games.hpp"
+#include "foundation/map_parallel.hpp"
 #include "app/universal_internal.hpp"
 #include "foundation/dialogs.hpp"
 namespace rsr::source_games
@@ -11,7 +12,7 @@ constexpr const char *kOldKey = "redeploy/tf2"; // the 1 folder of ReDeploy befo
 struct Work
 {
     std::shared_ptr<State> owner;
-    std::future<std::string> answer;
+    rsr::map::Task<std::string> answer;
     std::string id, folder; // what is being checked; both empty: the list is read
     bool moving = false;    // the folder of the old setting is being checked
     void stop()
@@ -81,7 +82,7 @@ std::unique_ptr<Work> start(const std::string &id, const std::string &folder)
     std::vector<std::string> args{"tf2port", "sources"};
     if (!folder.empty())
         args.insert(args.end(), {"--folder", folder});
-    work->answer = std::async(std::launch::async, [owner = work->owner, python = state().python, args = std::move(args)] {
+    work->answer = rsr::map::map_async([owner = work->owner, python = state().python, args = std::move(args)] {
         std::string out;
         process(args, python, &out, owner.get());
         return out;

@@ -28,6 +28,11 @@
 			""
 		],
 		[
+			176,
+			4,
+			"SafeCallFunction( \"Shift_Core_UseMeter\", [ \"GetEntByIndex( \" + player.GetEntIndex() + \" )\" ] )"
+		],
+		[
 			362,
 			1,
 			"ResourceTF2Titan_IsInExecutionMeleeState"

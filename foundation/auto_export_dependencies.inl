@@ -64,7 +64,7 @@ std::vector<DependencyNeed> export_dependency_frontier(const std::vector<Package
         for (std::size_t a = 0; a < packages[p].assets.size(); ++a)
         {
             const auto &asset = packages[p].assets[a];
-            if (packages[p].format == "rpak" && asset.guid)
+            if (packages[p].format == "rpak" && asset.guid && !asset.part)
                 ids[asset.guid].push_back({p, a});
             if (!asset.name.empty())
                 names[dependency_name_key(asset.name)].push_back({p, a});
@@ -574,15 +574,28 @@ AutoDependencyResolution resolve_export_dependencies(std::vector<Package> &packa
             // Invert the relationship: open each provider once for all its claims.
             std::map<fs::path, std::vector<std::size_t>> claims;
             std::map<fs::path, LocatorIdentity> sources;
-            std::vector<std::string> expected(ambiguous.size());
-            std::vector<fs::path> compared(ambiguous.size());
+            // What each candidate of a claim holds, or why it cannot be read.
+            struct Held
+            {
+                std::string signature, problem;
+            };
+            std::vector<std::map<fs::path, Held>> held(ambiguous.size());
             for (std::size_t i = 0; i < ambiguous.size(); ++i)
             {
                 auto &candidates = ambiguous[i].second;
-                std::sort(candidates.begin(), candidates.end(), [](const auto &a, const auto &b) {
-                    if (a.source.size != b.source.size)
-                        return a.source.size < b.source.size;
-                    return path_text(a.source.package) < path_text(b.source.package);
+                // The smallest package first. Of 1 package its newest patch: it holds what the base has and what replaced it.
+                std::map<std::wstring, std::uintmax_t> smallest;
+                for (const auto &candidate : candidates)
+                {
+                    const auto [size, first] = smallest.try_emplace(package_family(candidate.source.package), candidate.source.size);
+                    if (!first)
+                        size->second = (std::min)(size->second, std::uintmax_t(candidate.source.size));
+                }
+                std::ranges::sort(candidates, {}, [&](const LocatedAsset &candidate) {
+                    unsigned long patch = 0;
+                    auto family = package_family(candidate.source.package, &patch);
+                    const auto size = smallest.at(family);
+                    return std::tuple(size, std::move(family), -long(patch));
                 });
                 for (const auto &candidate : candidates)
                 {
@@ -595,7 +608,11 @@ AutoDependencyResolution resolve_export_dependencies(std::vector<Package> &packa
             {
                 const auto &source = sources.at(path);
                 if (source.size > load_budget / 3)
-                    throw Error("Ambiguous dependency candidate exceeds verification memory budget");
+                {
+                    for (const auto i : indices)
+                        held[i][path].problem = "it is too large to compare in the free memory";
+                    continue;
+                }
                 NativeResourceLease lease(
                     NativeResourceRequest{(std::max)(1u, options.threads), source.size * 3 + 16 * 1024 * 1024});
                 auto probe = open_provider(source);
@@ -606,7 +623,7 @@ AutoDependencyResolution resolve_export_dependencies(std::vector<Package> &packa
                 std::map<std::string, const Asset *> names;
                 for (const auto &entry : probe.assets)
                 {
-                    if (!ids.emplace(entry.guid, &entry).second)
+                    if (!entry.part && !ids.emplace(entry.guid, &entry).second)
                         ids[entry.guid] = nullptr;
                     auto name = dependency_name_key(entry.name);
                     if (!names.emplace(name, &entry).second)
@@ -614,77 +631,94 @@ AutoDependencyResolution resolve_export_dependencies(std::vector<Package> &packa
                 }
                 if (options.command == "export")
                     std::cerr << "Checking " << indices.size() << " claims in " << path_text(path.filename()) << '\n';
-                std::vector<std::string> signatures(indices.size());
+                std::vector<Held> found_here(indices.size());
                 parallel_for_budgeted(
                     indices.size(), [](std::size_t) { return 128ull << 20; }, load_budget,
                     [&](std::size_t j) {
-                        const auto &need = ambiguous[indices[j]].first;
-                        const Asset *asset = nullptr;
-                        if (need.guid)
-                        {
-                            auto found = ids.find(need.guid);
-                            if (found == ids.end())
-                                throw Error("Dependency index lists an asset missing from " + path_text(path));
-                            asset = found->second;
-                        }
-                        else
-                        {
-                            auto found = names.find(need.name);
-                            if (found == names.end())
-                                throw Error("Dependency index lists an asset missing from " + path_text(path));
-                            asset = found->second;
-                        }
-                        if (!asset)
-                            throw Error("Ambiguous duplicate dependency inside source package");
-                        ExportResult native;
                         try
                         {
-                            native = probe.format == "rpak" ? export_contextual_rpak(packages, probe, *asset, false)
-                                                            : export_vpk(probe, *asset, false);
+                            const auto &need = ambiguous[indices[j]].first;
+                            const Asset *asset = nullptr;
+                            if (need.guid)
+                            {
+                                auto found = ids.find(need.guid);
+                                if (found == ids.end())
+                                    throw Error("Dependency index lists an asset missing from " + path_text(path));
+                                asset = found->second;
+                            }
+                            else
+                            {
+                                auto found = names.find(need.name);
+                                if (found == names.end())
+                                    throw Error("Dependency index lists an asset missing from " + path_text(path));
+                                asset = found->second;
+                            }
+                            if (!asset)
+                                throw Error("Ambiguous duplicate dependency inside source package");
+                            ExportResult native;
+                            try
+                            {
+                                native = probe.format == "rpak" ? export_contextual_rpak(packages, probe, *asset, false)
+                                                                : export_vpk(probe, *asset, false);
+                            }
+                            catch (const std::exception &e)
+                            {
+                                throw Error("Cannot establish equivalent automatic dependency candidates for " +
+                                            (need.guid ? "0x" + hex64(need.guid) : need.name) + ": " + e.what());
+                            }
+                            std::map<std::string, std::string> files;
+                            for (const auto &file : native.files)
+                                if (!files.emplace(file.path, sha256_hex(file.bytes)).second)
+                                    throw Error("Duplicate native output route during dependency verification");
+                            if (files.empty())
+                                throw Error("Dependency candidate produced no native files");
+                            std::ostringstream signature;
+                            signature << asset->type << ':' << asset->version << ':' << asset->name << ';';
+                            for (const auto &[path, digest] : files)
+                                signature << json_string(path) << ':' << digest << ';';
+                            auto deps = asset->dependencies;
+                            std::sort(deps.begin(), deps.end());
+                            for (auto id : deps)
+                                signature << hex64(id) << ';';
+                            auto references = asset->dependency_names;
+                            std::sort(references.begin(), references.end());
+                            for (const auto &name : references)
+                                signature << json_string(name) << ';';
+                            found_here[j].signature = signature.str();
                         }
                         catch (const std::exception &e)
                         {
-                            throw Error("Cannot establish equivalent automatic dependency candidates for " +
-                                        (need.guid ? "0x" + hex64(need.guid) : need.name) + ": " + e.what());
+                            found_here[j].problem = e.what();
                         }
-                        std::map<std::string, std::string> files;
-                        for (const auto &file : native.files)
-                            if (!files.emplace(file.path, sha256_hex(file.bytes)).second)
-                                throw Error("Duplicate native output route during dependency verification");
-                        if (files.empty())
-                            throw Error("Dependency candidate produced no native files");
-                        std::ostringstream signature;
-                        signature << asset->type << ':' << asset->version << ':' << asset->name << ';';
-                        for (const auto &[path, digest] : files)
-                            signature << json_string(path) << ':' << digest << ';';
-                        auto deps = asset->dependencies;
-                        std::sort(deps.begin(), deps.end());
-                        for (auto id : deps)
-                            signature << hex64(id) << ';';
-                        auto references = asset->dependency_names;
-                        std::sort(references.begin(), references.end());
-                        for (const auto &name : references)
-                            signature << json_string(name) << ';';
-                        signatures[j] = signature.str();
                     },
                     lease.workers());
                 for (std::size_t j = 0; j < indices.size(); ++j)
-                {
-                    auto &prior = expected[indices[j]];
-                    const auto &need = ambiguous[indices[j]].first;
-                    if (prior.empty())
-                    {
-                        prior = std::move(signatures[j]);
-                        compared[indices[j]] = path;
-                    }
-                    else if (prior != signatures[j])
-                        throw Error("Conflicting automatic dependency providers for " +
-                                    (need.guid ? "0x" + hex64(need.guid) : need.name) + "; " +
-                                    path_text(compared[indices[j]]) + " and " + path_text(path) +
-                                    " have different native content. Load the intended source explicitly.");
-                }
+                    held[indices[j]][path] = std::move(found_here[j]);
                 if (owners.contains(dependency_path_key(path)))
                     remember(std::move(probe));
+            }
+            // The first candidate that can be read is taken. One that differs is named, and the export goes on.
+            owners.clear();
+            for (std::size_t i = 0; i < ambiguous.size(); ++i)
+            {
+                const auto &[need, candidates] = ambiguous[i];
+                const auto label = need.guid ? "0x" + hex64(need.guid) : need.name;
+                const auto taken = std::find_if(candidates.begin(), candidates.end(), [&](const LocatedAsset &candidate) {
+                    return held[i][candidate.source.package].problem.empty();
+                });
+                const auto &chosen = taken == candidates.end() ? candidates.front() : *taken;
+                const auto &reference = held[i][chosen.source.package];
+                owners.try_emplace(canonical_key(chosen.source.package), chosen);
+                for (const auto &candidate : candidates)
+                {
+                    const auto &other = held[i][candidate.source.package];
+                    if (!other.problem.empty())
+                        result.decisions.push_back(label + ": " + path_text(candidate.source.package) +
+                                                   " was not compared: " + other.problem);
+                    else if (other.signature != reference.signature)
+                        result.decisions.push_back(label + ": taken from " + path_text(chosen.source.package) + ". " +
+                                                   path_text(candidate.source.package) + " has different content");
+                }
             }
         }
         if (unresolved && owners.empty())

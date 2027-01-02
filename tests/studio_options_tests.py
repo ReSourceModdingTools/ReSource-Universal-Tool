@@ -13,6 +13,10 @@ sys.path.insert(0, str(ROOT / 'app/scripts'))
 import universal_worker  # noqa: E402
 
 universal_worker.configure_paths()
+import universal_studio_physics  # noqa: E402
+
+# RUT does these itself; remdl.exe and its reference do not know them.
+OWN = {'normalize-animation', *universal_studio_physics.COMMANDS}
 SOURCE = ROOT / 'modules/ReMDL/studio/source'
 
 
@@ -29,7 +33,7 @@ class Options(unittest.TestCase):
         cls.actions = {
             action['id']: {x['options'][0]: x for x in action['fields'] if x['options']}
             for action in universal_worker.studio_actions()
-            if action['id'] != 'normalize-animation'
+            if action['id'] not in OWN
         }
 
     def test_every_option_has_its_text(self):
@@ -46,7 +50,7 @@ class Options(unittest.TestCase):
         flags = {flag for fields in self.actions.values() for flag in fields}
         for command, own in words['commands'].items():
             self.assertTrue(own['description'])
-            if command != 'normalize-animation':
+            if command not in OWN:
                 self.assertLessEqual({'--' + x for x in own.get('fields', {})}, set(self.actions[command]))
         self.assertLessEqual(set(self.actions), set(words['commands']))
         for flag in flags:

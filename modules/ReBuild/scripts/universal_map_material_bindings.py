@@ -8,7 +8,6 @@ import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 
 
 from pathlib import Path
-from concurrent.futures import ThreadPoolExecutor
 from itertools import batched
 import hashlib
 import json
@@ -16,7 +15,7 @@ import mmap
 import struct
 from tfc_container import ENTRY, HEADER, MAX, START
 import universal_pipeline as workflow
-from universal_resources import pool_workers
+from universal_resources import file_threads, pool_workers
 
 
 def canonical(name):
@@ -196,7 +195,7 @@ def _read_materials(root, manifest, entries):
     if workers < 2:
         yield from filter(None, map(read, entries))
         return
-    with ThreadPoolExecutor(max_workers=workers) as io:
+    with file_threads() as io:
         for batch in batched(entries, workers * 8):
             yield from filter(None, io.map(read, batch))
 
@@ -249,7 +248,7 @@ def bind(inventory, manifests, *, isolation_receipt=None):
             if not path.is_file() or path.stat().st_size != entry.get('bytes') or digest(path) != entry.get('sha256'):
                 raise ValueError('Private package payload differs from isolation receipt')
 
-        with ThreadPoolExecutor(max_workers=pool_workers(None, len(files), worker_mib=64)) as io:
+        with file_threads() as io:
             for _ in io.map(verify_file, files):
                 pass
         aliases = {}

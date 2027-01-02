@@ -2,6 +2,7 @@
 #include "modules/ReBuild/map_baked_preview_ui.hpp"
 #include "modules/ReBuild/map_panel_ui.hpp"
 #include "foundation/dialogs.hpp"
+#include "foundation/map_parallel.hpp"
 #include "foundation/core.hpp"
 #include "imgui.h"
 #include "modules/ReBuild/map_number_fields.hpp"
@@ -47,7 +48,7 @@ struct MapBakedPreviewPanelState::Impl
     std::string path, status;
     BakedLightingPreview preview;
     std::shared_ptr<PreviewJob> job;
-    std::thread worker;
+    rsr::map::Worker worker;
     int page{};
     float exposure{};
     bool tonemap{true}, charts{}, dirty{};
@@ -91,7 +92,7 @@ struct MapBakedPreviewPanelState::Impl
             return;
         const auto source = path_utf8(path);
         auto next = std::make_shared<PreviewJob>();
-        worker = std::thread([next, source] {
+        worker = rsr::map::Worker([next, source] {
             try
             {
                 BakedPreviewOptions options;

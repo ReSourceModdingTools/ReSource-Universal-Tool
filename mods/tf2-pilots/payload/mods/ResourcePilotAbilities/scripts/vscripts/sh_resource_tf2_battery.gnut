@@ -47,8 +47,23 @@ void function ResourceTF2Battery_Init()
         return
     file.initialized = true
     PrecacheModel( RESOURCE_TF2_BATTERY_MODEL )
+    Offer( "hasBattery", "ResourceTF2Boost_HasBattery" )
+    Offer( "giveBattery", "ResourceTF2Boost_GiveBattery" )
+    Offer( "dropBattery", "ResourceTF2Boost_DropBattery" )
     AddCallback_OnTouchHealthKit( "item_titan_battery", ResourceTF2Battery_OnTouch )
     AddDeathCallback( "player", ResourceTF2Battery_OnPlayerDeath )
+}
+
+// Other mods find what is offered under this name, whether they are there or not and whoever loads first.
+void function Offer( string name, var offered )
+{
+    if ( !( "resourceOffers" in getroottable() ) )
+        getroottable().resourceOffers <- {}
+    table offers = expect table( getroottable().resourceOffers )
+    if ( !( name in offers ) )
+        offers[ name ] <- []
+    array list = expect array( offers[ name ] )
+    list.append( offered )
 }
 
 bool function ResourceTF2Boost_CanGiveBattery( entity player )
@@ -161,7 +176,7 @@ entity function ResourceTF2Boost_ThrowBattery( entity player )
     vector ornull spot = ResourceTF2Battery_GetThrowSpot( player, player.GetPlayerNetEnt( "batteryOnBack" ), view )
     if ( spot == null )
     {
-        EmitSoundOnEntityOnlyToPlayer( player, player, "rtfo_coop_sentrygun_deploymentdeniedbeep" )
+        EmitSoundOnEntityOnlyToPlayer( player, player, "CoOp_SentryGun_DeploymentDeniedBeep" )
         return null
     }
     entity battery = ResourceTF2Boost_DropBattery( player )

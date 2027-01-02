@@ -12,7 +12,7 @@ import re
 import sys
 import time
 
-from . import live_check, live_console, live_events, live_expect, live_facts, live_fields, live_game, live_hang, live_hold, live_look, live_notice, live_stack, live_state, live_steps
+from . import live_check, live_console, live_events, live_expect, live_facts, live_fields, live_files, live_game, live_hang, live_hold, live_look, live_notice, live_scenario, live_stack, live_state, live_steps
 from .live_log import (
     ALL_KINDS, SCRIPT_ERROR, SIDE_NAMES, Filter, JobReader, Reader, Repeats, count_errors, crash, missed, open_log, unexpected, wait, want,
 )  # fmt: skip
@@ -88,6 +88,8 @@ def start(args):
         raise NotDone(start_and_follow(args, begun, checked))
     if checked:
         say(live_check.text(checked))
+    for line in begun.result['modsRenewed']:
+        say(line)
     say(nobody_follows(begun.game))
     done = live_game.start(begun, args.timeout, say, args.go_on, tell)
     text = f"{done['map']} can be played after {done['seconds']} s, process {done['pid']}"
@@ -205,7 +207,7 @@ def follow(args, reader, keep, alive, **more):
     """Tell what matters the moment it comes, until the game or job ends. Returns the exit code."""
     return Follower(
         reader, alive, keep, bool(args.job), args.errors, args.all, args.json, args.until_error, args.timeout, args.tag or (),
-        args.gather, args.together, hang_seconds=args.hang_seconds, **more,
+        args.gather, args.together, hang_seconds=args.hang_seconds, looks=bool(args.watch or args.learn), learn=args.learn, **more,
     ).run()  # fmt: skip
 
 
@@ -216,6 +218,8 @@ def start_and_follow(args, begun, checked=None):
     about = begun.result
     out(dict(started=about), f"{about['map']}: the game has started, process {about['pid']}. Script errors, levels and your marks are told here as they come. "
         'Use it with separate commands such as send and script, and close it with stop' + (f', each with --holder {args.holder}' if args.holder else ''))  # fmt: skip
+    for line in about['modsRenewed']:
+        out(dict(modsRenewed=line), line)
     for problem in about['notRecorded']:
         out(dict(notRecorded=problem), f'Not recorded: {problem}')
     if checked:
@@ -662,6 +666,34 @@ def run(args):
         raise NotDone
 
 
+def scenario(args):
+    if not args.name:
+        data = live_fields.load(live_game.find(args.game_root))['scenarios']
+        text = []
+        for name, one in sorted(data.items()):
+            text += [f"{name} ({one.get('owner')}): {one['about']}", '    ' + ', '.join(step['name'] for step in one['steps'])]
+            text += [f"    --with {option}={about['default']}: {about['about']}" for option, about in one.get('options', {}).items()]
+        return show(args, dict(scenarios=data), '\n'.join(text) or 'No scenarios')
+    given = {}
+    for one in args.values or ():
+        name, sign, value = one.partition('=')
+        if not sign:
+            raise ValueError(f'Write --with NAME=VALUE, not {one}')
+        given[name] = value
+    console, results = console_of(args), []
+    say = (lambda text: None) if args.json else lambda text: print(text, flush=True)
+    for number in range(args.times):
+        if number:
+            time.sleep(args.pause)
+        done = live_scenario.play(console, args.name, given, args.learn, args.timeout, say)
+        results.append(done)
+        say(done['text'])
+    passed = sum(one['result'] == live_scenario.PASSED for one in results)
+    show(args, dict(runs=results, passed=passed), f"{args.name}: {passed} of {len(results)} passed")
+    if any(one['result'] == live_scenario.FAILED for one in results):
+        raise NotDone
+
+
 def record(args):
     game = live_game.find(args.game_root)
     console = live_console.Console(game)
@@ -807,8 +839,7 @@ def learn_names(args, game):
 def remember_state(game, groups):
     """Keep what state and now have read, for diff."""
     path = Path(game) / live_events.FOLDER / 'states.jsonl'
-    with open(path, 'a', encoding='utf-8') as file:
-        file.write(json.dumps(dict(time=time.time() * 1000, groups=groups), ensure_ascii=False) + '\n')
+    live_files.append(path, json.dumps(dict(time=time.time() * 1000, groups=groups), ensure_ascii=False) + '\n')
 
 
 def remembered_states(game, started):
@@ -969,6 +1000,12 @@ def add_commands(commands_parser, number, at_least, take_pictures, compare):
 
     standing(p)
 
+    def acting(p):
+        p.add_argument('--watch', action='store_true', help='With --follow: tell also what should act and does not, such as an NPC that stands still with an enemy, as soon as it lasts longer than in a game where it works')
+        p.add_argument('--learn', metavar='FILE.json', help='With --follow: add to this file how long everything lasted that is watched, as the reference from a game where it works, instead of telling what lasts too long')
+
+    acting(p)
+
     def holding(p, required, default, about):
         p.add_argument('--holder', required=required, default=default, metavar='NAME', help=about)
         p.add_argument('--wait-free', type=number, default=0.0, metavar='SECONDS', help='Wait this long while somebody else holds the game folder')
@@ -1021,6 +1058,7 @@ def add_commands(commands_parser, number, at_least, take_pictures, compare):
     p.add_argument('--reader', metavar='NAME', help='Go on where the last call with this name stopped')
     p.add_argument('--follow', action='store_true', help='Tell script errors, levels, your marks and the end as they come, or the steps and problems of a job. Run it under the Monitor tool')
     standing(p)
+    acting(p)
     p.add_argument('--until-error', action='store_true', help='Follow, and end at the first new error with exit code 3')
     p.add_argument('--next-start', action='store_true', help='Wait for the next start of the game, then follow it from its first line')
     p.add_argument('--holder', metavar='NAME', help='With --next-start: hold the game folder under this name until the game has ended, for a game another program starts')
@@ -1164,6 +1202,14 @@ def add_commands(commands_parser, number, at_least, take_pictures, compare):
     p = command('record', record, 'Show or save what was sent to the running game and what came back')
     p.add_argument('--last', type=at_least(1), metavar='STEPS', help='Only the last steps')
     p.add_argument('--save', metavar='FILE.json', help='Save the steps as a test for replay')
+
+    p = command('scenario', scenario, 'Cause something in the game and measure each step it has to do, in its order and time. Without a name: the scenarios there are', 120.0)
+    owning(p)
+    p.add_argument('name', nargs='?', metavar='NAME')
+    p.add_argument('--with', action='append', dest='values', metavar='NAME=VALUE', help='A value of the scenario, for example class=titan_atlas')
+    p.add_argument('--times', type=at_least(1), default=1, metavar='COUNT', help='Play it this often')
+    p.add_argument('--pause', type=number, default=2.0, metavar='SECONDS', help='Between 2 of them')
+    p.add_argument('--learn', metavar='FILE.json', help='Add the times of each run in which every step came to this file: the reference from a game where it works')
 
     p = command('replay', replay, 'Play a saved test again and compare what every step gives', 30.0)
     p.add_argument('test', metavar='FILE.json')

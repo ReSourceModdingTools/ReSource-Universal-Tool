@@ -1,6 +1,7 @@
 // ReSearch frontend translation unit split from imgui_gui.cpp; shared types in imgui_gui_shared.hpp.
 #include "imgui_gui_shared.hpp"
 #include "foundation/spawn.hpp"
+#include "foundation/map_parallel.hpp"
 namespace rsr
 {
 namespace igui
@@ -330,7 +331,7 @@ void restore_descriptor(App &a)
 }
 void collect(App &a)
 {
-    if (a.worker.joinable() && WaitForSingleObject(a.worker.native_handle(), 0) != WAIT_OBJECT_0)
+    if (a.worker.joinable() && !a.worker.ended())
         return;
     std::unique_ptr<Result> r;
     {
@@ -1127,6 +1128,7 @@ void run_export_isolated(App &a, const std::vector<std::string> &args, const fs:
     rsr::job_log::Program program(pi.dwProcessId, path_text(fs::path(cmd), false));
     {
         std::stop_callback onStop(stop, [&run] { run->cancel(); });
+        const rsr::map::PermitPause pause; // the core belongs to the program now
         char buffer[8192];
         DWORD read = 0;
         while (ReadFile(rd, buffer, sizeof(buffer), &read, nullptr) && read)
@@ -1147,7 +1149,9 @@ void run_export_isolated(App &a, const std::vector<std::string> &args, const fs:
     DWORD code = 2;
     GetExitCodeProcess(pi.hProcess, &code);
     program.ended(code);
-    if (!code)
+    // An export that left assets out is finished too. Its report, the last thing it prints, names them.
+    const auto report_end = tail.rfind("\"complete\":false");
+    if (!code || (code == 2 && report_end != std::string::npos && tail.find('\n', report_end) + 1 >= tail.size()))
         return;
     // The CLI reports failures as a final {"passed":false,"error":...} line.
     std::string message;

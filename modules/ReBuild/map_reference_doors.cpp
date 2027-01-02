@@ -1,6 +1,7 @@
 #include "map_reference_exhibits.hpp"
 #include "map_reference_doors.hpp"
 #include "foundation/rb_entity_schema_s3.hpp"
+#include "foundation/map_parallel.hpp"
 #include "formats/asset_locator.hpp"
 #include "formats/map_annotations.hpp"
 #include "engine/map_asset_preview.hpp"
@@ -299,7 +300,7 @@ bool bounds_ready()
             for (const auto &m : models_of(*s))
                 wanted.insert(rsr::lower(m));
         r.bounds = std::make_shared<Bounds>();
-        std::thread(read_bounds, r.bounds, std::move(wanted), map_assets_packages(), std::move(index)).detach();
+        rsr::map::Worker(read_bounds, r.bounds, std::move(wanted), map_assets_packages(), std::move(index)).detach();
     }
     return r.bounds->done;
 }

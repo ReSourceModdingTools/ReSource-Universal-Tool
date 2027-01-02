@@ -2,6 +2,7 @@
 #include "map_empty_map.hpp"
 #include "formats/map_project_io.hpp"
 #include "foundation/core.hpp"
+#include "foundation/map_parallel.hpp"
 #include "foundation/load_trace.hpp"
 #include "foundation/map_data_profile.hpp"
 #include "foundation/rb_entity_schema_s3.hpp"
@@ -119,7 +120,7 @@ bool author_empty_map(Editor &editor, std::string &error)
     s.written_revision = editor.revision();
     s.problem.clear();
     s.sky = std::make_shared<SkyRead>();
-    std::thread([read = s.sky, map = p.sky_map] {
+    rsr::map::Worker([read = s.sky, map = p.sky_map] {
         try
         {
             read->ok = installed_map_sky(map, read->preset, read->why);

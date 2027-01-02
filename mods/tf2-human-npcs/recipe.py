@@ -15,9 +15,14 @@ PACK = 'tf2_human_npcs'
 LOOKS = ('imc_grunt_tf2', 'militia_grunt_tf2', 'grunt_specialist_tf2')
 
 
+def scripts(job):
+    """Changes the scripts of the game. RUT also runs it by itself before an install, to find what does not fit."""
+    npc_mods.edit_scripts(job.game, job.output / FOLDER, HERE / 'edits/scripts.json')
+
+
 def build(job):
     folder = job.output / FOLDER
-    npc_mods.edit_scripts(job.game, folder, HERE / 'edits/scripts.json')
+    scripts(job)
     npc_mods.add_types(job.game, folder)
     npc_mods.edit_types(job.game, folder, HERE / 'edits/settings.json')
     routes = npc_mods.port(job, folder, PACK, looks=LOOKS)

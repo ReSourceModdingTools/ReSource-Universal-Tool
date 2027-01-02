@@ -1,7 +1,10 @@
 #include "engine/effect_thumbnails.hpp"
 #include "engine/ui_kit.hpp"
+#include "foundation/cpu_sample.hpp"
 #include "foundation/dialogs.hpp"
 #include "foundation/job_log.hpp"
+#include "foundation/part_version.hpp"
+#include "foundation/target_game.hpp"
 #include "foundation/ui_tutorial.hpp"
 #include "foundation/ui_drive.hpp"
 #include "foundation/local_folder.hpp"
@@ -69,6 +72,7 @@
 #include <mutex>
 #include "formats/map_audio_entities.hpp"
 #include "modules/ReWire/script_check.hpp"
+#include "modules/ReBuild/map_collision_check.hpp"
 #include "modules/ReBuild/map_bsp_source_world_native32.hpp"
 #include "modules/ReBuild/map_bsp_source_lighting.hpp"
 #include "modules/ReBuild/map_tf2_s3_lighting.hpp"
@@ -280,6 +284,19 @@ namespace rsr { void list_rui_images(const std::filesystem::path &folder, std::o
 namespace rsr::ui { int effect_pictures_self_test(std::size_t cards); }
 namespace rsr { void test_rui_preview_values(const std::filesystem::path &game, const std::string &python); }
 #endif
+// The unpacked image of a package, for the tools that read its contents themselves.
+static void write_decoded(const std::string &from, const std::string &to)
+{
+    auto destination = rsr::path_utf8(to);
+    if (rsr::fs::exists(destination))
+        throw rsr::Error("Decoder destination exists");
+    auto package = rsr::open_rpak(rsr::path_utf8(from));
+    std::ofstream output(destination, std::ios::binary);
+    if (!output.write(reinterpret_cast<const char *>(package.storage->data()),
+                      std::streamsize(package.storage->size())))
+        throw rsr::Error("Cannot write normalized RUI package");
+}
+RUT_VERSIONED_PART(decode, (const void *)write_decoded);
 // Same exit contract as the GUI (imgui_gui.cpp) and --ui-capture: once a command has its result, the process ends
 // here. Detached background readers (shared asset index and its package scans, sky presets, prop pick trees) may
 // still run and use module statics; returning would destroy those statics under them during static destruction.
@@ -287,13 +304,19 @@ namespace rsr { void test_rui_preview_values(const std::filesystem::path &game, 
 int wmain(int argc, wchar_t **argv)
 {
     rsr::prepare_process_lock();
+    rsr::CpuSample processor_time;
     const int result = run_command(argc, argv);
+    processor_time.finish();
     rsr::job_log::close();
     std::cout.flush();
     std::cerr.flush();
     std::fflush(nullptr);
     TerminateProcess(GetCurrentProcess(), UINT(result));
     return result;
+}
+namespace rsr::universal_internal
+{
+bool start_job_report(const std::string &id); // app/universal.cpp
 }
 static int run_command(int argc, wchar_t **argv)
 {
@@ -309,6 +332,7 @@ static int run_command(int argc, wchar_t **argv)
         }
     } join_workers;
     bool gui_launch = argc <= 1;
+    rsr::job_log::reports_with(&rsr::universal_internal::start_job_report);
     try
     {
         std::vector<std::string> args;
@@ -349,6 +373,31 @@ static int run_command(int argc, wchar_t **argv)
             return rsr::run_cli_checked(args);
         }
 
+        // The game, before any command: a name (target-games.json) or a folder. A command keeps it to its end; a window
+        // that is opened with it shows it as the chosen one.
+        std::string game;
+        if (!args.empty() && (args.front() == "--game" || args.front().starts_with("--game=")))
+        {
+            const bool joined = args.front() != "--game";
+            if (!joined && args.size() < 2)
+                throw rsr::Error("Missing value after --game");
+            game = joined ? args.front().substr(7) : args[1];
+            if (const auto *named = rsr::target_games::find(game))
+                game = named->id;
+            else if (std::error_code ec; !fs::is_directory(rsr::path_utf8(game), ec))
+            {
+                std::string names;
+                for (const auto &one : rsr::target_games::all())
+                    names += (names.empty() ? "" : ", ") + one.id;
+                throw rsr::Error("No game is named " + game + ". Names: " + names + ", or its folder");
+            }
+            const int taken = joined ? 1 : 2;
+            args.erase(args.begin(), args.begin() + taken);
+            argv += taken; // some commands read it themselves
+            argc -= taken;
+            SetEnvironmentVariableW(L"RUT_BUILD_GAME", rsr::path_utf8(game).c_str());
+        }
+
         // Before anything reads the settings: the driver works on settings of its own.
         if (!args.empty() && (args.front() == "ui-drive" || args.front() == "ui-drive-self-test"))
         {
@@ -359,8 +408,20 @@ static int run_command(int argc, wchar_t **argv)
         if (!args.empty() && args.front() == "--ui-capture")
             return rsr::run_ui_capture(args);
         gui_launch = gui_arguments(args);
+        if (gui_launch && !game.empty())
+        {
+            SetEnvironmentVariableW(L"RUT_BUILD_GAME", nullptr);
+            if (rsr::target_games::find(game))
+                rsr::universal_choose_game(game);
+            else
+                rsr::universal_save_game_install(rsr::path_text(fs::absolute(rsr::path_utf8(game)), false));
+        }
         if (!gui_launch)
         {
+            // Another game that is chosen while the command runs is for the next one.
+            if (const auto now = rsr::target_games::token(); !now.empty())
+                SetEnvironmentVariableW(L"RUT_BUILD_GAME", now.c_str());
+            SetEnvironmentVariableW(L"RUT_SAY_GAME", L"1");
             attach_command_console();
             report_index_progress();
         }
@@ -828,6 +889,12 @@ static int run_command(int argc, wchar_t **argv)
             std::cout << "{\"passed\":true,\"suite\":\"native-navmesh-gpu-walkability\"}\n";
             return 0;
         }
+        if (args == std::vector<std::string>{"map-collision-check-self-test"})
+        {
+            rsr::map::collision_check::test_map_collision_check();
+            std::cout << "{\"passed\":true,\"suite\":\"map-collision-check\"}\n";
+            return 0;
+        }
         if (args == std::vector<std::string>{"map-navmesh-self-test"})
         {
             rsr::map::test_map_navmesh();
@@ -1085,6 +1152,10 @@ static int run_command(int argc, wchar_t **argv)
         if (!args.empty() &&
             (args[0] == "map-navmesh-generate" || args[0] == "map-navmesh-validate" || args[0] == "map-navmesh-query"))
             return rsr::map::run_map_navmesh_cli(args);
+        if (!args.empty() && args[0] == "map-surface-types")
+            return rsr::map::collision_check::run_map_surface_types_cli(args);
+        if (!args.empty() && args[0] == "map-collision-check")
+            return rsr::map::collision_check::run_map_collision_check_cli(args);
         if (!args.empty() && args[0] == "map-streamdb-inspect")
             return rsr::map::run_map_streamdb_cli(args);
         if (!args.empty() && args[0] == "map-asset-preview-probe")
@@ -1378,7 +1449,7 @@ static int run_command(int argc, wchar_t **argv)
                 for (std::size_t ai = 0; ai < packages[pi].assets.size(); ++ai)
                 {
                     auto id = packages[pi].assets[ai].guid;
-                    if (id)
+                    if (id && !packages[pi].assets[ai].part)
                         providers[id].push_back({pi, ai});
                 }
             struct ProbeResult
@@ -1720,6 +1791,7 @@ static int run_command(int argc, wchar_t **argv)
                                                   : rsr::map::make_candidate_navmesh_callback(nav_options);
                 }
                 rsr::job_log::Job log("rebuild", "build " + args[3], job_options.cancel);
+                rsr::target_games::tell();
                 if (package_s3)
                 {
                     rsr::map::MapBuildResult build;
@@ -1824,14 +1896,7 @@ static int run_command(int argc, wchar_t **argv)
             return rsr::universal_run(args);
         if (GetEnvironmentVariableW(L"RUT_RUI_DECODE", nullptr, 0) && args.size() == 2)
         {
-            auto destination = rsr::path_utf8(args[1]);
-            if (rsr::fs::exists(destination))
-                throw rsr::Error("Decoder destination exists");
-            auto package = rsr::open_rpak(rsr::path_utf8(args[0]));
-            std::ofstream output(destination, std::ios::binary);
-            if (!output.write(reinterpret_cast<const char *>(package.storage->data()),
-                              std::streamsize(package.storage->size())))
-                throw rsr::Error("Cannot write normalized RUI package");
+            write_decoded(args[0], args[1]);
             return 0;
         }
         if (args.empty() || (args.size() == 1 && args.front() == "gui"))

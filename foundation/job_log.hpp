@@ -77,7 +77,8 @@ class Item
   public:
     // counted: 1 of the total of the step. alike: items of this kind take about as long as each other, so 1 that
     // takes far longer than the finished ones is reported as slow.
-    Item(std::string_view kind, std::string_view name, bool counted = false, bool alike = true);
+    Item(std::string_view kind, std::string_view name, bool counted = false, bool alike = true,
+         const std::source_location &where = std::source_location::current());
     ~Item();
     void note(std::string_view text);  // said at its end
     void fail(std::string_view error); // ends it
@@ -164,9 +165,32 @@ std::string folder();                                  // of the job this thread
 // pulse, and a thread that waits for it says so at least once a second: then the wait is not taken for a stuck job.
 std::shared_ptr<const Pulse> pulse();
 void waits_for(const std::shared_ptr<const Pulse> &other);
-// The result of a task of the same job: the item that waits for it is not taken for a stuck one.
-template <class T> T result_of(std::future<T> &task)
+// The time in which this thread waits, for the report of where the time of the job went. cause: memory, core, lock, disk,
+// result, sleep, gpu or start. Only the outermost of a thread counts.
+class Waited
 {
+  public:
+    Waited(std::string_view cause, std::string_view what, const std::source_location &where = std::source_location::current());
+    ~Waited();
+    void held_by(std::string_view who) { holder = who; }
+    // Bytes, and jobs that run now; below 0: not known. Of several looks the one counts that promised most.
+    void facts(double need, double promised, double used, double jobs);
+    Waited(const Waited &) = delete;
+    Waited &operator=(const Waited &) = delete;
+
+  private:
+    Core *core;
+    std::string cause, what, holder;
+    std::source_location where;
+    double began = 0, need = -1, promised = -1, used = -1, jobs = -1;
+};
+// The program that starts a report: after each job of this process, with the name of its log folder. False: it could not.
+void reports_with(bool (*start)(const std::string &id));
+// The result of a task of the same job: the item that waits for it is not taken for a stuck one.
+template <class Future>
+auto result_of(Future &task, const std::source_location &where = std::source_location::current())
+{
+    const Waited waited("result", "the result of a task", where);
     while (task.wait_for(std::chrono::seconds(1)) != std::future_status::ready)
         waits_for(pulse());
     return task.get();
@@ -183,33 +207,37 @@ void close(); // the program ends on purpose: work that still runs in it is canc
 class Bind
 {
   public:
-    explicit Bind(const Place &place) : before(here)
+    explicit Bind(const Place &place, const std::source_location &where = std::source_location::current())
+        : before(here)
     {
         if (place.job != here.job || place.item != here.item)
-            sit(place);
+            sit(place), help(where);
         else
             same = true;
     }
     ~Bind()
     {
         if (!same)
-            sit(before);
+            leave(), sit(before);
     }
     Bind(const Bind &) = delete;
     Bind &operator=(const Bind &) = delete;
 
   private:
     static void sit(const Place &place);
+    void help(const std::source_location &where);
+    void leave();
     Place before;
+    std::uint64_t id = 0;
     bool same = false;
 };
-// f for a thread of its own: std::async(std::launch::async, carried(f)) works for the job and item of this thread.
-template <class F> auto carried(F f)
+// f for a thread of its own: rsr::map::map_async(carried(f)) works for the job and item of this thread.
+template <class F> auto carried(F f, const std::source_location &where = std::source_location::current())
 {
-    return [place = here, f = std::move(f)](auto &&...given) mutable -> decltype(auto)
+    return [place = here, where, f = std::move(f)](auto &&...given) mutable -> decltype(auto)
                requires std::invocable<F &, decltype(given)...>
     {
-        const Bind bound(place);
+        const Bind bound(place, where);
         return f(std::forward<decltype(given)>(given)...);
     };
 }
@@ -245,7 +273,8 @@ class Loop
 class Program
 {
   public:
-    Program(unsigned long pid, std::string_view command);
+    Program(unsigned long pid, std::string_view command,
+            const std::source_location &where = std::source_location::current());
     ~Program();
     void ended(unsigned long code) { result = long(code); }
     Program(const Program &) = delete;
@@ -256,11 +285,16 @@ class Program
     unsigned long pid;
     long result = -1;
     std::string works_on; // the first file or name in the command
+    std::string command, name;
+    std::source_location where;
+    std::uint64_t id = 0;
+    double clock = 0, cpu = 0;
     std::chrono::steady_clock::time_point began = std::chrono::steady_clock::now();
 };
-template <class F> decltype(auto) item(std::string_view kind, std::string_view name, F &&work, bool counted = true)
+template <class F> decltype(auto) item(std::string_view kind, std::string_view name, F &&work, bool counted = true,
+                                       const std::source_location &where = std::source_location::current())
 {
-    Item it(kind, name, counted);
+    Item it(kind, name, counted, true, where);
     try
     {
         return std::forward<F>(work)();

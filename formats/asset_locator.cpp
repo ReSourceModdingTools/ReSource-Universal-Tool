@@ -1,7 +1,13 @@
 #include "formats/asset_locator.hpp"
+#include "foundation/part_version.hpp"
+#include "foundation/map_parallel.hpp"
+#include "foundation/load_trace.hpp"
 #include "foundation/job_log.hpp"
+#include "foundation/runtime_settings.hpp"
+#include "formats/parallel_open.hpp"
 #include "formats/rpak_chain.hpp"
 #include "formats/rpak_legacy.hpp"
+#include "foundation/map_parallel_sort.hpp"
 #include "foundation/map_vpk_source.hpp"
 #include "foundation/resource_pool.hpp"
 #ifndef NOMINMAX
@@ -20,6 +26,7 @@
 #include <mutex>
 #include <set>
 #include <map>
+#include <optional>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
@@ -75,6 +82,7 @@ bool unchanged(const LocatorIdentity &saved)
         return false;
     }
 }
+constexpr std::uint32_t kCacheRevision = 2; // of what a record holds; the layout is the same in all
 struct Fact
 {
     std::uint64_t guid = 0;
@@ -129,7 +137,16 @@ struct Cursor
     }
 };
 // Estimate reader peak from actual container metadata before acquiring a permit.
-std::pair<std::string, std::uint64_t> reservation(const LocatorIdentity &file, bool &patch)
+struct Reservation
+{
+    std::string format;
+    std::uint64_t bytes = 0;  // for the package opened with all its contents
+    std::uint64_t listed = 0; // for its table only
+    std::uint64_t beside = 0; // the same while its family holds the unpacked file
+    bool patch = false;
+};
+// listing: only the second is wanted, the first stays 0 where it takes a look at other files.
+Reservation reservation(const LocatorIdentity &file, bool listing)
 {
     auto bytes = read_range(file.package, 0, std::min<std::uint64_t>(128, file.size));
     View header{bytes};
@@ -139,26 +156,30 @@ std::pair<std::string, std::uint64_t> reservation(const LocatorIdentity &file, b
     {
         if (file.size > UINT64_MAX / 3)
             throw Error("VPK reservation overflow");
-        return {"vpk", file.size * 3 + 16 * 1024 * 1024};
+        return {"vpk", file.size * 3 + 16 * 1024 * 1024, file.size * 4, file.size * 4};
     }
     if (header.u32(0) != 0x6b615052)
         throw Error("Not an RPAK or directory VPK");
     const auto version = header.u16(4);
-    std::uint64_t expanded = file.size, count = 0;
+    std::uint64_t expanded = file.size, count = 0, own = 0, copy = 0; // copy: of own what the family does not hold
+    bool patch = false;
     if (version == 8)
     {
         header.require(0, 128);
         expanded = std::max(expanded, header.u64(48));
-        if (header.u16(80))
+        patch = header.u16(80) != 0;
+        own = patch || (header.u16(6) & 0x8300) ? expanded : 0; // any other is mapped
+        copy = patch ? 0 : own;
+        if (patch && !listing)
         {
             // A numbered patch "<family>(NN).rpak" is read with the files of its chain (rpak_chain.cpp), which are
             // the other "<family>.rpak" / "<family>(KK).rpak" files beside it. Their headers declare each stored and
             // expanded size, so the reservation covers every file the chain can name.
-            const auto stem = file.package.stem().native();
-            const auto open = stem.rfind(L'(');
-            if (open == std::wstring::npos || !open || stem.back() != L')')
-                throw Error("Patch RPAK is not named as a numbered patch file, such as common(01).rpak");
-            const auto family = stem.substr(0, open);
+            unsigned long number = 0;
+            (void)package_family_name(file.package, &number);
+            auto family = file.package.stem().native();
+            if (number)
+                family.resize(family.rfind(L'('));
             std::error_code ec;
             for (fs::directory_iterator it(file.package.parent_path(), ec), end; !ec && it != end; it.increment(ec))
             {
@@ -188,15 +209,300 @@ std::pair<std::string, std::uint64_t> reservation(const LocatorIdentity &file, b
         patch = version == 7 && header.u16(62);
         if (version == 7)
             expanded = std::max(expanded, header.u64(40));
+        copy = patch ? 0 : expanded; // the normalized image of a whole one
+        own = expanded + copy;
         count = header.u32(version == 7 ? 68 : 64);
     }
     else
         throw Error("RPak version " + std::to_string(version) + " is not supported, RUT reads 6, 7 and 8");
     if (expanded > UINT64_MAX / 4 || count > (UINT64_MAX - expanded * 4) / 512)
         throw Error("RPAK reservation overflow");
-    return {"rpak", expanded * 4 + count * 512 + 16 * 1024 * 1024};
+    const auto table = count * 512, rest = std::uint64_t(16 * 1024 * 1024);
+    // The names of a table come out of the package, so a small one cannot need much.
+    const auto names = table + std::min(rest, expanded);
+    return {"rpak", expanded * 4 + table + rest, own + names, copy + names, patch};
 }
+// A record as the cache file holds it.
+void put(Bytes &bytes, const Record &record)
+{
+    string(bytes, path_text(record.source.package));
+    string(bytes, record.source.format);
+    number(bytes, record.source.size, 8);
+    number(bytes, std::uint64_t(record.source.modified), 8);
+    number(bytes, record.assets.size(), 4);
+    for (const auto &asset : record.assets)
+    {
+        number(bytes, asset.guid, 8);
+        string(bytes, asset.name);
+        string(bytes, asset.type);
+        number(bytes, asset.version, 4);
+    }
 }
+// Goes over a record to the one behind it.
+void skip_record(Cursor &cursor, std::size_t limit)
+{
+    const auto skip = [&](std::uint64_t size) {
+        cursor.view.require(cursor.at, size);
+        cursor.at += size;
+    };
+    skip(cursor.n(4));
+    skip(cursor.n(4));
+    skip(16);
+    const auto n = cursor.n(4);
+    if (n > limit)
+        throw Error("Locator asset count exceeds bound");
+    for (std::uint64_t a = 0; a < n; ++a)
+    {
+        skip(8);
+        skip(cursor.n(4));
+        skip(cursor.n(4));
+        skip(4);
+    }
+}
+Record record_at(Cursor &cursor, std::size_t limit)
+{
+    Record record;
+    record.source.package = path_utf8(cursor.s());
+    record.source.format = cursor.s();
+    if (!record.source.package.is_absolute() || (record.source.format != "rpak" && record.source.format != "vpk"))
+        throw Error("Invalid locator source identity");
+    record.source.size = cursor.n(8);
+    record.source.modified = std::int64_t(cursor.n(8));
+    auto n = cursor.n(4);
+    if (n > limit)
+        throw Error("Locator asset count exceeds bound");
+    record.assets.reserve(std::size_t(n));
+    for (std::uint64_t a = 0; a < n; ++a)
+    {
+        Fact fact;
+        fact.guid = cursor.n(8);
+        fact.name = cursor.s();
+        fact.type = cursor.s();
+        fact.version = std::uint32_t(cursor.n(4));
+        record.assets.push_back(std::move(fact));
+    }
+    return record;
+}
+bool listed_format(const Package &package)
+{
+    return package.format == package_format::rpak || package.format == package_format::vpk ||
+           package.format == package_format::valve_vpk || package.format == package_format::respawn_vpk;
+}
+Record record_of(const Package &package)
+{
+    Record record;
+    record.source = identity(package.path, package.format == "rpak" ? "rpak" : "vpk");
+    record.assets.reserve(package.assets.size());
+    for (const auto &asset : package.assets)
+        record.assets.push_back({asset.guid, asset.name, asset.type, asset.version});
+    if (!unchanged(record.source))
+        throw Error("Package changed while indexing");
+    return record;
+}
+// What reading 1 package gave, kept in a folder that all RUT programs share: each package is read once, whoever asks
+// for it. What it was read with (the package, its family, the code that reads) is in its key; the files its table names
+// are looked at again, because they are known only after reading. The folder is in neither: a copy of a game that is made
+// of hard links has the same files.
+class KeptReading
+{
+    fs::path file_, package_;
+    LocatorIdentity source_;
+    std::string key_;
+    HANDLE turn_{};
+    bool held_{};
+
+    static std::string stamp(const fs::path &path)
+    {
+        const auto file = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                      nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+            return "none";
+        BY_HANDLE_FILE_INFORMATION facts{};
+        const bool known = GetFileInformationByHandle(file, &facts);
+        CloseHandle(file);
+        if (!known)
+            return "none";
+        const auto both = [](DWORD high, DWORD low) { return std::to_string(std::uint64_t(high) << 32 | low); };
+        return both(facts.nFileSizeHigh, facts.nFileSizeLow) + " " +
+               both(facts.ftLastWriteTime.dwHighDateTime, facts.ftLastWriteTime.dwLowDateTime) + " " +
+               both(facts.nFileIndexHigh, facts.nFileIndexLow) + " " + std::to_string(facts.dwVolumeSerialNumber);
+    }
+    static std::string named(const fs::path &path)
+    {
+        return lower(path_text(path.filename())) + " " + stamp(path);
+    }
+    // What the STARPAK is that the package names.
+    std::string found(const std::string &name) const
+    {
+        return named(stream_file(package_, name));
+    }
+    // The version of the code that reads tables: another build may read a package in another way, but most do not.
+    static const std::string &reader()
+    {
+        static const std::string text = [] {
+            const auto all = part_versions();
+            const std::string_view before = "\"table\"";
+            const auto at = all.find(before);
+            const auto from = at == all.npos ? at : all.find('"', at + before.size());
+            const auto to = from == all.npos ? from : all.find('"', from + 1);
+            if (to == all.npos)
+                throw Error("The program does not know the version of its package reader");
+            return all.substr(from + 1, to - from - 1);
+        }();
+        return text;
+    }
+
+  public:
+    struct Result
+    {
+        std::optional<Record> record;
+        std::string outdated; // instead of a record
+    };
+    // Packages of the folders that were looked at, by family. 1 for a scan, so that each folder is listed once.
+    class Families
+    {
+        std::mutex mutex_;
+        std::map<fs::path, std::map<std::wstring, std::vector<fs::path>>> folders_;
+
+      public:
+        std::vector<fs::path> of(const fs::path &folder, const std::wstring &family)
+        {
+            std::lock_guard lock(mutex_);
+            const auto [at, first] = folders_.try_emplace(folder);
+            std::error_code error;
+            if (first)
+                for (fs::directory_iterator it(folder, error), end; !error && it != end; it.increment(error))
+                    if (!_wcsicmp(it->path().extension().c_str(), L".rpak"))
+                        at->second[package_family_name(it->path())].push_back(it->path());
+            const auto found = at->second.find(family);
+            return found == at->second.end() ? std::vector<fs::path>{} : found->second;
+        }
+    };
+    KeptReading(const LocatorIdentity &source, Families &families, const fs::path &folder)
+        : package_(source.package), source_(source)
+    {
+        key_ = "2\n" + reader() + "\n" + named(source.package);
+        if (source.format == "rpak")
+        {
+            const auto family = package_family_name(source.package);
+            std::set<fs::path> folders{source.package.parent_path(),
+                                       beside_package(source.package, source.package.filename()).parent_path()};
+            // A patch in a mod stands on the files of the game: where its first file is found.
+            folders.insert(beside_package(source.package, family + L".rpak").parent_path());
+            for (const auto &folder : folders)
+                for (const auto &one : families.of(folder, family))
+                    if (one != source.package)
+                        key_ += "\n" + named(one);
+        }
+        const auto name = sha256_hex({reinterpret_cast<const std::uint8_t *>(key_.data()), key_.size()}).substr(0, 32);
+        file_ = folder / (name + ".table");
+        turn_ = CreateMutexW(nullptr, FALSE, (L"Local\\rut-table-" + path_utf8(name).wstring()).c_str());
+    }
+    ~KeptReading()
+    {
+        if (held_)
+            ReleaseMutex(turn_);
+        if (turn_)
+            CloseHandle(turn_);
+    }
+    KeptReading(const KeptReading &) = delete;
+    KeptReading &operator=(const KeptReading &) = delete;
+    // Whether this thread is the one that reads the package now. Without the system's help everyone reads it.
+    bool take(DWORD milliseconds)
+    {
+        if (!turn_ || held_)
+            return true;
+        const auto got = WaitForSingleObject(turn_, milliseconds);
+        held_ = got == WAIT_OBJECT_0 || got == WAIT_ABANDONED;
+        return held_ || got == WAIT_FAILED;
+    }
+    std::optional<Result> read() const
+    {
+        std::error_code error;
+        if (!fs::is_regular_file(file_, error))
+            return {};
+        try
+        {
+            const auto data = read_file(file_);
+            const View all{data};
+            if (data.size() < 64 ||
+                sha256_hex(all.slice(64, data.size() - 64).bytes) != std::string_view(reinterpret_cast<const char *>(data.data()), 64))
+                throw Error("its digest does not match");
+            Cursor cursor{View{all.slice(64, data.size() - 64).bytes}};
+            const auto size = cursor.n(4); // the key has line ends, a name of an asset never
+            const auto bytes = cursor.view.slice(cursor.at, size).bytes;
+            cursor.at += size;
+            if (std::string_view(reinterpret_cast<const char *>(bytes.data()), bytes.size()) != key_)
+                return {};
+            for (auto n = cursor.n(4); n; --n)
+            {
+                const auto name = cursor.s();
+                if (cursor.s() != found(name))
+                    return {};
+            }
+            Result out;
+            if (cursor.n(4))
+            {
+                out.record = record_at(cursor, (std::numeric_limits<std::uint32_t>::max)());
+                out.record->source = source_; // it may have been read in another folder
+            }
+            else
+                out.outdated = cursor.s();
+            if (cursor.at != cursor.view.size())
+                throw Error("it is longer than it says");
+            fs::last_write_time(file_, fs::file_time_type::clock::now(), error); // the cleanup removes the oldest first
+            return out;
+        }
+        catch (const std::exception &e)
+        {
+            job_log::warn("The kept table " + path_text(file_.filename()) + " cannot be used (" + e.what() +
+                          "), the package is read again");
+            return {};
+        }
+    }
+    void write(const Result &result, std::span<const std::string> named) const noexcept
+    try
+    {
+        Bytes payload;
+        string(payload, key_);
+        number(payload, named.size(), 4);
+        for (const auto &name : named)
+        {
+            string(payload, name);
+            string(payload, found(name));
+        }
+        number(payload, result.record ? 1 : 0, 4);
+        if (result.record)
+            put(payload, *result.record);
+        else
+            string(payload, result.outdated);
+        const auto digest = sha256_hex(payload);
+        auto temporary = file_;
+        temporary += L".tmp-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetCurrentThreadId());
+        bool written = false;
+        {
+            std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
+            output.write(digest.data(), std::streamsize(digest.size()));
+            output.write(reinterpret_cast<const char *>(payload.data()), std::streamsize(payload.size()));
+            written = bool(output.flush());
+        }
+        if (!written || !MoveFileExW(temporary.c_str(), file_.c_str(), MOVEFILE_REPLACE_EXISTING))
+        {
+            const auto code = GetLastError();
+            std::error_code error;
+            fs::remove(temporary, error);
+            throw Error("Windows error " + std::to_string(code));
+        }
+    }
+    catch (const std::exception &e)
+    {
+        job_log::warn("The table of a package could not be kept, so it is read again next time: " + std::string(e.what()));
+    }
+};
+}
+// What a kept table was made with.
+RUT_VERSIONED_PART(table, (const void *)open_rpak_mapped, (const void *)open_vpk, (const void *)record_of,
+                   (const void *)static_cast<void (*)(Bytes &, const Record &)>(put), (const void *)record_at);
 struct AssetLocator::Impl
 {
     fs::path cache;
@@ -239,6 +545,17 @@ struct AssetLocator::Impl
     // Name hits are confirmed against the record's own name, so hash collisions never alias.
     using Entry = std::pair<std::uint64_t, Reference>;
     mutable std::vector<Entry> guids, names;
+    std::optional<std::set<std::string>> answering; // folders, each with a slash at its end
+    void answer(std::span<const fs::path> folders)
+    {
+        for (const auto &folder : folders)
+        {
+            auto key = path_key(folder);
+            if (!key.ends_with('/'))
+                key += '/';
+            dirty |= answering->insert(std::move(key)).second;
+        }
+    }
     static char fold(char c)
     {
         return c == '\\' ? '/' : c >= 'A' && c <= 'Z' ? char(c - 'A' + 'a') : c;
@@ -301,13 +618,6 @@ struct AssetLocator::Impl
     {
         if (!dirty)
             return;
-        std::size_t with_guid = 0, with_name = 0;
-        for (const auto &[key, record] : records)
-            for (const auto &asset : record.assets)
-            {
-                with_guid += asset.guid != 0;
-                with_name += !asset.name.empty();
-            }
         std::map<fs::path, bool> programs;
         std::vector<const std::pair<const std::string, Record> *> order; // packages of the game first, then by path
         order.reserve(records.size());
@@ -315,23 +625,41 @@ struct AssetLocator::Impl
             order.push_back(&entry);
         std::stable_partition(order.begin(), order.end(),
                               [&](const auto *entry) { return base_package(entry->second.source.package, programs); });
+        if (answering)
+            std::erase_if(order, [&](const auto *entry) {
+                return std::ranges::none_of(*answering, [&](const auto &folder) { return entry->first.starts_with(folder); }) &&
+                       base_package(entry->second.source.package, programs);
+            });
         std::vector<Entry>().swap(guids); // exact-size arrays: no capacity kept from a larger previous index
         std::vector<Entry>().swap(names);
-        guids.reserve(with_guid);
-        names.reserve(with_name);
-        for (const auto *entry : order)
-            for (std::size_t i = 0; i < entry->second.assets.size(); ++i)
+        // Each package has its place in the arrays, so they are filled side by side.
+        std::vector<std::pair<std::size_t, std::size_t>> starts(order.size() + 1);
+        parallel_for_budgeted(order.size(), {}, 0, [&](std::size_t p) {
+            for (const auto &asset : order[p]->second.assets)
+                starts[p + 1].first += asset.guid != 0, starts[p + 1].second += !asset.name.empty();
+        });
+        for (std::size_t p = 0; p < order.size(); ++p)
+            starts[p + 1].first += starts[p].first, starts[p + 1].second += starts[p].second;
+        guids.resize(starts.back().first);
+        names.resize(starts.back().second);
+        parallel_for_budgeted(order.size(), {}, 0, [&](std::size_t p) {
+            auto [guid, name] = starts[p];
+            const auto &[key, record] = *order[p];
+            for (std::size_t i = 0; i < record.assets.size(); ++i)
             {
-                const auto &asset = entry->second.assets[i];
+                const auto &asset = record.assets[i];
                 if (asset.guid)
-                    guids.push_back({asset.guid, Reference{&entry->first, i}});
+                    guids[guid++] = {asset.guid, Reference{&key, i}};
                 if (!asset.name.empty())
-                    names.push_back({name_hash(asset.name), Reference{&entry->first, i}});
+                    names[name++] = {name_hash(asset.name), Reference{&key, i}};
             }
+        });
         // Stable: equal keys keep that order, so candidate order is deterministic.
         const auto by_key = [](const Entry &a, const Entry &b) { return a.first < b.first; };
-        std::stable_sort(guids.begin(), guids.end(), by_key);
-        std::stable_sort(names.begin(), names.end(), by_key);
+        map::ParallelOptions options;
+        options.memory_budget_bytes = map::map_parallel_max_memory;
+        map::map_parallel_sort(guids.begin(), guids.end(), options, by_key);
+        map::map_parallel_sort(names.begin(), names.end(), options, by_key);
         dirty = false;
     }
 };
@@ -343,6 +671,13 @@ bool base_game_package(const fs::path &package)
 AssetLocator::AssetLocator(fs::path cache, std::uint64_t maximum, std::size_t count)
     : impl(std::make_shared<Impl>(std::move(cache), maximum, count))
 {
+}
+void AssetLocator::answer_from(std::span<const fs::path> folders)
+{
+    std::lock_guard lock(impl->mutex);
+    impl->answering.emplace();
+    impl->dirty = true;
+    impl->answer(folders);
 }
 void AssetLocator::load_lazily()
 {
@@ -410,18 +745,9 @@ void AssetLocator::index(std::span<const Package> packages)
     ensure();
     for (const auto &package : packages)
     {
-        if (package.format != package_format::rpak && package.format != package_format::vpk &&
-            package.format != package_format::valve_vpk && package.format != package_format::respawn_vpk)
+        if (!listed_format(package))
             continue;
-        Record record;
-        record.source = identity(package.path, package.format == "rpak" ? "rpak" : "vpk");
-        record.assets.reserve(package.assets.size());
-        for (const auto &asset : package.assets)
-        {
-            record.assets.push_back({asset.guid, asset.name, asset.type, asset.version});
-        }
-        if (!unchanged(record.source))
-            throw Error("Package changed while indexing");
+        auto record = record_of(package);
         std::lock_guard lock(impl->mutex);
         impl->insert(std::move(record));
     }
@@ -437,31 +763,25 @@ void AssetLocator::save() const
     {
         std::lock_guard lock(impl->mutex);
         written_from = impl->changes;
-        payload.reserve(std::size_t(impl->bytes));
+        std::vector<const Record *> all;
         for (const auto &[key, record] : impl->records)
+            all.push_back(&record);
+        std::vector<Bytes> rows(all.size());
+        parallel_for_budgeted(all.size(), {}, 0, [&](std::size_t i) {
+            if (unchanged(all[i]->source))
+                put(rows[i], *all[i]);
+        });
+        payload.reserve(std::size_t(impl->bytes));
+        for (auto &row : rows) // a row is never empty: it holds its package
         {
-            if (!unchanged(record.source))
-            {
-                whole = false;
-                continue;
-            }
-            string(payload, path_text(record.source.package));
-            string(payload, record.source.format);
-            number(payload, record.source.size, 8);
-            number(payload, std::uint64_t(record.source.modified), 8);
-            number(payload, record.assets.size(), 4);
-            for (const auto &asset : record.assets)
-            {
-                number(payload, asset.guid, 8);
-                string(payload, asset.name);
-                string(payload, asset.type);
-                number(payload, asset.version, 4);
-            }
-            ++count;
+            whole &= !row.empty();
+            count += !row.empty();
+            payload.insert(payload.end(), row.begin(), row.end());
+            Bytes().swap(row);
         }
     }
     Bytes bytes{'R', 'S', 'R', 'L', 'O', 'C', '1', 0};
-    number(bytes, 1, 4);
+    number(bytes, kCacheRevision, 4);
     number(bytes, 0, 4);
     number(bytes, count, 8);
     number(bytes, payload.size(), 8);
@@ -549,43 +869,52 @@ void AssetLocator::load()
     // RSELOC1 is the legacy magic of caches written before the rename; the layout is identical.
     const std::string_view magic(reinterpret_cast<const char *>(data.data()), 8);
     if ((magic != std::string_view("RSRLOC1\0", 8) && magic != std::string_view("RSELOC1\0", 8)) ||
-        header.u32(8) != 1 || header.u32(12) != 0)
+        !header.u32(8) || header.u32(8) > kCacheRevision || header.u32(12) != 0)
         throw Error("Unsupported locator cache header");
     auto count = header.u64(16), size = header.u64(24);
     if (count > size || size != data.size() - 96)
         throw Error("Locator cache count/payload extent mismatch");
-    std::string digest(reinterpret_cast<const char *>(data.data() + 32), 64);
-    if (digest != sha256_hex(header.slice(96, size).bytes))
-        throw Error("Locator cache integrity digest mismatch");
-    Cursor cursor{View{header.slice(96, size).bytes}};
+    const std::string digest(reinterpret_cast<const char *>(data.data() + 32), 64);
+    const auto payload = header.slice(96, size).bytes;
     auto replacement = std::make_shared<Impl>(impl->cache, impl->maximum, impl->asset_limit);
-    for (std::uint64_t i = 0; i < count; ++i)
-    {
-        Record record;
-        record.source.package = path_utf8(cursor.s());
-        record.source.format = cursor.s();
-        if (!record.source.package.is_absolute() || (record.source.format != "rpak" && record.source.format != "vpk"))
-            throw Error("Invalid locator source identity");
-        record.source.size = cursor.n(8);
-        record.source.modified = std::int64_t(cursor.n(8));
-        auto n = cursor.n(4);
-        if (n > replacement->asset_limit)
-            throw Error("Locator asset count exceeds bound");
-        record.assets.reserve(std::size_t(n));
-        for (std::uint64_t a = 0; a < n; ++a)
-        {
-            Fact fact;
-            fact.guid = cursor.n(8);
-            fact.name = cursor.s();
-            fact.type = cursor.s();
-            fact.version = std::uint32_t(cursor.n(4));
-            record.assets.push_back(std::move(fact));
-        }
-        if (unchanged(record.source))
-            replacement->insert(std::move(record));
-    }
-    if (cursor.at != cursor.view.size())
-        throw Error("Locator cache trailing bytes");
+    bool intact = false;
+    std::string damage;
+    std::vector<std::uint64_t> starts; // of the records
+    parallel_for_budgeted(2, {}, 0, [&](std::size_t job) {
+        if (!job)
+            intact = digest == sha256_hex(payload);
+        else
+            try
+            {
+                Cursor cursor{View{payload}};
+                for (std::uint64_t i = 0; i < count; ++i)
+                    starts.push_back(cursor.at), skip_record(cursor, replacement->asset_limit);
+                if (cursor.at != cursor.view.size())
+                    throw Error("Locator cache trailing bytes");
+            }
+            catch (const std::exception &e)
+            {
+                damage = e.what();
+            }
+    });
+    if (!intact)
+        throw Error("Locator cache integrity digest mismatch");
+    if (!damage.empty())
+        throw Error(damage);
+    std::vector<std::optional<Record>> read(starts.size());
+    parallel_for_budgeted(starts.size(), {}, 0, [&](std::size_t i) {
+        Cursor cursor{View{payload}, starts[i]};
+        auto record = record_at(cursor, replacement->asset_limit);
+        // Revision 1 has no rows for the effects inside a particle file: a package with effects is read again.
+        const bool complete = header.u32(8) >= 2 || std::ranges::none_of(record.assets, [](const Fact &fact) {
+                                  return fact.type == "efct";
+                              });
+        if (complete && unchanged(record.source))
+            read[i] = std::move(record);
+    });
+    for (auto &record : read)
+        if (record)
+            replacement->insert(std::move(*record));
     // A record of a package that changed is not read, so the file then holds more than the index does.
     const bool whole = replacement->records.size() == count;
     std::lock_guard lock(impl->mutex);
@@ -814,11 +1143,16 @@ LocatorProgress AssetLocator::scan(std::span<const fs::path> roots, const Locato
                                    std::stop_token stop, std::function<void(const LocatorProgress &)> callback)
 {
     ensure();
-    if (!options.workers || options.resident_budget < 16 * 1024 * 1024 || !options.max_packages)
+    if (!options.workers || (options.resident_budget && options.resident_budget < 16 * 1024 * 1024) || !options.max_packages)
         throw Error("Locator scan limits are invalid");
+    {
+        std::lock_guard lock(impl->mutex);
+        if (impl->answering)
+            impl->answer(roots);
+    }
     NativeResourceRequest resource_request;
     resource_request.workers = options.workers;
-    resource_request.memory_bytes = options.resident_budget;
+    resource_request.memory_bytes = options.resident_budget; // room that is measured is not claimed
     resource_request.cancel = stop;
     NativeResourceLease resources(resource_request);
     LocatorProgress progress;
@@ -899,74 +1233,237 @@ LocatorProgress AssetLocator::scan(std::span<const fs::path> roots, const Locato
             publish(root, error.what());
         }
     }
-    ChainDecodeCache chain_cache(options.resident_budget / 3);
+    // The files of a patch family are unpacked once for all its packages, so they are reserved once: with the first that
+    // is read, until the last is done. Given back in between they would be read and unpacked again for the next.
+    struct FamilyFiles
+    {
+        std::once_flag sized;
+        std::uint64_t bytes = 0;
+        std::size_t members = 0, left = 0; // left: of the members those that are not done
+        bool held = false;
+    };
+    std::unordered_map<std::wstring, FamilyFiles> family_files;
+    std::vector<FamilyFiles *> files_of;
+    // A table that is only read here is kept for every other program, and taken from what they kept.
+    const bool keeps = !options.retain && !options.defer_patch;
+    const bool limited = options.resident_budget != 0;
+    // Without a budget of the caller: what is free beside the reserve. It can be nothing while games run, so a family
+    // always gets its files and 1 reader (least, measured from the headers) as long as the PC has that memory at all.
+    auto room = limited ? options.resident_budget : memory_for_jobs();
+    { // The longest reading first, so that no large package is left alone at the end.
+        std::unordered_map<std::wstring, std::uint64_t> sizes;
+        std::vector<std::pair<std::wstring, fs::path>> rows;
+        auto families = package_families(paths);
+        for (std::size_t i = 0; i < paths.size(); ++i)
+        {
+            std::error_code ignored;
+            const auto size = fs::file_size(paths[i], ignored);
+            rows.emplace_back(std::move(families[i]), std::move(paths[i]));
+            sizes[rows.back().first] += ignored ? 0 : size;
+        }
+        std::ranges::stable_sort(rows, [&](const auto &a, const auto &b) {
+            const auto x = sizes.at(a.first), y = sizes.at(b.first);
+            return x != y ? x > y : a < b;
+        });
+        for (std::size_t i = 0; i < rows.size(); ++i)
+        {
+            paths[i] = std::move(rows[i].second);
+            files_of.push_back(&family_files[rows[i].first]);
+            ++files_of.back()->members;
+            ++files_of.back()->left;
+        }
+    }
+    // The patches of 1 package are made from the same files: each is unpacked once, and given back after the last.
+    // A list reserves these files by itself, other scans count them into each reader.
+    ChainDecodeCache chain_cache(!keeps ? room / 3 : limited ? room : std::max(room, available_physical_memory()), paths);
+    auto readers_room = keeps ? room : room - room / 3;
+    std::uint64_t least = 0;
+    std::size_t active = 0; // readers with a reservation
     publish({});
-    std::atomic_size_t next{0};
-    std::vector<std::jthread> workers;
-    auto count = std::min<std::size_t>(resources.workers(), paths.size());
-    for (std::size_t i = 0; i < count; ++i)
-        workers.emplace_back([&, place = rsr::job_log::here](std::stop_token) {
-            const rsr::job_log::Bind bound(place);
-            ChainDecodeScope scope(chain_cache);
-            for (;;)
+    const auto tables = !keeps || !options.kept_tables.empty() ? options.kept_tables : shared_cache_folder(L"package-tables");
+    KeptReading::Families families;
+    std::vector<std::size_t> elsewhere; // packages that another program reads at this moment
+    const auto add_record = [&](Record record) {
+        const auto assets = record.assets.size();
+        {
+            std::lock_guard lock(impl->mutex);
+            impl->insert(std::move(record)); // sorted once, after the last package
+        }
+        std::lock_guard lock(progress_mutex);
+        ++progress.indexed;
+        ++progress.completed;
+        progress.assets += assets;
+    };
+    const auto add_outdated = [&](std::string why) {
+        std::lock_guard lock(progress_mutex);
+        ++progress.completed;
+        progress.outdated.push_back(std::move(why));
+    };
+    // A package is done, read or not, or left for later: the last of a family gives its files back.
+    const auto leave_family = [&](std::size_t index) {
+        {
+            std::scoped_lock lock(memory_mutex, progress_mutex);
+            auto &files = *files_of[index];
+            if (--files.left || !files.held)
+                return;
+            files.held = false;
+            resident -= files.bytes;
+            progress.resident = resident;
+        }
+        memory_ready.notify_all();
+    };
+    // waits: for another program that reads this package, instead of leaving it for later.
+    const auto read_one = [&](std::size_t index, bool waits) {
+        if (stop.stop_requested())
+            return;
+        ChainDecodeScope scope(chain_cache);
+        PackageListScope listing(!options.retain);
+        const auto &path = paths[index];
+        bool permit = false;
+        std::uint64_t estimate = 0;
+        FamilyFiles *shared = nullptr;
+        std::optional<KeptReading> kept;
+        const auto outdated = [&](const ChainMismatch &error) { return path_text(path) + ": " + error.what(); };
+        try
+        {
+            auto source = identity(path);
+            bool cached = false;
+            std::size_t existing_assets = 0;
             {
-                if (stop.stop_requested())
-                    return;
-                auto index = next.fetch_add(1);
-                if (index >= paths.size())
-                    return;
-                const auto &path = paths[index];
-                bool permit = false;
-                std::uint64_t estimate = 0;
+                std::lock_guard lock(impl->mutex);
+                auto found = impl->records.find(path_key(path));
+                if (found != impl->records.end() && found->second.source.size == source.size &&
+                    found->second.source.modified == source.modified)
+                {
+                    cached = true;
+                    existing_assets = found->second.assets.size();
+                }
+            }
+            if (cached)
+            {
+                {
+                    std::lock_guard lock(progress_mutex);
+                    ++progress.completed;
+                    ++progress.reused;
+                    progress.assets += existing_assets;
+                }
+                leave_family(index);
+                chain_cache.finished(path);
+                publish(path);
+                return;
+            }
+            const bool listing = PackageListScope::active() && !options.defer_patch;
+            const auto kind = reservation(source, listing);
+            const bool patch = kind.patch;
+            source.format = kind.format;
+            std::optional<KeptReading::Result> known;
+            if (keeps)
+            {
+                kept.emplace(source, families, tables);
+                known = kept->read();
+                if (!known)
+                {
+                    if (!kept->take(0))
+                    {
+                        if (!waits)
+                        {
+                            {
+                                std::lock_guard lock(progress_mutex);
+                                elsewhere.push_back(index);
+                            }
+                            leave_family(index);
+                            return;
+                        }
+                        map::PermitPause pause;
+                        while (!kept->take(200))
+                            if (stop.stop_requested())
+                                return;
+                    }
+                    known = kept->read(); // the other one may have finished in between
+                }
+            }
+            if (known)
+            {
+                {
+                    std::lock_guard lock(progress_mutex);
+                    ++progress.kept;
+                }
+                if (known->record)
+                    add_record(std::move(*known->record));
+                else
+                    add_outdated(path_text(path) + ": " + known->outdated);
+            }
+            else
+            {
+                const bool family_holds = listing && kind.format == "rpak" && (patch || files_of[index]->members > 1);
+                estimate = family_holds ? kind.beside : listing ? kind.listed : patch ? std::max(kind.bytes, package_memory_cost(path)) : kind.bytes;
+                if (family_holds)
+                {
+                    shared = files_of[index];
+                    std::call_once(shared->sized, [&] { shared->bytes = std::min(package_family_memory(path), limited ? options.resident_budget : UINT64_MAX); });
+                }
+                // A package larger than the caller's budget reads alone: it waits for every other reservation to drain.
+                const auto family = shared ? shared->bytes : 0;
+                if (limited)
+                    estimate = std::min(estimate, readers_room);
+                {
+                    std::unique_lock lock(memory_mutex);
+                    least = std::max(least, family + estimate);
+                    if (!limited && !keeps && patch)
+                        chain_cache.hold_at_least(estimate / 2); // its files are half of the estimate
+                    const auto needed = [&] { return estimate + (shared && !shared->held ? family : 0); };
+                    const auto full = [&] {
+                        // The packages of a family are read one after another, so whoever holds files goes on.
+                        if (!resident || (!active && shared && shared->held))
+                            return false;
+                        if (limited)
+                            return resident + needed() > readers_room;
+                        if (resident + needed() <= least)
+                            return available_physical_memory() < needed();
+                        // Other programs take memory and give it back, so what is free is looked at again.
+                        const auto free = memory_for_jobs();
+                        readers_room = std::max(readers_room, free);
+                        return resident + needed() > readers_room || free < needed();
+                    };
+                    const auto reserve = [&] {
+                        resident += needed();
+                        ++active;
+                        if (shared)
+                            shared->held = true;
+                    };
+                    if (full())
+                    {
+                        const auto wanted = needed(), all = std::max(readers_room, least);
+                        lock.unlock(); // never held while the pool is asked for anything
+                        map::PermitPause pause;
+                        load_trace("locator: " + path_text(path.filename()) + " waits for " + std::to_string(wanted) +
+                                   " bytes of " + std::to_string(all));
+                        lock.lock();
+                        while (full())
+                        {
+                            memory_ready.wait_for(lock, std::chrono::milliseconds(200));
+                            if (stop.stop_requested())
+                            {
+                                lock.unlock();
+                                return;
+                            }
+                        }
+                        reserve();
+                        lock.unlock();
+                    }
+                    else
+                        reserve();
+                    permit = true;
+                }
+                {
+                    std::scoped_lock lock(memory_mutex, progress_mutex);
+                    progress.resident = resident;
+                    progress.peak_resident = std::max(progress.peak_resident, resident);
+                }
+                Package package;
+                bool deferred = false;
                 try
                 {
-                    auto source = identity(path);
-                    bool cached = false;
-                    std::size_t existing_assets = 0;
-                    {
-                        std::lock_guard lock(impl->mutex);
-                        auto found = impl->records.find(path_key(path));
-                        if (found != impl->records.end() && found->second.source.size == source.size &&
-                            found->second.source.modified == source.modified)
-                        {
-                            cached = true;
-                            existing_assets = found->second.assets.size();
-                        }
-                    }
-                    if (cached)
-                    {
-                        {
-                            std::lock_guard lock(progress_mutex);
-                            ++progress.completed;
-                            ++progress.reused;
-                            progress.assets += existing_assets;
-                        }
-                        publish(path);
-                        continue;
-                    }
-                    bool patch = false;
-                    auto kind = reservation(source, patch);
-                    source.format = kind.first;
-                    estimate = kind.second;
-                    // A package larger than the budget reads alone: it waits for every other reservation to drain.
-                    if (estimate > options.resident_budget)
-                        estimate = options.resident_budget;
-                    // Compressed patch size excludes the parent images and reconstructed pages.
-                    if (patch)
-                        estimate = std::max(estimate, options.resident_budget / 4);
-                    {
-                        std::unique_lock lock(memory_mutex);
-                        if (!memory_ready.wait(lock, stop,
-                                               [&] { return resident <= options.resident_budget - estimate; }))
-                            return;
-                        resident += estimate;
-                        permit = true;
-                        std::lock_guard status(progress_mutex);
-                        progress.resident = resident;
-                        progress.peak_resident = std::max(progress.peak_resident, resident);
-                    }
-                    Package package;
-                    bool deferred = false;
                     if (patch && options.defer_patch)
                     {
                         auto bytes = read_file(path);
@@ -975,51 +1472,81 @@ LocatorProgress AssetLocator::scan(std::span<const fs::path> roots, const Locato
                             package = open_legacy_rpak(path, std::move(bytes));
                     }
                     else
-                        package = kind.first == "rpak" ? open_rpak(path) : open_vpk(path);
-                    if (deferred)
-                    {
-                        std::lock_guard lock(progress_mutex);
-                        ++progress.completed;
-                    }
-                    else
-                    {
-                        if (!unchanged(source))
-                            throw Error("Package changed during locator scan");
-                        auto assets = package.assets.size();
-                        this->index(std::span<const Package>(&package, 1));
-                        if (options.retain)
-                            options.retain(std::move(package), estimate);
-                        {
-                            std::lock_guard lock(progress_mutex);
-                            ++progress.indexed;
-                            ++progress.completed;
-                            progress.assets += assets;
-                        }
-                    }
+                        package = kind.format != "rpak" ? open_vpk(path)
+                                  : options.retain         ? open_rpak(path)
+                                                           : open_rpak_mapped(path); // only its table is wanted
                 }
-                catch (const std::exception &error)
+                catch (const ChainMismatch &error)
                 {
-                    // Recorded here and reported by the single publish below (no duplicate callback).
+                    if (kept)
+                        kept->write({{}, error.what()}, {});
+                    throw;
+                }
+                if (deferred)
+                {
                     std::lock_guard lock(progress_mutex);
                     ++progress.completed;
-                    ++progress.rejected;
-                    progress.errors.push_back(path_text(path) + ": " + error.what());
                 }
-                if (permit)
+                else
                 {
+                    if (!unchanged(source))
+                        throw Error("Package changed during locator scan");
+                    KeptReading::Result result{record_of(package), {}};
+                    if (kept)
                     {
-                        std::lock_guard lock(memory_mutex);
-                        resident -= estimate;
-                        std::lock_guard status(progress_mutex);
-                        progress.resident = resident;
+                        auto named = package.streaming_paths;
+                        named.insert(named.end(), package.optional_streaming_paths.begin(),
+                                     package.optional_streaming_paths.end());
+                        kept->write(result, named);
                     }
-                    memory_ready.notify_all();
+                    if (options.retain)
+                        options.retain(std::move(package), estimate);
+                    add_record(std::move(*result.record));
                 }
-                publish(path);
             }
-        });
-    for (auto &worker : workers)
-        worker.join();
+        }
+        catch (const ChainMismatch &error)
+        {
+            add_outdated(outdated(error));
+        }
+        catch (const std::exception &error)
+        {
+            // Recorded here and reported by the single publish below (no duplicate callback).
+            std::lock_guard lock(progress_mutex);
+            ++progress.completed;
+            ++progress.rejected;
+            progress.errors.push_back(path_text(path) + ": " + error.what());
+        }
+        kept.reset(); // others that wait for it go on
+        if (permit)
+        {
+            {
+                std::scoped_lock lock(memory_mutex, progress_mutex);
+                resident -= estimate;
+                --active;
+                progress.resident = resident;
+            }
+            memory_ready.notify_all();
+        }
+        leave_family(index);
+        chain_cache.finished(path);
+        publish(path);
+    };
+    parallel_for_budgeted(paths.size(), {}, 0, [&](std::size_t i) { read_one(i, false); }, resources.workers());
+    auto left = std::move(elsewhere);
+    std::ranges::sort(left); // the families together again
+    for (const auto i : left)
+        ++files_of[i]->left;
+    parallel_for_budgeted(left.size(), {}, 0, [&](std::size_t i) { read_one(left[i], true); }, resources.workers());
+    if (progress.kept)
+        job_log::info(std::to_string(progress.kept) + " of " + std::to_string(paths.size()) +
+                      " package tables were read before and kept");
+    std::ranges::sort(progress.errors); // in the same order every time, whichever package was ready first
+    std::ranges::sort(progress.outdated);
+    {
+        std::lock_guard lock(impl->mutex);
+        impl->rebuild(); // here, not in the next lookup
+    }
     {
         std::lock_guard lock(progress_mutex);
         progress.cancelled = stop.stop_requested();
@@ -1070,8 +1597,10 @@ class IndexFileTurn
     {
         const auto name = L"Local\\rut-asset-index-" + std::to_wstring(std::hash<std::string>{}(path_key(file)));
         handle = CreateMutexW(nullptr, FALSE, name.c_str());
-        if (handle)
-            WaitForSingleObject(handle, INFINITE);
+        if (!handle)
+            return;
+        const map::PermitPause pause;
+        WaitForSingleObject(handle, INFINITE);
     }
     ~IndexFileTurn()
     {
@@ -1118,6 +1647,9 @@ void read_installed_index(InstalledIndex &index)
         if (!game.empty() && fs::is_directory(game, ec))
         {
             const fs::path roots[]{game};
+            auto answering = map::chosen_source_folders();
+            answering.push_back(game);
+            loaded->answer_from(answering);
             progress = loaded->scan(roots, {}, {}, [&](const LocatorProgress &now) {
                 std::function<void(const InstalledIndexStatus &)> watcher;
                 InstalledIndexStatus status;
@@ -1135,6 +1667,8 @@ void read_installed_index(InstalledIndex &index)
             });
             for (const auto &error : progress.errors)
                 job_log::warn(error);
+            for (const auto &file : progress.outdated)
+                job_log::warn(file);
             for (const auto &error : progress.errors)
                 notice += (notice.empty() ? "" : "\n") + error;
             if (progress.indexed || rebuilt || !fs::is_regular_file(file, ec))
@@ -1173,7 +1707,7 @@ void read_installed_index(InstalledIndex &index)
 void start_installed_index(InstalledIndex &index)
 {
     index.started = index.running = index.status.reading = true;
-    std::thread([&index] {
+    rsr::map::Worker([&index] {
         for (;;)
         {
             {

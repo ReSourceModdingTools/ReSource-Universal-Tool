@@ -98,7 +98,7 @@ def build_parser():
     p.add_argument("--scripts", action="append", default=[], help="Script file or folder with the weapon callbacks")
     p.add_argument("--namespace", help="Port namespace (default from weapon name)")
     p.add_argument("--weapon", help="Target weapon name (default config file name)")
-    p.add_argument("--source-profile", default=rearmory.PROJECT["default_source_profile"], help="Source game profile id recorded in the project")
+    p.add_argument("--source-profile", help="Source game profile id recorded in the project (default: read from where the file lies)")
 
     p = actions.add_parser("new", description="Create a project with an empty WeaponData configuration.")
     p.add_argument("--project", required=True)
@@ -129,6 +129,7 @@ def build_parser():
     p = actions.add_parser("export", description="Export a project to an installable mod through the weapon port.")
     p.add_argument("project")
     p.add_argument("--output", required=True, help="Fresh output folder")
+    p.add_argument("--game", help="Game folder the mod is for: weapon slots, view kick springs and sounds are compared with it")
 
     tables = list(weapon_tables.TABLES)
     p = actions.add_parser("table", description="Read and check a weapon table: patterns, damage, impacts, status effects, ammo.")
@@ -189,7 +190,7 @@ def run(args):
     if a == "project":
         return rearmory.project_info(args.project, args.merge_request)
     if a == "export":
-        return rearmory.export_mod(args.project, args.output)
+        return rearmory.export_mod(args.project, args.output, game=args.game)
     if a == "table":
         return weapon_tables.load(args.source, args.game, args.table, args.record)
     if a == "table-edit":

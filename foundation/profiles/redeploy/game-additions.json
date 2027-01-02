@@ -1,0 +1,503 @@
+{
+  "_doc": "Functions that mods call and that some builds of Season 3 lack (universal_mod_rebase.py). script: the file of the game that gets it. edits: as npc_mods.edit_script reads them; a build that has the function is left alone. What the added text calls itself is added with it, when it stands here too.",
+  "script_lists": {
+    "_doc": "files: the script lists of a game, below its roots. scripts: the folder their names start from. sides: the names in a condition that each stand for 1 script machine. A script that a mod changes and that only the game it was made for loads is put on the list of this game, with the condition of that game.",
+    "files": [
+      "scripts/vscripts/scripts.rson",
+      "scripts/levels/*.rson"
+    ],
+    "scripts": "scripts/vscripts",
+    "sides": [
+      "SERVER",
+      "CLIENT",
+      "UI"
+    ]
+  },
+  "name_lists": {
+    "_doc": "Files that are a list of names, 1 per line, that the engine reads. file: its route. enum: the name of the enum the engine makes of it for scripts; a mod reads a name as enum.name. Without enum a mod reads a name as a word in one of its files. line: what a line with a name looks like, when it is more than the name. each: the file that every name has, {name} is the name. A mod's copy is put onto the list of this game name by name: its new names come in, and a name it took out stays when a script of this game reads it. A name that only the game of the mod has comes in when a mod reads it and a mod brings its file; the file of the game the mod was made for is never given to a game that lacks it. A name with a file is never lost from the game's own list. needs: a key in the file of a name whose value must be a name of another list (list: its route); without it the name is left out, since the game ends on it. base and base_file: the word before the name of a file that the file is made of, and the route of such a file; a value the file lacks is the one of those files, and a name made of a missing file is left out.",
+    "lists": [
+      {
+        "file": "scripts/status_effect_types.txt",
+        "enum": "eStatusEffect"
+      },
+      {
+        "file": "scripts/aibehavior/behaviors.txt",
+        "each": "scripts/aibehavior/{name}.txt"
+      },
+      {
+        "file": "scripts/aisettings/classes.txt",
+        "line": "import {name}.txt",
+        "each": "scripts/aisettings/{name}.txt",
+        "needs": [
+          {
+            "key": "BehaviorSelector",
+            "list": "scripts/aibehavior/behaviors.txt",
+            "base": "#base",
+            "base_file": "scripts/aisettings/{name}"
+          }
+        ]
+      }
+    ]
+  },
+  "engine_constants": {
+    "_doc": "Files of names that the engine makes a constant for scripts of each when a level starts. A script that uses such a name is right as long as the game or a mod has it in one of them.",
+    "files": [
+      "scripts/damage/damageflags.txt",
+      "scripts/damage/damagedefs.txt"
+    ]
+  },
+  "calls": {
+    "_doc": "Where a game has to make a call for mods that were made for a game that makes it earlier. script: the file. call: the function called. after: the call it has to follow directly, in the same function. A mod with a function whose name starts with the callback prefix of mods needs it; a game that makes the call there already is left alone. Reason for the first row: the mods register their networked values in their start callback, and scripts of the game that they change read those values in the game's own start, which R5 Reloaded runs before the callbacks. Reason for the second row: a mod registers what it does when the menus are made in its start callback, and R5 Reloaded runs the callbacks only after it made the menus.",
+    "rows": [
+      {
+        "script": "scripts/vscripts/sh_init.gnut",
+        "call": "ModSystem_RunCallbacks",
+        "after": "RemoteFunctions_Init_Begin"
+      },
+      {
+        "script": "scripts/vscripts/ui/ui_vscript.gnut",
+        "call": "ModSystem_RunCallbacks",
+        "after": "Settings_Init"
+      }
+    ]
+  },
+  "kept": {
+    "_doc": "What stays as the game of the mod has it, in a script that a mod changes. A line that registers a name stays when this game took it out and a script of a mod has the name in quotes. registers: for the names of call it stays too when a script of this game still reads the name as read.name; function: call (with wildcards) registers a function, and the line stays only while a script has that function. functions: this game's version of the function fails for what mods bring, reason says how; the function stays as the mod has it, which is the version of its game with the mod's changes.",
+    "registers": [
+      {
+        "call": "RegisterServerVar",
+        "read": "nv"
+      },
+      {
+        "call": "ScriptRemote_Register*Function*",
+        "function": true
+      }
+    ],
+    "functions": [
+      {
+        "script": "scripts/vscripts/titan/sh_titan_soul.gnut",
+        "function": "InitSoul",
+        "reason": "R5 Reloaded sets the shield of a Titan soul before the most it can have, which the engine refuses: Maximum shield health allowed is 0 (test game 2027-01-02, npc_titan_tf1_atlas)"
+      },
+      {
+        "script": "scripts/vscripts/_utility.gnut",
+        "function": "RandomizeHead",
+        "reason": "A game can have a version that sets the head with model.SetBodygroup, which the engine does not have (asked in a running game: false; SetBodygroupModelByIndex: true). Every soldier that spawns runs it."
+      },
+      {
+        "script": "scripts/vscripts/_utility.gnut",
+        "function": "RandomizeHeadByTeam",
+        "reason": "As RandomizeHead: the same call of model.SetBodygroup."
+      }
+    ]
+  },
+  "members": {
+    "lastEjectTime": {
+      "script": "scripts/vscripts/_entitystructs.gnut",
+      "struct": "ServerPlayerStruct",
+      "line": "float lastEjectTime = 0"
+    },
+    "laserWorldModel": {
+      "script": "scripts/vscripts/_entitystructs.gnut",
+      "struct": "ServerWeaponStruct",
+      "line": "entity laserWorldModel"
+    }
+  },
+  "enums": {
+    "_doc": "Names of an enum of the scripts that some builds of Season 3 lack. A mod that reads 1 of them brings all that the game lacks, at the end, so that the values of the others stay and 2 mods bring the same lines.",
+    "eDamageSourceId": {
+      "script": "scripts/vscripts/sh_damage_types.nut",
+      "names": [
+        "mp_weapon_semipistol_crate",
+        "mp_weapon_autopistol_fusion",
+        "mp_ability_sniper_ult",
+        "mp_weapon_cluster_bomb_launcher",
+        "mp_weapon_car_crate",
+        "mp_weapon_car",
+        "mp_ability_valk_cluster_missile",
+        "mp_titancore_laser_cannon",
+        "mp_titanweapon_xo16",
+        "mp_titanweapon_xo16_shorty",
+        "mp_ability_void_ring",
+        "heatwave",
+        "mp_ability_sonic_blast",
+        "mp_titanweapon_stun_laser",
+        "mp_titanability_smoke",
+        "mp_titanweapon_predator_cannon",
+        "mp_titanweapon_particle_accelerator",
+        "mp_titanweapon_rocketeer_rocketstream",
+        "mp_titanweapon_leadwall",
+        "mp_titanweapon_meteor_thermite",
+        "mp_titanweapon_flame_wall",
+        "mp_titanweapon_meteor",
+        "mp_titanweapon_sniper",
+        "mp_weapon_mortar_ring",
+        "mp_weapon_arc_bolt",
+        "caustic_toxin"
+      ]
+    }
+  },
+  "registered": {
+    "_doc": "Names that Respawn's scripts register for the network and that some builds of Season 3 do not register. A mod that has the name in quotes, or reads it as read.name, brings the line when neither the game nor a mod registers it. script, in, after: the line goes behind this line of this function, which all script machines run, so that they number the names alike. function: the name is a function, and the line comes only when a script makes it.",
+    "script": "scripts/vscripts/_remote_functions_mp.gnut",
+    "in": "RemoteFunctions_Init_Begin",
+    "after": "^_RegisteringFunctions *= *true$",
+    "reads": ["nv"],
+    "names": {
+      "coreAvailableFrac": {"line": "RegisterNetworkedVariable( \"coreAvailableFrac\", SNDC_TITAN_SOUL, SNVT_FLOAT_RANGE, 0.0, 0.0, 1.0 )"},
+      "coreExpireFrac": {"line": "RegisterNetworkedVariable( \"coreExpireFrac\", SNDC_TITAN_SOUL, SNVT_FLOAT_RANGE_OVER_TIME, 0.0, 0.0, 1.0 )"},
+      "upgradeCount": {"line": "RegisterNetworkedVariable( \"upgradeCount\", SNDC_TITAN_SOUL, SNVT_INT, 0 )"},
+      "titanEjectEnabled": {"line": "RegisterNetworkedVariable( \"titanEjectEnabled\", SNDC_GLOBAL, SNVT_BOOL, true )"},
+      "ServerCallback_EjectConfirmed": {"line": "ScriptRemote_RegisterClientFunction( \"ServerCallback_EjectConfirmed\" )", "function": true},
+      "ServerCallback_TitanEmbark": {"line": "ScriptRemote_RegisterUntypedFunction_deprecated( \"ServerCallback_TitanEmbark\" )", "function": true},
+      "ServerCallback_TitanCockpitBoot": {"line": "ScriptRemote_RegisterUntypedFunction_deprecated( \"ServerCallback_TitanCockpitBoot\" )", "function": true},
+      "respawnAvailableBits": {"line": "RegisterServerVar( \"respawnAvailableBits\", 0 )"},
+      "titanAvailableBits": {"line": "RegisterServerVar( \"titanAvailableBits\", 0 )"}
+    }
+  },
+  "functions": {
+    "AddUICallback_OnDevMenuLoaded": {
+      "script": "scripts/vscripts/ui/menu_dev.nut",
+      "edits": [
+        {
+          "at": "^global function InitDevMenu$",
+          "do": "after",
+          "text": [
+            "global function AddUICallback_OnDevMenuLoaded"
+          ]
+        },
+        {
+          "at": "^array<DevCommand> levelSpecificCommands\\b",
+          "do": "before",
+          "text": [
+            "\tarray<void functionref()> OnDevMenuLoaded"
+          ]
+        },
+        {
+          "at": "^function Dummy_Untyped\\( param \\)$",
+          "do": "before",
+          "text": [
+            "// Mods add their rows to the developer menu with this.",
+            "void function AddUICallback_OnDevMenuLoaded( void functionref() callback )",
+            "{",
+            "\tif ( !file.OnDevMenuLoaded.contains( callback ) )",
+            "\t\tfile.OnDevMenuLoaded.append( callback )",
+            "}",
+            ""
+          ]
+        },
+        {
+          "in": "SetupDefaultDevCommandsMP",
+          "at": "^RunClientScript\\( *\"DEV_SendCheatsStateToUI\" *\\)$",
+          "do": "after",
+          "text": [
+            "",
+            "\tforeach ( void functionref() callback in file.OnDevMenuLoaded )",
+            "\t\tcallback()"
+          ]
+        }
+      ]
+    },
+    "GetActiveMusicTrack": {
+      "script": "scripts/vscripts/ui/_menus.nut",
+      "edits": [
+        {
+          "at": "^global function UIMusicUpdate$",
+          "do": "after",
+          "text": [
+            "global function GetActiveMusicTrack"
+          ]
+        },
+        {
+          "at": "^void function UIMusicUpdate\\(",
+          "do": "before",
+          "text": [
+            "string function GetActiveMusicTrack()",
+            "{",
+            "\treturn uiGlobal.activeMusicTrack",
+            "}",
+            ""
+          ]
+        }
+      ]
+    },
+    "SetActiveMusicTrack": {
+      "script": "scripts/vscripts/ui/_menus.nut",
+      "edits": [
+        {
+          "at": "^global function UIMusicUpdate$",
+          "do": "after",
+          "text": [
+            "global function SetActiveMusicTrack"
+          ]
+        },
+        {
+          "at": "^void function UIMusicUpdate\\(",
+          "do": "before",
+          "text": [
+            "void function SetActiveMusicTrack( string track )",
+            "{",
+            "\tuiGlobal.activeMusicTrack = track",
+            "}",
+            ""
+          ]
+        }
+      ]
+    },
+    "SetActiveMusicContext": {
+      "script": "scripts/vscripts/ui/_menus.nut",
+      "edits": [
+        {
+          "at": "^global function UIMusicUpdate$",
+          "do": "after",
+          "text": [
+            "global function SetActiveMusicContext"
+          ]
+        },
+        {
+          "at": "^void function UIMusicUpdate\\(",
+          "do": "before",
+          "text": [
+            "void function SetActiveMusicContext( int context )",
+            "{",
+            "\tuiGlobal.activeMusicContext = context",
+            "}",
+            ""
+          ]
+        }
+      ]
+    },
+    "Survival_Loot_CheckLootGroupRemap": {
+      "script": "scripts/vscripts/survival_loot.gnut",
+      "edits": [
+        {
+          "at": "^global function GetRefOrRefFromGroup$",
+          "do": "after",
+          "text": [
+            "global function Survival_Loot_CheckLootGroupRemap"
+          ]
+        },
+        {
+          "at": "^string function GetRefOrRefFromGroup\\(",
+          "do": "before",
+          "text": [
+            "// A game without replacements for loot groups: a group is always itself.",
+            "string function Survival_Loot_CheckLootGroupRemap( string groupRef )",
+            "{",
+            "\treturn groupRef",
+            "}",
+            ""
+          ]
+        }
+      ]
+    },
+    "AddUICallback_OnInitMenus": {
+      "script": "scripts/vscripts/ui/_menus.nut",
+      "edits": [
+        {
+          "at": "^global function UIMusicUpdate$",
+          "do": "after",
+          "text": [
+            "global function AddUICallback_OnInitMenus"
+          ]
+        },
+        {
+          "at": "^} file$",
+          "do": "before",
+          "text": [
+            "\tarray<void functionref()> OnInitMenusCallbacks"
+          ]
+        },
+        {
+          "at": "^void function UIMusicUpdate\\(",
+          "do": "before",
+          "text": [
+            "// Mods make their menus with this.",
+            "void function AddUICallback_OnInitMenus( void functionref() callback )",
+            "{",
+            "\tif ( !file.OnInitMenusCallbacks.contains( callback ) )",
+            "\t\tfile.OnInitMenusCallbacks.append( callback )",
+            "}",
+            ""
+          ]
+        },
+        {
+          "in": "InitMenus",
+          "at": "^InitTabs\\(\\)$",
+          "do": "before",
+          "text": [
+            "\tforeach ( void functionref() callback in file.OnInitMenusCallbacks )",
+            "\t\tcallback()",
+            ""
+          ]
+        }
+      ]
+    },
+    "ResourceCallByNameText": {
+      "script": "scripts/vscripts/sh_utility_all.gnut",
+      "edits": [
+        {
+          "at": "^void function ShUtilityAll_Init\\(",
+          "do": "before",
+          "text": [
+            "// Calls a function by its name: a mod uses it for what another mod may bring. Without that function the answer is the default.",
+            "string function ResourceCallByNameText( string functionName, array<string> params )",
+            "{",
+            "\tstring text = functionName + \"(\"",
+            "\tforeach ( int i, string param in params )",
+            "\t\ttext += ( i > 0 ? \", \" : \" \" ) + param",
+            "",
+            "\treturn text + \" )\"",
+            "}",
+            ""
+          ]
+        }
+      ]
+    },
+    "ResourceCallByName": {
+      "script": "scripts/vscripts/sh_utility_all.gnut",
+      "edits": [
+        {
+          "at": "^void function ShUtilityAll_Init\\(",
+          "do": "before",
+          "text": [
+            "var function ResourceCallByName( string functionName, array<string> params, var without, string note )",
+            "{",
+            "\ttry",
+            "\t{",
+            "\t\treturn compilestring( \"return \" + ResourceCallByNameText( functionName, params ) )()",
+            "\t}",
+            "\tcatch ( reason )",
+            "\t{",
+            "\t\tprintt( note, functionName, \"could not be called:\", reason )",
+            "\t}",
+            "\treturn without",
+            "}",
+            ""
+          ]
+        }
+      ]
+    },
+    "GetTitanDamageStateHealthValues": {
+      "script": "scripts/vscripts/client/cl_utility.gnut",
+      "edits": [
+        {
+          "at": "^float function GetNextRespawnTime\\(",
+          "do": "before",
+          "text": [
+            "array<float> function GetTitanDamageStateHealthValues()",
+            "{",
+            "\treturn [ TITAN_DAMAGE_STAGE_1, TITAN_DAMAGE_STAGE_2, TITAN_DAMAGE_STAGE_3 ]",
+            "}",
+            ""
+          ]
+        }
+      ]
+    },
+    "SafeCallFunction": {
+      "script": "scripts/vscripts/sh_utility_all.gnut",
+      "edits": [
+        {
+          "at": "^void function ShUtilityAll_Init\\(",
+          "do": "before",
+          "text": [
+            "bool function SafeCallFunction( string functionName, array<string> paramStrings = [], string fallbackMessage = \"\", string errorPrefix = \"[SAFE_CALL]\" )",
+            "{",
+            "\ttry",
+            "\t{",
+            "\t\tcompilestring( ResourceCallByNameText( functionName, paramStrings ) )()",
+            "\t\treturn true",
+            "\t}",
+            "\tcatch ( reason )",
+            "\t{",
+            "\t\tprintt( errorPrefix, fallbackMessage == \"\" ? functionName + \" could not be called: \" + string( reason ) : fallbackMessage )",
+            "\t}",
+            "\treturn false",
+            "}",
+            ""
+          ]
+        }
+      ]
+    },
+    "SafeCallFunction2": {
+      "script": "scripts/vscripts/sh_utility_all.gnut",
+      "edits": [
+        {
+          "at": "^void function ShUtilityAll_Init\\(",
+          "do": "before",
+          "text": [
+            "bool function SafeCallFunction2( string functionName, string param1, string param2, string fallbackMessage = \"\", string errorPrefix = \"[SAFE_CALL]\" )",
+            "{",
+            "\treturn SafeCallFunction( functionName, [ param1, param2 ], fallbackMessage, errorPrefix )",
+            "}",
+            ""
+          ]
+        }
+      ]
+    },
+    "SafeCallFunctionInt": {
+      "script": "scripts/vscripts/sh_utility_all.gnut",
+      "edits": [
+        {
+          "at": "^void function ShUtilityAll_Init\\(",
+          "do": "before",
+          "text": [
+            "int function SafeCallFunctionInt( string functionName, int defaultValue, array<string> paramStrings = [], string errorPrefix = \"[SAFE_CALL]\" )",
+            "{",
+            "\treturn expect int( ResourceCallByName( functionName, paramStrings, defaultValue, errorPrefix ) )",
+            "}",
+            ""
+          ]
+        }
+      ]
+    },
+    "SafeCallFunctionString": {
+      "script": "scripts/vscripts/sh_utility_all.gnut",
+      "edits": [
+        {
+          "at": "^void function ShUtilityAll_Init\\(",
+          "do": "before",
+          "text": [
+            "string function SafeCallFunctionString( string functionName, string defaultValue, array<string> paramStrings = [], string errorPrefix = \"[SAFE_CALL]\" )",
+            "{",
+            "\treturn expect string( ResourceCallByName( functionName, paramStrings, defaultValue, errorPrefix ) )",
+            "}",
+            ""
+          ]
+        }
+      ]
+    },
+    "SafeCallFunctionBool": {
+      "script": "scripts/vscripts/sh_utility_all.gnut",
+      "edits": [
+        {
+          "at": "^void function ShUtilityAll_Init\\(",
+          "do": "before",
+          "text": [
+            "bool function SafeCallFunctionBool( string functionName, bool defaultValue, array<string> paramStrings = [], string errorPrefix = \"[SAFE_CALL]\" )",
+            "{",
+            "\treturn expect bool( ResourceCallByName( functionName, paramStrings, defaultValue, errorPrefix ) )",
+            "}",
+            ""
+          ]
+        }
+      ]
+    },
+    "SafeCallFunctionEntity": {
+      "script": "scripts/vscripts/sh_utility_all.gnut",
+      "edits": [
+        {
+          "at": "^void function ShUtilityAll_Init\\(",
+          "do": "before",
+          "text": [
+            "entity function SafeCallFunctionEntity( string functionName, entity defaultValue = null, array<string> paramStrings = [], string errorPrefix = \"[SAFE_CALL]\" )",
+            "{",
+            "\treturn expect entity( ResourceCallByName( functionName, paramStrings, defaultValue, errorPrefix ) )",
+            "}",
+            ""
+          ]
+        }
+      ]
+    }
+  }
+}

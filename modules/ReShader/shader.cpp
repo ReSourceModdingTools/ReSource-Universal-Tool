@@ -1,4 +1,5 @@
 #include "formats/shader.hpp"
+#include "formats/rpak_chain.hpp"
 #include "foundation/map_parallel.hpp"
 #include <optional>
 #include <array>
@@ -360,8 +361,9 @@ ProviderIndex index_providers(std::span<const Package> loaded)
 {
     ProviderIndex index;
     for (const auto &p : loaded)
-        for (const auto &a : p.assets)
-            index[a.guid].emplace_back(&p, &a);
+        if (p.storage_encoding != patch_table_only) // it has no contents to give
+            for (const auto &a : p.assets)
+                index[a.guid].emplace_back(&p, &a);
     return index;
 }
 void require_shader(const Asset &a)
@@ -833,6 +835,11 @@ std::shared_ptr<const ShaderFacts> shader_facts(const Package &p)
         if (a.type != "shdr" && a.type != "shds")
             continue;
         auto &fact = result->assets[&a];
+        if (p.storage_encoding == patch_table_only)
+        {
+            fact.decode_error = a.blocker;
+            continue;
+        }
         std::optional<Shader> shader;
         try
         {

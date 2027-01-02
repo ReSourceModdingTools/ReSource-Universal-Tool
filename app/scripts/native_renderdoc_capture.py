@@ -9,11 +9,11 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import time
 
+import rut_processes
 from foundation.runtime_diagnostics import live_other
 
 
@@ -91,26 +91,10 @@ def _probe(tool):
 
 def _existing_target_pids(executable):
     """OS metadata only. A matching existing process must never be reused."""
-    import csv
-    import io
-
-    basename = Path(executable).name
-    if not re.fullmatch(r'[A-Za-z0-9_.-]+\.exe', basename, re.IGNORECASE):
-        raise ValueError('Target needs an executable basename safe for an exact tasklist filter')
-    tasklist = Path(os.environ['SystemRoot']) / 'System32/tasklist.exe'
-    result = subprocess.run(
-        [str(tasklist), '/FI', 'IMAGENAME eq ' + basename, '/FO', 'CSV', '/NH'],
-        capture_output=True,
-        timeout=_tool_timeout(),
-        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
-    )
-    if result.returncode or len(result.stdout) > 1024 * 1024:
-        raise ValueError('Cannot safely check for an existing target process; launch refused')
-    return [
-        int(row[1])
-        for row in csv.reader(io.StringIO(result.stdout.decode(errors='replace')))
-        if len(row) > 1 and row[0].lower() == basename.lower() and row[1].isdigit()
-    ]
+    try:
+        return rut_processes.named([Path(executable).name])
+    except OSError as error:
+        raise ValueError(f'Cannot safely check for an existing target process, so nothing was started: {error}') from error
 
 
 def prepare(profile_path, out, renderdoc=None):

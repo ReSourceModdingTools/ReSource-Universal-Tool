@@ -13,18 +13,22 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePosixPath
+import errno
 import hashlib
+import itertools
 import json
 import os
 import re
 import shutil
 import uuid
 
+import rut_job_log
 import rut_paths
 import rut_scratch
 from rut_pack import Packed, pack
 
 KEEP = 'keepInstallBackups'  # in universal-settings.json
+_HELD = 'held'  # a value of _KEEPING: see until_released()
 _KEEPING = ContextVar('keeping', default=None)
 
 
@@ -38,6 +42,12 @@ def keeping(value):
         _KEEPING.reset(token)
 
 
+def until_released():
+    """keeping(True) for a caller that undoes its own changes, or ends each with release(). The copies stay as they are until
+    then: compressing what goes a moment later is lost time. When the program ends before, the next change compresses them."""
+    return keeping(_HELD)
+
+
 BACKUP_HELP = 'Keep a backup of this change, or not (default: the setting "Keep a backup of each install")'
 
 
@@ -49,15 +59,60 @@ def asked(choice):
 def keeps_backups():
     """Whether the next change keeps a backup that a rollback can use."""
     value = _KEEPING.get()
-    return bool(rut_paths.user_settings().get(KEEP)) if value is None else value
+    return bool(rut_paths.user_settings().get(KEEP) if value is None else value)
+
+
+_hashes = {}  # (drive, file, size, time): the hash of a file that this run read or wrote
+HEAD = 1 << 16  # what same_content() reads of 2 files before it reads them whole
+_changed = itertools.count(1)
+_last_change = 0
+
+
+def _note_change():
+    global _last_change
+    _last_change = next(_changed)
+
+
+def last_change():
+    """A number that is another one after each change that this program made to a file through here."""
+    return _last_change
+
+
+def _content(stat):
+    """What tells the content of a file apart: a second name of the file is the same one, and a new content has another time."""
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
 
 
 def sha256(path):
+    """The hash of a file, which is read once for as long as it stays the same."""
+    if (known := _hashes.get(_content(os.stat(path)))) is not None:
+        return known
     digest = hashlib.sha256()
     with open(path, 'rb') as stream:
+        before = os.fstat(stream.fileno())
         while chunk := stream.read(1 << 20):
             digest.update(chunk)
+        after = os.fstat(stream.fileno())
+    if before.st_ino and _content(before) == _content(after):  # one that changed while it was read is read again
+        _hashes[_content(before)] = digest.hexdigest()
     return digest.hexdigest()
+
+
+def same_content(one, other):
+    """Whether 2 files hold the same. 2 names of 1 file, 2 sizes and 2 known hashes tell it without reading; else each file is read
+    once, and its hash stays known for the change that follows and for the next question."""
+    first, second = os.stat(one), os.stat(other)
+    if first.st_ino and (first.st_dev, first.st_ino) == (second.st_dev, second.st_ino):
+        return True
+    if first.st_size != second.st_size:
+        return False
+    if _content(first) not in _hashes or _content(second) not in _hashes:
+        with open(one, 'rb') as a, open(other, 'rb') as b:
+            if a.read(HEAD) != b.read(HEAD):
+                return False
+            if first.st_size <= HEAD:
+                return True
+    return sha256(one) == sha256(other)
 
 
 def inside(path, root, *, strict=False):
@@ -89,10 +144,82 @@ def _replace(path, fill):
     except BaseException:
         temp.unlink(missing_ok=True)
         raise
+    finally:
+        _note_change()
 
 
 def write_atomic(path, data):
     _replace(path, lambda temp: temp.write_bytes(data))
+
+
+def _staged(path):
+    """A new empty file beside path, for its next content."""
+    temp = path.with_name(path.name + '.rut-staged-' + uuid.uuid4().hex)
+    temp.touch()
+    return rut_scratch.own(temp)  # a stopped program leaves it: the next one deletes it
+
+
+def _fill(path, want):
+    """(hash, size) of the new content, written to path and hashed on the way."""
+    if want.source is None:
+        path.write_bytes(want.data)
+        return hashlib.sha256(want.data).hexdigest(), len(want.data)
+    if isinstance(want.source, Packed):
+        want.source.copy_to(path)
+        return want.source.sha256, path.stat().st_size
+    digest, size = hashlib.sha256(), 0
+    with open(want.source, 'rb') as stream, open(path, 'wb') as out:
+        while chunk := stream.read(1 << 20):
+            out.write(chunk)
+            digest.update(chunk)
+            size += len(chunk)
+    if (stat := os.stat(path)).st_ino and stat.st_size == size:
+        _hashes[_content(stat)] = digest.hexdigest()
+    return digest.hexdigest(), size
+
+
+def _keep(path, backup, gone):
+    """Keep the old file. A deletion moves it; else it gets a 2nd name, which costs nothing, until the new one takes its place."""
+    backup.parent.mkdir(parents=True, exist_ok=True)
+    if gone:
+        shutil.move(path, backup)
+        return
+    try:
+        os.link(path, backup)
+    except OSError:  # another drive, or one without links
+        _replace(backup, lambda temp: shutil.copyfile(path, temp))
+
+
+@contextmanager
+def _quiet(kind, name):
+    yield rut_job_log.Amount()
+
+
+@dataclass(frozen=True)
+class Change:
+    """A wanted change of 1 file: see Transaction.change."""
+
+    route: str
+    data: bytes | None = None
+    source: object = None
+    made: bool = False
+    edited: bool = False
+    kept: bool = False
+
+
+@dataclass
+class _Work:
+    path: Path
+    want: Change
+    row: dict | None
+    before: str | None = None
+    after: str | None = None
+    again: bool = False
+    gone: bool = False
+    staged: Path | None = None
+
+
+REPLACING = {}  # file ending: function(route, old file, new file) that gives a line for the user, or None, before the old file goes
 
 
 class Transaction:
@@ -109,9 +236,19 @@ class Transaction:
             'created': datetime.now().isoformat(timespec='seconds'), 'state': 'pending',
             'rollback_of': rollback_of, 'rolled_back_by': None, 'keep': keeps_backups(), 'files': [],
         }
+        if _KEEPING.get() == _HELD:
+            self.journal['held_by'] = [os.getpid(), rut_scratch._process_start()]
+        self.said = []  # the lines of REPLACING
+        self.rows, self.places = {}, {}  # route: its row; id of a row: its place in the journal
 
     def _save(self):
         self.store._write(self.folder, self.journal)
+        (self.folder / self.store.added).unlink(missing_ok=True)
+
+    def _add(self, rows):
+        """Append rows to the journal. Writing all of it for each change makes an install of many files slow."""
+        with (self.folder / self.store.added).open('ab') as out:
+            out.write((json.dumps([[self.places[id(row)], row] for row in rows]) + '\n').encode('utf-8'))
 
     def __enter__(self):
         (self.folder / self.store.before).mkdir(parents=True)
@@ -126,49 +263,99 @@ class Transaction:
         made: the file is made from other files of the game. Its backup goes when the transaction ends well.
         edited: the new file has what was in the old one, or the caller keeps the old one. It is not kept without a backup.
         kept: keep the old file also without a backup, because it belongs to something that stays in the game."""
-        path = self.game / route
-        if not inside(path, self.game, strict=True):
-            raise ValueError('Path escapes the game folder: ' + route)
-        row = next((r for r in self.journal['files'] if r['path'].casefold() == route.casefold()), None)
-        again = row is not None  # the backup of the first change is the file as it was before the transaction
-        if not again:
-            row = {'path': route, 'existed': path.is_file(), 'sha256_before': None, 'sha256_after': None, 'dirs_created': []}
-        gone, backup = data is None and source is None, self.folder / self.store.before / route
-        if not again:
-            row['sha256_before'] = sha256(path) if row['existed'] else None
-            if made:
-                row['made'] = True
-            if edited:
-                row['edited'] = True
-            if kept:
-                row['kept'] = True
-            self.journal['files'].append(row)
-        row['sha256_from'] = row['sha256_after'] if again else row['sha256_before']
-        row['sha256_after'] = None if gone else source.sha256 if isinstance(source, Packed) else sha256(source) if source is not None else hashlib.sha256(data).hexdigest()
-        folder = path.parent
-        while not gone and not folder.exists():
-            row['dirs_created'].append(rel(folder, self.game))
-            folder = folder.parent
-        self._save()
-        if row['existed'] and not again:
-            backup.parent.mkdir(parents=True, exist_ok=True)
-            if gone:
-                shutil.move(path, backup)  # deletion: the backup is the file itself
-            else:
-                _replace(backup, lambda temp: shutil.copyfile(path, temp))
-        if gone:
-            path.unlink(missing_ok=True)
-            return
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if source is not None:
-            _replace(path, lambda temp: _copy(source, temp))
-        else:
-            write_atomic(path, data)
+        self._change([Change(route, data, source, made, edited, kept)])
+
+    def changes(self, wanted):
+        """The same for many files, side by side. wanted: Change rows. The result is that of 1 change after the other."""
+        lot, routes = [], set()
+        for want in wanted:
+            if want.route.casefold() in routes:  # the same file again
+                self._change(lot, told=True)
+                lot, routes = [], set()
+            lot.append(want)
+            routes.add(want.route.casefold())
+        if lot:
+            self._change(lot, told=True)
+
+    def _change(self, lot, told=False):
+        """No file of the game changes before the journal has all that undoes it: first the hashes of the old files, then the
+        new files beside them, then each takes its place."""
+        step = rut_job_log.part if told else _quiet
+        work = [_Work(self.game / want.route, want, self.rows.get(want.route.casefold())) for want in lot]
+        home = self.game.resolve()
+
+        def look(one):
+            target = one.path.resolve()
+            if target == home or not target.is_relative_to(home):
+                raise ValueError('Path escapes the game folder: ' + one.want.route)
+            if one.row is None and one.path.is_file():
+                one.before = sha256(one.path)
+                old.add(one.path.stat().st_size)
+
+        with step('compare', 'hash the files that change') as old:
+            rut_scratch.by_folder(look, work, lambda one: one.path / 'x')  # reading needs no thread of its own for a folder
+        absent = {}
+        for one in work:
+            want, one.again = one.want, one.row is not None  # the backup of the first change is the file as it was before the transaction
+            if not one.again:
+                one.row = {'path': want.route, 'existed': one.before is not None, 'sha256_before': one.before, 'sha256_after': None,
+                           'dirs_created': [], **{key: True for key in ('made', 'edited', 'kept') if getattr(want, key)}}
+                self.rows[want.route.casefold()] = one.row
+                self.places[id(one.row)] = len(self.journal['files'])
+                self.journal['files'].append(one.row)
+            one.row['sha256_from'] = one.row['sha256_after'] if one.again else one.before
+            one.gone = want.data is None and want.source is None
+            if not one.gone:
+                folder = one.path.parent
+                if folder not in absent:
+                    absent[folder] = [rel(f, self.game) for f in (folder, *folder.parents) if f.is_relative_to(self.game) and not f.exists()]
+                one.row['dirs_created'] += [f for f in absent[folder] if f not in one.row['dirs_created']]
+        self._add([one.row for one in work])
+        new = [one for one in work if not one.gone]
+        try:
+            def name(one):
+                one.path.parent.mkdir(parents=True, exist_ok=True)
+                one.staged = _staged(one.path)
+
+            def fill(one):
+                one.after, size = _fill(one.staged, one.want)
+                amount.add(size)
+
+            def place(one):
+                if one.row['existed'] and not one.again:
+                    _keep(one.path, self.folder / self.store.before / one.want.route, one.gone)
+                if one.gone:
+                    one.path.unlink(missing_ok=True)
+                else:
+                    rut_scratch.replace(one.staged, one.path, patience=2)  # A game that runs keeps its files: say so soon.
+
+            with step('copy', 'write the new files') as amount:
+                rut_scratch.by_folder(name, new, lambda one: one.path)
+                rut_scratch.by_folder(fill, new, lambda one: one.path / 'x')
+            for one in new:
+                if (look_at := REPLACING.get(one.path.suffix.casefold())) and one.path.is_file() and not one.want.made:
+                    if line := look_at(one.want.route, one.path, one.staged):
+                        rut_job_log.warn(line)
+                        self.said.append(line)
+            for one in work:
+                one.row['sha256_after'] = one.after
+            self._add([one.row for one in work])
+            with step('back up', 'keep the old files and put the new ones in their place') as amount:
+                rut_scratch.by_folder(place, work, lambda one: one.path)
+                amount.add(0, len(work))
+        except BaseException:
+            for one in new:
+                if one.staged is not None:
+                    one.staged.unlink(missing_ok=True)
+            raise
+        finally:
+            _note_change()
 
     def __exit__(self, kind, exc, tb):
         try:
             return self._end(exc)
         finally:
+            _note_change()
             self.held.close()
 
     def _end(self, exc):
@@ -211,12 +398,18 @@ def _remove_dirs(game, rows):
 
 
 def _restore(game, before, row):
+    _note_change()
     path = game / row['path']
     if row['existed']:
         if path.is_file() and sha256(path) == row['sha256_before']:
             return  # never changed, for example because it is in use
         path.parent.mkdir(parents=True, exist_ok=True)
-        _replace(path, lambda temp: shutil.copyfile(before / row['path'], temp))
+        try:
+            rut_scratch.replace(before / row['path'], path, patience=2)
+        except OSError as error:
+            if getattr(error, 'winerror', None) != 17 and error.errno != errno.EXDEV:  # the folder of the file is on another drive
+                raise
+            _replace(path, lambda temp: shutil.copyfile(before / row['path'], temp))
     else:
         path.unlink(missing_ok=True)
     _remove_dirs(game, [row])
@@ -233,6 +426,7 @@ class Store:
     before: str = 'before'
     lock: str = 'running'
     packed: str = 'compressed'
+    added: str = 'journal-added.jsonl'  # rows that came after the journal was written
 
     def begin(self, game, action, target):
         self._finish_stopped(Path(game))
@@ -243,11 +437,25 @@ class Store:
         folder = Path(game) / self.folder
         for path in sorted(folder.glob(self.prefix + '*/' + self.journal)) if folder.is_dir() else ():
             try:
-                journal = json.loads(path.read_text(encoding='utf-8'))
+                journal = self._read(path.parent)
             except (OSError, ValueError):
                 continue
             if journal.get('schema') == self.schema:
                 yield path.parent, journal
+
+    def _read(self, folder):
+        """The journal of a transaction, with the rows that were appended since it was written."""
+        journal = json.loads((folder / self.journal).read_text(encoding='utf-8'))
+        added = folder / self.added
+        if journal.get('state') == 'pending' and added.is_file():
+            rows = dict(enumerate(journal['files']))
+            for line in added.read_bytes().splitlines():
+                try:
+                    rows.update(json.loads(line))
+                except ValueError:  # the program ended in the middle of it, so before it changed a file of the game
+                    break
+            journal['files'] = [rows[place] for place in sorted(rows)]
+        return journal
 
     def _write(self, folder, journal):
         write_atomic(folder / self.journal, (json.dumps(journal, indent=2) + '\n').encode('utf-8'))
@@ -285,6 +493,9 @@ class Store:
     def _settle(self, game, folder, journal):
         """After a change that worked: compress the copies that stay, then delete the loose ones. The change itself is done, so
         a full disk here only leaves the loose copies for a later try."""
+        if self._in_use(journal):
+            return
+        journal.pop('held_by', None)
         loose = [r for r in journal['files'] if r['existed'] and (folder / self.before / r['path']).is_file()]
         if not journal['keep']:
             self._mark_originals(game, folder, loose)
@@ -303,6 +514,11 @@ class Store:
         self._write(folder, journal)  # before the loose copies go
         self._drop(folder, packed=False)
 
+    @staticmethod
+    def _in_use(journal):
+        """Whether a program that runs still wants the copies as they are, to undo its own change: see until_released()."""
+        return bool(journal.get('held_by')) and rut_scratch._runs(*journal['held_by'])
+
     def _mark_originals(self, game, folder, rows):
         """Mark the old files that stay also without a backup: those that RUT did not write."""
         ours = self._ours(game, folder.name) if rows else ()
@@ -312,13 +528,14 @@ class Store:
 
     def release(self, game, transaction):
         """For a caller that kept a backup (keeping) to undo its own change, and is done: what stays of it is what the setting says."""
-        if keeps_backups():
-            return
         folder, journal = self._named(game, transaction)
+        if keeps_backups() and not journal.get('held_by'):
+            return
         with self._held(folder) as held:
             if not held:
                 raise ValueError(f'Transaction {transaction} is still running')
-            journal['keep'] = False
+            journal['keep'] = keeps_backups()
+            journal.pop('held_by', None)
             if not journal.get('settled'):
                 self._settle(Path(game), folder, journal)
                 return
@@ -336,19 +553,17 @@ class Store:
     def _pack(self, folder, rows):
         if not rows:
             return
-        # A folder gets the cores its size is worth, so a folder with 1 big package does not wait on a single one.
-        sizes = {}
-        for row in rows:
-            path = folder / self.before / row['path']
-            sizes[path.parent] = sizes.get(path.parent, 0) + path.stat().st_size
+        # A file gets the cores its size is worth, so 1 big package does not wait on a single one.
+        sizes = {row['path']: (folder / self.before / row['path']).stat().st_size for row in rows}
         whole, cores = max(1, sum(sizes.values())), os.cpu_count() or 1
 
         def work(row):
             path = folder / self.before / row['path']
-            copy = pack(path, folder / self.packed / row['path'], row['sha256_before'], round(cores * sizes[path.parent] / whole))
+            copy = pack(path, folder / self.packed / row['path'], row['sha256_before'], round(cores * sizes[row['path']] / whole))
             return copy.path.relative_to(folder).as_posix(), copy.path.stat().st_size
 
-        for row, (name, size) in zip(rows, rut_scratch.by_folder(work, rows, lambda row: folder / self.before / row['path'])):
+        # Each file is work of its own: compressing it takes longer than making it beside others.
+        for row, (name, size) in zip(rows, rut_scratch.by_folder(work, rows, lambda row: folder / self.before / row['path'] / 'x')):
             row['compressed'], row['compressed_size'] = name, size
 
     @staticmethod
@@ -365,7 +580,7 @@ class Store:
         for folder, journal in self._journals(game):
             loose = (folder / self.before).is_dir()
             open_end = journal['state'] == 'pending' or journal.get('not_restored')
-            if 'keep' not in journal or not loose or open_end and not journal.get('rolled_back_by'):
+            if 'keep' not in journal or not loose or open_end and not journal.get('rolled_back_by') or self._in_use(journal):
                 continue
             with self._held(folder) as held:
                 if not held:
@@ -387,7 +602,7 @@ class Store:
         """Whether a transaction can still be rolled back, as far as its own copies go."""
         folder = Path(game) / self.folder / transaction
         try:
-            journal = json.loads((folder / self.journal).read_text(encoding='utf-8'))
+            journal = self._read(folder)
         except (OSError, ValueError):
             return False
         return self._undoable(folder, journal)
@@ -406,7 +621,7 @@ class Store:
         if not re.fullmatch(re.escape(self.prefix) + r'[0-9A-Za-z-]+', transaction or ''):
             raise ValueError('Not a transaction id of this list: ' + str(transaction))
         folder = Path(game) / self.folder / transaction
-        journal = json.loads((folder / self.journal).read_text(encoding='utf-8'))
+        journal = self._read(folder)
         if journal.get('schema') != self.schema:
             raise ValueError(f'Transaction {transaction} is not from this list')
         return folder, journal
@@ -432,7 +647,7 @@ class Store:
         problems = []
         for folder, journal in self._journals(game):
             open_end = journal['state'] == 'pending' or journal.get('not_restored')
-            if not (folder / self.before).is_dir() or open_end and not journal.get('rolled_back_by'):
+            if not (folder / self.before).is_dir() or open_end and not journal.get('rolled_back_by') or self._in_use(journal):
                 continue
             with self._held(folder) as held:
                 if not held:
@@ -469,8 +684,7 @@ class Store:
             raise ValueError('Files changed after RUT wrote them; putting the originals back would discard that: ' + ', '.join(drift))
         game_closed(game)
         with self.begin(game, 'restore', journal['target']) as txn:
-            for row in back:
-                txn.change(row['path'], source=self._old(folder, row))
+            txn.changes(Change(row['path'], source=self._old(folder, row)) for row in back)
         self.delete_backup(game, transaction)  # they are in the game again
         return {'restored': transaction, 'transaction': txn.id, 'files': [r['path'] for r in rows]}
 
@@ -552,9 +766,8 @@ class Store:
             for row in journal['files']:
                 _remove_staged(game / row['path'])
         with Transaction(self, game, 'rollback', journal['target'], rollback_of=transaction) as txn:
-            for row in reversed(undo):
-                txn.change(row['path'], source=self._old(folder, row) if row['existed'] else None, made=row.get('made', False),
-                           edited=row.get('edited', False))
+            txn.changes(Change(row['path'], source=self._old(folder, row) if row['existed'] else None, made=row.get('made', False),
+                               edited=row.get('edited', False)) for row in reversed(undo))
             if again:
                 make(txn)
             _remove_dirs(game, journal['files'])

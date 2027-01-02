@@ -14,7 +14,7 @@ TOOL = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'modules/ReInterface/rui'))
 sys.path.insert(0, str(TOOL / 'foundation/scripts'))
 from rut_scratch import make, own
-from universal_mod_files import add_start_functions
+from universal_mod_files import add_start_functions, mod_id_error, mod_id_of, mod_init_callback, mod_vdf
 from weapon_config import rewrite_weapon_config, scalar_settings, adapt_s3_weapon_config
 from script_lifetime_shots import patch_mod
 
@@ -76,7 +76,9 @@ def assemble_weapon(request_file, output, *, emit=None, cancel=None):
     if request.get("schema") != "resource-weapon-port-v1":
         raise ValueError("Expected resource-weapon-port-v1.")
     namespace = _identifier(request["namespace"])
-    mod_id = _identifier(request.get("mod_id", namespace))
+    mod_id = request.get("mod_id") or namespace
+    if mod_id_error(mod_id):
+        mod_id = mod_id_of(_identifier(mod_id))
     source_config = _path(root, request["source_config"])
     weapon = _identifier(request.get("weapon", source_config.stem))
     output = Path(output).resolve()
@@ -190,10 +192,12 @@ def assemble_weapon(request_file, output, *, emit=None, cancel=None):
         config_path = mod / "overrides/scripts/weapons" / (weapon + ".txt")
         config_path.write_text(config, encoding="utf-8", newline="\n")
         slot_report = {"skipped": "request has no target_game"}
+        known_to_game = False
         if request.get("target_game"):
             from weapon_slots import reconcile, destination, engine_capacity, ui_references
 
             target, engine = destination(_path(root, request["target_game"]))
+            known_to_game = (target / config_path.name).is_file()
             config, slot_report = reconcile(
                 config_path,
                 source_config,
@@ -226,8 +230,10 @@ def assemble_weapon(request_file, output, *, emit=None, cancel=None):
             if emit and "skipped" in spring_report:
                 emit({"kind": "log", "message": "Warning: " + spring_report["skipped"]})
         (mod / "mod.vdf").write_text(
-            '"Mod"\n{\n "id" "' + mod_id + '"\n "name" "' + mod_id + '"\n "author" "ReSource"\n "version" "1.0.0"\n}\n',
+            mod_vdf(dict(id=mod_id, name=request.get("mod_name") or namespace, author="ReSource", version="1.0.0",
+                         description=f"The weapon {weapon}, made with ReSource Universal Tool.")),
             encoding="utf-8",
+            newline="\n",
         )
         scopes = {"SERVER": [], "CLIENT": []}
         for number, row in enumerate(sources):
@@ -246,15 +252,18 @@ def assemble_weapon(request_file, output, *, emit=None, cancel=None):
                 scopes[scope].extend(names)
         initializers = request.get("init_functions", {"SERVER": [], "CLIENT": []})
         init_lines = []
-        for scope, prefix in (("SERVER", "CodeCallback_"), ("CLIENT", "ClientCodeCallback_")):
+        for scope in ("SERVER", "CLIENT"):
             missing = [name for name in initializers.get(scope, []) if name not in symbols]
             if missing:
                 raise ValueError(f"{scope} init functions are not defined by the source scripts: {', '.join(missing)}")
-            calls = [symbols[name] for name in initializers.get(scope, [])]
+            calls = [symbols[name] + "()" for name in initializers.get(scope, [])]
             if runtime:
-                calls.insert(0, runtime["init_hook"])
+                calls.insert(0, runtime["init_hook"] + "()")
+            if not known_to_game:
+                # The game reads the settings of a weapon of its own by itself; a new one is unknown to it until this.
+                calls.insert(0, f'PrecacheWeapon( "{weapon}" )')
             if calls:
-                name = prefix + mod_id + "_ModInit"
+                name = mod_init_callback(mod_id, scope)
                 init_lines.append(
                     "#if "
                     + scope
@@ -263,7 +272,7 @@ def assemble_weapon(request_file, output, *, emit=None, cancel=None):
                     + "\nvoid function "
                     + name
                     + "()\n{\n"
-                    + "".join(" " + call + "()\n" for call in calls)
+                    + "".join(" " + call + "\n" for call in calls)
                     + "}\n#endif\n"
                 )
         if init_lines:
@@ -351,7 +360,8 @@ def assemble_weapon(request_file, output, *, emit=None, cancel=None):
         # Explicit audio above comes first; whatever the weapon still asks for is derived from its own files.
         import port_sounds
 
-        sounds = port_sounds.deliver_or_warn(
+        # A weapon of the game itself names that game's sounds: another game's sounds of the same name are not its own.
+        sounds = dict(status="not-applicable") if request.get("source_is_target") else port_sounds.deliver_or_warn(
             namespace,
             stage / "sounds-package",
             target=[_path(root, request[key]) for key in ("target_game",) if request.get(key)]
@@ -407,6 +417,7 @@ def assemble_weapon(request_file, output, *, emit=None, cancel=None):
             status="complete",
             output=str(output),
             weapon=weapon,
+            mod_id=mod_id,
             namespace=namespace,
             source_config=str(source_config),
             asset_packages=package_names,

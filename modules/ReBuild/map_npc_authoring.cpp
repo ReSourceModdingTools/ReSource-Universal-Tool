@@ -1,5 +1,7 @@
 // ReBuild NPCs, scripted encounters and graph sources.
 #include "foundation/map_pak_lists.hpp"
+#include "foundation/map_parallel.hpp"
+#include "foundation/map_vpk_source.hpp"
 #include "foundation/rb_entity_schema_s3.hpp"
 #include "formats/map_entity_output.hpp"
 #include "foundation/rb_profile.hpp"
@@ -1094,10 +1096,23 @@ std::vector<NpcHullInfo> read_hulls(const fs::path &exe, const std::vector<std::
         error = "The game's hull table was not found in " + exe.filename().string() + ".";
     return out;
 }
+// Changes when a mod is installed, removed, turned on or turned off.
+std::string mods_state(const fs::path &game)
+{
+    std::string out;
+    for (const auto &path : {game / "mods", game / "mods" / "mods.vdf"})
+    {
+        std::error_code ec;
+        const auto time = fs::last_write_time(path, ec);
+        out += (ec ? std::string("-") : std::to_string(time.time_since_epoch().count())) + " ";
+    }
+    return out;
+}
 std::shared_ptr<const NpcGameData> load(const fs::path &game)
 {
     auto data = std::make_shared<NpcGameData>();
     data->game = game;
+    data->mods = mods_state(game);
     const auto &r = rule();
     if (game.empty() || !r.ok)
     {
@@ -1123,6 +1138,7 @@ std::shared_ptr<const NpcGameData> load(const fs::path &game)
                 return inherited(*settings, r, name, std::string(key));
         return std::string{};
     };
+    data->available = npc_settings_with_mods(game);
     data->error = !settings_error.empty() ? settings_error : hull_error;
     return data;
 }
@@ -1221,11 +1237,11 @@ std::shared_ptr<const NpcGameData> npc_game_data()
     {
         c.checked = now;
         auto game = map_live_game_folder(MapLiveTestSettings{});
-        if (!c.data || c.data->game != game)
+        if (!c.data || c.data->game != game || (!game.empty() && c.data->mods != npc_game::mods_state(game)))
         {
             c.busy = true;
             c.loading = game;
-            std::thread([game] {
+            rsr::map::Worker([game] {
                 auto data = load(game);
                 auto &k = cache();
                 std::lock_guard done(k.m);
@@ -1235,6 +1251,18 @@ std::shared_ptr<const NpcGameData> npc_game_data()
         }
     }
     return c.data;
+}
+bool npc_in_game(std::string_view classname, std::string_view aisettings)
+{
+    if (!npc_actor_class(classname))
+        return true;
+    const auto data = npc_game_data();
+    if (!data || data->available.empty())
+        return true;
+    return std::any_of(data->available.begin(), data->available.end(), [&](const NpcSettingsInfo &s) {
+        return aisettings.empty() ? npc_game::same(s.name, classname) || npc_game::same(s.classname, classname)
+                                  : npc_game::same(s.name, aisettings);
+    });
 }
 std::vector<std::string> npc_models(std::string_view classname, std::string_view aisettings)
 {
@@ -1298,6 +1326,8 @@ NpcAssetSource npc_asset_source(std::string_view asset_name, std::string_view ma
             stem.resize(std::min(stem.size(), stem.find('(')));
             if (stem == "common" || stem.starts_with("common_") || stem == "startup" || stem == "ui" ||
                 stem == "effects")
+                return {true, true, {}};
+            if (const auto paks = game_module_paks(game); std::ranges::find(paks, stem) != paks.end())
                 return {true, true, {}};
             continue;
         }

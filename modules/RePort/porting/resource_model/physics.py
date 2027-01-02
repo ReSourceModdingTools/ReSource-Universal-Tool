@@ -40,8 +40,30 @@ def _properties(data, offset):
     return data[offset:end].decode('utf8', 'surrogateescape')
 
 
+def _hull_edges(data, offset, count, sides):
+    """(corner, corner, side, side) of each edge.
+
+    The game's own packages hold 2 forms and no mark for them: 4 bytes, or only the 2 corners. The sides of the hull
+    decide: an edge is right when both of its sides have both corners.
+    """
+    meets = {}
+    for number, side in enumerate(sides):
+        for a, b in zip(side, side[1:] + side[:1]):
+            meets.setdefault(frozenset((a, b)), []).append(number)
+    pairs = [_read(data, '2B', p) for p in _span(data, offset, count, 2)]
+    if {frozenset(pair) for pair in pairs} == set(meets) and all(len(meets[frozenset(pair)]) == 2 for pair in pairs):
+        return [(*pair, *meets[frozenset(pair)]) for pair in pairs]
+    edges = [_read(data, '4B', p) for p in _span(data, offset, count, 4)]
+    for a, b, left, right in edges:
+        if max(left, right) >= len(sides):
+            raise PhysicsError('Native edge references nonexistent vertex or side')
+        if not {a, b} <= set(sides[left]) & set(sides[right]):
+            raise PhysicsError('Native edge vertex/side incidence mismatch')
+    return edges
+
+
 def parse_s3_physics(data, *, expected_checksum=None):
-    """Read the early Apex exported PHY20/ID1 profile with4-byte edges."""
+    """Read the early Apex exported PHY20/ID1 profile."""
     data = bytes(data)
     size, kind, groups, checksum, properties = _read(data, 'iiiIi', 0)
     if size != 20 or kind != 1:
@@ -84,12 +106,7 @@ def parse_s3_physics(data, *, expected_checksum=None):
                 if any(x != 255 for x in raw[stop:]):
                     raise PhysicsError('Nonpadding bytes follow native side terminator')
                 sides.append(side)
-            edges = [_read(data, '4B', p) for p in _span(shape_data, 20 + eo, ne, 4)]
-            for a, b, left, right in edges:
-                if a >= nv or b >= nv or left >= ns or right >= ns:
-                    raise PhysicsError('Native edge references nonexistent vertex or side')
-                if a not in sides[left] or b not in sides[left] or a not in sides[right] or b not in sides[right]:
-                    raise PhysicsError('Native edge vertex/side incidence mismatch')
+            edges = _hull_edges(shape_data, 20 + eo, ne, sides)
             solids.append({'header': header[:4], 'vertices': vertices, 'sides': sides, 'edges': edges})
         result.append(
             {
@@ -238,6 +255,26 @@ def ragdoll_physics(embedded, external, *, expected_checksum):
     except (ValueError, struct.error) as exc:
         return None, f'The ragdoll could not be kept: {exc}'
     return payloads[0], None
+
+
+def native_jointed_physics(data, *, checksum):
+    """(the PHY to bind, its profile, why a jointed Valve PHY stays as it is or None).
+
+    A jointed Valve PHY is written in the target's own form, so that a ported body is built like a stock one.
+    Everything else, and a ragdoll this writer cannot hold, stays as given and runs through the target's Valve path.
+    """
+    from . import shared_scripts  # noqa: F401
+    from model_break_pieces import ragdoll_joints
+
+    profile = inspect_physics(data, expected_checksum=checksum)['profile']
+    if profile != 'valve-phy16-id0-vphy256':
+        return data, profile, None
+    try:
+        if ragdoll_joints(data):
+            return convert_valve_jointed_physics(data, checksum=checksum), 'apex-s3-phy20-id1', None
+    except (ValueError, struct.error) as exc:
+        return data, 'apex-s3-compatible-valve-vphy256', f'The ragdoll keeps its source form: {exc}'
+    return data, 'apex-s3-compatible-valve-vphy256', None
 
 
 def convert_physics(data, *, source_profile, expected_checksum=None):
@@ -467,35 +504,35 @@ def _rigid_properties(raw):
     return raw
 
 
-def write_s3_rigid_physics(solids, *, checksum, properties, upper_limit_radius=None):
-    """Write one rigid compound group from explicit convex polyhedra.
+def _write_s3_groups(groups, *, checksum, properties):
+    """The bytes of 1 native file: 1 compound group per entry of `groups`, each (convex hulls, upper limit radius or None).
 
-    Unit-mass origin inertia, centers and minimum face-plane distances are
-    derived from geometry and independently compared against46 stock hulls.
-    This is the bounded rigid/no-constraint profile, not general physics parity.
+    Every group gets unit mass, its mass centre and its inertia about its own origin, as stock files hold them.
     """
-    if not solids:
-        raise PhysicsError('Rigid physics requires at least one convex hull')
-    prepared = [_prepared_convex(s['vertices'], s['sides']) for s in solids]
-    properties = _rigid_properties(properties)
-    volume, center, inertia = _polyhedron_mass(prepared)
-    data = bytearray(196 + 64 * len(prepared))
-    group = 52
-    records = 196
-    struct.pack_into('<2q', data, group, records - 20, len(prepared))
-    struct.pack_into('<f', data, group + 16, 1.0)
-    struct.pack_into('<3f', data, group + 32, *center)
-    struct.pack_into('<3f', data, group + 96, *center)
-    for i, row in enumerate(inertia):
-        struct.pack_into('<3f', data, group + 48 + 16 * i, *row)
-    vertices = [v for solid in prepared for v in solid['vertices']]
-    if upper_limit_radius is None:
-        upper_limit_radius = max(math.dist(v, center) for v in vertices)
-    if not math.isfinite(upper_limit_radius) or upper_limit_radius < 0 or upper_limit_radius >= 2147483648:
-        raise PhysicsError('Rigid upper-limit radius does not fit native integer field')
-    struct.pack_into('<i', data, group + 108, int(upper_limit_radius))
-    bounds = [min(v[i] for v in vertices) for i in range(3)] + [max(v[i] for v in vertices) for i in range(3)]
-    struct.pack_into('<6f', data, group + 112, *bounds)
+    if not groups or any(not hulls for hulls, _ in groups):
+        raise PhysicsError('Physics requires at least one convex hull in every group')
+    prepared = [[_prepared_convex(s['vertices'], s['sides']) for s in hulls] for hulls, _ in groups]
+    records = 52 + 144 * len(groups)
+    data = bytearray(records + 64 * sum(len(hulls) for hulls in prepared))
+    first = 0
+    for index, (hulls, (_, upper_limit_radius)) in enumerate(zip(prepared, groups)):
+        volume, center, inertia = _polyhedron_mass(hulls)
+        group = 52 + 144 * index
+        struct.pack_into('<2q', data, group, records + 64 * first - 20, len(hulls))
+        first += len(hulls)
+        struct.pack_into('<f', data, group + 16, 1.0)
+        struct.pack_into('<3f', data, group + 32, *center)
+        struct.pack_into('<3f', data, group + 96, *center)
+        for i, row in enumerate(inertia):
+            struct.pack_into('<3f', data, group + 48 + 16 * i, *row)
+        vertices = [v for solid in hulls for v in solid['vertices']]
+        if upper_limit_radius is None:
+            upper_limit_radius = max(math.dist(v, center) for v in vertices)
+        if not math.isfinite(upper_limit_radius) or upper_limit_radius < 0 or upper_limit_radius >= 2147483648:
+            raise PhysicsError('Upper-limit radius does not fit native integer field')
+        struct.pack_into('<i', data, group + 108, int(upper_limit_radius))
+        bounds = [min(v[i] for v in vertices) for i in range(3)] + [max(v[i] for v in vertices) for i in range(3)]
+        struct.pack_into('<6f', data, group + 112, *bounds)
 
     def append(raw):
         data.extend(b'\0' * (-len(data) % 4))
@@ -503,7 +540,7 @@ def write_s3_rigid_physics(solids, *, checksum, properties, upper_limit_radius=N
         data.extend(raw)
         return at - 20
 
-    for i, solid in enumerate(prepared):
+    for i, solid in enumerate(solid for hulls in prepared for solid in hulls):
         vo = append(b''.join(struct.pack('<3f', *v) for v in solid['vertices']))
         so = append(b''.join(bytes(face) + b'\xff' * (32 - len(face)) for face in solid['sides']))
         eo = append(b''.join(struct.pack('<4B', *edge) for edge in solid['edges']))
@@ -521,11 +558,68 @@ def write_s3_rigid_physics(solids, *, checksum, properties, upper_limit_radius=N
         )
     data.extend(b'\0' * (-len(data) % 4))
     properties_at = len(data)
-    struct.pack_into('<iiiIi', data, 0, 20, 1, 1, checksum & 0xFFFFFFFF, properties_at)
-    struct.pack_into('<4q', data, 20, 32, 1, 0, properties_at - 20)
+    struct.pack_into('<iiiIi', data, 0, 20, 1, len(groups), checksum & 0xFFFFFFFF, properties_at)
+    struct.pack_into('<4q', data, 20, 32, len(groups), 0, properties_at - 20)
     data.extend(properties)
     parse_s3_physics(data, expected_checksum=checksum)
     return bytes(data)
+
+
+def write_s3_rigid_physics(solids, *, checksum, properties, upper_limit_radius=None):
+    """Write one rigid compound group from explicit convex polyhedra.
+
+    Unit-mass origin inertia, centers and minimum face-plane distances are
+    derived from geometry and independently compared against46 stock hulls.
+    This is the bounded rigid/no-constraint profile, not general physics parity.
+    """
+    if not solids:
+        raise PhysicsError('Rigid physics requires at least one convex hull')
+    return _write_s3_groups(
+        [(solids, upper_limit_radius)], checksum=checksum, properties=_rigid_properties(properties)
+    )
+
+
+_IVP_TO_SOURCE = ((1.0, 0.0, 0.0), (0.0, 0.0, 1.0), (0.0, -1.0, 0.0))
+
+
+def _surface_hulls(surface, scale, basis):
+    """The convex hulls of 1 compact surface in target units and axes."""
+    if surface['axis_map_size']:
+        raise PhysicsError('Nonzero compact axis maps require verified target semantics')
+    solids = []
+    for ledge in surface['ledges']:
+        if ledge['flags'] & 3:
+            continue
+        if any(ledge['materials']):
+            raise PhysicsError('Nonzero per-triangle physics materials require a verified target surface mapping')
+        if any(v >> 31 for v in ledge.get('triangle_metadata', [])):
+            raise PhysicsError('Virtual compact triangles require verified target semantics')
+        vertices = [
+            tuple(scale * sum(basis[i][j] * v[j] for j in range(3)) for i in range(3)) for v in ledge['vertices']
+        ]
+        solids.append({'vertices': vertices, 'sides': ledge['triangles']})
+    return solids
+
+
+def convert_valve_jointed_physics(data, *, checksum=None):
+    """A jointed (ragdoll) Valve PHY as the target's own form: 1 group per solid, the property text kept.
+
+    The target reads a Valve-form solid through the same axes and scale (0x14058b870) and then moves each
+    part's inertia to its mass centre (0x140a8c300). Its own form holds each part's inertia about the part's
+    origin, which is what every stock body runs with, so a body written here turns like a stock one.
+    checksum: the model's, which the target compares with its own form. A Valve PHY can carry an older one.
+    """
+    report = parse_valve_physics(data)
+    scale = 1 / 0.0254
+    groups = [
+        (_surface_hulls(surface, scale, _IVP_TO_SOURCE), surface['radius'] * scale) for surface in report['surfaces']
+    ]
+    raw = bytes(data)
+    return _write_s3_groups(
+        groups,
+        checksum=report['checksum'] if checksum is None else checksum,
+        properties=raw[report['properties_offset'] :],
+    )
 
 
 def convert_valve_rigid_physics(data, *, source_units, basis='native-ivp-to-source', expected_checksum=None):
@@ -541,7 +635,7 @@ def convert_valve_rigid_physics(data, *, source_units, basis='native-ivp-to-sour
         if basis != 'native-ivp-to-source':
             raise PhysicsError('Unverified named physics coordinate basis')
         basis_profile = basis
-        basis = ((1.0, 0.0, 0.0), (0.0, 0.0, 1.0), (0.0, -1.0, 0.0))
+        basis = _IVP_TO_SOURCE
     if len(basis) != 3 or any(len(row) != 3 for row in basis):
         raise PhysicsError('Select an explicit3x3 orthonormal basis')
     basis = tuple(tuple(float(v) for v in row) for row in basis)
@@ -559,21 +653,8 @@ def convert_valve_rigid_physics(data, *, source_units, basis='native-ivp-to-sour
             'Rigid conversion currently requires one outer compact surface; joints/multiple groups need verified mapping'
         )
     surface = report['surfaces'][0]
-    if surface['axis_map_size']:
-        raise PhysicsError('Nonzero compact axis maps require verified target semantics')
-    solids = []
     scale = 1 / 0.0254 if source_units == 'metres' else 1.0
-    for ledge in surface['ledges']:
-        if ledge['flags'] & 3:
-            continue
-        if any(ledge['materials']):
-            raise PhysicsError('Nonzero per-triangle physics materials require a verified target surface mapping')
-        if any(v >> 31 for v in ledge.get('triangle_metadata', [])):
-            raise PhysicsError('Virtual compact triangles require verified target semantics')
-        vertices = [
-            tuple(scale * sum(basis[i][j] * v[j] for j in range(3)) for i in range(3)) for v in ledge['vertices']
-        ]
-        solids.append({'vertices': vertices, 'sides': ledge['triangles']})
+    solids = _surface_hulls(surface, scale, basis)
     # Preserve the exact source property text bytes and trailing zero padding.
     raw = bytes(data)
     properties = raw[report['properties_offset'] :]

@@ -12,8 +12,10 @@ import struct
 import sys
 import threading
 
-from convert_reflection import inspect
-from shader_contract import binding_chunks, shader_contract, contract_digest
+sys.path.insert(0, str(Path(__file__).resolve().parents[5] / 'foundation/scripts'))
+import file_facts  # noqa: E402
+from convert_reflection import inspect  # noqa: E402
+from shader_contract import binding_chunks, shader_contract, contract_digest  # noqa: E402
 
 
 class Reader:
@@ -179,13 +181,14 @@ def inspect_shader_abi(path):
     path = Path(path)
     if not path.is_file():
         raise ValueError('Shader ABI input requires a file.')
-    data = path.read_bytes()
-    digest = sha256(data).hexdigest()
+    digest = file_facts.sha256(path)
     # The analysis is pure Python: a second thread could not work on another shader meanwhile anyway.
     with _REPORT_LOCK:
         if digest in _REPORTS:
             _REPORTS.move_to_end(digest)
         else:
+            data = path.read_bytes()
+            digest = sha256(data).hexdigest()
             report = _inspect_shader_abi(path, data, digest)
             _REPORTS[digest] = report, len(pickle.dumps(report))
             # Each worker process keeps its own reports. The oldest go when memory runs short.

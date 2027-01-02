@@ -26,6 +26,7 @@
 #include <intrin.h>
 #include <cmath>
 #include <cstring>
+#include "foundation/game_code.hpp"
 #include "foundation/plugin_output.hpp"
 
 namespace
@@ -56,9 +57,7 @@ Navigation_e NavOf(const AI_Waypoint_t* w) { return w->*Get(NavTypeTag{}); }
 AI_Waypoint_t* NextOf(const AI_Waypoint_t* w) { return w->*Get(NextTag{}); }
 AI_Waypoint_t* FirstOf(CAI_WaypointList& l) { return l.*Get(FirstTag{}); }
 
-// Game build identity and validated sites (same values the SDK copy used).
-constexpr DWORD kImageSize = 0x2a5a2000;
-constexpr DWORD kTimeDateStamp = 0x5dba2a2f;
+// Places of the game. game_code.inl has the code at each of them, and every build with the same code there will do.
 constexpr uintptr_t kGroundDispatch = 0xf14dc0;
 constexpr uintptr_t kGroundMotor = 0xeed2a0;
 constexpr uintptr_t kAdvanceWaypoint = 0xf15820;
@@ -66,6 +65,8 @@ constexpr uintptr_t kGetPortal = 0xf4bf20;
 constexpr uintptr_t kSteeringStraightPathReturn = 0xeed7b7;
 constexpr uintptr_t kSteeringPortalReturn = 0xeeda4b;
 constexpr uintptr_t kEntityList = 0x241f1a8;
+constexpr uintptr_t kEntityListUser = 0xfd295a; // loads the address of the entity list, so its code proves it
+#include "../game_code.inl"
 constexpr int kPathCorner = 2;
 constexpr int kGoal = 8;
 
@@ -244,15 +245,8 @@ dtStatus PatrolFindStraightPath(dtNavMeshQuery* query, const rdVec3D* startPos, 
 bool Resolve()
 {
     const auto base = reinterpret_cast<uintptr_t>(GetModuleHandleA(nullptr));
-    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
-    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
-    if (nt->OptionalHeader.SizeOfImage != kImageSize || nt->FileHeader.TimeDateStamp != kTimeDateStamp)
-    {
-        plugin_output::log("Nothing to do: another build of the game. Image size expected %lx, found %lx; time stamp "
-                           "expected %lx, found %lx", kImageSize, nt->OptionalHeader.SizeOfImage, kTimeDateStamp,
-                           nt->FileHeader.TimeDateStamp);
+    if (!game_code::known(nullptr, GameCode))
         return false;
-    }
     // Prologues of unhooked targets, and the call opcodes at both steering sites.
     const struct
     {
@@ -332,7 +326,7 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char*, const c
             s_fileSystem = static_cast<CFileSystem_Stdio*>(factory->GetFactory(BASEFILESYSTEM_INTERFACE_VERSION));
     }
 
-    // Other game builds (including the dedicated server binary) are left untouched.
+    // A game with other code at the places (the dedicated server program too) is left untouched.
     if (!Resolve())
         return true;
     const std::pair<const char*, const void*> hooks[] = {

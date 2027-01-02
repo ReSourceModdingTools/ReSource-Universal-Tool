@@ -1,0 +1,40 @@
+{
+ "format": "resource-plugin-build-v1",
+ "name": "ResourceR5Reloaded",
+ "standard": "c++20",
+ "sources": [
+  "r5reloaded.cpp",
+  "game.cpp",
+  "zipline_guard.cpp",
+  "running_map.cpp",
+  "network_tables.cpp",
+  "cosmetic_items.cpp",
+  "model_table.cpp",
+  "mod_playlists.cpp",
+  "mod_autoload.cpp",
+  "sdk_link.cpp",
+  "debug_boxes.cpp",
+  "fake_player.cpp",
+  "chat_builder.cpp",
+  "server_password.cpp",
+  "grow_network_slots.cpp",
+  "../network_slots/network_slots.cpp",
+  "../../foundation/plugin_mods.cpp",
+  "../../foundation/plugin_output.cpp"
+ ],
+ "defines": [
+  "_CRT_SECURE_NO_WARNINGS"
+ ],
+ "includes": [
+  "../.."
+ ],
+ "libraries": [
+  "advapi32.lib"
+ ],
+ "sdkIncludes": [
+  "src/thirdparty/detours/include"
+ ],
+ "sdkLibraries": [
+  "lib/libdetours/Release/libdetours.lib"
+ ]
+}

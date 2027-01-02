@@ -31,7 +31,7 @@ import source_entity_colors  # noqa: E402
 import universal_mod_files as mod_files  # noqa: E402
 import universal_mod_merge as texts  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
-from pilot_menu import scene, stock  # noqa: E402
+from pilot_menu import execution_events, scene, stock  # noqa: E402
 from pilot_menu.game import Game  # noqa: E402
 from pilots import boosts, character_models, config_edits, first_person_moves, movement_profile, pilot_classes, script_edits  # noqa: E402
 from weapon_config import adapt_s3_trail_mod_settings  # noqa: E402
@@ -96,7 +96,7 @@ def ability_texts(job, files, effects=()):
         out[route] = config_edits.text(config_edits.with_suppressed(tree)), plain
     for route, change in edits('scripts.json').items():
         place = route if route.startswith('scripts/vscripts/') else 'overrides/' + route
-        text = script_edits.apply(files.text(change['source']), change, change['source'])
+        text = script_edits.highlightable_props(script_edits.apply(files.text(change['source']), change, change['source']))
         text = ASSET.sub(lambda m: f'$"{converted.get(m[1].casefold(), m[1])}"', text)
         out[place] = ai_settings.engine_names(text) if route.startswith('scripts/aisettings/') else text, plain
     return out
@@ -199,7 +199,7 @@ def build_roster(job, shared, platforms, port):
                               name='tf2_pilots', work=job.work / 'pilot_effects', report=job.report, **port)
     cameras = first_person_moves.Cameras(first_person_moves.unshown(files.text(EMBARKS)))
     for pack, models in kinds.items():
-        pak, found = character_models.port(models, pack, work=job.work / pack, change=lambda made: cameras.link(started.link(made)),
+        pak, found = character_models.port(models, pack, work=job.work / pack, change=tf2port.in_turn(started.link, cameras.link),
                                            report=job.report, **port)
         pilot_paks.append(pak)
         pilot_models.update(found)
@@ -244,7 +244,7 @@ def build(job):
     models = {}
     executions = files.unpack([EXECUTIONS])[EXECUTIONS]
     execution_text = '\n'.join(files.text(EXECUTIONS).splitlines())
-    props = sorted(set(MODEL.findall(execution_text)))
+    props = sorted({*MODEL.findall(execution_text), *execution_events.shared_models(execution_text, files.text(execution_events.MODELS), job.game)})
     # Titanfall 2's own script also names a prop that no install has.
     absent = [name for name in props if not source.named_model(name)]
     for name in absent:
@@ -300,6 +300,7 @@ def build(job):
         packages=sorted(p for f in (shared, folder) for p in (f / 'paks' / CLIENT).glob('*.rpak')),
         scripts=[folder, executions])
     stock.write_execution_assets(job.game, execution_text, routes, report['renamed'], folder)
+    execution_events.write(job.game, files.text, routes, report['renamed'], folder, 'weapons/resource_tf2_execution_events.gnut')
     for _, text in port_sounds.messages(report):
         job.report(text)
     (job.work / 'sounds.json').write_text(json.dumps(report, indent=1, default=str), encoding='utf-8', newline='\n')

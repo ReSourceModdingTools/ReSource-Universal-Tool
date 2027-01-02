@@ -7,10 +7,15 @@
   "order": 10,
   "needs": [
     "asset-limits",
-    "tf2-human-npcs",
-    "tf2-robot-npcs",
-    "tf2-weapons"
+    "tf2-human-npcs"
   ],
+  "needsWhy": {
+    "tf2-human-npcs": "Its soldiers are the Grunts of that mod: the plugin picks their bodies and the Shield Captain by model and type."
+  },
+  "worksWithout": {
+    "tf2-weapons": "It brings its own weapon files and uses them only when their models are there.",
+    "tf2-robot-npcs": "A drone or Tick is sent out only when its model is there."
+  },
   "plugins": [
     "npc_intellect"
   ]

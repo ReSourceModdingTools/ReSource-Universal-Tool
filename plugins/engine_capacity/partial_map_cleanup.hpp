@@ -2,6 +2,7 @@
 #include "tracker_storage.hpp"
 #include <array>
 #include <cstring>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 namespace resource::assettracker
@@ -27,12 +28,16 @@ class PartialMapCubemapCleanup
             reinterpret_cast<Release>(table[0x78 / sizeof(void *)])(texture);
         }
     }
-    Patch Prepare(std::uintptr_t host)
+    // Nothing to guard in a program that was built without the release, as the dedicated server.
+    std::optional<Patch> Prepare(std::uintptr_t host)
     {
         if (pointerSlot_ || published_)
             throw std::runtime_error("Map cubemap cleanup already prepared");
         constexpr std::array<unsigned char, 6> original = {0x48, 0x8b, 0x01, 0xff, 0x50, 0x78};
         auto *call = reinterpret_cast<unsigned char *>(host + releaseCallRva);
+        constexpr std::array<unsigned char, 6> removed = {0x90, 0x90, 0x90, 0x90, 0x90, 0x90};
+        if (!std::memcmp(call, removed.data(), removed.size()))
+            return std::nullopt;
         if (std::memcmp(call, original.data(), original.size()))
             throw std::runtime_error("Map cubemap release differs from reviewed S3 profile");
         SYSTEM_INFO info{};
@@ -66,7 +71,7 @@ class PartialMapCubemapCleanup
         std::vector<unsigned char> after = {0xff, 0x15, 0, 0, 0, 0};
         auto displacement = static_cast<std::int32_t>(distance);
         std::memcpy(after.data() + 2, &displacement, 4);
-        return {host + releaseCallRva, {original.begin(), original.end()}, std::move(after)};
+        return Patch{host + releaseCallRva, {original.begin(), original.end()}, std::move(after)};
     }
     void Publish() { published_ = true; }
     void DiscardUnpublished()

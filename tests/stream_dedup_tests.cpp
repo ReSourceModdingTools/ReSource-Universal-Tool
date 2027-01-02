@@ -68,6 +68,30 @@ Bytes rpak(const std::string &path, std::initializer_list<U> handles)
     }
     return out;
 }
+// The package packed as Zstandard with much data behind its tables, of which the end is missing: only who reads no
+// more than the start can open it.
+Bytes cut_zstd(Bytes package)
+{
+    package.resize(std::size_t(8) << 20);
+    constexpr std::size_t header = 128, block = std::size_t(1) << 17;
+    Bytes out(package.begin(), package.begin() + header);
+    const auto add = [&](U value, unsigned n) {
+        out.resize(out.size() + n);
+        put(out, out.size() - n, value, n);
+    };
+    add(0xFD2FB528, 4);
+    add(0xA0, 1); // 1 segment, its size in 4 bytes
+    add(package.size() - header, 4);
+    for (std::size_t at = header; at < package.size() / 2; at += block) // stored blocks, the last one never comes
+    {
+        add(block << 3, 3);
+        out.insert(out.end(), package.begin() + std::ptrdiff_t(at), package.begin() + std::ptrdiff_t(at + block));
+    }
+    put(out, 6, 0x8000, 2);
+    put(out, 24, out.size(), 8);
+    put(out, 48, package.size(), 8);
+    return out;
+}
 U handle(const Bytes &package, std::size_t asset)
 {
     const View v{package};
@@ -121,6 +145,12 @@ void test_stream_dedup()
          "Deduplicated stream paths differ");
     need(!deduplicate_stream_files(packages).changed && read_file(mod / L"own.rpak") == after,
          "A deduplicated package changed again");
+    // The names of the game's STARPAKs are read from the start of its packages, without unpacking the rest.
+    write(paks / L"base.rpak", cut_zstd(rpak(shared, {4096})));
+    write(mod / L"own.rpak", package);
+    write(mod / L"own.starpak", own);
+    need(deduplicate_stream_files(packages).changed && read_file(mod / L"own.rpak") == after,
+         "A game package was unpacked as a whole to read its stream paths");
     // Everything is in the game's files: no STARPAK is left.
     write(mod / L"own.rpak", rpak("own.starpak", {4096}));
     write(mod / L"own.starpak", starpak({{1, 2}}));
@@ -137,5 +167,13 @@ void test_stream_dedup()
     for (const auto &entry : fs::directory_iterator(mod))
         need(entry.path().extension() == L".rpak" || entry.path().extension() == L".starpak",
              "Stream deduplication left a work file");
+    // A game inside the folder of another one: a file only the other game has is missing, not taken from there.
+    const auto inner = root.path / L"inner" / L"paks" / L"Win64";
+    fs::create_directories(inner);
+    need(streaming_companion(inner / L"own.rpak", shared) == paks / L"shared.starpak",
+         "A package outside a game no longer finds the STARPAK above it");
+    write(root.path / L"inner" / L"game.exe", Bytes(names.begin(), names.end()));
+    need(streaming_companion(inner / L"own.rpak", shared) == inner / L"shared.starpak",
+         "A package took a STARPAK from another game");
 }
 }

@@ -4,6 +4,7 @@
 #include <array>
 #include <atomic>
 #include <bit>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <cerrno>
@@ -35,8 +36,26 @@ std::string View::cstring(std::uint64_t at, std::size_t maximum) const
         return std::string(reinterpret_cast<const char *>(begin), static_cast<std::size_t>(end - begin));
     throw Error("Unterminated or oversized binary string at " + std::to_string(at));
 }
-Bytes read_range(const fs::path &path, std::uint64_t offset, std::uint64_t count)
+namespace
 {
+// Tells the job log about a file that was read or data that was hashed. Without a job it costs 1 look at a flag.
+struct Watched
+{
+    const FileWatch tell = file_watch.load(std::memory_order_relaxed);
+    const std::chrono::steady_clock::time_point began =
+        tell ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
+    void done(FileUse use, const fs::path &path, std::uint64_t size, std::uint64_t bytes, std::string_view digest,
+              const std::source_location &where) const
+    {
+        if (tell)
+            tell(use, path, size, bytes, std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count(),
+                 digest, where);
+    }
+};
+}
+Bytes read_range(const fs::path &path, std::uint64_t offset, std::uint64_t count, const std::source_location &where)
+{
+    const Watched watched;
     // The C stream a file stream sits on, opened and placed at its end the way the file stream this function used
     // before did it, so a failure names the same reason. That file stream asked the system for 4 KiB at a time
     // whatever the size of the read; read directly, the C stream fetches a whole chunk with one call.
@@ -82,11 +101,12 @@ Bytes read_range(const fs::path &path, std::uint64_t offset, std::uint64_t count
         if (whole_package)
             report_load_progress(LoadStage::reading, done, output.size());
     }
+    watched.done(FileUse::read, path, std::uint64_t(end), count, {}, where);
     return output;
 }
-Bytes read_file(const fs::path &path)
+Bytes read_file(const fs::path &path, const std::source_location &where)
 {
-    return read_range(path, 0, fs::file_size(path));
+    return read_range(path, 0, fs::file_size(path), where);
 }
 StoragePtr make_storage(Bytes bytes)
 {
@@ -142,7 +162,8 @@ std::uint64_t available_physical_memory()
     MEMORYSTATUSEX memory{sizeof(memory)};
     if (!GlobalMemoryStatusEx(&memory))
         throw Error("Cannot query available physical memory");
-    return memory.ullAvailPhys;
+    // An allocation fails when either ends. What a program reserved and did not touch yet counts only against the second.
+    return std::min(memory.ullAvailPhys, memory.ullAvailPageFile);
 }
 std::string material_asset_key(std::string_view name)
 {
@@ -167,7 +188,9 @@ std::string material_asset_key(std::string_view name)
 std::string json_string(std::string_view value)
 {
     constexpr char hex[] = "0123456789abcdef";
-    std::string out = "\"";
+    std::string out;
+    out.reserve(value.size() + 2);
+    out += '"';
     for (std::size_t i = 0; i < value.size(); ++i)
     {
         auto c = static_cast<unsigned char>(value[i]);
@@ -235,9 +258,9 @@ std::string ByteStorage::sha256() const
         hash_ = sha256_hex(span());
     return hash_;
 }
-std::string sha256_hex(std::span<const std::uint8_t> bytes)
+std::string sha256_hex(std::span<const std::uint8_t> bytes, const std::source_location &where)
 {
-    return sha256_stream([&](const Sha256Sink &sink) { sink(bytes); });
+    return sha256_stream([&](const Sha256Sink &sink) { sink(bytes); }, where);
 }
 namespace
 {
@@ -258,8 +281,10 @@ BCRYPT_ALG_HANDLE sha256_provider()
     return first;
 }
 }
-std::string sha256_stream(const std::function<void(const Sha256Sink &)> &produce)
+std::string sha256_stream(const std::function<void(const Sha256Sink &)> &produce, const std::source_location &where)
 {
+    const Watched watched;
+    std::uint64_t hashed = 0;
     const BCRYPT_ALG_HANDLE algorithm = sha256_provider();
     BCRYPT_HASH_HANDLE hash = nullptr;
     std::array<unsigned char, 32> digest{};
@@ -268,6 +293,7 @@ std::string sha256_stream(const std::function<void(const Sha256Sink &)> &produce
         if (BCryptCreateHash(algorithm, &hash, nullptr, 0, nullptr, 0, 0) < 0)
             throw Error("Windows SHA256 initialization failed");
         produce([&](std::span<const std::uint8_t> bytes) {
+            hashed += bytes.size();
             for (std::size_t done = 0; done < bytes.size();)
             {
                 auto count = static_cast<ULONG>(std::min<std::size_t>(bytes.size() - done, 1024 * 1024));
@@ -293,6 +319,7 @@ std::string sha256_stream(const std::function<void(const Sha256Sink &)> &produce
         result.push_back(hex[byte >> 4]);
         result.push_back(hex[byte & 15]);
     }
+    watched.done(FileUse::hash, {}, hashed, hashed, result, where);
     return result;
 }
 fs::path path_utf8(std::string_view name)
@@ -315,6 +342,16 @@ std::string free_folder(const fs::path &folder)
     }
     return path_text(free, false);
 }
+bool game_root(const fs::path &folder)
+{
+    std::error_code ec;
+    if (!fs::is_directory(folder / L"paks" / L"Win64", ec))
+        return false;
+    for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec))
+        if (lower(path_text(it->path().extension())) == ".exe")
+            return true;
+    return false;
+}
 fs::path streaming_companion(const fs::path &package, std::string_view declared)
 {
     const auto relative = checked_relative(declared);
@@ -323,10 +360,12 @@ fs::path streaming_companion(const fs::path &package, std::string_view declared)
     std::error_code ec;
     if (fs::is_regular_file(beside, ec))
         return beside;
-    for (auto dir = folder; !dir.empty();)
+    for (auto dir = fs::absolute(package, ec).parent_path(); !dir.empty();) // also for a name without a folder
     {
         if (fs::is_regular_file(dir / relative, ec))
             return dir / relative;
+        if (game_root(dir))
+            return beside; // another game's file of the same name holds other data
         auto up = dir.parent_path();
         if (up == dir)
             break;

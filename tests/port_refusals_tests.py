@@ -106,7 +106,7 @@ class Shares(unittest.TestCase):
                 raise ValueError('bad')
             return index
 
-        with mock.patch('port_jobs.project', lambda cache, key, job, produce, pool=None: (produce(), False)), \
+        with mock.patch('port_jobs.project', lambda cache, key, job, produce, pool=None, before=(): (produce(), False)), \
                 mock.patch('port_jobs.material_groups', lambda tasks, worker_limit=None: [(1, tasks)]):
             made = porting_core._project_batch(
                 [(index, {'path': str(index)}, None, None, 1) for index in range(4)], {}, Keys, None, None, worker, 'models',

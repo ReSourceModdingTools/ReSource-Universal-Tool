@@ -21,11 +21,13 @@ This page is written by `app/tools/manual_lists.py` from the code that reads the
 | [conversion-batch](#conversion-batch) | Bounded conversion batches. | the program |
 | [dialogue](#dialogue) | dialogue tables, conversations and battle chatter triggers. | the program |
 | [jobs](#jobs) | Status of running and recent jobs | the script |
-| [map-soak](#map-soak) | Map Soak Test | the script |
+| [map-collision](#map-collision) | Map Collision Check | the program |
+| [map-soak](#map-soak) | Map Soak Test | the program |
 | [maps](#maps) | Map Pipeline | the program |
 | [material-buffer](#material-buffer) | Uber Buffer Editor | the program |
 | [materials](#materials) | Material conversion | the program |
 | [menu-lighting](#menu-lighting) | Menu Scene Lighting | the program |
+| [model-collision](#model-collision) | Model Collision Check | the program |
 | [models](#models) | Model conversion | the program |
 | [mods](#mods) | Mods from Thunderstore and from compressed archives: browse, download, install, update, remove, check, build and publish. | the program |
 | [native-analysis](#native-analysis) | ReSource Native Analysis: reproducible, read-only PE64 investigation batches. | the program |
@@ -103,6 +105,7 @@ The text of `resource_universal.exe help`:
   animation-roots PACKAGE... --guid RIG (animations that lost the rotation of the root bone)
   setup [--game FOLDER] [--python FILE] (only when RUT did not find them itself)
   index [FOLDER_OR_PACKAGE...] [--cache FILE] [--threads N] (the game folder is indexed by itself)
+  packages FOLDER... (the RPAKs in these folders that the game opens, without the files of older patches)
   material-references [--report FILE] (1 game material for each shader type and shader set)
   locate [--cache FILE] --guid HEX|--name-exact NAME
   efct-probe COMMON EFFECTS --out NEW_JSONL [--effect-package N] [--resolution N]
@@ -159,6 +162,9 @@ Exit codes: 0 success, 2 rejected input/unsupported route/failure. Raw export is
 | `bundled list` | What can be installed | [`--game`] [`--source`] |
 | `bundled install` | Install mods and what they need | [`--game`] [`--source`] `IDS` [`--other-mods update, keep`] [`--update`] [`--made`] [`--assets-only`] [`--addition`] |
 | `bundled remove` | Remove a mod | [`--game`] `ID` |
+| `bundled make` | Make 1 mod into a folder and leave the game as it is | [`--game`] [`--source`] `ID` `--into` |
+| `bundled needs` | What each mod needs, from its files, and whether its scripts work with nothing else |  |
+| `bundled check` | Compare made mods with their lists of files, and the game with them | [`--game`] `--made` [`--list`] |
 
 ## camos
 
@@ -192,14 +198,20 @@ Exit codes: 0 success, 2 rejected input/unsupported route/failure. Raw export is
 
 | Action | What it does | Values |
 |---|---|---|
-| `jobs` | Status of running and recent jobs | [`ID`] [`--last`] [`--log`] [`--json`] |
+| `jobs` | Status of running and recent jobs | [`ID`] [`--last`] [`--log`] [`--json`] [`--report`] [`--top`] |
+
+## map-collision
+
+| Action | What it does | Values |
+|---|---|---|
+| `map-collision` | Check the collision of a map | `ACTION: files, game` `BSP` `--game` [`--packages`] [`--holder`] [`--step`] [`--per-prop`] [`--out`] |
 
 ## map-soak
 
 | Action | What it does | Values |
 |---|---|---|
 | `map-soak plan` | Write the route, items and scripts only | `--mod` [`--map`] [`--game`] [`--out`] [`--profile`] [`--set`] |
-| `map-soak` | Play the plan in the game | `--mod` [`--map`] [`--game`] [`--out`] [`--profile`] [`--set`] [`--executable`] [`--crash-explainer`] |
+| `map-soak` | Play the plan in the game | `--mod` [`--map`] [`--game`] [`--out`] [`--profile`] [`--set`] [`--apart`] [`--executable`] [`--crash-explainer`] |
 | `map-soak cleanup` | Remove what an interrupted run left installed |  |
 
 ## maps
@@ -230,7 +242,7 @@ Exit codes: 0 success, 2 rejected input/unsupported route/failure. Raw export is
 | `maps convert-environment` | Route Titanfall 2 environment, sky and grading on a collision-ready S3 world | `INPUT` `--spawn-sidecar` `--bootstrap` `--source-bsp` `--attributes` `--serialization` `--model-bindings` `--out` [`--environment-assets`] [`--water-bindings`] [`--defer-color-correction`] [`--color-correction-assets`] [`--halfspace-error-budget`] | No |
 | `maps assemble-sky` | Restore source visibility-cell ownership and projected-sky cameras | [`--water-bindings`] `INPUT` `--spawn-sidecar` `--bootstrap` `--source-bsp` `--attributes` `--serialization` `--model-bindings` `--out` | No |
 | `maps convert-tf2-s3-entities` | Convert recovered Titanfall 2 entities to S3 partitions | `--entity-inventory` `--model-bindings` `--native-class-facts` `--map` `--out` [`--minimal-bootstrap`] [`--entity-schema`] [`--audio-bank`] [`--particle-bundle`] [`--effect-package`] [`--gameplay-assets`] [`--campaign-script`] [`--base-models`] [`--rules`] | No |
-| `maps bootstrap-player-spawns` | Restore original registered human/team spawnpoints using the installed SDK gameplay flow | `--bootstrap` `--map` `--out` [`--playlist`] | No |
+| `maps bootstrap-player-spawns` | Restore original registered human/team spawnpoints using the installed SDK gameplay flow | `--bootstrap` `--map` `--out` [`--playlist`] [`--game-root`] | No |
 | `maps bind-source-lighting` | Measure source atlas, directional lighting and vertex/page ownership without claiming target equivalence | `INPUT` `--attributes` `--source-bsp` `--out` | No |
 | `maps prepare-source-test` | Prepare a generic receipt-bound source-conversion test candidate | `--profile` `--out` | No |
 | `maps package-source-test` | Publish an explicit source-analysis test mod with native stream relocation | [`--keep-candidate`] `--candidate` `--profile` `--parent` `--folder` `--map` `--version` | No |
@@ -275,6 +287,12 @@ Exit codes: 0 success, 2 rejected input/unsupported route/failure. Raw export is
 |---|---|---|---|
 | `menu-lighting` | Build authored frontend lighting through the Universal Tool's native codecs. | `--source-maps` `--target-maps` [`--target-script`] [`--target-cubemap`] `--out` [`--tool-root`] [`--keep-intermediates`] | RePort: Add, The light of a Titanfall 2 menu map |
 
+## model-collision
+
+| Action | What it does | Values |
+|---|---|---|
+| `model-collision` | Check the collision of the models in packages (RPAK). | [`--package`] [`--folder`] [`--source`] [`--source-surfaces`] [`--repair`] [`--game-root`] [`--all`] |
+
 ## models
 
 | Action | What it does | Values | In the window |
@@ -285,22 +303,22 @@ Exit codes: 0 success, 2 rejected input/unsupported route/failure. Raw export is
 
 | Action | What it does | Values |
 |---|---|---|
-| `mods list` |  | [`--game`] [`--search`] [`--category`] [`--section`] [`--sort updated, new, downloads, likes, name`] [`--adult`] [`--deprecated`] |
-| `mods categories` |  |  |
-| `mods pictures` |  | `WANTED` |
-| `mods readme` |  | `PACKAGE` |
-| `mods changelog` |  | `PACKAGE` |
-| `mods versions` |  | `PACKAGE` |
-| `mods install` |  | [`--game`] `WANTED` [`--plugins`] [`--ask-plugins`] [`--game-files`] [`--other-mods update, keep`] [`--take-over`] |
-| `mods installed` |  | [`--game`] [`--offline`] |
-| `mods update` |  | [`--game`] [`WANTED`] [`--plugins`] [`--ask-plugins`] [`--game-files`] [`--other-mods update, keep`] [`--take-over`] |
-| `mods remove` |  | [`--game`] `WANTED` [`--force`] |
-| `mods check` |  | `ARCHIVE` [`--team`] |
-| `mods build` |  | `--output` [`--replace`] `MODS` [`--icon`] [`--readme`] [`--name`] [`--version`] [`--description`] [`--changelog`] [`--changes`] [`--website`] [`--needs`] |
-| `mods publish` |  | `MODS` [`--icon`] [`--readme`] [`--name`] [`--version`] [`--description`] [`--changelog`] [`--changes`] [`--website`] [`--needs`] `--team` [`--category`] [`--adult`] [`--dry-run`] |
-| `mods token` |  | `WHAT: save, state, forget` |
-| `mods about` |  | `MOD` |
-| `mods release` |  |  |
+| `mods list` | show the mods of the online catalog; changes nothing | [`--game`] [`--search`] [`--category`] [`--section`] [`--sort updated, new, downloads, likes, name`] [`--adult`] [`--deprecated`] |
+| `mods categories` | show the categories and sections of the catalog |  |
+| `mods pictures` | fetch pictures of mods into RUT's own cache | `WANTED` |
+| `mods readme` | show the description of a package | `PACKAGE` |
+| `mods changelog` | show what changed in a package | `PACKAGE` |
+| `mods versions` | show the versions of a package | `PACKAGE` |
+| `mods install` | WRITES into the game: download packages and install them | [`--game`] `WANTED` [`--plugins`] [`--ask-plugins`] [`--game-files`] [`--other-mods update, keep`] [`--take-over`] |
+| `mods installed` | show the installed mods and which have an update; changes nothing in the game | [`--game`] [`--offline`] |
+| `mods update` | WRITES into the game: install the newest version of installed mods | [`--game`] [`WANTED`] [`--plugins`] [`--ask-plugins`] [`--game-files`] [`--other-mods update, keep`] [`--take-over`] |
+| `mods remove` | WRITES into the game: remove installed mods | [`--game`] `WANTED` [`--force`] |
+| `mods check` | check a package file before it is uploaded | `ARCHIVE` [`--team`] |
+| `mods build` | make a package file from mods | `--output` [`--replace`] `MODS` [`--icon`] [`--readme`] [`--name`] [`--version`] [`--description`] [`--changelog`] [`--changes`] [`--website`] [`--needs`] |
+| `mods publish` | UPLOADS a package to the online catalog; --dry-run only checks it | `MODS` [`--icon`] [`--readme`] [`--name`] [`--version`] [`--description`] [`--changelog`] [`--changes`] [`--website`] [`--needs`] `--team` [`--category`] [`--adult`] [`--dry-run`] |
+| `mods token` | save, show the state of, or forget the upload token | `WHAT: save, state, forget` |
+| `mods about` | show what a mod folder says about itself | `MOD` |
+| `mods release` | delete the downloads that an unfinished install left in RUT's own folder |  |
 
 ## native-analysis
 
@@ -357,7 +375,7 @@ Exit codes: 0 success, 2 rejected input/unsupported route/failure. Raw export is
 | `particles source-map` | Prepare source-linked selective private effects and safe entity translation candidates | `--bootstrap` `--compiled-effects` `--material-isolation` [`--model-bindings`] [`--shared-provider-receipt`] [`--additional-material-isolation`] `--out` | No |
 | `particles source-map-providers` | Use native EFCT/dependency and level-init precache planning for an authored private particle bundle | `--bundle` `--map-name` [`--mod-id`] `--out` | No |
 | `particles source-map-bootstrap` | Compose admitted source-linked particles with an existing environment/bootstrap entity sidecar | `--bootstrap` `--bundle` `--readiness` `--out` | No |
-| `particles port` | Convert PCFs to 1 checked S3 RPAK: every step from the PCF to the package | `--input` `--out` [`--system`] [`--namespace`] [`--workers`] | ReIgnite: File, Open PCF of Titanfall 2 |
+| `particles port` | Convert PCFs to a mod with the effects and the materials and models that they draw | `--input` `--out` [`--system`] [`--game`] [`--namespace`] [`--workers`] | ReIgnite: File, Open PCF of Titanfall 2 |
 | `particles compare` | Compare PCF serialization with native EFCT records in parallel | `--manifest` `--reference` `--out` [`--workers`] [`--executor auto, thread, process`] | No |
 
 ## pipeline
@@ -381,18 +399,18 @@ Exit codes: 0 success, 2 rejected input/unsupported route/failure. Raw export is
 
 | Action | What it does | Values |
 |---|---|---|
-| `plugins list` | List the plugins the game loads | `--game` [`--backup on, off`] |
-| `plugins install` | Install plugin DLLs | `--game` [`--backup on, off`] `PLUGINS` |
-| `plugins remove` | Remove plugins RUT installed and put back the files they replaced | `--game` [`--backup on, off`] `PLUGINS` |
-| `plugins history` | Plugin changes that can be rolled back | `--game` [`--backup on, off`] |
-| `plugins rollback` | Undo a plugin change | `--game` [`--backup on, off`] `--transaction` |
-| `plugins restore` | Put back the files RUT did not write that a change without a backup replaced | `--game` [`--backup on, off`] `--transaction` |
-| `plugins delete-backup` | Delete the backup of a plugin change | `--game` [`--backup on, off`] `--transaction` |
-| `plugins compress-backups` | Compress the backups that are not yet, and delete those that nothing can use any more | `--game` [`--backup on, off`] |
-| `plugins voices` | Add the voice lines of installed plugins from Titanfall 2 | `--game` [`--backup on, off`] `PLUGINS` [`--source`] |
-| `plugins build` | Compile plugins that come with RUT as source, without installing them | `--game` [`--backup on, off`] `PLUGINS` [`--sdk-source`] [`--msvc-root`] [`--windows-sdk-root`] |
-| `plugins settings` | Change the settings a plugin keeps in the game | `--game` [`--backup on, off`] `PLUGINS` |
-| `plugins parts` | Switch parts of an installed pack on or off | `--game` [`--backup on, off`] `PLUGINS` |
+| `plugins list` | List the plugins the game loads | [`--game`] [`--backup on, off`] |
+| `plugins install` | Install plugin DLLs | [`--game`] [`--backup on, off`] `PLUGINS` |
+| `plugins remove` | Remove plugins RUT installed and put back the files they replaced | [`--game`] [`--backup on, off`] `PLUGINS` |
+| `plugins history` | Plugin changes that can be rolled back | [`--game`] [`--backup on, off`] |
+| `plugins rollback` | Undo a plugin change | [`--game`] [`--backup on, off`] `--transaction` |
+| `plugins restore` | Put back the files RUT did not write that a change without a backup replaced | [`--game`] [`--backup on, off`] `--transaction` |
+| `plugins delete-backup` | Delete the backup of a plugin change | [`--game`] [`--backup on, off`] `--transaction` |
+| `plugins compress-backups` | Compress the backups that are not yet, and delete those that nothing can use any more | [`--game`] [`--backup on, off`] |
+| `plugins voices` | Add the voice lines of installed plugins from Titanfall 2 | [`--game`] [`--backup on, off`] `PLUGINS` [`--source`] |
+| `plugins build` | Compile plugins that come with RUT as source, without installing them | [`--game`] [`--backup on, off`] `PLUGINS` [`--sdk-source`] [`--msvc-root`] [`--windows-sdk-root`] |
+| `plugins settings` | Change the settings a plugin keeps in the game | [`--game`] [`--backup on, off`] `PLUGINS` |
+| `plugins parts` | Switch parts of an installed pack on or off | [`--game`] [`--backup on, off`] `PLUGINS` |
 
 ## porting
 
@@ -453,7 +471,7 @@ Exit codes: 0 success, 2 rejected input/unsupported route/failure. Raw export is
 | `rearmory duplicate` | Copy a project under a new weapon name. | `PROJECT` `--to` `--weapon` [`--namespace`] |
 | `rearmory workspace` | List ReArmory projects and every existing weapon configuration (loose, mod folders, VPKs) in a workspace folder and source folders. | `FOLDER` [`--localization`] [`--language`] [`--source`] [`--cache`] [`--no-installed`] [`--exclude`] [`--progress`] [`--snapshot`] |
 | `rearmory project` | Show a project; optionally merge weapon port request fields. | `PROJECT` [`--merge-request`] |
-| `rearmory export` | Export a project to an installable mod through the weapon port. | `PROJECT` `--output` |
+| `rearmory export` | Export a project to an installable mod through the weapon port. | `PROJECT` `--output` [`--game`] |
 | `rearmory table` | Read and check a weapon table: patterns, damage, impacts, status effects, ammo. | [`SOURCE`] [`--table blast, viewkick, damage, damage_flags, impact, status, ammo_pool, cooldown, ammo_suck`] [`--record`] [`--game`] |
 | `rearmory table-edit` | Edit the project's copy of a weapon table. | `PROJECT` `--table blast, viewkick, damage, damage_flags, impact, status, ammo_pool, cooldown, ammo_suck` [`--game`] `--ops` |
 | `rearmory reload` | Commands that make a running game read a table again. | `--table blast, viewkick, damage, damage_flags, impact, status, ammo_pool, cooldown, ammo_suck` [`--send`] |
@@ -473,6 +491,7 @@ Exit codes: 0 success, 2 rejected input/unsupported route/failure. Raw export is
 | `redeploy inspect` | One mod with its files and conflicts | [`--game`] `--mod` [`--verify`] [`--backup on, off`] [`--profile`] |
 | `redeploy conflicts` | Only the conflicts between mods | [`--game`] [`--backup on, off`] [`--profile`] |
 | `redeploy images` | Image names that are in more than 1 atlas of the enabled mods and the game: these hang the game when it closes | [`--game`] [`--backup on, off`] [`--profile`] |
+| `redeploy missing` | Assets that the enabled mods name or need and that neither they nor this game have, and those the game loads for some maps only. | [`--game`] [`--built`] [`--backup on, off`] [`--profile`] |
 | `redeploy map` | Write a page with every installed mod and plugin: what it does, what it needs and what could go. | [`--game`] `--output` [`--notes`] [`--backup on, off`] [`--profile`] |
 | `redeploy enable` | Enable a mod in mods/mods.vdf | [`--game`] `--mod` [`--backup on, off`] [`--profile`] |
 | `redeploy disable` | Disable a mod in mods/mods.vdf | [`--game`] `--mod` [`--force`] [`--backup on, off`] [`--profile`] |
@@ -483,8 +502,8 @@ Exit codes: 0 success, 2 rejected input/unsupported route/failure. Raw export is
 | `redeploy restore` | Put back the files RUT did not write that a transaction without a backup replaced | [`--game`] `--transaction` [`--backup on, off`] [`--profile`] |
 | `redeploy delete-backup` | Delete the backup of a transaction | [`--game`] `--transaction` [`--backup on, off`] [`--profile`] |
 | `redeploy compress-backups` | Compress the backups that are not yet, and delete those that nothing can use any more | [`--game`] [`--backup on, off`] [`--profile`] |
-| `redeploy install` | Copy a mod folder or an export (game overlay) folder into the game, journaled, then enable it | [`--game`] `--source` [`--folder`] [`--replace`] [`--other-mods update, keep`] [`--assets-only`] [`--take-over`] [`--no-enable`] [`--dry-run`] [`--backup on, off`] [`--profile`] |
-| `redeploy merge` | Rebuild the generated mod that combines files several enabled mods override | [`--game`] [`--dry-run`] [`--backup on, off`] [`--profile`] |
+| `redeploy install` | Copy a mod folder or an export (game overlay) folder into the game, journaled, then enable it | [`--game`] `--source` [`--folder`] [`--replace`] [`--other-mods update, keep`] [`--assets-only`] [`--take-over`] [`--no-enable`] [`--dry-run`] [`--merge-later`] [`--backup on, off`] [`--profile`] |
+| `redeploy merge` | Rebuild the generated mod that combines files several enabled mods override | [`--game`] [`--dry-run`] [`--when-older`] [`--backup on, off`] [`--profile`] |
 | `redeploy pack` | Make 1 mod of the installed mods that belong together (packs). | [`--game`] [`--pack`] [`--dry-run`] [`--backup on, off`] [`--profile`] |
 | `redeploy unpack` | Make separate mods of the packs again | [`--game`] [`--pack`] [`--dry-run`] [`--backup on, off`] [`--profile`] |
 
@@ -540,23 +559,24 @@ Exit codes: 0 success, 2 rejected input/unsupported route/failure. Raw export is
 | Action | What it does | Values | In the window |
 |---|---|---|---|
 | `runtime-diagnostics build` | Compile retained sources without installing | [`--component graphics, cpu, capacity, all`] [`--sdk-source`] [`--msvc-root`] [`--windows-sdk-root`] [`--windows-sdk-version`] [`--out`] | ReDeploy: Plugins, the row and ticket of a plugin |
-| `runtime-diagnostics install` | Explicitly install built DLLs; never launch or stop a game | [`--component graphics, cpu, capacity, all`] `--game apex, tf2` `--game-root` [`--build-dir`] | ReDeploy: Plugins, the row and ticket of a plugin |
+| `runtime-diagnostics install` | Explicitly install built DLLs; never launch or stop a game | [`--component graphics, cpu, capacity, all`] [`--game apex, tf2, r5reloaded, r5r, r5valkyrie, r5v`] [`--game-root`] [`--build-dir`] | ReDeploy: Plugins, the row and ticket of a plugin |
 | `runtime-diagnostics inspect` | Read a capture locally | `CAPTURE` | ReEngineer: Runtime, Read a capture |
 | `runtime-diagnostics report` | Read a capture locally and generate a report | `CAPTURE` | ReEngineer: Runtime, Read a capture |
-| `runtime-diagnostics screenshot` | Save 1 picture or a series from the running game | `--game apex, tf2` `--game-root` [`--count`] [`--interval-ms`] [`--delay-ms`] [`--output`] [`--sheet`] [`--timeout`] [`--columns`] [`--tile-width`] | No |
+| `runtime-diagnostics screenshot` | Save 1 picture or a series from the running game | [`--game apex, tf2, r5reloaded, r5r, r5valkyrie, r5v`] [`--game-root`] [`--count`] [`--interval-ms`] [`--delay-ms`] [`--output`] [`--sheet`] [`--timeout`] [`--columns`] [`--tile-width`] | No |
+| `runtime-diagnostics step-pictures` | Save a picture at each step that a running test writes into its log | [`--game apex, tf2, r5reloaded, r5r, r5valkyrie, r5v`] [`--game-root`] `--log` `--pattern` `--output` [`--quiet`] | No |
 | `runtime-diagnostics contact-sheet` | Put the pictures of a folder on 1 page | `PICTURES` [`--output`] [`--build-dir`] [`--columns`] [`--tile-width`] | No |
-| `runtime-diagnostics settings` | Read or update persisted game capture settings | `--game apex, tf2` `--game-root` [`--component graphics, cpu`] [`--set`] | ReDeploy: Plugins, the row and ticket of a plugin |
-| `runtime-diagnostics status` | Compare staged and installed DLL hashes without touching a process | `--game apex, tf2` `--game-root` | ReDeploy: Plugins, the row and ticket of a plugin |
+| `runtime-diagnostics settings` | Read or update persisted game capture settings | [`--game apex, tf2, r5reloaded, r5r, r5valkyrie, r5v`] [`--game-root`] [`--component graphics, cpu`] [`--set`] | ReDeploy: Plugins, the row and ticket of a plugin |
+| `runtime-diagnostics status` | Compare staged and installed DLL hashes without touching a process | [`--game apex, tf2, r5reloaded, r5r, r5valkyrie, r5v`] [`--game-root`] | ReDeploy: Plugins, the row and ticket of a plugin |
 | `runtime-diagnostics sdk-accessor` | Inspect or export the authoritative tracker pool SDK source repair; never edits the SDK | `--sdk-source` [`--expected-sha256`] [`--output`] | ReEngineer: Runtime, Export the SDK pak repair |
 | `runtime-diagnostics configure` | Persist local build dependency paths | [`--sdk-source`] [`--msvc-root`] [`--windows-sdk-root`] [`--windows-sdk-version`] | ReDeploy: Plugins, the row and ticket of a plugin |
 | `runtime-diagnostics games` | List the running games with folder, map and state | [`--game-root`] [`--json`] | No |
-| `runtime-diagnostics start` | Start a game on a map and wait until it can be played | [`--game-root`] [`--json`] [`--timeout`] [`--map`] [`--arguments`] [`--only-arguments`] [`--executable`] [`--apart`] [`--background`] [`--follow`] [`--go-on`] [`--no-check`] [`--repair-time`] [`--all`] [`--expect-error`] [`--tag`] [`--gather`] [`--together`] [`--mod`] [`--without-mod`] [`--hang-seconds`] [`--holder`] [`--wait-free`] | No |
+| `runtime-diagnostics start` | Start a game on a map and wait until it can be played | [`--game-root`] [`--json`] [`--timeout`] [`--map`] [`--arguments`] [`--only-arguments`] [`--executable`] [`--apart`] [`--background`] [`--follow`] [`--go-on`] [`--no-check`] [`--repair-time`] [`--all`] [`--expect-error`] [`--tag`] [`--gather`] [`--together`] [`--mod`] [`--without-mod`] [`--hang-seconds`] [`--watch`] [`--learn`] [`--holder`] [`--wait-free`] | No |
 | `runtime-diagnostics check` | Check the scripts of the mods that are on, without a game | [`--game-root`] [`--json`] [`--mod`] [`--without-mod`] [`--all`] [`--compile`] [`--holder`] | No |
 | `runtime-diagnostics hold` | Hold a game folder while you change files in it, or show who holds it | [`--game-root`] [`--json`] [`--holder`] [`--wait-free`] [`--process`] | No |
 | `runtime-diagnostics release` | End your hold of a game folder | [`--game-root`] [`--json`] `--holder` | No |
 | `runtime-diagnostics notices` | Change what a follower of the running game tells besides the errors, or show it | [`--game-root`] [`--json`] [`--timeout`] [`--tag`] [`--without`] [`--clear`] [`--expect-error`] [`--holder`] [`--anyway`] | No |
 | `runtime-diagnostics stop` | Close a game that start has started and put its settings back | [`--game-root`] [`--json`] [`--timeout`] [`--holder`] [`--anyway`] | No |
-| `runtime-diagnostics read` | Read, follow or wait for lines of the running game | [`--game-root`] [`--json`] [`--timeout`] [`--job`] [`--since`] [`--reader`] [`--follow`] [`--hang-seconds`] [`--until-error`] [`--next-start`] [`--holder`] [`--process`] [`--wait`] [`--wait-pattern`] [`--tag`] [`--gather`] [`--together`] [`--all`] [`--contains`] [`--pattern`] [`--without`] [`--kind`] [`--side server, client, ui, engine`] [`--log`] [`--last`] [`--errors`] | No |
+| `runtime-diagnostics read` | Read, follow or wait for lines of the running game | [`--game-root`] [`--json`] [`--timeout`] [`--job`] [`--since`] [`--reader`] [`--follow`] [`--hang-seconds`] [`--watch`] [`--learn`] [`--until-error`] [`--next-start`] [`--holder`] [`--process`] [`--wait`] [`--wait-pattern`] [`--tag`] [`--gather`] [`--together`] [`--all`] [`--contains`] [`--pattern`] [`--without`] [`--kind`] [`--side server, client, ui, engine`] [`--log`] [`--last`] [`--errors`] | No |
 | `runtime-diagnostics send` | Send console commands and get at once what the game printed because of them | [`--game-root`] [`--json`] [`--timeout`] `COMMANDS` [`--expect-error`] [`--holder`] [`--anyway`] [`--tag`] [`--listen`] [`--until`] [`--until-pattern`] [`--expect`] [`--pictures`] [`--before`] [`--delay`] [`--still`] [`--slow`] [`--area`] [`--tile-width`] [`--output`] [`--server-wait`] | No |
 | `runtime-diagnostics reload` | Load script files or weapon files again without a new start of the game | [`--game-root`] [`--json`] [`--timeout`] [`--expect-error`] [`--holder`] [`--anyway`] `WHAT: level, ui, weapons` | No |
 | `runtime-diagnostics commands` | Search the console commands and variables of the running game | [`--game-root`] [`--json`] [`--timeout`] [`TEXT`] [`--kind command, convar`] [`--flag unregistered, developmentonly, gamedll, clientdll, hidden, protected, sponly, archive, notify, userinfo, printableonly, unlogged, never_as_string, replicated, cheat, ss, demo, dontrecord, ss_added, release, reload_materials, reload_textures, not_connected, material_system_thread, archive_playerprofile, accessible_from_threads, studio_system, server_frame_thread, server_can_execute, server_cannot_query, clientcmd_can_execute, platform_system`] [`--changed`] | No |
@@ -574,6 +594,7 @@ Exit codes: 0 success, 2 rejected input/unsupported route/failure. Raw export is
 | `runtime-diagnostics entities` | List entities of the running level by class, name or distance | [`--game-root`] [`--json`] [`--timeout`] [`--class`] [`--name`] [`--script-name`] [`--index`] [`--near`] [`--radius`] [`--key`] [`--keys`] [`--first`] | No |
 | `runtime-diagnostics` | Run several steps after each other: commands, script, waiting and pictures | [`--game-root`] [`--json`] [`--timeout`] [`--command`] [`--script`] [`--script-client`] [`--script-ui`] [`--set`] [`--restore`] [`--wait`] [`--wait-pattern`] [`--pause`] [`--pictures`] [`--go-on`] [`--expect-error`] [`--holder`] [`--anyway`] [`--save`] [`--output`] | No |
 | `runtime-diagnostics record` | Show or save what was sent to the running game and what came back | [`--game-root`] [`--json`] [`--last`] [`--save`] | No |
+| `runtime-diagnostics scenario` | Cause something in the game and measure each step it has to do, in its order and time. | [`--game-root`] [`--json`] [`--timeout`] [`--holder`] [`--anyway`] [`NAME`] [`--with`] [`--times`] [`--pause`] [`--learn`] | No |
 | `runtime-diagnostics replay` | Play a saved test again and compare what every step gives | [`--game-root`] [`--json`] [`--timeout`] `TEST` [`--holder`] [`--anyway`] [`--exact`] [`--output`] | No |
 
 ## script-scaffold
@@ -630,10 +651,10 @@ Exit codes: 0 success, 2 rejected input/unsupported route/failure. Raw export is
 
 | Action | What it does | Values | In the window |
 |---|---|---|---|
-| `studio compile` | Builds a model for the game from a QC, SMD or DMX. | [`--target tf2, apex-s3, both`] `--out` [`--jobs`] [`--bvh render, collision, bones`] [`--bvh-file`] [`--collision-proxy box, kdop18, kdop26`] [`--collision-padding`] [`--collision-file`] [`--surface-list`] [`--animation-assets`] [`--outputs`] `INPUT` | ReMDL: The list of model tasks |
+| `studio compile` | Builds a model for the game from a QC, SMD or DMX. | [`--target tf2, apex-s3, both`] `--out` [`--jobs`] [`--bvh render, collision, bones, none`] [`--bvh-file`] [`--collision-proxy box, kdop18, kdop26`] [`--collision-padding`] [`--collision-file`] [`--surface-list`] [`--animation-assets`] [`--outputs`] `INPUT` | ReMDL: The list of model tasks |
 | `studio compile-rig` | Builds a Season 3 rig (RRIG) from a QC and its SMD files. | `--out` [`--jobs`] `INPUT` | ReMDL: The list of model tasks |
 | `studio compile-animation` | Builds Season 3 sequences (RSEQ) and their rig (RRIG) from a QC and its SMD files. | `--out` [`--jobs`] `INPUT` | ReMDL: The list of model tasks |
-| `studio append` | Builds a model with more meshes, rigs or animations added to its QC. | [`--target tf2, apex-s3, both`] `--out` [`--jobs`] [`--bvh render, collision, bones`] [`--bvh-file`] [`--collision-proxy box, kdop18, kdop26`] [`--collision-padding`] [`--collision-file`] [`--surface-list`] [`--animation-assets`] [`--outputs`] `INPUT` | ReMDL: Compile model, with models to append |
+| `studio append` | Builds a model with more meshes, rigs or animations added to its QC. | [`--target tf2, apex-s3, both`] `--out` [`--jobs`] [`--bvh render, collision, bones, none`] [`--bvh-file`] [`--collision-proxy box, kdop18, kdop26`] [`--collision-padding`] [`--collision-file`] [`--surface-list`] [`--animation-assets`] [`--outputs`] `INPUT` | ReMDL: Compile model, with models to append |
 | `studio decompile` | Turns a game model into a QC with meshes, animations and collision you can edit. | `--out` [`--vg`] [`--modelname`] [`--definebone`] [`--jobs`] [`--mesh-only`] [`--phy`] [`--no-collision`] [`--no-bvh`] `INPUT` | ReMDL: The list of model tasks |
 | `studio decompile-animation` | Turns a Season 3 sequence (RSEQ) into an SMD. | `--out` [`--rig`] `INPUT` | ReMDL: The list of model tasks |
 | `studio collision-export` | Writes a model's collision as a mesh you can edit. | `--out` [`--phy`] `INPUT` | ReMDL: The list of model tasks |
@@ -652,6 +673,8 @@ Exit codes: 0 success, 2 rejected input/unsupported route/failure. Raw export is
 | `studio sequence-metadata` | Lists the events, weights and settings of the sequences in a file. | [`--rig`] `INPUT` | ReMDL: The list of model tasks |
 | `studio -definebones` | Lists every bone as a $definebone line for a QC. | `INPUT` | ReMDL: The list of model tasks |
 | `studio normalize-animation` | Rewrites animations in the form Season 3 plays, with their events and settings. | `--out` [`--rig`] [`--datapoint-mode reject, sampled`] [`--hierarchy-mode reject, valve2013-full-weight-sampled, valve2013-ramp-sampled`] `INPUT` | ReMDL: The list of model tasks |
+| `studio physics-edit` | Changes the mass, damping, surface and joint limits of a model's physics. | `--out` [`--part`] [`--mass`] [`--damping`] [`--rotdamping`] [`--inertia`] [`--surface`] [`--joint`] [`--axis x, y, z`] [`--min`] [`--max`] [`--friction`] `INPUT` | ReMDL: The list of model tasks |
+| `studio physics-inspect` | Lists the parts, joints and limits of a model's physics, and what is wrong in it. | [`--json`] `INPUT` | ReMDL: The list of model tasks |
 
 ## tf2port
 

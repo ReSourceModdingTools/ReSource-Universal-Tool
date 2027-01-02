@@ -158,10 +158,9 @@ def prepare(bootstrap_path, inventory_path, output, host, source_profile=None, t
             )
         resolved.append((ordinal, name, entities, package, found, destination))
     if exports:
-        from concurrent.futures import ThreadPoolExecutor
-        from universal_resources import pool_workers
+        from universal_resources import program_jobs
 
-        with ThreadPoolExecutor(max_workers=max(1, pool_workers(None, len(exports), worker_mib=512))) as pool:
+        with program_jobs('export') as pool:
             for _ in pool.map(lambda job: _run(*job), exports):
                 pass
     for ordinal, name, entities, package, found, destination in resolved:

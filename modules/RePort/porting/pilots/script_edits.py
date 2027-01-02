@@ -37,11 +37,13 @@ def apply(text, edits, label='The source file'):
     if digest(text) != edits['sha256']:
         raise ValueError(f'{label} ({edits["source"]}) is a different version than the one these edits were made for')
     found, words = tokens(text), edits.get('words', {})
-    out, at, done = '', 0, 0
+    out, at, done, word = [], 0, 0, False  # word: whether the text so far ends in a letter, digit or _
 
     def add(part):
-        nonlocal out
-        out += ' ' * bool(re.search(r'\w\Z', out) and re.match(r'\w', part)) + part
+        nonlocal word
+        if part:
+            out.append(' ' + part if word and re.match(r'\w', part) else part)
+            word = bool(re.match(r'\w', part[-1]))
 
     for index, count, new in [*edits['edits'], [len(found), 0, '']]:
         for token, start, stop in found[done:index]:
@@ -52,7 +54,7 @@ def apply(text, edits, label='The source file'):
         add(text[at:end])
         add(new)
         done, at = index + count, found[index + count - 1][2] if count else end
-    return out
+    return ''.join(out)
 
 
 def asset_constants(scripts):
@@ -60,11 +62,25 @@ def asset_constants(scripts):
     return dict(m for text in scripts for m in re.findall(r'(?m)^[ \t]*global[ \t]+const[ \t]+(?:asset[ \t]+)?(\w+)[ \t]*=[ \t]*(\$"[^"\n]*")', text))
 
 
+LITERAL = r'-?\d+(?:\.\d*)?|"[^"\n]*"|true|false'
+
+
+def lacking_constants(scripts, target):
+    """{name: value} of the global constants in these scripts that are a plain value and that no script of the target game declares."""
+    found = dict(m for text in scripts for m in re.findall(
+        rf'(?m)^[ \t]*global[ \t]+const[ \t]+(?:\w+[ \t]+)?(\w+)[ \t]*=[ \t]*({LITERAL})[ \t]*(?://.*|/\*.*)?\r?$', text))
+    there = {name for text in target for name in re.findall(r'\bconst[ \t]+(?:[\w<>]+[ \t]+)?(\w+)[ \t]*=', text)}
+    return {name: value for name, value in found.items() if name not in there}
+
+
 def with_constants(text, constants):
     """The text with the asset in place of each constant that another script declares: the target game can have another
     asset under that name, and an asset that only a constant names would not come along."""
     found, out, at = tokens(text), '', 0
-    own = {found[i + 1][0] for i, row in enumerate(found[:-1]) if row[0] in ('const', 'asset')}
+    own = {found[i + 1][0] for i, row in enumerate(found[:-1]) if row[0] == 'asset'}
+    for i, row in enumerate(found):  # const NAME = or const TYPE NAME =
+        if row[0] == 'const' and (name := next((found[n - 1][0] for n in range(i + 2, len(found)) if found[n][0] == '='), None)):
+            own.add(name)
     for i, (token, start, end) in enumerate(found):
         if token in constants and token not in own and (not i or found[i - 1][0] != '.'):
             out, at = out + text[at:start] + constants[token], end
@@ -84,6 +100,20 @@ def season3_methods(text):
     number = lambda value: value + '.0' if value.isdigit() else value
     return re.sub(r'(?m)^([ \t]*\w+)\.kv\.lifetime[ \t]*=[ \t]*([^\n;]*?)(?=[ \t]*;?[ \t]*(?://[^\n]*)?$)',
                   lambda m: f'{m[1]}.SetProjectileLifetime( {number(m[2])} )', text)
+
+
+def highlightable_props(text):
+    """The script with each prop that gets a team made ready for highlights at its creation.
+
+    In Titanfall 2 every entity can be highlighted at any time. Season 3 only takes the highlight of a sonar for a prop that was
+    made ready when it was created; for any other the script stops, and a later call does not help.
+    """
+    def ready(m):
+        name = re.escape(m['name'])
+        if not re.search(rf'\bSetTeam\s*\(\s*{name}\b', text) or re.search(rf'\b{name}\.Highlight_Enable\b', text):
+            return m[0]
+        return f'{m[0]}\n{m["indent"]}{m["name"]}.Highlight_Enable()'
+    return re.sub(r'(?m)^(?P<indent>[ \t]*)(?:entity[ \t]+)?(?P<name>\w+)[ \t]*=[ \t]*CreateProp(?:Dynamic|Script)\w*[ \t]*\([^\n]*\)[ \t]*(?=\n|//)', ready, text)
 
 
 def difference(text, wanted, source):

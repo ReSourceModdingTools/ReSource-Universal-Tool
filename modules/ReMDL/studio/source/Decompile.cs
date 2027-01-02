@@ -348,15 +348,11 @@ static partial class StudioCompiler
         int triangles = corners.Length / 3;
         if (jobs > 1 && triangles >= 4096)
         {
-            int workers = Math.Min(jobs, triangles / 1024);
-            var tasks = new Task<StringBuilder>[workers];
-            for (int part = 0; part < workers; part++)
-            {
-                int begin = 3 * (triangles * part / workers);
-                int end = 3 * (triangles * (part + 1) / workers);
-                tasks[part] = Task.Run(() => WriteTriangles(new StringBuilder(), corners, begin, end));
-            }
-            foreach (var text in Task.WhenAll(tasks).GetAwaiter().GetResult())
+            const int part = 3 * 1024;
+            var parts = new StringBuilder[(corners.Length + part - 1) / part];
+            SharedCores.For(parts.Length, i =>
+                parts[i] = WriteTriangles(new StringBuilder(), corners, i * part, Math.Min(corners.Length, (i + 1) * part)));
+            foreach (var text in parts)
                 smd.Append(text);
         }
         else

@@ -69,6 +69,19 @@ class Edit:
     def after(self, name, pattern, new):
         self.sub(name, f'^{pattern}[^\\n]*\\n', lambda m: m[0] + new)
 
+    def after_last(self, name, pattern, new):
+        """Behind the last of the lines that are alike: a list of calls is as long as each game makes it. A line below an #if does not count, the game can leave it out."""
+        lines, depth, last = self.text.split('\n'), 0, None
+        for at, line in enumerate(lines):
+            word = line.strip()
+            depth += word.startswith('#if') - word.startswith('#endif')
+            if not depth and re.match(pattern, line):
+                last = at
+        if last is None:
+            raise ValueError(f'{self.route} of this game has no places to {name}')
+        lines.insert(last + 1, new.removesuffix('\n'))
+        self.text = '\n'.join(lines)
+
 
 def function_text(text, name):
     """The whole function `name` of a script, or None."""
@@ -83,19 +96,39 @@ def function_text(text, name):
     raise ValueError(f'{name} has no end')
 
 
+def needed(text, source_text, bodies):
+    """(the constants, the precache calls) of a source script that functions taken from it need and the script text lacks."""
+    line = r'^[ \t]*(?:global[ \t]+)?const[ \t]+(?:[\w<>,]+[ \t]+)*?(\w+)[ \t]*=[^\n]*'
+    there, made = set(m[1] for m in re.finditer(line, text, re.M)), {m[1]: m[0].strip() for m in re.finditer(line, source_text, re.M)}
+    wanted, read = [], bodies
+    while more := [name for name in made if name not in there and name not in wanted and re.search(rf'\b{name}\b', read)]:
+        wanted += more  # a constant can be made from another one
+        read = '\n'.join(made[name] for name in more)
+    wanted = [name for name in made if name in wanted]  # in the order of the source
+    calls = [m[1] for m in re.finditer(r'^[ \t]*(Precache\w+\([ \t]*(\w+)[ \t]*\))', source_text, re.M) if m[2] in wanted]
+    return [made[name] + '\n' for name in wanted], [f'\t{call}\n' for call in dict.fromkeys(calls)]
+
+
 def animation_events(edit, source_text):
     """Register the events of the Titanfall 2 execution animations; their functions come from the user's Titanfall 2."""
     known = set(re.findall(r'^\s*AddGlobalAnimEvent\(\s*"(\w+)"', edit.text, re.M))
     rows = [f'\tAddGlobalAnimEvent( "{name}", {EVENTS[name]} )\n' for name in EVENTS if name not in known]
     if not rows:
         return
-    edit.after('add animation events', r'\tAddGlobalAnimEvent\( "spawn_awall",', ''.join(rows))
+    bodies = []
     for name, function in EVENTS.items():
         if name in known or function_text(edit.text, function):
             continue
         body = function_text(source_text, function)
         if not body:
             raise ValueError(f'Titanfall 2 has no {function}, which the event {name} needs')
+        bodies.append(body)
+    values, effects = needed(edit.text, source_text, '\n'.join(bodies))
+    edit.after_last('add animation events', r'\tAddGlobalAnimEvent\(', ''.join(effects + rows))
+    if values:
+        first = re.search(r'^[\w<>, ]*\bfunction \w+\s*\([^\n]*\n\{', edit.text, re.M)
+        edit.text = f'{edit.text[:first.start()]}{"".join(values)}\n{edit.text[first.start():]}'
+    for body in bodies:
         edit.text = edit.text.rstrip('\n') + f'\n\n#if SERVER\n{body}\n#endif\n'
 
 

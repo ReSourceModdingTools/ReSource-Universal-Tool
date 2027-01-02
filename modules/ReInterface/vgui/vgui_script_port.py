@@ -149,10 +149,10 @@ def weapon_rows(read, names, code):
     return out
 
 
-def translated(units, rules, natives, prefix, converter):
+def translated(units, rules, known, natives, prefix, converter):
     """Every script, translated. A function that the source makes only for its server or its client is none for the menus: the scripts that name it are read again without it."""
     while True:
-        translator, good, problems = Translator(units, rules, set(ENGINE['values']), natives, prefix), [], []
+        translator, good, problems = Translator(units, rules, known, natives, prefix), [], []
         for unit in units:
             unit.code.clear()
             unit.uses.clear()
@@ -181,14 +181,30 @@ def add_ways_out(units, name):
     return False
 
 
-def port_scripts(files, data, converter, menus, mod, report=print):
+def engine_of(game):
+    """ENGINE without the values and functions that no program and no script of this game names: games of 1 engine differ in them."""
+    if not game:
+        return ENGINE
+    game, words = Path(game), set()
+    for path in [*game.glob('*.exe'), *game.glob('*.dll'), *(game / 'bin').rglob('*.dll')]:
+        words.update(name.decode() for name in re.findall(rb'(?<!\w)([A-Za-z_]\w+)\0', path.read_bytes()))
+    for path in (game / 'platform/scripts/vscripts').rglob('*.*nut'):
+        words.update(re.findall(r'\w+', path.read_text(encoding='utf-8', errors='replace')))
+    gone = {*ENGINE['values'], *ENGINE['functions']} - words
+    if gone:
+        rut_job_log.step(f'{len(gone)} names of the engine are not in this game: {", ".join(sorted(gone))}')
+    return {**ENGINE, 'values': [v for v in ENGINE['values'] if v not in gone], 'functions': {n: row for n, row in ENGINE['functions'].items() if n not in gone}}
+
+
+def port_scripts(files, data, converter, menus, mod, report=print, game=None):
     """Write the scripts of the menus into a mod. Gives what was found, for the report.
 
     data: what the "menus.json" of the mod says: scripts_first, also_scripts, code {prefix, runtime}, setting, title, entries, ways_out {function, buttons}, on_level, values,
     constants, settings, stored, lists, counts."""
     code_prefix, runtime = data['code']['prefix'], data['code']['runtime']
     table = f'level.{code_prefix.lower()}'
-    natives = {name: (row[0], row[1:]) for name, row in ENGINE['functions'].items()}
+    engine = engine_of(game)
+    natives = {name: (row[0], row[1:]) for name, row in engine['functions'].items()}
     rules = {**RULES, 'also_called': [*RULES['also_called'], *data['on_level'], *data.get('test_first', []), *re.findall(r'@(\w+)', json.dumps(data.get('test_state', {}))), *(e['call'] for e in data['entries'] if e['call']), data['show'], data['close_all']]}
     ways = data.get('ways_out', {})
     units, absent = units_of(files.text, data['scripts_first'], rules)
@@ -196,7 +212,7 @@ def port_scripts(files, data, converter, menus, mod, report=print):
         rules |= vgui_scripts.element_additions(units, files.text, rules['element_class'], {*ENGINE['element_members'], *rules['methods']})
     except (ScriptError, ValueError, OSError, KeyError) as error:
         converter.result.problem(f'What the source adds to the elements of its menus could not be read: {error}', rules['element_class']['file'])
-    translator, good = translated(units, rules, natives, code_prefix, converter)
+    translator, good = translated(units, rules, set(engine['values']), natives, code_prefix, converter)
     for route in absent:
         converter.result.problem('The source game has no such script. The ones that ask for it go on without it', route)
     first = [u for u in good if u.route in rules['before'] or u.route == data['scripts_first'] or u.route in rules['also_files']]

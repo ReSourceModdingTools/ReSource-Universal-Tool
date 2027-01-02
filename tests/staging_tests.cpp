@@ -165,6 +165,12 @@ void test_staging()
                  same.files[2].path == "material/world/wall_wldc_other.json",
              "files of an asset with a shared name carry its GUID, and no other file changes");
     }
+    need(folders_of_shared_names({{"mdl/robots/marvin/marvin.rmdl", 1}, {"animrig/robots/marvin/Marvin.rrig", 2},
+                                  {"mdl/robots/spectre/spectre.rmdl", 3}, {"mdl/a/b.rmdl", 4}, {"mdl/a/b.rrig", 5},
+                                  {"lone.rmdl", 6}, {"mdl/lone.rmdl", 7}, {"mdl/c.rmdl", 8}, {"mdl/c.rmdl", 8}}) ==
+             std::vector<std::string>{"mdl/robots/marvin", "animrig/robots/marvin", "", "mdl/a/0x0000000000000004",
+                                      "mdl/a/0x0000000000000005", "0x0000000000000006", "mdl", "", ""},
+         "assets with the same last part of the name export into folders of their own, and no others do");
     for (const auto &item : fs::directory_iterator(root))
         need(path_text(item.path().filename()).find(".partial-") == std::string::npos,
              "owned partial directories cleaned");

@@ -142,7 +142,7 @@ void WriteOptions()
     Field(w, "watchdogEnabled", uint64_t(watchdogEnabled.load()));
     Field(w, "watchdogDelayMs", uint64_t(watchdogDelayMs.load()));
     w.EndObject();
-    std::ofstream(root / "settings.json") << b.GetString();
+    std::ofstream(plugin_output::own_file(root / "settings.json")) << b.GetString();
 }
 void Initialize()
 {
@@ -780,7 +780,7 @@ DWORD WINAPI CaptureWorker(void *)
     {
         Message(std::string("Capture failed: ") + e.what());
         plugin_output::warn("CPU capture failed: %s", e.what());
-        std::ofstream(root / "watchdog-status.txt", std::ios::app) << "CPU capture/report failed: " << e.what() << "\n";
+        std::ofstream(plugin_output::own_file(root / "watchdog-status.txt"), std::ios::app) << "CPU capture/report failed: " << e.what() << "\n";
         std::lock_guard lock(stateMutex);
         status.errors++;
         status.active = 0;
@@ -936,7 +936,7 @@ bool WatchdogTick(bool requireForeground)
     if (StartCapture(true))
         return true;
     plugin_output::warn("The game shows no new frame, and the automatic CPU capture could not start");
-    std::ofstream(root / "watchdog-status.txt", std::ios::app)
+    std::ofstream(plugin_output::own_file(root / "watchdog-status.txt"), std::ios::app)
         << "Automatic CPU capture failed to start at QPC " << now << "; last Present " << last << "\n";
     return false;
 }

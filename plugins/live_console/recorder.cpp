@@ -7,6 +7,8 @@
 
 #include <intrin.h>
 
+#include "fresh_file.hpp"
+
 #include "detours/include/detours.h"
 
 #include <rapidjson/document.h>
@@ -814,9 +816,7 @@ bool open_ring(const fs::path& path, std::uint64_t capacity, std::uint64_t start
     const std::uint64_t first_row = 128, first_record = (first_row + g_rows.size() * sizeof(Count) + 4095) & ~4095ull;
     const std::uint64_t size = first_record + capacity;
     // Temporary: Windows keeps it in memory and does not write it to the disk as long as there is room.
-    const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,
-                                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, CREATE_ALWAYS,
-                                    FILE_ATTRIBUTE_TEMPORARY, nullptr);
+    const HANDLE file = fresh_file(path, GENERIC_READ | GENERIC_WRITE, FILE_ATTRIBUTE_TEMPORARY);
     if (file == INVALID_HANDLE_VALUE)
         return false;
     void* view = nullptr;
@@ -863,6 +863,7 @@ void write_refused(const fs::path& path, std::uint64_t started)
         }
     out.EndObject();
     out.EndObject();
+    DeleteFileW(path.c_str()); // a new file: another game folder can share the old one
     std::ofstream(path, std::ios::binary).write(buffer.GetString(), static_cast<std::streamsize>(buffer.GetSize()));
 }
 

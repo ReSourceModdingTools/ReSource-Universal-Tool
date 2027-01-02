@@ -946,7 +946,7 @@ class Run
         else if (const auto install = text_at(v, "install"); !install.empty())
         {
             // The game folders RUT itself finds on this PC, by the name of the folder.
-            for (const auto &c : universal_game_candidates())
+            for (const auto &c : universal_game_candidates(false))
                 if (const fs::path p = wide(c); fits(wide(install).c_str(), p.filename().wstring().c_str()))
                     roots.push_back(p);
             if (roots.empty())

@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <fstream>
 #include <iterator>
+#include <map>
+#include <mutex>
 #include <rapidjson/document.h>
 #include <rapidjson/error/en.h>
 #include <set>
@@ -394,7 +396,7 @@ std::vector<std::size_t> Catalog::starting(std::string_view prefix, bool members
     auto it = std::ranges::lower_bound(order_, key, {}, [&](std::size_t i) -> const std::string & { return folded_[i]; });
     std::vector<std::size_t> out;
     for (; it != order_.end() && folded_[*it].starts_with(key); ++it)
-        if ((entries[*it].kind == "method") == members && entries[*it].kind != "class")
+        if (!entries[*it].absent && (entries[*it].kind == "method") == members && entries[*it].kind != "class")
             out.push_back(*it);
     return out;
 }
@@ -404,7 +406,7 @@ std::vector<std::size_t> Catalog::search(std::string_view text, unsigned sides) 
     std::vector<std::size_t> rank[3];
     for (const auto i : order_)
     {
-        if (entries[i].sides && !(entries[i].sides & sides))
+        if (entries[i].absent || (entries[i].sides && !(entries[i].sides & sides)))
             continue;
         const auto at = folded_[i].find(key);
         if (at == 0)
@@ -432,7 +434,96 @@ std::vector<fs::path> table_paths()
         out.push_back(std::move(p));
     return out;
 }
-Catalog build(const std::vector<fs::path> &files)
+// The plugins RUT installs by itself with a mod where a game lacks something: those of a mod.json with "neededWhen"
+// (universal_bundled_mods.py). What they add counts as present, also before the first install.
+static std::set<fs::path> needed_plugin_folders()
+{
+    std::set<fs::path> out;
+    const auto root = install_root();
+    for (const auto *kind : {"plugins", "mods"})
+    {
+        std::error_code ec;
+        for (fs::directory_iterator it(root / kind, ec), end; !ec && it != end; it.increment(ec))
+        {
+            const auto path = it->path() / "mod.json";
+            std::error_code none;
+            if (!fs::is_regular_file(path, none))
+                continue;
+            rapidjson::Document d;
+            try
+            {
+                const auto text = read_file(path);
+                d.Parse(text.data(), text.size());
+            }
+            catch (const std::exception &)
+            {
+                continue; // the list of mods reports it
+            }
+            if (d.HasParseError() || !d.IsObject() || !d.HasMember("neededWhen"))
+                continue;
+            if (const auto list = d.FindMember("plugins"); list != d.MemberEnd() && list->value.IsArray())
+                for (const auto &name : list->value.GetArray())
+                    if (name.IsString())
+                        out.insert(root / "plugins" / fs::path(std::u8string(name.GetString(), name.GetString() + name.GetStringLength())));
+        }
+    }
+    return out;
+}
+std::set<std::string, std::less<>> dll_names(const fs::path &game)
+{
+    using Names = std::set<std::string, std::less<>>;
+    struct Known
+    {
+        std::uintmax_t size = 0;
+        fs::file_time_type time;
+        Names names;
+    };
+    static std::mutex lock;
+    static std::map<fs::path, Known> cache;
+    std::lock_guard guard(lock);
+    Names out;
+    const auto add = [&](const fs::directory_entry &file) {
+        std::error_code ec;
+        if (!file.is_regular_file(ec) || lower(name_text(file.path().extension())) != ".dll")
+            return;
+        const auto size = file.file_size(ec);
+        const auto time = file.last_write_time(ec);
+        auto &known = cache[file.path()];
+        if (known.names.empty() || known.size != size || known.time != time)
+        {
+            known = {size, time, {}};
+            try
+            {
+                const auto data = read_file(file.path());
+                std::size_t first = 0;
+                for (std::size_t i = 0; i < data.size(); ++i)
+                {
+                    const char c = data[i];
+                    if ((!(c & 0x80) && word_start(c)) || digit(c) || c == '+' || c == '-' || c == '.')
+                        continue;
+                    if (!c && i - first > 1)
+                        known.names.emplace(data, first, i - first);
+                    first = i + 1;
+                }
+            }
+            catch (const std::exception &)
+            {
+                return; // a DLL that cannot be read says nothing
+            }
+        }
+        out.insert(known.names.begin(), known.names.end());
+    };
+    std::error_code ec;
+    for (fs::directory_iterator it(game, ec), end; !ec && it != end; it.increment(ec))
+        add(*it);
+    for (fs::recursive_directory_iterator it(game / "bin", ec), end; !ec && it != end; it.increment(ec))
+        add(*it);
+    for (const auto &folder : needed_plugin_folders())
+        for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec))
+            add(*it);
+    return out;
+}
+Catalog build(const std::vector<fs::path> &files, const fs::path &game)
 {
     Catalog c;
     const auto table = [&](const fs::path &path, std::string_view origin) {
@@ -450,6 +541,11 @@ Catalog build(const std::vector<fs::path> &files)
     };
     for (const auto &path : table_paths())
         table(path, {});
+    if (!game.empty())
+        if (const auto names = dll_names(game);
+            std::ranges::any_of(c.entries, [&](const Entry &e) { return e.origin == "sdk" && names.contains(e.name); }))
+            for (auto &e : c.entries)
+                e.absent = e.origin == "sdk" && !names.contains(e.name);
     c.game = std::ranges::any_of(c.entries, [](const Entry &e) { return e.origin == "game"; });
     for (const auto &path : files)
     {
@@ -625,17 +721,24 @@ std::vector<SideHint> side_hints(std::string_view s, const std::array<std::vecto
         if (!w.call || w.member || w.defined || own.contains(name))
             continue;
         unsigned sides = 0;
-        bool judged = false, open = false;
+        bool judged = false, open = false, absent = false;
         for (const auto i : catalog.named(name))
         {
             const auto &e = catalog.entries[i];
             if (e.name != name || e.kind == "method")
                 continue;
+            if (e.absent)
+            {
+                absent = true;
+                continue;
+            }
             if (e.kind != "function" || !e.sides || e.origin == "script" || e.origin == "plugin")
                 open = true;
             judged = true;
             sides |= e.sides;
         }
+        if (absent && !judged)
+            out.push_back({w.first, w.last, w.line, std::string(name) + " does not exist in the chosen game"});
         if (!judged || open)
             continue;
         unsigned compiled = 0;

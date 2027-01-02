@@ -844,6 +844,15 @@ def _program_strings(binary, listing):
     return found
 
 
+@lru_cache(maxsize=None)
+def _program(path, state):
+    """All widgets of a package have their callbacks in 1 program: read it and list what is in it once."""
+    from native_analysis import Image
+
+    binary = Image(path)
+    return binary, binary.inventory()
+
+
 def _callback_listing(binary, start, span):
     """Each frame of an animation replays the same code: read and check it once per run."""
     key = binary.sha, start, span
@@ -909,7 +918,6 @@ def collect_preview_bindings(
     that keeps simulating the same live instance, so a resident caller animates
     without analysing the callback again.
     """
-    from native_analysis import Image
     from rui_static_callback import replay_parameters, shown_geometry, viewport_slot
     from rui_preview_inputs import game_palette
     from rui_native_layout import ARGUMENT_TYPES, NUMBER_DEFAULTS, STRING_DEFAULTS, encode_default
@@ -974,8 +982,8 @@ def collect_preview_bindings(
 
     dll = source.with_suffix('.dll')
     if dll.is_file():
-        binary = Image(dll)
-        inventory = binary.inventory()
+        info = dll.stat()
+        binary, inventory = _program(dll, (info.st_size, info.st_mtime_ns))
         export = next((e for e in inventory['exports'] if e['name'] == report['name'] and not e['forwarder']), None)
         if export:
             start = export['rva']

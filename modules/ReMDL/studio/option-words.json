@@ -9,8 +9,8 @@
     "animation-assets": {"label": "RRIG and RSEQ files", "help": "Also makes the RRIG and 1 RSEQ for each sequence in the QC. Apex Season 3 only."},
     "bvh": {
       "label": "Per-poly collision (BVH)",
-      "help": "Collision that bullets and traces hit. Apex Season 3 only. Pick this or a BVH file, not both.",
-      "choices": {"render": "From the visible mesh", "collision": "From the collision mesh", "bones": "Moves with the bones"}
+      "help": "What stops players, bullets and traces. Leave it empty to use the collision of the QC. Apex Season 3 only. Pick this or a BVH file, not both.",
+      "choices": {"render": "From the visible mesh", "collision": "From the collision mesh, face by face", "bones": "Moves with the bones", "none": "No collision"}
     },
     "bvh-file": {"label": "BVH file", "help": "Uses a finished BVH (.bvh.json or .bvh-recipe.json). Apex Season 3 only. Leave Per-poly collision empty when you use this."},
     "collision-proxy": {
@@ -103,6 +103,16 @@
       "description": "Makes joints and physics bodies from a mesh with bones, as a QCI for your QC.",
       "fields": {"rig": {"help": "A separate RRIG to take the bones from. Empty uses the bones of your file."}}
     },
+    "physics-edit": {
+      "description": "Changes the mass, damping, surface and joint limits of a model's physics. Its shapes stay.",
+      "fields": {
+        "part": {"label": "Part"}, "mass": {"label": "Mass"}, "damping": {"label": "Damping"},
+        "rotdamping": {"label": "Turn damping"}, "inertia": {"label": "Inertia"}, "surface": {"label": "Surface"},
+        "joint": {"label": "Joint"}, "axis": {"label": "Joint axis"}, "min": {"label": "Lowest angle"},
+        "max": {"label": "Highest angle"}, "friction": {"label": "Joint friction"}
+      }
+    },
+    "physics-inspect": {"description": "Lists the parts, joints and limits of a model's physics, and what is wrong in it."},
     "qc": {"description": "Writes a QC for a mesh, ready to compile."},
     "sequence-create": {"description": "Makes a sequence from an animation, as a QCI for your QC."},
     "weightlist-create": {"description": "Makes a weight list: how strongly each bone follows a sequence."},

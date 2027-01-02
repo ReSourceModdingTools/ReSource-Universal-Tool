@@ -30,7 +30,7 @@ import os
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from functools import lru_cache
-from universal_resources import WorkerPool, pool_workers
+from universal_resources import WorkerPool, file_threads, pool_workers
 import json
 import re
 import shutil
@@ -263,8 +263,7 @@ def merge(projects, out, save):
     entries = {}
     payloads = {}
     settings = None
-    workers = pool_workers(None, len(projects), worker_mib=64)
-    with ThreadPoolExecutor(max_workers=workers) as io:
+    with file_threads() as io:
         for name, doc, files, sources in io.map(_read_project, projects.items()):
             if settings is not None and doc != settings:
                 raise ValueError(f'Incompatible RePackage settings for {name}')

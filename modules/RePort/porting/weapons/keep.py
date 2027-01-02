@@ -21,12 +21,12 @@ def packages(folder, platform):
 
 
 def named(folders):
-    """The GUIDs of what the text files of these mods name."""
+    """The GUIDs of what the text files of these mods name. The name of an asset is ASCII; other text there names none."""
     found = set()
     for folder in folders:
         for path in (p for part in ('scripts', 'cfg') for p in (Path(folder) / part).rglob('*') if p.is_file()):
             found |= {n.decode('utf-8', 'replace').replace('\\\\', '/').replace('\\', '/') for n in QUOTED.findall(path.read_bytes())}
-    return {tf2port.name_guid(n) for n in found if '/' in n}
+    return {tf2port.name_guid(n) for n in found if '/' in n and n.isascii()}
 
 
 def lost(tools, old, new, others, names=()):

@@ -13,7 +13,7 @@ import shutil
 import subprocess
 import time
 
-from . import live_events, live_process
+from . import live_events, live_files, live_process
 from .live_log import ANSWERED, FOLDER, GAMES, SCRIPT_ERROR, PluginLog, Reader, count_errors, crash, open_log, wait, want
 import rut_job_log
 
@@ -184,13 +184,6 @@ def _settings_files():
     return [p for pattern in TEST['settingsFiles'] for p in sorted(saved.glob(pattern))] if saved else []
 
 
-def _replace(path, data):
-    """A new file in place of the old one, so another name of the same file (a hard link) keeps its content."""
-    part = path.with_name(path.name + '.rut-part')
-    part.write_bytes(data)
-    part.replace(path)
-
-
 def _keep_files(game, files):
     folder = game / FOLDER / BEFORE
     folder.mkdir(parents=True, exist_ok=True)
@@ -212,7 +205,24 @@ def _switch_parts(game, values):
         text = redeploy._text(path) if raw else None
         for name, value in values.items():
             text = redeploy.status_text(text, name, value is None or redeploy.switched_on(value))
-        _replace(path, redeploy._encode_like(raw, text))
+        live_files.write(path, redeploy._encode_like(raw, text))
+
+
+def _renew_mods(game):
+    """Put the mods onto the scripts the game has now, when an update changed them or other mods are switched on. What was done, or why not; it never holds up a start."""
+    import universal_redeploy as redeploy
+
+    redeploy.configure(None, use_settings=True)
+    try:
+        done = redeploy.renew(game)
+    except (OSError, ValueError, RuntimeError) as error:
+        return [f'The mods could not be put onto the scripts this game has now: {error}']
+    told = []
+    if done['older']:
+        told.append(f"The game has other scripts than its mods were made from ({len(done['older'])} files): the mods were put onto them")
+    if done['other_mods']:
+        told.append(f"Other mods are switched on than before ({len(done['other_mods'])} shared files): they were merged again")
+    return [*told, *done['warnings']] if told else []
 
 
 def _put_back(game, ours):
@@ -223,7 +233,7 @@ def _put_back(game, ours):
     for number, name in enumerate(ours.get('files', ())):
         path, copy = Path(name), folder / str(number)
         if copy.is_file() and (not path.is_file() or path.read_bytes() != copy.read_bytes()):
-            _replace(path, copy.read_bytes())
+            live_files.write(path, copy.read_bytes())
             restored.append(name)
     shutil.rmtree(folder, ignore_errors=True)
     for made in ours.get('made', ()):
@@ -246,6 +256,7 @@ def _set_mods(game, on, off):
 
     redeploy.configure(None, use_settings=True)
     known = {m['id'].casefold(): m['id'] for m in redeploy.scan(game)['mods'] if m['valid']}
+    on, off = (redeploy.packs.with_parts(game, names) for names in (on, off))
     missing = [m for m in (*on, *off) if m.casefold() not in known]
     if missing:
         raise ValueError('These mods are not in the game: ' + ', '.join(missing))
@@ -305,7 +316,7 @@ def _launch(game, level, command, mods, without_mods, note_more, apart=None, bac
     if apart:
         ours |= dict(made=apart.folders(), desktop=apart.desktop)
     note = folder / KEPT
-    note.write_text(json.dumps(ours, indent=1), encoding='utf-8')
+    live_files.write(note, json.dumps(ours, indent=1))
     try:
         if change:
             _switch_parts(game, change)
@@ -319,7 +330,7 @@ def _launch(game, level, command, mods, without_mods, note_more, apart=None, bac
         _put_back(game, ours)
         raise
     ours |= dict(pid=process.pid, started=started_at(process.pid))
-    note.write_text(json.dumps(ours, indent=1), encoding='utf-8')
+    live_files.write(note, json.dumps(ours, indent=1))
     return ours, process, began, before
 
 
@@ -344,6 +355,7 @@ class Begun:
                 raise ValueError(f"A game already runs from {other['folder']} (process {other['pid']}). Close it first")
             if stale := record(game):
                 _put_back(game, stale)  # its game ended without the stop command
+            renewed = _renew_mods(game)
             want(game, tags, expected, anew=True)
             note_more = dict(holder=self.holder, held=self.held)
             self.ours, self.process, self.began, self.before = _launch(game, self.level, command, mods, without_mods, note_more, apart, background)
@@ -352,7 +364,7 @@ class Begun:
         except BaseException:
             live_hold.release(game, self.holder, self.held)
             raise
-        self.result = dict(folder=str(game), pid=self.process.pid, map=self.level, command=self.ours['command'], notRecorded=self.ours['notRecorded'])
+        self.result = dict(folder=str(game), pid=self.process.pid, map=self.level, command=self.ours['command'], notRecorded=self.ours['notRecorded'], modsRenewed=renewed)
 
     def alive(self):
         return self.process.poll() is None
@@ -480,7 +492,11 @@ class _Process:
 
     def terminate(self):
         if self.poll() is None:
-            os.kill(self.pid, 9)
+            try:
+                os.kill(self.pid, 9)
+            except PermissionError:  # Windows refuses it for a process that has ended and is still letting go of its memory and files
+                if _process(_api(), self.pid):
+                    raise
 
 
 # What a running game can read from its files again: the console command and the line that tells it is done.
@@ -514,7 +530,7 @@ def stop(game, timeout=20.0):
         raise ValueError(f'RUT did not start the game in {game}, so it does not stop it')
     if now and (now['pid'] != ours.get('pid') or now['started'] != ours['started']):
         raise ValueError(f"The game in {game} (process {now['pid']}) was not started by RUT, so it is not stopped")
-    (game / FOLDER / KEPT).write_text(json.dumps(ours | dict(stopping=True), indent=1), encoding='utf-8')
+    live_files.write(game / FOLDER / KEPT, json.dumps(ours | dict(stopping=True), indent=1))
     ended = live_process.close(_Process(ours['pid'], ours['started']), timeout, ours.get('desktop')) if now else 'was not running any more'
     result = dict(folder=str(game), pid=ours.get('pid'), ended=ended, restoredFiles=_put_back(game, ours))
     from . import live_hold

@@ -23,6 +23,9 @@ from resource_model.format_profiles import _profile as _format_profile
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+sys.path.append(str(Path(__file__).with_name('shader_tool') / 'converter-prototype'))
+import batch_work_cache  # noqa: E402
+import file_facts  # noqa: E402
 import rut_scratch  # noqa: E402
 
 KNOWN_CONSUMERS = set(_format_profile('rpak-container.json')['dedup']['texture_alias_safe_types']['types'])
@@ -48,8 +51,8 @@ def _source(root, route, extension, paths=None):
 
 
 def _sha(path):
-    with path.open('rb') as stream:
-        return hashlib.file_digest(stream, 'sha256').hexdigest()
+    # A staged texture is the file of the cache under a 2nd name, and the process that made it hashed it.
+    return file_facts.sha256(path, batch_work_cache.cache_dir())
 
 
 def _metadata(path):
@@ -116,11 +119,17 @@ def _write_metadata(path, value):
     # Temp file plus replacement prevents a partial JSON write, and leaves a linked source project as it is.
     with tempfile.NamedTemporaryFile(dir=path.parent, prefix='.dedup-', suffix='.tmp', delete=False) as stream:
         temporary = Path(stream.name)
+        stream.write(encoded)
     try:
-        temporary.write_bytes(encoded)
         rut_scratch.replace(temporary, path)
-    finally:
+    except BaseException:
         temporary.unlink(missing_ok=True)
+        raise
+
+
+def _write_all(rows):
+    """Write changed materials, [(path, value)], many folders side by side."""
+    rut_scratch.by_folder(lambda row: _write_metadata(*row), rows, lambda row: row[0])
 
 
 def _reference_guid(value, routes):
@@ -162,7 +171,7 @@ def _share_passes(entries, root, report):
 
     passes = {target for guid in materials for _, _, target in links(guid)} & materials.keys()
     passes = {guid for guid in passes if '$guid' not in materials[guid]}
-    companions = {guid: _payloads(materials[guid], root).get('.uber') for guid in passes}
+    companions = dict(zip(passes, _map_io(lambda guid: _payloads(materials[guid], root).get('.uber'), passes)))
     changed, gone = set(), set()
     # A pass can link to passes, so sharing some can make others the same.
     while True:
@@ -191,8 +200,7 @@ def _share_passes(entries, root, report):
             }
             for old, new in aliases.items()
         ]
-    for guid in changed:
-        _write_metadata(files[guid], data[guid])
+    _write_all([(files[guid], data[guid]) for guid in changed])
     report['render_pass_duplicates_removed'] = len(gone)
     return [e for e in entries if not (e['_type'] == 'matl' and _entry_guid(e) in gone)]
 
@@ -381,11 +389,9 @@ def deduplicate_assets(entries, assets_root, *, texture_content=True):
                 entry_count = slots(entry)
                 report['material_reference_rewrites'] += count + entry_count
                 cache[path][1] = cache[path][1] or bool(count)
-            for path, (obj, changed) in cache.items():
-                if not changed:
-                    continue
-                _write_metadata(path, obj)
-                report['material_files_rewritten'] += 1
+            changed = [(path, obj) for path, (obj, changed) in cache.items() if changed]
+            _write_all(changed)
+            report['material_files_rewritten'] += len(changed)
     result = [e for e in unique if not (e['_type'] == 'txtr' and _entry_guid(e) in drop_guids)]
     if texture_content:
         result = _share_passes(result, root, report)

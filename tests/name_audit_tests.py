@@ -1,11 +1,14 @@
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-import name_audit
-import port_check
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / part) for part in ('foundation/scripts', 'modules/ReDeploy/scripts', 'modules/RePort/porting')]
+import name_audit  # noqa: E402
+import port_check  # noqa: E402
 
 
 class NameAuditTests(unittest.TestCase):
@@ -35,6 +38,21 @@ class NameAuditTests(unittest.TestCase):
         with mock.patch.object(name_audit.lacking, 'named', lambda route, text: text):
             self.assertEqual(name_audit.asked('a.nut', 't[ $"rui/a" ] <- $"rui/b"'), 't[] <- $"rui/b"')
             self.assertEqual(name_audit.asked('a.nut', 'x = t[ $"rui/a" ]'), 'x = t[ $"rui/a" ]')
+
+    def test_a_name_is_missing_only_when_nothing_has_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            game, mod = Path(folder, 'game'), Path(folder, 'mod')
+            (mod / 'scripts/vscripts').mkdir(parents=True)
+            (game / 'platform/scripts/weapons').mkdir(parents=True)
+            (game / 'platform/scripts/weapons/mp_weapon_x.txt').write_text('')
+            (mod / 'scripts/vscripts/a.nut').write_text('case $"ui/old.rpak": return $"ui/new.rpak"\nf( $"ui/old.rpak", $"mp_weapon_x", $"mdl/a.rmdl", $"mdl/b.rmdl", $"mdl/c.rmdl" )')
+            guid = name_audit.tf2port.name_guid
+            stock = [{'type': 'mdl_', 'guid': guid('mdl/b.rmdl'), 'name': 'mdl/b.rmdl', 'package': str(game / 'paks/Win64/some_map.rpak')}]
+            own = [{'type': t, 'guid': guid(n), 'name': n, 'package': str(mod / 'x.rpak')} for t, n in (('ui', 'ui/new.rpak'), ('mdl_', 'mdl/c.rmdl'))]
+            installed = mock.Mock(game=game, stock=stock, assets=own, paks={str(mod / 'x.rpak'): 'm'}, mods=[{'id': 'm', 'path': str(mod)}], unread=[])
+            found = name_audit.audit_references(None, installed, Path(folder), everywhere=True)
+            self.assertEqual([(row['name'], row.get('only_in')) for row in found], [('mdl/a.rmdl', None), ('mdl/b.rmdl', ['some_map.rpak'])])
+            self.assertEqual([row['name'] for row in name_audit.audit_references(None, installed, Path(folder))], ['mdl/a.rmdl'])
 
     def test_built_mods_are_found_below_a_folder(self):
         with tempfile.TemporaryDirectory() as folder:

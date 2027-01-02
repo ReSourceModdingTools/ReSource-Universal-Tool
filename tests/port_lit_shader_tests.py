@@ -49,5 +49,29 @@ class LitShaders(unittest.TestCase):
         self.assertEqual(found, {guid: f'shaderset/{guid}.rpak'.encode() for guid in wanted})
 
 
+class ShaderFiles(unittest.TestCase):
+    def test_a_shader_is_looked_up_once(self):
+        """Windows takes both spellings of a number as 1 file: each material asked for its shader twice and followed its path 4 times."""
+        import shader_contract
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            (root / 'shaderset').mkdir()
+            shader = root / 'shaderset' / '0x00000000ABCDEF12.msw'
+            shader.write_bytes(b'shader')
+            asked = []
+            resolve = Path.resolve
+
+            def counted(path, *args, **options):
+                asked.append(path.name.casefold())
+                return resolve(path, *args, **options)
+
+            with mock.patch.object(Path, 'resolve', counted):
+                found = shader_contract.source_path(root, {'shaderSet': '0xABCDEF12'})
+            self.assertEqual(str(shader), str(found))
+            self.assertEqual(1, asked.count(shader.name.casefold()))
+            self.assertRaises(FileNotFoundError, shader_contract.source_path, root, {'shaderSet': '0xABCDEF13'})
+
+
 if __name__ == '__main__':
     unittest.main()

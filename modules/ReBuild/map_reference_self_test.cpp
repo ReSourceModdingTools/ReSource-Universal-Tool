@@ -1078,6 +1078,13 @@ int run_map_reference_self_test(const std::string &save_path)
             ++faults;
             t.check("surface material " + name, false, why);
         };
+        // What no package of the chosen game holds cannot be in the map either. It is named, and is no fault of the map.
+        std::string lookup_error;
+        const auto installed = installed_asset_index(&lookup_error);
+        const auto game_has = [&](std::uint64_t guid) {
+            return !installed || !ReferencePackages::shared()->holders(*installed, guid).empty();
+        };
+        std::set<std::string> absent;
         for (std::size_t at = 0; at + 16 <= rows.size(); at += 16)
         {
             std::uint32_t name_at;
@@ -1097,6 +1104,11 @@ int run_map_reference_self_test(const std::string &save_path)
             }
             const auto refs = index->find(plan.requirements[0].guid);
             const auto chosen = canonical_provider(shipped, refs);
+            if (chosen == SIZE_MAX && path_text(fs::path(name).generic_wstring()) == reference_absent_material())
+            {
+                absent.insert("a texture method's panel");
+                continue;
+            }
             if (chosen == SIZE_MAX)
             {
                 fault(name, plan.requirements[0].asset_path + " is in no package of the map");
@@ -1143,7 +1155,12 @@ int run_map_reference_self_test(const std::string &save_path)
                         const auto suffix = family == families.end() ? std::string{} : "_" + std::string(family->code);
                         const auto wanted = string_to_guid("material/" + name +
                                                            (name.ends_with(suffix) ? std::string{} : suffix) + ".rpak");
-                        if (family == families.end() || wanted != sv.u64(row + 4) || index->find(wanted).empty())
+                        const auto linked = sv.u64(row + 4);
+                        if (family != families.end() && wanted == linked && !index->find(wanted).empty())
+                            continue;
+                        if (!game_has(wanted) && !game_has(linked))
+                            absent.insert(asset.name + ": " + name);
+                        else
                             why = "material " + name + suffix + " is not the one the model links";
                     }
                 }
@@ -1154,6 +1171,11 @@ int run_map_reference_self_test(const std::string &save_path)
                 if (!why.empty())
                     ++model_faults, t.check("model materials " + asset.name, false, why);
             }
+        std::string absent_list;
+        for (const auto &one : absent)
+            absent_list += (absent_list.empty() ? "" : ", ") + one;
+        if (!absent.empty())
+            t.check("materials the chosen game does not have", true, absent_list);
         t.check("model materials resolve by name and family", !model_faults,
                 std::to_string(model_rows) + " materials, " + std::to_string(model_faults) + " faults");
         t.check("surface materials resolve and draw", drawn > 0 && !faults,

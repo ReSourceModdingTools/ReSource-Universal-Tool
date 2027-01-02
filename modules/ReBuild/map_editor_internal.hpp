@@ -471,7 +471,6 @@ inline void install(ID3D11Device *device)
 
 #include <condition_variable>
 
-#include <execution>
 
 #include <thread>
 
@@ -490,6 +489,7 @@ inline void install(ID3D11Device *device)
 #include "engine/texture_streaming.hpp"
 
 #include "map_parallel.hpp"
+#include "foundation/map_parallel_sort.hpp"
 
 namespace rsr
 {
@@ -1129,7 +1129,6 @@ struct GizmoTransform
 };
 using map::parallel::parallel_items;
 using map::parallel::parallel_ranges;
-using map::parallel::RangePool;
 constexpr std::size_t kPropHashRange = 8192;
 struct PropHashMix
 {
@@ -2741,7 +2740,7 @@ struct State
     bool auto_sky_probe_valid{};
     Vec3 auto_sky_probe_origin{};
     AutoSkyResult auto_sky_pending;
-    std::future<AutoSkyResult> auto_sky_job;
+    rsr::map::Task<AutoSkyResult> auto_sky_job;
     std::uint64_t auto_sky_job_serial{};
     std::uint64_t auto_sky_failed_serial{}; // prop set whose sky job threw: not relaunched until the prop set changes
     Vec3 auto_sky_job_origin{};
@@ -2765,13 +2764,13 @@ struct State
     std::filesystem::path pending_vpk;
     // Retail map VPK extraction off the UI thread: (extracted BSP, error). Jobs run one at a time; a result is
     // discarded when another map open was requested after it started (open_requests changed).
-    std::future<std::pair<std::filesystem::path, std::string>> vpk_job;
+    rsr::map::Task<std::pair<std::filesystem::path, std::string>> vpk_job;
     std::uint64_t open_requests{}, vpk_job_request{}, vpk_job_revision{};
     bool show_retail_maps{};
     std::vector<map::RetailMapVpk> retail_maps;
     std::string retail_maps_error;
     // Game-folder VPK scan for the retail map list, run off the UI thread (it parses every map directory VPK).
-    std::future<std::pair<std::vector<map::RetailMapVpk>, std::string>> retail_maps_job;
+    rsr::map::Task<std::pair<std::vector<map::RetailMapVpk>, std::string>> retail_maps_job;
     bool unsaved_import = false, apex_s3_import = false;
     std::filesystem::path path, pending_open_path, import_source;
     bool started = false;
@@ -2901,7 +2900,7 @@ struct State
     Vec3 move_anchor{}, move_normal{};
     MoveSnapBounds move_bounds;
     std::vector<MoveSnapBounds> move_targets;
-    std::shared_future<MoveBoundsTree> move_targets_tree; // over move_targets, built on a worker at drag start
+    rsr::map::SharedTask<MoveBoundsTree> move_targets_tree; // over move_targets, built on a worker at drag start
     std::unordered_set<ObjectId> move_excluded;
     std::vector<ObjectId> move_selection;
     std::uint64_t move_revision{};
@@ -2911,7 +2910,7 @@ struct State
     bool move_solid = true, move_blocked = false;
     MoveCollider move_collider;
     // Worker build of the move-collision universe (refresh_move_universe), for this load, revision and sources key.
-    std::future<std::shared_ptr<MoveCollider::Universe>> move_universe_job;
+    rsr::map::Task<std::shared_ptr<MoveCollider::Universe>> move_universe_job;
     std::uint64_t move_universe_job_load{}, move_universe_job_revision{}, move_universe_job_key{};
     // Placement hologram: a payload of move_collider's kept universe, begun for this payload serial and universe stamp.
     std::uint64_t place_collider_serial{}, place_collider_stamp{};
@@ -3227,7 +3226,7 @@ struct BuildJob
     Canvas::PropInstall install;
     AutoSkyResult sky; // computed after build_scene when the projected sky is on
     GeometryKey key;
-    std::thread worker;
+    rsr::map::Worker worker;
     std::atomic<bool> done{false};
     bool cancelled{}, failed{};
     std::string error;
@@ -3296,7 +3295,7 @@ struct SaveJob
     std::filesystem::path path;
     std::uint64_t revision{}, saved_before{};
     bool native{};
-    std::thread worker;
+    rsr::map::Worker worker;
     std::mutex mutex;
     std::condition_variable serialized_cv;
     bool serialized{}; // guarded by mutex: the worker no longer reads the document
@@ -3697,7 +3696,7 @@ struct Browser
 {
     Library library;
     Progress progress;
-    std::future<Library> job;
+    rsr::map::Task<Library> job;
     bool started = false, manual = false, models = true, dirty = true;
     int source = -1, selected = -1, count = 1, axis = 2, boundFrame = -10;
     Vec3 span{}, increment{};
@@ -3714,17 +3713,24 @@ struct Browser
         if (job.valid())
             job.wait();
     }
+    fs::path game; // the chosen game when the library was last asked for
+    void follow_game()
+    {
+        if (const auto now = watched_game_folder(); !job.valid() && (!started || game != now))
+            start(now, false);
+    }
     void start(fs::path root, bool picked)
     {
         if (job.valid())
             return;
         started = true;
+        game = watched_game_folder();
         manual = picked;
         message.clear();
         progress.stop = false;
         progress.done = 0;
         progress.total = 0;
-        job = std::async(std::launch::async, [this, root, picked] { return index(root, !picked, progress); });
+        job = rsr::map::map_async([this, root, picked] { return index(root, !picked, progress); });
     }
     void finish()
     {
@@ -3749,7 +3755,10 @@ struct Browser
             source = selected = -1;
             asset = {};
             if (manual)
+            {
                 universal_save_game_install(path_text(library.root, false));
+                game = watched_game_folder();
+            }
         }
         catch (const std::exception &e)
         {
@@ -4354,6 +4363,7 @@ inline const std::string &class_model(std::string_view classname, std::string_vi
 }
 std::shared_ptr<const ModelPreview> entity_model(const Entity &e);
 double model_scale(const Entity &e);
+std::array<Vec3, 3> angle_axes(Vec3 a);
 // Model space to world for an entity: origin + forward*x + left*y + up*z, scaled by modelscale.
 struct ModelFrame
 {
@@ -5761,7 +5771,7 @@ struct Runtime
         std::string error;
         bool ok = false;
     };
-    std::future<HarvestDone> harvest;
+    rsr::map::Task<HarvestDone> harvest;
 };
 Runtime &rt();
 } // namespace quick_presets_ui
@@ -5828,6 +5838,7 @@ bool tool_tile(const char *id, StudioIcon glyph, rsr::ui::Icon fallback, const c
 float tool_tile_edge(std::span<const char *const> captions);
 const TerrainMesh *selected_terrain(const State &s);
 bool refine_selected_terrain(State &s);
+bool offer_terrain(State &s);
 void terrain_tool_hint(State &);
 void tool_guide(State &);                                            // map_editor_tool_guides.inl
 void tool_guide(const char *key, const char *action = nullptr);      // the guide of 1 named tool
@@ -6942,7 +6953,7 @@ inline std::uint64_t loading_screen_generation = 0; // Editor::load_generation()
 // and shutdown cancel it and join it, so no worker outlives the session it was started for.
 struct LoadingWorker
 {
-    std::thread thread;
+    rsr::map::Worker thread;
     std::shared_ptr<std::atomic<bool>> cancel;
     void stop()
     {
@@ -6950,7 +6961,7 @@ struct LoadingWorker
             cancel->store(true);
         if (thread.joinable())
             thread.join();
-        thread = std::thread{};
+        thread = rsr::map::Worker{};
         cancel.reset();
     }
     ~LoadingWorker() { stop(); }

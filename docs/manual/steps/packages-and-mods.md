@@ -233,14 +233,14 @@ See the installed mods, turn one on and undo it. To install the mods RUT makes i
 6. **Your change is on record.** History lists every change made with ReDeploy, newest first.
 7. **Undo it.** Click Roll back. Roll back restores the files of that change to how they were. It needs a backup, and backups are off at first. See [undo with history](#redeploy-undo-with-history).
 8. **Look for conflicts.** When 2 mods contain the same file, the game can only use one of them. All conflicts lists every such case and which mod wins. Yellow cables join the selected mod to the mods it conflicts with.
-9. **The game folder.** ReDeploy uses the game folder from Settings, or one you pick with Browse. Close the game before you switch mods.
+9. **The game folder.** ReDeploy uses the game that is chosen in the menu bar. Close the game before you switch mods.
 
 ## ReDeploy: the list of mods
 
 Filter, search and read the load order.
 
 1. **The game folder.** This is the folder ReDeploy works with. Its mods and its plugins are on the 2 tabs of this page.
-2. **Browse.** Browse picks another game folder, and ReDeploy remembers it.
+2. **Browse.** Browse picks another game folder. It then counts for all of RUT.
 3. **Show enabled mods.** Open More and click Show enabled mods. More has a line for each condition of a mod. Show enabled mods leaves only the mods that the game will load.
 4. **Skipped mods.** Open More and click Show skipped mods. Skipped means that the game cannot load the mod at all, and the container says why, for example that its description file has no version. That is for the mod's author to fix.
 5. **Back to all.** Open More and click Show all mods. Show all mods shows every mod again. Show all, beside the name of the filter above the containers, does the same.
@@ -319,7 +319,7 @@ Read a plugin card, remove a plugin and undo it.
 5. **Before you remove it.** This part shows what removing the plugin would do. Comes out names the files that leave the game. If the plugin had replaced an older file, you would also see what goes back in.
 6. **Remove it.** Click Remove. Remove takes the DLL out and deletes its line in the load order.
 7. **Undo it.** Click Roll back. Roll back in History restores the files of that change to how they were, when ReDeploy kept a backup. The plugin returns to its slot.
-8. **The game folder.** ReDeploy uses the game folder from Settings, or one you pick with Browse. Close the game before you change plugins, and restart it afterwards.
+8. **The game folder.** ReDeploy uses the game that is chosen in the menu bar. Close the game before you change plugins, and restart it afterwards.
 
 ## ReDeploy: load order and missing plugins
 

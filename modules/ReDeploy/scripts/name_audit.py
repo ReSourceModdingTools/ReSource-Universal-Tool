@@ -23,6 +23,7 @@ for place in ('modules/RePort/porting', 'modules/ReInterface/rui', 'modules/ReBu
         sys.path.append(str(rut_paths.ROOT / place))
 import effect_identity  # noqa: E402
 import npc_mods  # noqa: E402
+import package_listings  # noqa: E402
 import port_check  # noqa: E402
 import port_native_converter  # noqa: E402
 import replaced_names  # noqa: E402
@@ -314,42 +315,97 @@ def users(installed, found):
 
 TABLE_KEY = re.compile(r'\[\s*\$"[^"\n]*"\s*\](?=\s*(?:<-|=(?!=)))')
 
+CASE = re.compile(r'\bcase\s*\$"([^"\n]+)"\s*:')  # a mod that compares a name puts its own asset in its place
+
 
 def asked(route, text):
     """What a text needs. The key of a table row is only looked up, so the table can hold what this game lacks."""
     return lacking.named(route, TABLE_KEY.sub('[]', text) if route.endswith('nut') else text)
 
 
-def audit_references(tools, installed, work, others=()):
+def audit_references(tools, installed, work, others=(), everywhere=False):
     """[{mod, kind, name, files}] of what scripts and settings of the mods name and no mod and not the game has.
 
-    What the texts of the game name too is its own and left out. others: assets of mods that are there besides."""
+    What the texts of the game name too is its own and left out. others: assets of mods that are there besides.
+    everywhere: also name what the game loads for some of its maps only, with the packages that have it in 'only_in'."""
     game = installed.game
-    icons = sorted({Path(row['package']) for rows in (installed.stock, installed.assets) for row in rows if row['type'] == 'uimg'})
-    images = {}
+    icons = sorted({Path(row['package']) for rows in (installed.stock, installed.assets, others) for row in rows if row['type'] == 'uimg'})
+    stock = {str(row['package']) for row in installed.stock}
+    always = {str(p) for p in package_listings.opened(game / tf2port.redeploy.PAKS_DIR / port_check.PLATFORM, *lacking.ALWAYS)}
+    images, resident = {}, {}
     for at, package in enumerate(icons):
         try:
-            images |= lacking.atlas_catalog([package], Path(work) / 'images' / str(at))
+            found = lacking.atlas_catalog([package], Path(work) / 'images' / str(at))
+            images |= found
+            resident |= found if str(package) in always or str(package) not in stock else {}
         except (ValueError, OSError, RuntimeError) as error:
             installed.unread.append(f'{package.name}: {error}')
-    texts = {mod['id']: lacking.files(mod['path']) for mod in installed.mods}
+    texts = {mod['id']: lacking.files(mod['path'], '') for mod in installed.mods}
     tables = {lacking.table_name(p.as_posix()) for p in (game / 'platform/scripts/impacts').rglob('*.txt')}
     tables |= {lacking.table_name(route) for contents in texts.values() for route in contents if 'scripts/impacts/' in route}
+    # PrecacheWeapon takes the name of a weapon file as an asset too.
+    weapons = {Path(route).stem.casefold() for contents in texts.values() for route in contents if 'scripts/weapons/' in route}
+    weapons |= {p.stem.casefold() for p in (game / 'platform/scripts/weapons').glob('*.txt')}
     rows = [*installed.stock, *installed.assets, *others]
-    have = lacking.Have((tf2port.guid_key(row['guid']) for row in rows if row.get('guid')), images, tables, (), (row['name'] for row in rows if row['type'] == 'matl' and row['name']))
+
+    def holds(rows, images):
+        return lacking.Have((tf2port.guid_key(row['guid']) for row in rows if row.get('guid')), images, tables, (),
+                            (row['name'] for row in rows if row['type'] == 'matl' and row['name']), (row['name'] for row in rows if row['type'] == 'efct' and row['name']))
+
+    have = holds(rows, images)
+    stays = holds([*(row for row in installed.stock if str(row['package']) in always), *installed.assets, *others], resident) if everywhere else have
     stock_names = set()
     for path in (game / 'platform/scripts').rglob('*'):
         if path.suffix in ('.txt', '.nut', '.gnut'):
-            stock_names |= {(kind, name.casefold()) for kind, name in asked(path.name, lacking.texts.decode(path.read_bytes())[0])}
+            stock_names |= {(kind, name.casefold()) for kind, name in asked(path.as_posix(), lacking.texts.decode(path.read_bytes())[0])}
     found = []
     for mod, contents in texts.items():
         where = defaultdict(list)
+        compared = {name.casefold() for route, text in contents.items() if route.endswith('nut') for name in CASE.findall(text)}
         for route, text in contents.items():
             for row in asked(route, text):
                 where[row].append(route)
-        found += [{'mod': mod, 'kind': kind, 'name': name, 'files': sorted(files)}
-                  for (kind, name), files in sorted(where.items()) if kind != 'script function' and (kind, name.casefold()) not in stock_names and not have(kind, name)]
+        for (kind, name), files in sorted(where.items()):
+            if kind == 'script function' or kind == 'asset' and name.casefold() in weapons | compared or (kind, name.casefold()) in stock_names or stays(kind, name):
+                continue
+            row = {'mod': mod, 'kind': kind, 'name': name, 'files': sorted(files)}
+            found.append({**row, 'only_in': _packages(installed.stock, kind, name)} if have(kind, name) else row)
     return found
+
+
+def _packages(stock, kind, name):
+    """The packages of the game that hold what a text calls by this name."""
+    groups = defaultdict(list)
+    for row in stock:
+        groups[Path(row['package']).name].append(row)
+    return sorted(package for package, rows in groups.items() if lacking.Have(
+        (tf2port.guid_key(row['guid']) for row in rows if row.get('guid')), (), (), (), (row['name'] for row in rows if row['type'] == 'matl' and row['name']),
+        (row['name'] for row in rows if row['type'] == 'efct' and row['name']))(kind, name))
+
+
+def missing(game, built=()):
+    """What the mods of a game folder name or need and neither they nor the game have. Only this game is read.
+
+    missing: names in scripts and settings that are nowhere. some_maps: those that the game loads only for the maps of 'only_in'.
+    assets: what assets of the mods are made of and no package has. built: folders of built mods to check instead of the installed ones."""
+    tools = tf2port.Tools()
+    installed = port_check.Installed(tools, game, built)
+    there = port_check.Installed(tools, game) if built else None
+    checked = {mod['id'] for mod in installed.mods}
+    others = [row for row in there.assets if there.paks[str(row['package'])] not in checked] if there else []
+    with rut_scratch.TemporaryDirectory(prefix='rut-missing-') as work:
+        names = audit_references(tools, installed, work, others, everywhere=True)
+    known = installed.known.keys() | {port_check.key(row['guid']) for row in others if row.get('guid')}
+    needs = defaultdict(set)
+    for row in installed.assets:
+        for guid in map(port_check.key, row['dependencies'] or ()):
+            if guid not in known:
+                needs[(installed.paks[str(row['package'])], Path(row['package']).name, guid)].add(row['name'] or row['guid'])
+    assets = [{'mod': mod, 'package': package, 'guid': f'0x{guid:016x}' if isinstance(guid, int) else guid, 'needed_by': sorted(users)}
+              for (mod, package, guid), users in sorted(needs.items(), key=str)]
+    nowhere = [row for row in names if 'only_in' not in row]
+    return {'ok': not nowhere and not assets, 'game': str(installed.game), 'mods': sorted(checked), 'missing': nowhere,
+            'some_maps': [row for row in names if 'only_in' in row], 'assets': assets, 'unread': installed.unread}
 
 
 def source_games(tools, sources, work):

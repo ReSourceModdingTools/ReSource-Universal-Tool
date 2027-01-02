@@ -289,7 +289,7 @@
         "light": "Sun",
         "light_spot": "Torch",
         "light_dynamic": "Bolt",
-        "light_environment": "Sphere",
+        "light_environment": "Sun",
         "point_spotlight": "Camera",
         "spotlight_end": "Target",
         "env_sun": "Info",

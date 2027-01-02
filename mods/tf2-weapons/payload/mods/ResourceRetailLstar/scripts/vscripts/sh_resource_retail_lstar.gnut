@@ -14,10 +14,10 @@ global function ResourceRetailLstar_OnWeaponActivate_weapon_lstar
 global function ResourceRetailLstar_OnWeaponNpcPrimaryAttack_weapon_lstar
 #endif
 
-const RESOURCE_RETAIL_LSTAR_COOLDOWN_EFFECT_1P = $"wpn_mflash_snp_hmn_smokepuff_side_FP"
-const RESOURCE_RETAIL_LSTAR_COOLDOWN_EFFECT_3P = $"wpn_mflash_snp_hmn_smokepuff_side"
-const RESOURCE_RETAIL_LSTAR_BURNOUT_EFFECT_1P = $"xo_spark_med"
-const RESOURCE_RETAIL_LSTAR_BURNOUT_EFFECT_3P = $"xo_spark_med"
+const RESOURCE_RETAIL_LSTAR_COOLDOWN_EFFECT_1P = $"resource_retail_lstar/wpn_mflash_snp_hmn_smokepuff_side_FP"
+const RESOURCE_RETAIL_LSTAR_COOLDOWN_EFFECT_3P = $"resource_retail_lstar/wpn_mflash_snp_hmn_smokepuff_side"
+const RESOURCE_RETAIL_LSTAR_BURNOUT_EFFECT_1P = $"resource_retail_lstar/xo_spark_med"
+const RESOURCE_RETAIL_LSTAR_BURNOUT_EFFECT_3P = $"resource_retail_lstar/xo_spark_med"
 
 const float RESOURCE_RETAIL_LSTAR_OVERHEAT_WARNING_CHARGE_FRAC = 0.95
 

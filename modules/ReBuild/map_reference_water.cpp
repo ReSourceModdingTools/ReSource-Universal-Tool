@@ -6,6 +6,7 @@
 #include "map_reference_exhibits.hpp"
 
 #include "foundation/rb_entity_schema_s3.hpp"
+#include "foundation/map_parallel.hpp"
 #include "engine/map_asset_preview.hpp"
 #include "formats/map_audio_entities.hpp"
 #include "formats/map_authoring_tools.hpp"
@@ -301,7 +302,7 @@ struct Search
     std::mutex mutex;
     Found found;
     std::atomic_bool done{};
-    std::jthread worker; // last: joined before what it uses goes
+    rsr::map::StopWorker worker; // last: joined before what it uses goes
 };
 struct Wanted
 {
@@ -434,7 +435,7 @@ bool search_ready()
     {
         s = std::make_unique<Search>();
         s->game = game;
-        s->worker = std::jthread([&state = *s](std::stop_token stop) { run(std::move(stop), state); });
+        s->worker = rsr::map::StopWorker([&state = *s](std::stop_token stop) { run(std::move(stop), state); });
     }
     return s->done;
 }

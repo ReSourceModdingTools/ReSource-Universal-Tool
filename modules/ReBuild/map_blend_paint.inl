@@ -2695,6 +2695,7 @@ void panel(State &s)
     ImGui::PushID("blend-paint");
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {studio_px(8), studio_px(8)});
     panel_header(s);
+    offer_terrain(s);
     const char *modes[std::size(terrain_material_paint_modes)], *tips[std::size(terrain_material_paint_modes)];
     std::ranges::transform(terrain_material_paint_modes, modes, &TerrainMaterialPaintEntry::label);
     std::ranges::transform(terrain_material_paint_modes, tips, &TerrainMaterialPaintEntry::tip);

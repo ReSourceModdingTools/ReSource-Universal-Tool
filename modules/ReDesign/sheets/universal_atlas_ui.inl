@@ -40,30 +40,11 @@ std::vector<SourceStamp> fingerprint_sources(const std::vector<fs::path> &paths)
     if (paths.empty())
         throw Error("Add images before building"); // per-format count limits are enforced by the atlas builder
     std::vector<SourceStamp> result(paths.size());
-    std::vector<std::exception_ptr> failures(paths.size());
-    std::atomic<std::size_t> next{0};
-    const auto work = [&] {
-        for (std::size_t i; (i = next.fetch_add(1)) < paths.size();)
-            try
-            {
-                result[i] = fingerprint_source(paths[i]);
-            }
-            catch (...)
-            {
-                failures[i] = std::current_exception();
-            }
-    };
-    {
-        const auto workers = std::min<std::size_t>(paths.size(), std::max(1u, std::thread::hardware_concurrency()));
-        std::vector<std::jthread> pool;
-        pool.reserve(workers - 1);
-        for (std::size_t k = 1; k < workers; ++k)
-            pool.emplace_back(rsr::job_log::carried(work));
-        work();
-    }
-    for (auto &failure : failures)
-        if (failure)
-            std::rethrow_exception(failure);
+    rsr::map::ParallelOptions options;
+    options.memory_budget_bytes = rsr::map::map_parallel_max_memory; // files are hashed in small pieces
+    options.bytes_per_worker = 1;
+    rsr::map::map_parallel_for_ordered(paths.size(), options,
+                                       [&](std::size_t i) { result[i] = fingerprint_source(paths[i]); });
     return result;
 }
 void write_source_evidence(const fs::path &output, const std::vector<SourceStamp> &stamps)
@@ -165,9 +146,9 @@ struct Ui
     AtlasOptions options;
     bool limitChosen = false; // the person set the UI image limit, so it no longer follows the game
     std::optional<AtlasResult> result;
-    std::future<PreviewRun> worker;
-    std::future<void> exporter;
-    std::future<std::vector<SourceStamp>> exportVerifier;
+    rsr::map::Task<PreviewRun> worker;
+    rsr::map::Task<void> exporter;
+    rsr::map::Task<std::vector<SourceStamp>> exportVerifier;
     std::shared_ptr<JobProgress> progress;
     std::vector<std::string> pendingNames;
     std::vector<std::string> exportInputs, exportOutputs;
@@ -439,7 +420,7 @@ void build()
     auto options = s.options;
     auto progress = s.progress;
     s.worker =
-        std::async(std::launch::async, [paths = std::move(paths), names = std::move(names), images = std::move(cached),
+        rsr::map::map_async([paths = std::move(paths), names = std::move(names), images = std::move(cached),
                                         cachedStamps = std::move(cachedStamps), options, progress,
                                         name = s.name]() mutable {
             return rsr::job_log::run("atlas", "preview of " + name, nullptr, [&] {
@@ -534,7 +515,7 @@ void start_export()
         s.exportOutputs.push_back(path_text(fs::absolute(out / path_utf8(relative)), false));
     auto expected = s.exportStamps;
     auto paths = s.sources;
-    s.exporter = std::async(std::launch::async, [result = std::move(result), out, name, expected = std::move(expected),
+    s.exporter = rsr::map::map_async([result = std::move(result), out, name, expected = std::move(expected),
                                                  paths = std::move(paths)] {
         rsr::job_log::run("atlas", "export " + name, nullptr, [&] {
         rsr::job_log::step("Check images");
@@ -586,7 +567,7 @@ void collect_exports()
             s.exporter.get();
             auto paths = s.exportSourcePaths;
             s.exportVerifier =
-                std::async(std::launch::async, [paths = std::move(paths)] { return fingerprint_sources(paths); });
+                rsr::map::map_async([paths = std::move(paths)] { return fingerprint_sources(paths); });
         }
         catch (const std::exception &e)
         {

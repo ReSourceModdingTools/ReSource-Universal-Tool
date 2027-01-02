@@ -79,8 +79,8 @@ struct Ui
     Notice notice;
     bool hasList = false, again = false, installing = false, reveal = false;
     std::string listError, historyError, runError;
-    std::future<Run> listJob, historyJob, changeJob;
-    std::future<bool> runJob;
+    rsr::map::Task<Run> listJob, historyJob, changeJob;
+    rsr::map::Task<bool> runJob;
     std::string changeText;
     std::string building;                 // the DLL the last build was asked for
     std::string settingPlugin;            // whose settings are being typed
@@ -251,14 +251,14 @@ std::string folder_in_use(const Ui &u, const State &s)
 {
     return u.folder.empty() ? skit::game_root(s) : u.folder;
 }
-std::future<Run> start(const Ui &u, const State &s, std::vector<std::string> a)
+rsr::map::Task<Run> start(const Ui &u, const State &s, std::vector<std::string> a)
 {
     a.insert(a.begin(), "plugins");
     const auto folder = folder_in_use(u, s);
     if (ui::tutorial::in_workspace(fs::u8path(folder)))
         a.insert(a.end(), {"--backup", "on"}); // the lessons undo what they had the user do
     a.insert(a.end(), {"--game", folder});
-    return std::async(std::launch::async, [python = s.python, a = std::move(a)] { return run(python, a); });
+    return rsr::map::map_async([python = s.python, a = std::move(a)] { return run(python, a); });
 }
 void read_plugins(Ui &u, State &s)
 {
@@ -415,7 +415,7 @@ void poll(Ui &u, State &s)
     if (u.hasList && u.running != Running::Unknown && !u.runJob.valid() && ImGui::GetTime() >= u.nextRunCheck)
     {
         u.nextRunCheck = ImGui::GetTime() + 2;
-        u.runJob = std::async(std::launch::async, [programs = u.game.programs] {
+        u.runJob = rsr::map::map_async([programs = u.game.programs] {
             for (const auto &p : programs)
                 if (!game::running_games(fs::u8path(p)).empty())
                     return true;

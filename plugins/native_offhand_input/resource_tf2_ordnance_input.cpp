@@ -3,6 +3,7 @@
 #include "foundation/mod_packages.hpp"
 #include "foundation/plugin_mods.hpp"
 #include "foundation/plugin_output.hpp"
+#include "foundation/game_code.hpp"
 #include <windows.h>
 #include <detours.h>
 #include <cstdint>
@@ -155,7 +156,7 @@ bool readBytes(std::uintptr_t address, void *out, std::size_t size)
 }
 void writeLog(const std::string &message)
 {
-    std::ofstream(gameRoot / "platform/ResourceTitanfallOrdnanceInput.log", std::ios::app) << message << '\n';
+    std::ofstream(plugin_output::own_file(gameRoot / "platform/ResourceTitanfallOrdnanceInput.log"), std::ios::app) << message << '\n';
 }
 void line(const std::string &message)
 {
@@ -309,10 +310,10 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
         return false;
     }
     gameRoot = std::filesystem::path(file).parent_path();
-    if (_wcsicmp(std::filesystem::path(file).filename().c_str(), L"r5apex.exe") != 0)
+    if (!game_code::draws())
     {
-        plugin_output::log("Nothing to do: this program is not the game's client");
-        return true;
+        plugin_output::not_needed("a dedicated server has no input of its own");
+        return false;
     }
     if (!loadProfile(gameRoot / "platform" / std::filesystem::path(plugin_output::file()).replace_extension(L".profile")))
         return fail("Missing or invalid native input profile; no hook installed: " + profileProblem);

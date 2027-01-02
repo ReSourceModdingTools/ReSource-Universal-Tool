@@ -3,6 +3,8 @@
 #define NOMINMAX
 #endif
 #include <dxgi1_2.h>
+#include "formats/package_parts.hpp"
+#include "foundation/map_vpk_source.hpp"
 #include "foundation/guid.hpp"
 #include "formats/map_animated_props.hpp"
 #include "formats/file_stat_cache.hpp"
@@ -15,6 +17,7 @@
 #include "engine/map_asset_preview.hpp"
 #include "foundation/map_parallel.hpp"
 #include "formats/rpak.hpp"
+#include "formats/package_edit.hpp"
 #include "formats/map_material_names.hpp"
 #include "formats/map_material_audit.hpp"
 #include <dxgi1_4.h>
@@ -29,6 +32,7 @@
 #include "foundation/map_import_budget.hpp"
 #include "formats/material.hpp"
 #include "foundation/universal.hpp"
+#include "foundation/target_game.hpp"
 #include <rapidjson/document.h>
 #include <rapidjson/stringbuffer.h>
 #include <rapidjson/writer.h>
@@ -161,7 +165,7 @@ std::string material_family_key(std::string name)
 // ---- Level dependency packages ----------------------------------------------------------
 // A level RPAK is not self-contained: the runtime mounts a generic common profile before it
 // (common_early, common, then common_<mode> named by the level's mode prefix, e.g. "mp_" ->
-// common_mp) and the level's LevelSet "PakList" (<game>/platform/scripts/levels/settings/
+// common_mp), what the game's own modules add to it, and the level's LevelSet "PakList" (<game>/platform/scripts/levels/settings/
 // <level>.kv). Each family resolves to its highest numbered patch "<family>(NN).rpak", as the
 // runtime does. Candidates are opened in parallel and kept only while they provide a GUID the
 // loaded set references but lacks (iterated to a fixpoint); unneeded packs are released at once.
@@ -385,7 +389,7 @@ std::shared_ptr<const GuidIndex> guid_index(const fs::path &dir)
     std::error_code ec;
     for (const auto &entry : fs::directory_iterator(dir, ec))
     {
-        if (!entry.is_regular_file(ec) || lower(path_text(entry.path().extension())) != ".rpak")
+        if (!entry.is_regular_file(ec) || lower(path_text(entry.path().extension())) != ".rpak" || !game_opens(entry.path()))
             continue;
         unsigned patch = 0;
         auto f = family_of(entry.path(), &patch);
@@ -545,6 +549,8 @@ std::shared_ptr<const std::vector<Package>> with_dependencies(std::shared_ptr<co
         add("common");
         if (!mode.empty())
             add("common_" + mode);
+        for (const auto &f : game_module_paks(root))
+            add(f);
         for (const auto &f : level_pak_list(levels / "settings" / path_utf8(family + ".kv")))
             add(f);
     }
@@ -558,7 +564,7 @@ std::shared_ptr<const std::vector<Package>> with_dependencies(std::shared_ptr<co
         std::error_code ec;
         for (const auto &entry : fs::directory_iterator(dir, ec))
         {
-            if (!entry.is_regular_file(ec) || lower(path_text(entry.path().extension())) != ".rpak")
+            if (!entry.is_regular_file(ec) || lower(path_text(entry.path().extension())) != ".rpak" || !game_opens(entry.path()))
                 continue;
             unsigned patch = 0;
             auto f = family_of(entry.path(), &patch);
@@ -828,13 +834,16 @@ std::shared_ptr<Catalog> make_catalog(std::shared_ptr<const std::vector<Package>
         if (!package.storage)
             throw Error("Editor RPAK snapshot has no decoded immutable storage");
         auto path = path_text(package.path);
+        const auto divided = divided_assets(package);
         for (std::size_t a = 0; a < package.assets.size(); ++a)
         {
             if ((a & 1023) == 0 && current.load() != generation)
                 return {};
             const auto &asset = package.assets[a];
-            if (asset.guid)
+            if (asset.guid && !asset.part)
                 ++providers[asset.guid];
+            if (!asset.part && divided.contains(a))
+                continue;
             if (asset.type != "matl" && asset.type != "mdl_" && asset.type != "efct")
                 continue;
             if (asset.name.empty())
@@ -1370,20 +1379,9 @@ struct Done
     Record value;
 };
 // Finished results waiting for the main thread's poll(). Records are shared_ptrs, so this bounds memory, not work:
-// a small cap ties decode throughput to the editor frame rate (workers idle during long frames).
+// a small cap ties decode throughput to the editor frame rate (nothing decodes during long frames).
 constexpr std::size_t kDoneQueue = 512;
-// Asset decode workers: I/O and decode bound, one per available CPU (RESOURCE_MAP_PREVIEW_WORKERS overrides).
-unsigned preview_worker_count()
-{
-    if (const char *v = std::getenv("RESOURCE_MAP_PREVIEW_WORKERS"))
-    {
-        const int n = std::atoi(v);
-        if (n > 0)
-            return (std::min)(unsigned(n), (std::max)(1u, map_worker_hard_limit));
-    }
-    return (std::max)(1u, map_worker_hard_limit);
-}
-// In-flight decode byte budget shared by all workers: the RAM available at startup (RESOURCE_MAP_PREVIEW_DECODE_BYTES
+// In-flight decode byte budget shared by all decodes: the RAM available at startup (RESOURCE_MAP_PREVIEW_DECODE_BYTES
 // overrides).
 std::uint64_t preview_decode_budget()
 {
@@ -1421,10 +1419,17 @@ class Service
         {
             if (!n)
                 return;
-            std::unique_lock lock(s.budget_mutex);
-            s.budget_changed.wait(lock, [&] {
+            const auto room = [&] {
                 return s.budget_stopping || s.inflight_bytes == 0 || s.inflight_bytes + n <= s.decode_budget;
-            });
+            };
+            std::unique_lock lock(s.budget_mutex);
+            if (!room())
+            {
+                lock.unlock();
+                const PermitPause pause; // others work while this one waits for memory
+                lock.lock();
+                s.budget_changed.wait(lock, room);
+            }
             if (s.budget_stopping)
             {
                 stopped = true;
@@ -1447,18 +1452,28 @@ class Service
         DecodeSlot &operator=(const DecodeSlot &) = delete;
     };
     std::mutex mutex;
-    std::condition_variable changed;
     std::deque<Job> jobs;
     std::deque<Done> done;
     bool stopping{};
     std::atomic_uint active{};
-    std::vector<std::thread> workers;
+    // Material libraries between 2 jobs: a decode takes 1 and gives it back, so that its packages stay open. Those of
+    // a superseded package set (another map opened) must not stay resident until the next decode.
+    struct Library
+    {
+        std::uint64_t generation{};
+        std::shared_ptr<const Catalog> catalog;
+        std::unique_ptr<ModelMaterialLibrary> library;
+    };
+    std::vector<Library> libraries;
+    bool release_libraries{};
+    PoolQueue queue{[this] { return take(); }, true, map_available_cpus()}; // also counts decodes that wait for memory
     std::size_t trace_jobs{};
     // External-package material sources by package path (weak: owned by the records decoded from them).
     std::mutex external_mutex;
     std::map<std::string, std::weak_ptr<ExternalSource>> externals;
-    std::atomic_bool externals_open{}, release_externals{};
-    // Closes the external packages (on a worker: closing a large package takes time).
+    std::atomic_bool externals_open{};
+    bool release_externals{};
+    // Closes the external packages (on the pool: closing a large package takes time).
     void close_externals()
     {
         std::vector<std::shared_ptr<ExternalSource>> sources;
@@ -1550,7 +1565,8 @@ class Service
         if (!model && job.device->GetCreationFlags() & D3D11_CREATE_DEVICE_SINGLETHREADED)
             throw Error("Editor background uploads require a thread-safe D3D11 device");
         auto source = external_source(job.external);
-        std::unique_lock lock(source->mutex); // one open per package; other assets of it wait for that open
+        std::unique_lock lock(source->mutex, std::defer_lock); // one open per package; other assets of it wait for that
+        lock_paused(lock);
         externals_open = true;
         source->open(job.external);
         if (!source->packages || source->packages->empty())
@@ -1618,12 +1634,21 @@ class Service
         result.value.material = std::move(material);
         result.value.keep = source;
     }
+    // Gives the core away while another job holds the lock.
+    static void lock_paused(std::unique_lock<std::mutex> &lock)
+    {
+        if (lock.try_lock())
+            return;
+        const PermitPause pause;
+        lock.lock();
+    }
     BlendSource blends;
     std::atomic_bool blend_cancel{};
     // Another package set is open: the previous one must not stay resident here.
     void close_stale_blends()
     {
-        std::lock_guard lock(blends.mutex);
+        std::unique_lock lock(blends.mutex, std::defer_lock);
+        lock_paused(lock);
         if (blends.generation && blends.generation != generation.load())
             blends.close();
     }
@@ -1639,7 +1664,8 @@ class Service
         for (const auto *layer : {&base, &top})
             if (!layer->guid)
                 throw Error("Layer " + layer->name + " is not a game RPAK material, so it has no game blend shader");
-        std::lock_guard lock(blends.mutex);
+        std::unique_lock lock(blends.mutex, std::defer_lock);
+        lock_paused(lock);
         if (job.generation != generation.load())
             return;
         const std::vector<Package> &loaded = *job.catalog->packages;
@@ -1676,60 +1702,78 @@ class Service
             result.value.material = std::move(material);
         }
     }
-    void run()
+    struct LibraryLease
     {
-        SetThreadPriority(
-            GetCurrentThread(),
-            THREAD_PRIORITY_BELOW_NORMAL); // decode is background work: the UI/render thread keeps its core
-        std::uint64_t library_generation = 0;
-        std::shared_ptr<const Catalog> library_catalog;
-        std::unique_ptr<ModelMaterialLibrary> library;
-        for (;;)
+        Service &s;
+        std::unique_ptr<Library> held = std::make_unique<Library>();
+        LibraryLease(Service &owner, std::uint64_t generation) : s(owner)
         {
-            Job job;
-            {
-                std::unique_lock lock(mutex);
-                // A superseded package set (another map opened) also wakes an idle worker: its material library and
-                // catalog hold the previous packages, which must not stay resident until this worker gets new work.
-                const auto stale = [&] { return library_generation && library_generation != generation.load(); };
-                changed.wait(lock,
-                             [&] { return stopping || stale() || release_externals || (!jobs.empty() && done.size() < kDoneQueue); });
-                if (stopping)
-                    return;
-                if (release_externals.exchange(false))
-                {
-                    lock.unlock();
-                    close_externals();
-                    continue;
-                }
-                if (stale() && (jobs.empty() || done.size() >= kDoneQueue))
-                {
-                    lock.unlock(); // final package releases happen outside the queue lock
-                    library.reset();
-                    library_catalog.reset();
-                    library_generation = 0;
-                    close_stale_blends();
-                    continue;
-                }
-                job = std::move(jobs.front());
-                jobs.pop_front();
-                ++active;
-            }
+            held->generation = generation;
+            std::lock_guard lock(s.mutex);
+            const auto it = std::find_if(s.libraries.rbegin(), s.libraries.rend(),
+                                         [&](const Library &l) { return l.generation == generation; });
+            if (it == s.libraries.rend())
+                return;
+            *held = std::move(*it); // the one used last
+            s.libraries.erase(std::next(it).base());
+        }
+        ~LibraryLease()
+        {
+            std::lock_guard lock(s.mutex);
+            if (held->library && !s.stopping && held->generation == s.generation.load())
+                s.libraries.push_back(std::move(*held));
+        }
+        LibraryLease(const LibraryLease &) = delete;
+        LibraryLease &operator=(const LibraryLease &) = delete;
+    };
+    // The queue below asks for 1 job at a time; decode is background work: the UI/render thread keeps its core.
+    PoolQueue::Job take()
+    {
+        std::lock_guard lock(mutex);
+        if (stopping)
+            return {};
+        if (std::exchange(release_externals, false))
+        {
+            ask();
+            return [this] { close_externals(); };
+        }
+        if (std::exchange(release_libraries, false))
+        {
+            std::vector<Library> old;
+            for (auto &l : libraries)
+                if (l.generation != generation.load())
+                    old.push_back(std::move(l));
+            std::erase_if(libraries, [](const Library &l) { return !l.library; });
+            ask();
+            return [this, old = std::make_shared<std::vector<Library>>(std::move(old))] {
+                old->clear(); // final package releases happen outside the queue lock
+                close_stale_blends();
+            };
+        }
+        if (jobs.empty() || done.size() >= kDoneQueue)
+            return {};
+        auto job = std::make_shared<Job>(std::move(jobs.front()));
+        jobs.pop_front();
+        ++active;
+        ask();
+        return [this, job] { decode(*job); };
+    }
+    // mutex held: how many jobs could start now.
+    void ask(bool prompt = false)
+    {
+        queue.ready((done.size() < kDoneQueue ? jobs.size() : 0) + release_externals + release_libraries, prompt);
+    }
+    void decode(const Job &job)
+    {
             struct Busy
             {
                 std::atomic_uint &count;
                 ~Busy() { --count; }
             } busy{active};
-            // Jobs of all workers share 1 open handle per STARPAK/VPK part; an idle queue holds none.
+            // Jobs at the same time share 1 open handle per STARPAK/VPK part; an idle queue holds none.
             const CompanionReadScope companion_reads;
             if (job.generation != generation.load())
-                continue;
-            if (library_generation && library_generation != job.generation)
-            {
-                library.reset();
-                library_catalog.reset();
-                library_generation = 0;
-            }
+                return;
             std::uint64_t decode_cost = 0;
             if (!job.index && job.catalog)
             {
@@ -1746,7 +1790,7 @@ class Service
                 decode_cost = 4ull << 20; // same floor as a catalog material; the package opens once per source
             DecodeSlot decode_slot{*this, decode_cost};
             if (decode_slot.stopped || job.generation != generation.load())
-                continue;
+                return;
             Done result;
             result.generation = job.generation;
             result.index = job.index;
@@ -1885,15 +1929,16 @@ class Service
                             throw Error("Editor material preview requires an active D3D11 device");
                         if (job.device->GetCreationFlags() & D3D11_CREATE_DEVICE_SINGLETHREADED)
                             throw Error("Editor background uploads require a thread-safe D3D11 device");
-                        if (library_generation != job.generation)
+                        const LibraryLease lease(*this, job.generation);
+                        auto &library = lease.held->library;
+                        if (!library)
                         {
                             library = std::make_unique<ModelMaterialLibrary>(*job.catalog->packages, job.device.Get());
                             library->set_preview_profile(
                                 unsigned(map_import_budget("RESOURCE_MAP_PREVIEW_TEXTURE_MAX",
                                                            D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION)),
                                 true);
-                            library_catalog = job.catalog;
-                            library_generation = job.generation;
+                            lease.held->catalog = job.catalog;
                         }
                         auto material = std::make_shared<ModelMaterialBinding>(
                             is_vpk_package(package) ? library->resolve_vpk(asset.name, {}, false)
@@ -1919,7 +1964,7 @@ class Service
                 result.error = "Asset decode failed with an unknown error";
             }
             if (job.generation != generation.load())
-                continue;
+                return;
             {
                 std::lock_guard lock(mutex);
                 if (!stopping)
@@ -1932,8 +1977,6 @@ class Service
                                         ", failures=" + std::to_string(traced_failures.load()));
                 }
             }
-            changed.notify_all();
-        }
     }
 
   public:
@@ -1951,22 +1994,8 @@ class Service
     std::map<std::string, Record> records;
     std::string catalog_error;
     bool indexing{};
-    Service()
-    {
-        const unsigned count = preview_worker_count();
-        try
-        {
-            for (unsigned i = 0; i < count; ++i)
-                workers.emplace_back([this] { run(); });
-        }
-        catch (...)
-        {
-            stop_workers();
-            throw;
-        }
-    }
-    ~Service() { stop_workers(); }
-    void stop_workers()
+    ~Service() { stop(); }
+    void stop()
     {
         blend_cancel = true;
         {
@@ -1978,11 +2007,8 @@ class Service
             std::lock_guard lock(budget_mutex);
             budget_stopping = true;
         }
-        changed.notify_all();
         budget_changed.notify_all();
-        for (auto &worker : workers)
-            if (worker.joinable())
-                worker.join();
+        queue.close();
     }
     void reset()
     {
@@ -2026,8 +2052,9 @@ class Service
                 job.packages = packages;
                 jobs.push_back(std::move(job));
             }
+            release_libraries = true;
+            ask();
         }
-        changed.notify_all();
     }
     std::map<std::string, std::string> aliases, missing_requests;
     std::vector<std::string> document_providers;
@@ -2135,7 +2162,7 @@ class Service
             ++progress.materials;
         else
             ++progress.particles;
-        changed.notify_one();
+        ask(sky || urgent);
         return true;
     }
     // Two painted terrain layers drawn by the game's two-layer world shader. The key is no catalog name, so a changed
@@ -2176,7 +2203,7 @@ class Service
         record.touched = ++clock;
         records.emplace(cache, std::move(record));
         ++progress.materials;
-        changed.notify_one();
+        ask();
         return true;
     }
     Record *get_blend(std::string_view base, std::string_view top)
@@ -2228,7 +2255,7 @@ class Service
         record.touched = ++clock;
         records.emplace(cache, std::move(record));
         ++(kind == MapAssetKind::Model ? progress.models : progress.materials);
-        changed.notify_one();
+        ask(true);
         return true;
     }
     Record *get_external(const fs::path &package, std::string_view name, MapAssetKind kind = MapAssetKind::Material,
@@ -2305,8 +2332,8 @@ class Service
         {
             std::lock_guard lock(mutex);
             release_externals = true;
+            ask();
         }
-        changed.notify_all();
     }
     std::size_t pending()
     {
@@ -2449,7 +2476,10 @@ class Service
             ++revision;
             drained_logged = false;
         }
-        changed.notify_all();
+        {
+            std::lock_guard lock(mutex);
+            ask(); // there is room for results again
+        }
         if (!drained_logged && pending() == 0)
         {
             drained_logged = true;
@@ -2579,7 +2609,7 @@ MapAssetSidecar read_map_asset_sidecar(const fs::path &document)
             auto path = path_utf8(item.GetString());
             if (path.is_relative())
                 path = sidecar.parent_path() / path;
-            providers.push_back(path_text(fs::absolute(path)));
+            providers.push_back(path_text(target_games::here(fs::absolute(path)))); // never another game's files
         }
         for (const auto &item : json["bindings"].GetArray())
         {
@@ -2638,6 +2668,12 @@ void map_assets_open_document(const fs::path &document)
     ++s.revision;
     universal_queue_map_providers(std::move(providers));
 }
+fs::path map_assets_document_file()
+{
+    std::lock_guard map_assets_lock(map_assets_mutex());
+    const auto &s = service();
+    return s.document.empty() ? fs::path{} : fs::path(s.document.wstring() + L".assets.json");
+}
 void map_assets_save_document(const fs::path &document)
 {
     std::lock_guard map_assets_lock(map_assets_mutex());
@@ -2689,6 +2725,8 @@ void map_assets_save_document(const fs::path &document)
             json.AddMember(rapidjson::Value(name, allocator), std::move(value), allocator);
     };
     replace("schema", rapidjson::Value("resource-map-editor-assets-v1", allocator));
+    if (const auto *game = target_games::current().game; game && !json.HasMember("game")) // changed only when the user says so
+        json.AddMember("game", rapidjson::Value(game->id.c_str(), allocator), allocator);
     auto absoluteDocument = path_text(fs::absolute(document).lexically_normal());
     replace("document", rapidjson::Value(absoluteDocument.c_str(), allocator));
     rapidjson::Value list(rapidjson::kArrayType);
@@ -3210,7 +3248,7 @@ std::shared_ptr<const std::vector<Package>> load_map_asset_provider_packages(std
             {
                 unsigned n = 0;
                 if (entry.is_regular_file(ec) && lower(path_text(entry.path().extension())) == ".rpak" &&
-                    level_deps::family_of(entry.path(), &n) == family && n > patch)
+                    level_deps::family_of(entry.path(), &n) == family && n > patch && game_opens(entry.path()))
                 {
                     patch = n;
                     path = fs::canonical(entry.path());

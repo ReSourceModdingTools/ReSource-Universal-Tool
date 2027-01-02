@@ -43,6 +43,20 @@ class Choices(unittest.TestCase):
         return {p.relative_to(self.game).as_posix(): p.read_bytes() for p in self.game.rglob('*')
                 if p.is_file() and 'RUT-backups' not in p.parts}
 
+    def test_the_chosen_game_is_used_before_it_has_a_mod(self):
+        library = self.game / 'library'
+        for folder in (self.game / 'chosen', library / 'other'):
+            (folder / 'paks').mkdir(parents=True)
+            (folder / 'game.exe').touch()
+        (library / 'other/mods').mkdir()
+        import universal_worker
+
+        for named, answer in (({'dependencies': {'gamePaks': str(self.game / 'chosen/paks')}}, 'chosen'), ({}, 'library/other')):
+            with mock.patch.object(universal_worker, 'settings', return_value=named), mock.patch.dict(redeploy.os.environ, {redeploy.GAME_ENV: ''}), \
+                    mock.patch.object(redeploy, 'game_profile', return_value={'executable': 'game.exe'}), \
+                    mock.patch.object(redeploy.game_libraries, 'roots', return_value=[library]):
+                self.assertEqual(redeploy.game_root(), redeploy._home(self.game / answer))
+
     def test_only_files_the_game_reads_and_that_differ_are_a_choice(self):
         same = {'scripts/same.txt': 'x', 'notes/build.json': '1', 'vpk/enable.txt': '1', 'readme.txt': 'a'}
         self.mod('A', {**same, 'scripts/other.txt': 'a'})
@@ -200,7 +214,7 @@ class Choices(unittest.TestCase):
             (source / name).parent.mkdir(parents=True, exist_ok=True)
             (source / name).write_text(data)
         info = lambda path: {'streams_known': True, 'streams': [{'ref': 'paks/Win64/' + s} for s in paks[Path(path).name][0]], 'decompressed_bytes': 1}
-        listed = lambda host, packages, *_: [{**row, 'package': str(Path(p).resolve())} for p in packages for row in paks[Path(p).name][1]]
+        listed = lambda host, packages, *_, **__: [{**row, 'package': str(Path(p).resolve())} for p in packages for row in paks[Path(p).name][1]]
         import package_listings
 
         self.enterContext(mock.patch.object(redeploy, 'rpak_info', info))

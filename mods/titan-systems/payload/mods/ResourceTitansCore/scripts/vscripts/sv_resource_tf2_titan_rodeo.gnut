@@ -614,7 +614,7 @@ float function PauseCloak( entity player )
 		DisableCloak( player, 0.0 )
 		return 0.0
 	}
-	SafeCallFunction( "ResourceTF2Ability_DisableCloak", [ EntityText( player ), "0.0" ] )
+	DisableCloak( player, 0.0 )
 	return end
 }
 
@@ -622,7 +622,7 @@ void function ResumeCloak( entity player, float end )
 {
 	float left = end - Time()
 	if ( IsAlive( player ) && left > CLOAK_RETURN )
-		SafeCallFunction( "ResourceTF2Ability_EnableCloak", [ EntityText( player ), format( "%.2f", left ) ] )
+		EnableCloak( player, left )
 }
 
 void function StopSounds( entity player, array<string> sounds )
@@ -692,7 +692,8 @@ void function Damage( entity player )
 	if ( !grenade )
 	{
 		AddPlayerScore( player, "PilotBatteryStolen", titan )
-		SafeCallFunction( "ResourceTF2Boost_GiveBattery", [ EntityText( player ) ] )
+		foreach ( string offer in ResourceTF2Titan_Offers( "giveBattery" ) )
+			SafeCallFunction( offer, [ EntityText( player ) ] )
 		if ( IsValid( titan ) )
 			TellTitan( titan, eResourceTF2RodeoEvent.BATTERY_LOST, player )
 		Remote_CallFunction_NonReplay( player, "ServerCallback_ResourceTF2Rodeo_Event", eResourceTF2RodeoEvent.BATTERY_STOLEN, IsValid( titan ) ? titan.GetEncodedEHandle() : 0 )
@@ -745,9 +746,12 @@ void function BringBattery( Ride ride )
 	entity titan = ride.soul.GetTitan()
 	if ( !IsAlive( titan ) || !HasBattery( player ) )
 		return
-	entity dropped = SafeCallFunctionEntity( "ResourceTF2Boost_DropBattery", null, [ EntityText( player ) ] )
-	if ( IsValid( dropped ) )
-		dropped.Destroy()
+	foreach ( string offer in ResourceTF2Titan_Offers( "dropBattery" ) )
+	{
+		entity dropped = SafeCallFunctionEntity( offer, null, [ EntityText( player ) ] )
+		if ( IsValid( dropped ) )
+			dropped.Destroy()
+	}
 	ResourceTF2Rodeo_ApplyBattery( titan, player, skin == 2 )
 }
 
@@ -773,7 +777,12 @@ void function ResourceTF2Rodeo_ApplyBattery( entity titan, entity pilot, bool am
 
 bool function HasBattery( entity player )
 {
-	return SafeCallFunctionBool( "ResourceTF2Boost_HasBattery", false, [ EntityText( player ) ] )
+	foreach ( string offer in ResourceTF2Titan_Offers( "hasBattery" ) )
+	{
+		if ( SafeCallFunctionBool( offer, false, [ EntityText( player ) ] ) )
+			return true
+	}
+	return false
 }
 
 string function EntityText( entity ent )

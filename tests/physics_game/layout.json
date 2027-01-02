@@ -1,0 +1,8 @@
+{
+  "base": "0x140000000",
+  "serverEnvironment": "0x14172c018", "clientEnvironment": "0x1417242e8",
+  "serverEntityIndex": "0x58", "clientEntityIndex": "0x38",
+  "worldBodies": "0x38", "worldCount": "0x40",
+  "bodyFlags": "0x40", "bodyCentre": "0xb0", "bodyNext": "0xc0", "bodyGeoms": "0xd0", "bodyGeomCount": "0xd8", "bodyMass": "0x100",
+  "bodyVelocity": "0x1b0", "bodySpin": "0x1c0", "bodyObject": "0x270", "objectOwner": "0x18", "objectSurface": "0x2c", "geomBox": "0x3c"
+}

@@ -9,6 +9,7 @@ import threading
 
 from effect_identity import DIGITS, prefix
 import rut_scratch
+import universal_tf2port as tf2port
 from universal_tf2port import side_by_side
 
 QUOTED = re.compile(r'"([^"\n]*)"')
@@ -80,7 +81,7 @@ class SourceFiles:
                 # Every export writes a list of what it made: 2 of them at once in 1 folder keep each other from it.
                 with rut_scratch.TemporaryDirectory(prefix='export-', dir=self.work) as folder:
                     files = Path(folder) / 'files'
-                    self.tools._json(['export', batch[0], *(a for name in batch[1] for a in ('--name-exact', name)), '--no-auto-dependencies', '--out', files])
+                    tf2port.export_data(self.tools, batch[0], [a for name in batch[1] for a in ('--name-exact', name)], files)
                     # Beside the asset folders are the lists of the export, and the files that have no folder in the archive.
                     for path in [p for p in files.rglob('*') if p.is_file() and (p.parent != files or p.name.casefold() in wanted)]:
                         target = self.work / path.relative_to(files)

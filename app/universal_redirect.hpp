@@ -3,6 +3,7 @@
 // (compiled by universal_redirect_ui.cpp) and used by universal.cpp and its ReConnect, ReWire, ReDeploy and
 // ReArmory pages.
 #include "universal_internal.hpp"
+#include "foundation/map_parallel.hpp"
 namespace rsr
 {
 namespace universal_internal
@@ -90,10 +91,10 @@ struct Vp
     HWND scene = nullptr;
     std::string error;
     bool staged = false, framed = false, frameRequest = false, posed = false, drag = false, focus = false;
-    std::map<std::string, std::shared_future<ActorModel>> models;
-    std::map<std::string, std::shared_future<ActorClip>> clips;
-    std::map<std::string, std::shared_future<PackSet>> packs;
-    std::map<std::string, std::shared_future<PackSet>> closures;
+    std::map<std::string, rsr::map::SharedTask<ActorModel>> models;
+    std::map<std::string, rsr::map::SharedTask<ActorClip>> clips;
+    std::map<std::string, rsr::map::SharedTask<PackSet>> packs;
+    std::map<std::string, rsr::map::SharedTask<PackSet>> closures;
     std::string cameraKey;
     std::vector<std::string> bound;
     const void *boundOwner = nullptr;
@@ -126,8 +127,8 @@ struct Ui
     std::vector<ClipType> types;
     std::vector<EntityClass> classes;
     std::vector<std::string> categories, groups, entityModes;
-    std::future<Registry> registryJob;
-    std::future<Check> checkJob;
+    rsr::map::Task<Registry> registryJob;
+    rsr::map::Task<Check> checkJob;
     J validation, preview;
     bool hasValidation = false, hasPreview = false, checkedFull = false;
     std::string checkError;
@@ -136,13 +137,13 @@ struct Ui
     bool fullPending = false;
     /* Package lookup (preview-data with the asset locator) runs apart from the per-edit check, only when the
     models or sequences the preview names change; its result supplies package model and animation sources. */
-    std::future<Run> pkgJob;
+    rsr::map::Task<Run> pkgJob;
     std::string pkgKey, pkgError;
     J pkg;
     bool hasPkg = false;
     /* The locator index is brought up to date over the whole game root (base, mod and VPK packages) once per
     root before lookups; unchanged packages are reused from the cache. */
-    std::future<Run> indexJob;
+    rsr::map::Task<Run> indexJob;
     std::string indexedRoot, indexRoot, indexError;
     Sel sel;
     std::string focus;
@@ -158,12 +159,12 @@ struct Ui
     double target[3]{}; /* where new actors, nodes and triggers are placed */
     double spacing = 0; /* step used to keep a new entity off one already there, from the view's scale */
     /* Every model the package index names, for the model picker. */
-    std::shared_future<std::vector<std::string>> modelNames;
+    rsr::map::SharedTask<std::vector<std::string>> modelNames;
     std::string modelNamesStamp; /* locator_stamp_now() when modelNames was requested */
-    std::shared_future<std::vector<std::string>> modelNamesNext; /* replaces modelNames once it is ready */
+    rsr::map::SharedTask<std::vector<std::string>> modelNamesNext; /* replaces modelNames once it is ready */
     /* Per model name, the source it resolves to (asset and package file state): the key of its stored thumbnail. */
     std::map<std::string, std::string> modelSources;
-    std::shared_future<std::map<std::string, std::string>> modelSourcesJob;
+    rsr::map::SharedTask<std::map<std::string, std::string>> modelSourcesJob;
     std::string modelFilter, filtered;
     std::vector<std::size_t> modelMatches;
     std::vector<std::string> modelLabels; /* plain name per modelNames entry, searched with the path */
@@ -231,11 +232,11 @@ Run run(const std::string &python, std::vector<std::string> args);
 /* An install stopped because mods RUT did not make use names it replaces (replaced_names.py): asks what to do with them.
    answer: what to add to the same command. False: Cancel. All lines go to the log, as many as fit are in the box. */
 bool ask_other_mods(State &s, const V &question, const wchar_t *title, std::vector<std::string> &answer);
-template <class T> bool ready(const std::shared_future<T> &f)
+template <class T> bool ready(const rsr::map::SharedTask<T> &f)
 {
     return f.valid() && f.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
 }
-template <class T> bool ready(const std::future<T> &f)
+template <class T> bool ready(const rsr::map::Task<T> &f)
 {
     return f.valid() && f.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
 }

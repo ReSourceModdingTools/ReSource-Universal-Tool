@@ -106,6 +106,7 @@ void function ResourcePilotAbilities_Init()
     ResourceTF2Ability_MpWeaponArcTrap_Init()
 #if SERVER
     ResourceTF2Ability_Decoy_Init()
+    ResourceTF2ExecutionEvents_Init()
     ResourceTF2Battery_Init()
     ResourceTF2Dev_Register()
     AddClientCommandCallback( "resource_tf2_boost_select", ResourcePilotAbilities_SelectBoost )

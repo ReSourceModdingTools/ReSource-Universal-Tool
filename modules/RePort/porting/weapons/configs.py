@@ -26,6 +26,8 @@ RENAMED = {
 ENGINE = json.loads(Path(__file__).with_name('engine_settings.json').read_text('utf-8'))
 IN_MODS = {name.casefold() for name in (*ENGINE['settings'], *ENGINE['mods_only'], *(
     effect + view for effect in ENGINE['effects'] for view in ('', '_1p', '_3p')))}
+# An empty number is 0 for the engine, and a text for a script that reads the setting: a game with types ends there.
+EMPTY = {name: zero for names, zero in ((ENGINE['floats'], '0.0'), (ENGINE['wholes'], '0')) for name in names}
 # A gun of a pilot. The target game shares ammo between weapons unless this says no.
 PILOT_GUN = {'weapon_type_flags': 'WPT_PRIMARY', 'uses_ammo_pool': '0'}
 
@@ -125,6 +127,8 @@ def target_settings(tree):
     """The settings with the names the target engine reads, in the mods too. What it does not read stays, for the scripts."""
     out = {}
     for name, (key, value) in tree.items():
+        if isinstance(value, str) and not value.strip():
+            value = EMPTY.get(RENAMED.get(name, name), value)
         if isinstance(value, dict):
             out[name] = [key, target_settings(value)]
         elif name in RENAMED:

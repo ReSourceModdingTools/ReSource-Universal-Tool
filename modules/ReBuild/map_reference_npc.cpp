@@ -6,6 +6,7 @@
 
 #include "formats/asset_locator.hpp"
 #include "foundation/core.hpp"
+#include "foundation/map_parallel.hpp"
 #include "foundation/load_trace.hpp"
 #include "formats/map_annotations.hpp"
 #include "engine/map_asset_preview.hpp"
@@ -408,7 +409,7 @@ bool npc_data_ready()
     if (!scan)
     {
         scan = std::make_shared<CoverScan>();
-        std::thread(scan_cover, scan, map_assets_packages(), index, npc_profile().min_fill,
+        rsr::map::Worker(scan_cover, scan, map_assets_packages(), index, npc_profile().min_fill,
                     npc_profile().min_seen).detach();
     }
     return scan->done;

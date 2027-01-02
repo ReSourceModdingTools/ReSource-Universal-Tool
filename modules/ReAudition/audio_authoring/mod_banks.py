@@ -16,6 +16,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 import rut_job_log  # noqa: E402
+import rut_scratch  # noqa: E402
 
 for _folder in (rut_paths.ROOT / 'modules/RePort/porting', Path(__file__).resolve().parent):
     if str(_folder) not in sys.path:
@@ -66,15 +67,18 @@ def _settings(project):
     return bytes(data)
 
 
-def fit(game, output, work):
+def fit(game, output, work, more=None):
     """Give the finished banks in output their place in this game: the row in its sound project and state numbers no other
     bank has. Other banks can have come in since they were made. Returns the names of the banks that were moved.
 
     Several mods can share 1 bank. One made without the sounds another mod put into the installed bank of its name gets
     those too, as add_bank() would have given them, so finished mods go in one after another in any order.
 
+    more: {bank: [paths]} of banks of the same name that other mods of output bring, in their order after the one in output. All of them
+    and the installed one are joined at once.
+
     A bank whose project has settings of its own stays as it is, and so does one for another version of the sound project."""
-    from bank_states import crowded, is_authored, ranges, shared
+    from bank_states import crowded, game_layout, is_authored, misfit, ranges, shared
     from shared_bank import Bank, merge, with_row
 
     game, output, work = Path(game), Path(output), Path(work)
@@ -91,7 +95,7 @@ def fit(game, output, work):
     work.mkdir(parents=True, exist_ok=True)
     project, moved = work / 'audio.mprj', []
     data = at.read_bytes()
-    there = ranges(game / SHIP)
+    there, group = ranges(game / SHIP), game_layout(game / SHIP)
     for bank in banks:
         project.write_bytes(data)
         data, slot, bank_hash = with_row(project, bank.stem)
@@ -99,16 +103,21 @@ def fit(game, output, work):
         new = {path.stem.casefold() for path in banks}
         found = {**{name: r for name, r in there.items() if name.casefold() not in new}, **ranges(ship)}
         clash = any(bank.stem in pair for pair in shared(found))
-        before = game / SHIP / bank.name
-        join = before.is_file() and is_authored(before, installed) and not Bank(before).by_name.keys() <= Bank(bank).by_name.keys()
+        before, same = game / SHIP / bank.name, [bank, *(more or {}).get(bank.stem.casefold(), ())]
+        join = before.is_file() and is_authored(before, installed) and not Bank(before).by_name.keys() <= {n for path in same for n in Bank(path).by_name}
         # An earlier build joined banks with too little room for each state: written again, the bank has it.
         clash = clash or crowded(bank.read_bytes())
-        if (head[0xA0], struct.unpack_from('<I', head, 0x14)[0]) == (slot, bank_hash) and not clash and not join:
+        # A bank made for another build of the game has its plays in that build's layout: written again, it has this game's.
+        clash = clash or misfit(bank, group)
+        if (head[0xA0], struct.unpack_from('<I', head, 0x14)[0]) == (slot, bank_hash) and not clash and not join and len(same) == 1:
             continue
         project.write_bytes(data)
-        merge([before, bank] if join else [bank], bank.stem, slot, bank_hash, read_project(project)[1], work / 'moved', found)
+        merge([before, *same] if join else same, bank.stem, slot, bank_hash, read_project(project)[1], work / 'moved', found, group, installed)
         for path in (work / 'moved').iterdir():
-            shutil.move(path, ship / path.name)
+            if (target := ship / path.name).exists() and path.samefile(target):
+                path.unlink()
+            else:
+                rut_scratch.replace(path, target)  # never into the file there: it can be a link of the mod it came from
         moved.append(bank.stem)
     if data != installed.read_bytes():
         made.write_bytes(data)

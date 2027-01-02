@@ -125,6 +125,20 @@ class Reader(unittest.TestCase):
             research_adapter.install(program)
             self.assertEqual(program, research_adapter.host('C:/old/reader.exe'))
 
+    def test_a_note_of_the_program_is_not_part_of_its_answer(self):
+        code = "import sys; print('Game: x', file=sys.stderr, flush=True); print('{}'); sys.exit(int(sys.argv[1]))"
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / 'run.log'
+
+            def run(code_back, **more):
+                return port_packages.run_external([sys.executable, '-c', code, code_back], folder, log, **more)
+
+            self.assertEqual('{}', run('0', answer=True))
+            self.assertIn('Game: x', log.read_text(encoding='utf-8'))
+            self.assertIn('Game: x', run('0'))
+            with self.assertRaisesRegex(RuntimeError, 'Game: x'):
+                run('3', answer=True)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -3,6 +3,7 @@
 global function ResourceTF2EarnMeter_IsActive
 global function ResourceTF2EarnMeter_IsTitanMode
 global function ResourceTF2EarnMeter_HasBoosts
+global function ResourceTF2EarnMeter_OffersOf
 #if SERVER
 global function CodeCallback_ResourceTitanfallHUD_ModInit
 global function ResourceTF2EarnMeter_Add
@@ -40,8 +41,6 @@ const float TITAN_DAMAGE_OWNED = 0.0001
 struct
 {
     bool registered = false
-    bool boostsChecked = false
-    bool hasBoosts = false
 #if SERVER
     float playingSince = -1.0
     bool firstStrike = false
@@ -54,19 +53,25 @@ bool function ResourceTF2EarnMeter_IsActive()
     return true
 }
 
-// The boosts are in the pilot abilities. The meter also works without them, then it only has the Titan.
-// -1: the mod is missing. 0: it has not loaded its list yet, so that answer is not kept.
+// What other mods offer under this name, see ResourceTF2Titan_Offers of the Titans. None is needed.
+array<string> function ResourceTF2EarnMeter_OffersOf( string name )
+{
+    array<string> names
+    if ( !( "resourceOffers" in getroottable() ) )
+        return names
+    table offers = expect table( getroottable()[ "resourceOffers" ] )
+    if ( name in offers )
+    {
+        foreach ( var offered in expect array( offers[ name ] ) )
+            names.append( expect string( offered ) )
+    }
+    return names
+}
+
+// A mod with boosts offers them as "boostOfPlayer" and "grantBoost" once its list is loaded. The meter also works without, then it only has the Titan.
 bool function ResourceTF2EarnMeter_HasBoosts()
 {
-    if ( !file.boostsChecked )
-    {
-        int count = SafeCallFunctionInt( "ResourceTF2Boost_GetRefs().len", -1 )
-        if ( count == 0 )
-            return false
-        file.boostsChecked = true
-        file.hasBoosts = count > 0
-    }
-    return file.hasBoosts
+    return ResourceTF2EarnMeter_OffersOf( "boostOfPlayer" ).len() > 0
 }
 
 // The modes of Titanfall 2 without an earned Titan fill the meter for the boost alone.
@@ -94,10 +99,24 @@ void function ResourceTF2EarnMeter_RegisterNetworkVars()
 }
 
 #if SERVER
+// Other mods find what is offered under this name, whether they are there or not and whoever loads first.
+void function Offer( string name, var offered )
+{
+    if ( !( "resourceOffers" in getroottable() ) )
+        getroottable().resourceOffers <- {}
+    table offers = expect table( getroottable().resourceOffers )
+    if ( !( name in offers ) )
+        offers[ name ] <- []
+    array list = expect array( offers[ name ] )
+    list.append( offered )
+}
+
 void function CodeCallback_ResourceTitanfallHUD_ModInit()
 {
     ResourceTF2EarnMeter_RegisterNetworkVars()
     FlagInit( "ResourceTF2EarnMeter", true ) // other mods can see that this meter is here
+    Offer( "resetMeter", "ResourceTF2EarnMeter_Reset" )
+    Offer( "addMeter", "ResourceTF2EarnMeter_Add" )
     RegisterSignal( "ResourceTF2Earn_Decay" )
     RegisterSignal( "ResourceTF2Earn_Life" )
     AddCallback_OnClientConnected( Connected )
@@ -111,14 +130,19 @@ void function CodeCallback_ResourceTitanfallHUD_ModInit()
 
 string function SelectedBoost( entity player )
 {
-    if ( !ResourceTF2EarnMeter_HasBoosts() )
-        return ""
-    return SafeCallFunctionString( "ResourceTF2Boost_GetSelected", "", [ "GetEntByIndex( " + player.GetEntIndex() + " )" ] )
+    foreach ( string offer in ResourceTF2EarnMeter_OffersOf( "boostOfPlayer" ) )
+    {
+        string ref = SafeCallFunctionString( offer, "", [ "GetEntByIndex( " + player.GetEntIndex() + " )" ] )
+        if ( ref != "" )
+            return ref
+    }
+    return ""
 }
 
 void function GrantBoost( entity player, string ref )
 {
-    SafeCallFunction2( "ResourceTF2Boost_GrantReward", "GetEntByIndex( " + player.GetEntIndex() + " )", "\"" + ref + "\"" )
+    foreach ( string offer in ResourceTF2EarnMeter_OffersOf( "grantBoost" ) )
+        SafeCallFunction2( offer, "GetEntByIndex( " + player.GetEntIndex() + " )", "\"" + ref + "\"" )
 }
 
 void function Connected( entity player )

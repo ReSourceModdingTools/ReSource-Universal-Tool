@@ -241,7 +241,7 @@ inline std::string RSGDEngineProfile()
             bool accepted;
         };
         std::map<std::wstring, Module> modules;
-        auto add = [&](const std::wstring &key, HMODULE h, const char *expected) {
+        auto add = [&](const std::wstring &key, HMODULE h) {
             Module m{};
             m.handle = h;
             if (h)
@@ -249,15 +249,12 @@ inline std::string RSGDEngineProfile()
                 m.path = Path(h);
                 m.hash = Hash(m.path);
             }
-            m.accepted = h && m.hash == expected;
+            m.accepted = h != nullptr; // each ConVar is then checked by its name and that of its parent
             modules[key] = m;
         };
-        add(L"executable", GetModuleHandleW(nullptr),
-            "40e5bc721cd50341dfce0e7d32419f21d722d56ac2f46f00c83e08f4c1d3955f");
-        add(L"client.dll", GetModuleHandleW(L"client.dll"),
-            "002b36487fec7c98882929fbccdb506d0146bbf3270cbb964a4d21c5edf7eebc");
-        add(L"materialsystem_dx11.dll", GetModuleHandleW(L"materialsystem_dx11.dll"),
-            "1afffb8dfe2a97a00ca3c5a68ca5277249176c2fd51ee7c5ad70f6eb699a6050");
+        add(L"executable", GetModuleHandleW(nullptr));
+        add(L"client.dll", GetModuleHandleW(L"client.dll"));
+        add(L"materialsystem_dx11.dll", GetModuleHandleW(L"materialsystem_dx11.dll"));
         std::ostringstream out;
         out << "{\"schema\":\"rsgd-engine-profile-1\",\"readOnly\":true,\"processId\":" << GetCurrentProcessId()
             << ",\"modules\":[";
@@ -313,9 +310,8 @@ inline std::string RSGDEngineProfile()
         }
         out << "],\"capturedConVarCount\":" << accepted
             << ",\"limitations\":["
-               "\"Only exact audited executable/client/materialsystem module file hashes enable fixed-RVA readers; "
-               "mismatched or unloaded profiles yield no values.\","
-               "\"Hashes describe the on-disk module file. Source objects and parents must contain their expected "
+               "\"A module that is not loaded yields no values. The hashes name the files and do not decide.\","
+               "\"Source objects and parents must contain their expected "
                "ConVar name in a validated readable pointer field.\","
                "\"This captures actual runtime ConVar fields, not source defaults. Missing names or unreadable values "
                "are explicit and are never guessed.\"]}";

@@ -178,15 +178,16 @@ class Images(Case):
 
         def run(args):
             package = Path(args[2])
-            if args[1] == 'list':
-                return {'assets': [{'type': 'uimg', 'guid': '0x1', 'name': p.stem, 'package': str(p), 'dependencies': []} for p in map(Path, args[2:-2])]}
             if package.stem == 'bad':
                 raise ValueError('damaged')
             args[-1].mkdir(parents=True)
             (args[-1] / 'sheet.json').write_text(json.dumps({'type': 'uimg', 'columns': ['name', 'hash'], 'rows': [[package.stem, '0x1' + package.stem]]}))
 
+        def reader(host):
+            return lambda paths: [{'type': 'uimg', 'guid': '0x1', 'name': p.stem, 'package': str(p), 'dependencies': []} for p in map(Path, paths)]
+
         host = self.file('host.exe')
-        with mock.patch.object(converter, 'run_json', run), mock.patch.object(converter, 'HOME', self.top):
+        with mock.patch.object(converter.package_listings, 'reader', reader), mock.patch.object(converter, 'run_json', run), mock.patch.object(converter, 'HOME', self.top):
             (self.top / 'build').mkdir()
             host.rename(self.top / 'build/resource_universal.exe')
             failed = {}

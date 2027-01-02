@@ -104,6 +104,5 @@ POINT pointer();
 void key(int vk, bool down);
 bool key(int vk);
 void apply_keyboard();                           // UI thread: the keyboard state Windows translates characters with
-void mute();                                     // previews play, the PC's speakers stay silent
 } // namespace seam
 } // namespace rsr::ui_drive

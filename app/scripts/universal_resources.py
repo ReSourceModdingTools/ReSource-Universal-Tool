@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'foundation/scripts
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 
 
+import rut_job_log
 import rut_paths
 import rut_scratch
 from pathlib import Path
@@ -81,7 +82,7 @@ def memory():
         value.length = ctypes.sizeof(value)
         if not ctypes.WinDLL('kernel32').GlobalMemoryStatusEx(ctypes.byref(value)):
             raise OSError('Cannot query available RAM')
-        return value.total, value.available
+        return value.total, min(value.available, value.page_available)  # an allocation fails at whichever ends first
     return os.sysconf('SC_PHYS_PAGES') * os.sysconf('SC_PAGE_SIZE'), os.sysconf('SC_AVPHYS_PAGES') * os.sysconf(
         'SC_PAGE_SIZE'
     )
@@ -114,6 +115,46 @@ def pool_workers(requested, jobs, *, worker_mib=256):
     if inherited_ram:
         available = min(available, integer(inherited_ram, ((1 << 64) - 1) // MIB, 'Inherited RAM limit', 1) * MIB)
     return max(1, min(desired, admitted, jobs, max(1, available // (worker_mib * MIB))))
+
+
+def file_threads(workers=None):
+    """In place of a ThreadPoolExecutor, for work that reads, writes, links or hashes files: its jobs take their cores from the
+    1 list of ready jobs of the program. workers: the most at once, if the caller needs a limit."""
+    find_runner()
+    from resource_model.ready_jobs import threads
+
+    return threads(workers)
+
+
+def python_jobs(function, items):
+    """[function(item)] in order, for work that is mostly Python: in worker processes, because threads take turns on 1 core.
+    function, the items and the results are pickled, so it is a function of a module."""
+    items = list(items)
+    if len(items) < 2:
+        return [function(item) for item in items]
+    find_runner()
+    from resource_model.concurrency import spread, worker_pool
+
+    if (rows := spread(function, items)) is not None:
+        return list(rows)
+    with worker_pool() as pool:
+        return list(pool.map(function, items))
+
+
+def program_jobs(name, workers=None, size=None):
+    """A pool for jobs that each wait for a program they start: each waits for a core and for the memory that its program was measured
+    to need. name: the kind of the jobs. size: see ProgramPool. workers: only where the jobs themselves set a limit."""
+    find_runner()
+    from resource_model.concurrency import ProgramPool
+
+    return ProgramPool(workers, name=name, size=size)
+
+
+def find_runner():
+    """Make the folder of the shared runner known to Python, under the 1 name that every part of a program uses for it."""
+    porting = str(Path(__file__).resolve().parents[2] / 'modules/RePort/porting')
+    if porting not in sys.path:
+        sys.path.append(porting)
 
 
 class WorkerLifetime:
@@ -375,11 +416,8 @@ def _locked():
     if ROOT.is_symlink() or (getattr(ROOT, 'is_junction', lambda: False)()):
         raise ValueError('Resource pool must not be a reparse point')
     with (ROOT / 'pool.lock').open('a+b') as handle:
-        handle.seek(0, 2)
-        if not handle.tell():
-            handle.write(b'0')
-            handle.flush()
         deadline = time.monotonic() + 86400
+        waits = rut_job_log.Waiting(f'the lock {ROOT / "pool.lock"}')
         while True:
             try:
                 handle.seek(0)
@@ -395,7 +433,9 @@ def _locked():
             except OSError:
                 if time.monotonic() > deadline:
                     raise TimeoutError('Resource pool lock is busy')
+                waits.look(lambda: rut_job_log.holders(ROOT / 'pool.lock'))
                 time.sleep(0.05)
+        waits.end()
         try:
             yield
         finally:
@@ -526,6 +566,7 @@ def lease(
     pid = os.getpid()
     identity = _process(pid)
     start = time.monotonic()
+    waits = rut_job_log.Waiting('a place in the resource pool')
     granted = None
     while granted is None:
         if cancel is not None and cancel.is_set():
@@ -584,7 +625,9 @@ def lease(
         if granted is None:
             if time.monotonic() - start >= timeout:
                 raise TimeoutError('Waiting for available CPU/RAM/GPU resource budget timed out')
+            waits.look(f'{len(rows)} others have one')
             time.sleep(0.2)
+    waits.end()
     try:
         yield granted
     finally:

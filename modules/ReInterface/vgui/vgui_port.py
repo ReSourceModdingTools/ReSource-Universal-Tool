@@ -21,6 +21,7 @@ for folder in ('modules/ReInterface/rui', 'modules/ReInterface/vgui', 'modules/R
         sys.path.append(place)
 
 import config_edits  # noqa: E402
+import package_listings  # noqa: E402
 import rui_fonts  # noqa: E402
 import rui_universal_port  # noqa: E402
 import rut_job_log  # noqa: E402
@@ -91,7 +92,7 @@ def give_places(wanted, opened, faces, free):
 def font_packages(tools, game, own):
     """The packages with fonts of the game and of its mods, without those of this mod."""
     mods = [folder for name, folder in packs.entries(game / 'mods').items() if name.casefold() != own.casefold()]
-    paks = [*sorted((game / PAKS).glob('ui*.rpak')), *(p for folder in mods for p in sorted((folder / PAKS).glob('*.rpak')))]
+    paks = [*package_listings.opened(game / PAKS, 'ui*.rpak'), *(p for folder in mods for p in sorted((folder / PAKS).glob('*.rpak')))]
     return list(dict.fromkeys(Path(row['package']) for row in tools.listed([str(p) for p in paks]) if row['type'] == 'font'))
 
 

@@ -60,23 +60,26 @@ def write_bank(ship, name, slot, bank_hash, sounds, events, start=0):
         if kind == 'call':
             return struct.pack('<BBHBBHII', 8, 0, 4, 1, 0, 0, 0, intern(name_))
         play = bytearray(0x80)
-        for at in (0x1C, 0x24, 0x28, 0x30, 0x54):
+        for at in (0x1C, 0x24, 0x28, 0x30, 0x54, 0x68):
             struct.pack_into('<I', play, at, NONE)
         play[0x61] = 1
         struct.pack_into('<I', play, 0x64, 0)
         route = bytes(16)
-        group = bytearray(0x60)
-        group[4] = 1
-        layer = struct.pack('<IHH', 0, 0, 0) + bytes(0x18)
+        group = bytearray(0x58 + 0x24)  # a head as RUT walks it (bank_states.GROUP) and 1 region
+        group[4], group[8] = 1, 1
+        for at in (0x2C, 0x58, 0x5C, 0x60, 0x64, 0x68):
+            struct.pack_into('<I', group, at, NONE)
+        layer = struct.pack('<IHH', 0, 0, 0) + bytes(0x10) + struct.pack('<I', NONE) + bytes(4)
         selector = struct.pack('<BBHII', 1, 0, 1, 0, 2) + struct.pack('<HH', 4, 0) + struct.pack('<BBHI', 0, 0, 0, intern(name_))
         table = bytes(4)
         starts, body = [], play
-        for part in (route, group, layer, selector, table):
+        for part in (route, group, table, layer, selector):  # the table of groups follows the groups
             starts.append(len(body) // 4)
             body = body + part
-        for at, start in zip((0x6E, 0x72, 0x74, 0x76, 0x7A), starts):
+        for at, start in zip((0x6E, 0x72, 0x7A, 0x74, 0x76), starts):
             struct.pack_into('<H', body, at, start)
-        struct.pack_into('<H', body, 2, len(body) // 4)
+        for at in (2, 0x62):  # its length, and a switch table without rows
+            struct.pack_into('<H', body, at, len(body) // 4)
         return bytes(body)
 
     intern(name)
@@ -266,6 +269,72 @@ class SharedAudio(unittest.TestCase):
         self.assertEqual(self.lists(), {'Two', 'Own', 'ReSourceSharedAudio'})  # Two is off, so its list stays
 
 
+class SoundsComeAlong(SharedAudio):
+    """A package came into the game without its sound bank, and nobody noticed the 5 sounds that were lost."""
+
+    def made(self, name, sounds, events):
+        """A made mod: an output folder with the mod, its bank and the project it was made for."""
+        top = self.game.parent / 'output'
+        ship, bank = top / mod_banks.SHIP, name.lower() + '_bank'
+        ship.mkdir(parents=True)
+        data, slot, bank_hash = shared_bank.with_row(self.game / mod_banks.PROJECT, bank)
+        (top / mod_banks.PROJECT).write_bytes(data)
+        write_bank(ship, bank, slot, bank_hash, sounds, events, 0)
+        folder = top / 'mods' / name
+        folder.mkdir(parents=True)
+        (folder / 'mod.vdf').write_text(f'"Mod"\n{{\n"id" "Test.{name}"\n"name" "{name}"\n"author" "t"\n"version" "1"\n"description" "t"\n}}\n')
+        mod_banks.write_lists(folder, bank)
+        return folder
+
+    def names(self, bank):
+        return shared_audio.events(self.ship / f'{bank}.mbnk')
+
+    def test_a_mod_folder_brings_the_bank_that_lies_beside_it(self):
+        folder = self.made('Three', {'tone': b'three'}, {'new_one': [('play', 'tone')]})
+        value = redeploy.install(self.game, folder)
+        self.assertTrue(value['ok'], value)
+        self.assertEqual(value['sound_banks'], ['three_bank'])
+        self.assertEqual(self.names('three_bank'), {'new_one'})
+        self.assertIn('new_one', self.names('resource_shared_audio'))
+
+    def test_a_bank_that_comes_again_keeps_the_sounds_of_the_one_in_the_game(self):
+        folder = self.made('Own', {'tone': b'own'}, {'other': [('play', 'tone')]})
+        value = redeploy.install(self.game, folder.parent.parent, replace=True)
+        self.assertEqual(self.names('own_bank'), {'own', 'other'})
+        self.assertFalse([line for line in value['warnings'] if 'loses' in line])
+
+    def test_a_bank_that_is_not_there_is_named(self):
+        folder = self.made('Three', {'tone': b'three'}, {'new_one': [('play', 'tone')]})
+        shutil.rmtree(folder.parent.parent / 'audio')
+        value = redeploy.install(self.game, folder)
+        self.assertTrue([line for line in value['warnings'] if 'three_bank' in line and 'does not have' in line], value['warnings'])
+
+    def test_every_lost_sound_is_named_before_the_bank_is_replaced(self):
+        bank, seen = self.ship / 'one_bank.mbnk', []
+        old = bank.read_bytes()
+        write_bank(self.game.parent, 'one_bank', 1, 1, {'tone': b'x'}, {'shot': [('play', 'tone')]}, 0)
+        with mock.patch.object(shared_audio.rut_job_log, 'warn', side_effect=lambda line: seen.append((line, bank.read_bytes() == old))):
+            with redeploy._begin(self.game, 'test', 'x') as txn:
+                txn.change(f'{mod_banks.SHIP}/one_bank.mbnk', source=self.game.parent / 'one_bank.mbnk')
+        self.assertEqual(seen, [('The sound bank one_bank loses 2 sounds that the game has now: only_one, quiet', True)])
+        self.assertEqual(txn.said, [seen[0][0]])
+
+    def test_the_events_of_a_bank_are_read_once_until_it_changes(self):
+        import bank_states
+        bank = self.ship / 'one_bank.mbnk'
+        with mock.patch.object(bank_states, 'event_names', wraps=bank_states.event_names) as read:
+            for _ in range(3):
+                shared_audio.events(bank)
+            self.assertEqual(read.call_count, 1)
+            os.utime(bank, ns=(1, 1))
+            shared_audio.events(bank)
+            self.assertEqual(read.call_count, 2)
+
+
+for _name in [n for n in dir(SharedAudio) if n.startswith('test_')]:
+    setattr(SoundsComeAlong, _name, None)  # only its own
+
+
 class MadeEarlier(unittest.TestCase):
     """A finished bank is installed after another bank took the row and the state numbers it was made for."""
 
@@ -282,12 +351,18 @@ class MadeEarlier(unittest.TestCase):
                 (output / mod_banks.PROJECT).write_bytes(data)
                 write_bank(output / mod_banks.SHIP, output.name, slot, bank_hash, {'tone': output.name.encode()}, {'shot': [('play', 'tone')]})
             sound = [x for x in played(shared_bank.Bank(made[1] / mod_banks.SHIP / 'second.mbnk'), 'shot') if isinstance(x, bytes)]
+            stream = made[1] / mod_banks.SHIP / 'second_stream.mstr'
+            source = Path(folder, 'made mod.mstr')
+            os.link(stream, source)  # as ReDeploy puts a made mod into the folder that it installs
+            content, stamp = source.read_bytes(), source.stat().st_mtime_ns
             moved = []
             for output in made:
                 moved += mod_banks.fit(game, output, Path(folder, 'work'))
                 self.assertTrue(mod_banks.grows(path, output / mod_banks.PROJECT))
                 shutil.copytree(output, game, dirs_exist_ok=True)
             self.assertEqual(moved, ['second'])
+            self.assertEqual((source.read_bytes(), source.stat().st_mtime_ns), (content, stamp))  # the mod itself stays as it was made
+            self.assertTrue(source.samefile(stream))  # only the numbers changed, so no sound was written again
             self.assertEqual([name for name, _ in read_project(path)[2]], ['general', 'first', 'second'])
             self.assertEqual([(game / mod_banks.SHIP / f'{o.name}.mbnk').read_bytes()[0xA0] for o in made], [1, 2])
             self.assertEqual(bank_states.shared(bank_states.ranges(game / mod_banks.SHIP)), [])
@@ -324,6 +399,49 @@ class MadeEarlier(unittest.TestCase):
                 self.assertEqual(set(shared_bank.Bank(made[order[0]] / mod_banks.SHIP / 'both.mbnk').events), {'first', 'second', 'shot'})
                 again = shared_bank.Bank(made[order[0]] / mod_banks.SHIP / 'both.mbnk')
                 self.assertEqual((again.data[0xC4:0xC8], again.stream.stat().st_size), size)  # and the bank does not grow by it
+
+
+class JoinedAtOnce(unittest.TestCase):
+    def test_the_banks_of_several_mods_are_joined_in_1_go(self):
+        with tempfile.TemporaryDirectory() as folder:
+            top = Path(folder)
+            results = {}
+            for way in ('each', 'once'):
+                game, *made = (top / way / n for n in ('game', 'first', 'second', 'third'))
+                (game / mod_banks.SHIP).mkdir(parents=True)
+                path = game / mod_banks.PROJECT
+                path.write_bytes(project())
+                for output in made:
+                    (output / mod_banks.SHIP).mkdir(parents=True)
+                    data, slot, bank_hash = shared_bank.with_row(path, 'both')
+                    (output / mod_banks.PROJECT).write_bytes(data)
+                    write_bank(output / mod_banks.SHIP, 'both', slot, bank_hash, {'tone': output.name.encode() * 50, 'own': b'same' * 50},
+                               {output.name: [('play', 'tone')], 'shot': [('play', 'own')]})
+                with mock.patch.object(shared_bank, 'merge', wraps=shared_bank.merge) as merge:
+                    if way == 'each':
+                        for at, output in enumerate(made):
+                            mod_banks.fit(game, output, top / f'work{at}')
+                            shutil.copytree(output, game, dirs_exist_ok=True)
+                    else:
+                        mod_banks.fit(game, made[0], top / 'work', {'both': [output / mod_banks.SHIP / 'both.mbnk' for output in made[1:]]})
+                        shutil.copytree(made[0], game, dirs_exist_ok=True)
+                        self.assertEqual(merge.call_count, 1)
+                bank = shared_bank.Bank(game / mod_banks.SHIP / 'both.mbnk')
+                self.assertEqual(set(bank.events), {'first', 'second', 'third', 'shot'})
+                results[way] = {name: [sound for sound in played(bank, name) if isinstance(sound, bytes)] for name in bank.events}, bank.stream.stat().st_size
+            self.assertEqual(results['each'], results['once'])
+
+    def test_only_sounds_that_can_be_the_same_are_read(self):
+        with tempfile.TemporaryDirectory() as folder:
+            top, banks = Path(folder), []
+            for name, sounds in (('one', {'a': b'1' * 64, 'b': b'2' * 80}), ('two', {'a': b'1' * 64, 'b': b'3' * 96})):
+                (top / name).mkdir()
+                write_bank(top / name, 'both', 1, 5, sounds, {name: [('play', next(iter(sounds)))]})
+                banks.append(shared_bank.Bank(top / name / 'both.mbnk'))
+                banks[-1].key = name  # as merge() gives each its own
+            found = shared_bank._digests(banks)
+            self.assertEqual(sorted(label for _, label in found), ['a', 'a'])  # the 2 of the name b have other lengths
+            self.assertEqual(len(set(found.values())), 1)
 
 
 class EndedTexts(unittest.TestCase):

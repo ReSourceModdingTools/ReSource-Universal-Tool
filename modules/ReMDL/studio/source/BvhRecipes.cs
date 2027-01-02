@@ -6,7 +6,7 @@ static partial class StudioCompiler
     // Recipes written before the ReMDL rename; still read unchanged.
     private const string LegacyBvhRecipeSchema = "studiomdl.apex-bvh-recipe.v1";
     private sealed record BvhRecipe(string Schema, BvhRecipeGroup[] Groups, short? MainGroup = null,
-        short TraceGroup = -1);
+        short? TraceGroup = null);
     private sealed record BvhRecipeGroup(string Source, string Encoding, string? Bone = null, bool BoneSpace = false,
         uint Contents = 1, byte Surface = 0, short SurfaceFlags = 0, string SurfaceName = "", float MaxError = 0.01f,
         string? PackedSource = null);
@@ -111,7 +111,7 @@ static partial class StudioCompiler
                 }
         }
 
-        return new StudioApexBvh([], MainGroup: recipe.MainGroup ?? defaultMain, TraceGroup: recipe.TraceGroup,
+        return new StudioApexBvh([], MainGroup: recipe.MainGroup ?? defaultMain, TraceGroup: recipe.TraceGroup ?? recipe.MainGroup ?? defaultMain,
             Native: new StudioApexBvhNative(ToArray(worldMin), ToArray(worldMax), contents.ToArray(),
                 surfaces.ToArray(), groups.ToArray(), bindings.ToArray()));
     }

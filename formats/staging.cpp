@@ -99,6 +99,28 @@ void name_files_by_guid(ExportResult &result, std::string_view asset_name, std::
         if (const auto path = path_text(checked_relative(file.path)); lower(path).starts_with(folded + "."))
             file.path = own + path.substr(stem.size());
 }
+std::vector<std::string> folders_of_shared_names(const std::vector<std::pair<std::string, std::uint64_t>> &assets)
+{
+    std::vector<std::string> folders(assets.size()), stems(assets.size());
+    std::map<std::string, std::set<std::uint64_t>> last, whole;
+    for (std::size_t i = 0; i < assets.size(); ++i)
+    {
+        const auto path = checked_relative(assets[i].first).replace_extension();
+        folders[i] = path_text(path.parent_path());
+        stems[i] = lower(path_text(path.filename()));
+        last[stems[i]].insert(assets[i].second);
+        whole[lower(folders[i]) + '/' + stems[i]].insert(assets[i].second);
+    }
+    std::vector<std::string> result(assets.size());
+    for (std::size_t i = 0; i < assets.size(); ++i)
+        if (last[stems[i]].size() > 1)
+        {
+            result[i] = folders[i];
+            if (result[i].empty() || whole[lower(folders[i]) + '/' + stems[i]].size() > 1)
+                result[i] += (result[i].empty() ? "0x" : "/0x") + hex64(assets[i].second);
+        }
+    return result;
+}
 StagedExport::~StagedExport()
 {
     if (!published_ && !staging_.empty() &&
@@ -142,7 +164,10 @@ void StagedExport::accept(ExportResult result)
             const auto target = staging_ / checked_relative(relative);
             if (const auto folder = target.parent_path(); !folders_.contains(folder.native()))
             {
+                // Made without the lock: the other writers go on, and making a folder twice does no harm.
+                lock.unlock();
                 fs::create_directories(native_io_path(folder));
+                lock.lock();
                 folders_.insert(folder.native());
             }
             lock.unlock();

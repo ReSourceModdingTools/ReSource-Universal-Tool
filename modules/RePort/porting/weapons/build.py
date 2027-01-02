@@ -5,7 +5,7 @@ Models with their sequences, materials and textures, effects, widgets, images an
 """
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import cached_property
 import json
@@ -18,6 +18,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'foundation/scripts'))
 import rut_paths  # noqa: E402
+import target_games  # noqa: E402
 import rut_job_log  # noqa: E402
 
 for _folder in ('modules/RePort/porting', 'modules/ReInterface', 'modules/ReInterface/rui', 'modules/ReDeploy/scripts', 'modules/ReAudition/audio_authoring',
@@ -34,8 +35,11 @@ import mod_banks  # noqa: E402
 from pilot_menu.catalog import TargetWeapons, weapon_classes  # noqa: E402
 from pilot_menu.game import Game as Tables  # noqa: E402
 from pilots import config_edits, effects, script_edits  # noqa: E402
+import package_listings  # noqa: E402
 import port_sounds  # noqa: E402
 import source_folders  # noqa: E402
+import step_graph  # noqa: E402
+from step_graph import Skipped, Step  # noqa: E402
 from resource_model.panels import panel_names  # noqa: E402
 from rui_fonts import face_slots  # noqa: E402
 from rui_retail_bridge import mesh_widgets  # noqa: E402
@@ -50,6 +54,7 @@ from weapons import assets, attachments, configs, damage_numbers, keep, lacking,
 from weapons.source_files import SourceFiles  # noqa: E402
 
 CLIENT = assets.CLIENT
+MOD_CODE = (*tf2port.PORT_CODE, 'modules/ReInterface')  # the code that makes the packages of a mod
 PLAIN = (b'', 'utf-8', 'surrogateescape')
 CLASS_FILE = 'scripts/weapons/{class}.txt'
 
@@ -98,8 +103,8 @@ class Games:
             loose = pool.submit(self._loose)
             stock_effects = pool.submit(assets.stock_effects, self.tools, self.game)
             images = pool.submit(atlas_catalog, [self.ui, *resources], self.work / 'images/source')
-            stock = [pool.submit(atlas_catalog, sorted(own.glob(kind)), self.work / 'images/stock') for kind in ('ui*.rpak', 'common*.rpak')]
-            faces = pool.submit(face_slots, self.ui, sorted(own.glob('ui*.rpak')))
+            stock = [pool.submit(atlas_catalog, package_listings.opened(own, kind), self.work / 'images/stock') for kind in ('ui*.rpak', 'common*.rpak')]
+            faces = pool.submit(face_slots, self.ui, package_listings.opened(own, 'ui*.rpak'))
             index = pool.submit(self.source.holders, {tf2port.name_guid('material')})  # makes the index of the source packages
             models = pool.submit(self.source.models)
         models.result()
@@ -108,6 +113,12 @@ class Games:
         self.stock_ui_images, shared = (catalog.result() for catalog in stock)
         self.stock_images = {**self.stock_ui_images, **shared}
         index.result()
+
+    def kept(self, mod, folder, asked, make, label):
+        """What make() says in JSON, with the new folder that it fills: see universal_tf2port.kept_folder()."""
+        if not (files := self.source.packed_files()):  # unpacked files are too many to look at
+            return make()
+        return tf2port.kept_folder(self.tools, folder, asked, [*files, *tf2port.game_files(self.game)], make, MOD_CODE, label, place=(self.game, mod))
 
     def _loose(self):
         """The effect names and the texts. The weapon files that the mods read come out in the same run as the particle files."""
@@ -124,8 +135,19 @@ class Games:
     @cached_property
     def asset_constants(self):
         """{name: asset} of the constants that every script of the source game can use."""
+        return script_edits.asset_constants(self.source_scripts)
+
+    @cached_property
+    def lacking_constants(self):
+        """{name: value} of those constants that this game does not have."""
+        stock = (texts.decode(path.read_bytes())[0] for path in (self.game / 'platform/scripts/vscripts').rglob('*nut'))
+        return script_edits.lacking_constants(self.source_scripts, stock)
+
+    @cached_property
+    def source_scripts(self):
+        """The text of every script of the source game."""
         routes = [r for r in self.files.names if r.startswith('scripts/vscripts/') and r.endswith('nut')]
-        return script_edits.asset_constants(texts.decode(path.read_bytes())[0] for path in self.files.unpack(routes).values())
+        return [texts.decode(path.read_bytes())[0] for path in self.files.unpack(routes).values()]
 
     @cached_property
     def pilot_guns(self):
@@ -140,6 +162,18 @@ class Games:
                 continue  # A boost he throws, places or switches on is no gun.
             ours = [n for n in weapon_classes(name, settings, targets, True) if n != name]
             out[name] = ours[-1]  # With the name the target game gave the same weapon, when it has one.
+        return out
+
+    @cached_property
+    def own_guns(self):
+        """The guns of the target game that the source game has too, under the same name. A game has files and models of them also
+        when none of its own scripts and loot tables loads them."""
+        own = TargetWeapons(self.game / 'platform/scripts/weapons').names
+        out = []
+        for name in sorted({Path(r).stem for r in map(str.casefold, self.files.names) if r.startswith('scripts/weapons/') and r.endswith('.txt')} & own):
+            said = {k: v for k, (_, v) in config_edits.flat(f'scripts/weapons/{name}.txt', self.files.text).items() if isinstance(v, str)}
+            if said.get('weaponclass', '').casefold() == 'human' and said.get('viewmodel') and not said.get('fire_mode', '').casefold().startswith('offhand'):
+                out.append(name)
         return out
 
     @cached_property
@@ -180,7 +214,7 @@ class Games:
     @cached_property
     def stock_widgets(self):
         """{ui/<name>} of the target game."""
-        rows = self.tools.listed(sorted((self.game / 'paks' / CLIENT).glob('ui*.rpak')))
+        rows = self.tools.listed(package_listings.opened(self.game / 'paks' / CLIENT, 'ui*.rpak'))
         return {'ui/' + row['name'].casefold() for row in rows if row['type'] == 'ui' and row['name']}
 
     @cached_property
@@ -199,9 +233,13 @@ class Games:
         return sorted(self.pilot_guns.keys() - {gun for mod in mods if mod.kind == 'pilot' for gun in mod.guns})
 
     def scripts(self, folders):
-        """The functions a weapon can run: those of the game and of these mods."""
-        stock = self.game / 'platform'
-        return attachments.Scripts([p for folder in (stock, *folders) for p in sorted((folder / 'scripts/vscripts').rglob('*nut'))], stock)
+        """The functions a weapon can run: those of the game, of the mods in use and of these mods. A script that a mod overrides counts as the mod has it."""
+        stock, paths = self.game / 'platform', {}
+        used = [mod['path'] for mod in redeploy.scan(self.game)['mods'] if mod['valid'] and mod['enabled']]
+        for folder in (stock, *(Path(f) / part for f in (*used, *folders) for part in ('', 'overrides'))):
+            place = folder / 'scripts/vscripts'
+            paths.update({p.relative_to(place).as_posix().casefold(): p for p in sorted(place.rglob('*nut'))})
+        return attachments.Scripts(list(paths.values()), stock)
 
     @cached_property
     def source_functions(self):
@@ -241,7 +279,8 @@ class Mod:
             listed = spec['classes'].get('guns')  # without a list the mod makes what no other mod of the job lists
             if listed is not None and not listed:
                 raise ValueError(f'{spec["name"]}: its list of guns (classes.guns) is empty. Name the guns, or leave the list out for all that no other mod makes')
-            self.guns = {name: of[name] for name in sorted(listed or of.keys() - set(taken))}
+            made_elsewhere = {*taken, *spec['classes'].get('without', ())}  # without: those that another mod brings, which this one needs
+            self.guns = {name: of[name] for name in sorted(listed or of.keys() - made_elsewhere)}
         self.work = games.work / spec['name']
         ui = spec.get('ui', {})
         self.ui_name, self.widgets = ui.get('name', spec['name']), {}
@@ -296,7 +335,8 @@ class Mod:
             out[f'scripts/impacts/{new}.txt'] = self.names.impact_table(read(f'scripts/impacts/{old}.txt')), PLAIN
         for route, name in self.spec.get('scripts', {}).items():
             change = self.edits(name)
-            text = script_edits.season3_methods(script_edits.apply(read(change['source']), change, change['source']))
+            text = script_edits.highlightable_props(script_edits.season3_methods(script_edits.apply(read(change['source']), change, change['source'])))
+            text = script_edits.with_constants(text, self.games.lacking_constants)
             if change.get('assets'):
                 text = self.names.script(script_edits.with_constants(text, self.games.asset_constants))
             out[route] = text, PLAIN
@@ -345,12 +385,17 @@ class Mod:
             for name in started_effects(data):
                 self.names.effect(name)
 
-    def link_events(self, manifests):
-        """Sequences start the effects of the source game, as the settings and scripts do."""
-        self.named.result()
-        changed, unresolved = sequence_effects.linked(manifests, self.games.effects, self.final, self.names.begin)
-        self.unresolved_effects |= {n for n in unresolved if n.casefold() not in self.games.stock_effects}
-        return changed
+    @property
+    def link_events(self):
+        """The change step of a port: sequences start the effects of the source game, as the settings and scripts do."""
+        def read():
+            self.named.result()
+            return self.games.effects, self.final, self.names.begin
+
+        def take(unresolved):
+            self.unresolved_effects |= {n for n in unresolved if n.casefold() not in self.games.stock_effects}
+
+        return sequence_effects.change(read, take)
 
     def lost_screens(self, model, package, route, source):
         """The panels of a source model that its port lacks. The game draws nothing for a screen on a panel that is not there."""
@@ -418,10 +463,10 @@ class Mod:
         if not self.own_widgets:
             return []
         out = self.work / 'widgets'
-        report = rui.convert_universal(
-            games.ui, out, assets=self.own_widgets, name=self.ui_name, source_images=games.images,
-            also_named=ui.get('widgets', {}), target_images=games.stock_ui_images,
-            faces=games.faces, on_mesh=self.on_mesh)
+        options = dict(assets=self.own_widgets, name=self.ui_name, also_named=ui.get('widgets', {}), on_mesh=self.on_mesh)
+        # The images and the fonts are those that the packages of both games hold.
+        report = games.kept(self.folder.name, out, [{**options, 'on_mesh': sorted(self.on_mesh)}, games.ui], lambda: rui.convert_universal(
+            games.ui, out, source_images=games.images, target_images=games.stock_ui_images, faces=games.faces, **options), 'widgets')
         for image in report['missing_images']:
             games.report(f'{games.source.data["label"]} has no image {image}')
         self.widgets = report
@@ -430,6 +475,15 @@ class Mod:
         for program in (out / 'paks' / CLIENT).glob('*.dll'):
             shutil.copyfile(program, target / program.name)
         return [out / 'paks' / CLIENT / name for name in report['load_order']]
+
+    def convert_images(self):
+        """The paks with the images that the texts name."""
+        names, games, out = self.names.images, self.games, self.work / 'images'
+        if not names:
+            return []
+        made = games.kept(self.folder.name, out, [sorted(names), self.spec['name']],
+                          lambda: list(map(str, assets.image_paks(names, games.images, out, self.spec['name']))), 'images')
+        return list(map(Path, made))
 
     def name_effects(self):
         """What the sequences and effects of the models name. An effect can need more models, and their sequences start more effects."""
@@ -446,42 +500,61 @@ class Mod:
             self.document, self.final = effect_identity.of_mod(self.document, games.files)
         return self
 
-    @rut_job_log.tracked('mod effects', name=lambda self, *a: self.folder.name)
-    def convert_effects(self, tools, own_models):
-        """(paks with materials, paks with models, pak with effects). own_models: the job that ports the models of the mod."""
+    def steps(self):
+        """The parts of this mod as steps (see step_graph). What its models name is known later than the models start, so the 2 meet in named."""
+        at, self.named = self.folder.name, Future()
+        names, spec = self.names, self.spec['name']
+        tools = ContractTools(self.spec['contract']) if self.spec.get('contract') else tf2port.Tools()
+
+        def name_effects():
+            try:
+                self.name_effects()
+            except BaseException as error:  # the models wait for these names, and the cause is told once
+                self.named.set_exception(error if isinstance(error, InterruptedError) else Skipped([f'effect names of {at}']))
+                raise
+            self.named.set_result(self)
+
+        def effect_models():
+            ours = {n.casefold() for n in names.models.values()}
+            absent = [m for m in self.effect_models if m.casefold() not in ours] if names.effects else []
+            return self.models(absent, spec + '_effect_models', tf2port.Tools()) if absent else []
+
+        return [
+            Step(f'effect names of {at}', name_effects),
+            Step(f'widgets of {at}', self.convert_widgets),
+            Step(f'images of {at}', self.convert_images),
+            Step(f'models of {at}', lambda: self.models(names.models.values(), spec + '_models', tools, self.games.model_source) if names.models else []),
+            Step(f'effect models of {at}', effect_models, after=f'effect names of {at}'),
+            Step(f'effect materials of {at}', self.convert_effect_materials, after=f'effect names of {at}'),
+            Step(f'effects of {at}', self.convert_effects, reads=f'effect materials of {at}', after=(f'models of {at}', f'effect models of {at}')),
+            Step(f'content of {at}', self.make, reads=[f'{part} of {at}' for part in ('widgets', 'images', 'models', 'effect models', 'effect materials', 'effects')]),
+        ]
+
+    def convert_effect_materials(self):
+        """(the materials that the effects get, their paks)."""
+        games = self.games
         if not self.names.effects:
-            return [], [], []
-        games, names, models = self.games, self.names, self.effect_models
-        games.report(f'Converting {len(names.effects)} effects')
+            return {}, []
+        games.report(f'Converting {len(self.names.effects)} effects')
         for route in sorted(r for r in self.effect_materials if r.casefold() not in games.files.names):
             games.report(f'{games.source.data["label"]} itself does not have {route}, which an effect names')
-        ours = {n.casefold() for n in names.models.values()}
-        absent = [m for m in models if m.casefold() not in ours]
-        with ThreadPoolExecutor(1) as pool:
-            more = pool.submit(lambda: self.models(absent, self.spec['name'] + '_effect_models', tools) if absent else [])
-            bound, paks = assets.effect_materials(
-                self.effect_materials, games.files, self.work / 'materials', name=self.spec['name'], tools=games.tools, source=games.source,
-                profile=games.profile, game=games.game)
-            model_paks = more.result()
-        own_models.result()
+        return assets.effect_materials(
+            self.effect_materials, games.files, self.work / 'materials', name=self.spec['name'], tools=games.tools, source=games.source,
+            profile=games.profile, game=games.game)
+
+    def convert_effects(self, materials):
+        """[pak with effects], with the materials and models that were made for them."""
+        if not self.names.effects:
+            return []
         known = {n.casefold(): route for n, route in self.routes.items()}
-        self.document = effects.bind(self.document, bound, {m: known[m.casefold()] for m in models})
-        return paks, model_paks, [effects.write(self.document, self.work / (self.spec['name'] + '_effects.rpak'))]
+        self.document = effects.bind(self.document, materials[0], {m: known[m.casefold()] for m in self.effect_models})
+        return [effects.write(self.document, self.work / (self.spec['name'] + '_effects.rpak'))]
 
     @rut_job_log.tracked('mod content', name=lambda self, *a: self.folder.name)
-    def make(self, named):
-        """named: the job that runs name_effects(). The models are the longest part, so they start before it ends."""
-        self.named = named
-        games, names, name = self.games, self.names, self.spec['name']
-        tools = ContractTools(self.spec['contract']) if self.spec.get('contract') else tf2port.Tools()
-        with ThreadPoolExecutor(3) as pool:
-            widgets = pool.submit(self.convert_widgets)
-            images = pool.submit(lambda: assets.image_paks(names.images, games.images, self.work / 'images', name) if names.images else [])
-            own_models = pool.submit(lambda: self.models(names.models.values(), name + '_models', tools, games.model_source) if names.models else [])
-            named.result()
-            material_paks, more_models, effect_paks = self.convert_effects(tf2port.Tools(), own_models)
-            model_paks = own_models.result() + more_models
-            widget_paks, image_paks = widgets.result(), images.result()
+    def make(self, widget_paks, image_paks, own_models, effect_models, materials, effect_paks):
+        """Put the mod folder together from its converted parts."""
+        games, names = self.games, self.names
+        material_paks, model_paks = materials[1], own_models + effect_models
         names.made_models |= {n.casefold(): route for n, route in self.routes.items()}
         effect_identity.rename_folder(self.folder, self.final)
         contents = {place: (effect_identity.renamed(text, self.final), encoding) for place, (text, encoding) in self.texts().items()}
@@ -511,13 +584,16 @@ class Mod:
         found = material_twins.find(wanted, self.games.files, self.games.stock_materials)
         for name, row in found.items():
             self.games.report(f'{name} looks the same as {row["name"]} of the game, of which the mod gets a copy')
-        pak = material_twins.make(self.games.tools, found, self.work / 'twins', self.spec['name'] + '_materials_of_scripts')
+        out = self.work / 'twins'
+        pak = found and self.games.kept(
+            self.folder.name, out, [found, self.spec['name']], lambda: str(material_twins.make(self.games.tools, found, out, self.spec['name'] + '_materials_of_scripts')),
+            'materials of scripts')
         names = material_twins.own_names(found)
         for path in (p for p in self.folder.rglob('*') if names and p.suffix in ('.nut', '.gnut') and p.is_file()):
             old = path.read_bytes().decode('latin-1')  # every byte that is not in a name stays
             if (new := material_twins.renamed(old, names)) != old:
                 path.write_bytes(new.encode('latin-1'))
-        return [pak] if pak else [], {place: (material_twins.renamed(text, names) if place.endswith('nut') else text, encoding)
+        return [Path(pak)] if pak else [], {place: (material_twins.renamed(text, names) if place.endswith('nut') else text, encoding)
                                       for place, (text, encoding) in contents.items()}
 
     def finished_text(self, place):
@@ -535,15 +611,32 @@ class Mod:
         if configs.loose_world_model(tree, lambda model: model.casefold() in made):
             self.games.report(f'{place}: the model in the world is not held by the bones of its owner, so its own sequences move it away from the hand')
 
+    def finished_models(self, models):
+        """{model: its file out of the package that has it}. 1 program reads all of a package, and the packages are read side by side."""
+        packages = {}
+        for model in sorted(models):
+            packages.setdefault(Path(self.packages[model]), []).append(model)
+
+        def read(row):
+            package, names = row
+            return zip(names, self.games.tools.extract_all(package, [self.routes[n] for n in names], self.work / 'made' / package.stem))
+
+        return {name: Path(path) for rows in tf2port.side_by_side(read, packages.items(), 'export') for name, path in rows}
+
     def check_attachments(self, scripts):
         """Tell what the finished weapons name and their models, the scripts or the game lack, before a match ends on it."""
         games, by_route = self.games, {r: n for n, r in self.routes.items()}
-        problems = {}
+        problems, weapons = {}, {}
         for name in self.guns:
             place = self.class_file(self.spec['classes'].get('files', (CLASS_FILE,))[0], name)
             tree = config_edits.flat(place, self.finished_text)
             models = {side: by_route[tree[side][1]] for side in ('viewmodel', 'playermodel') if self.kind == 'pilot' or tree.get(side, ['', ''])[1] in by_route}
-            ours = {side: Path(games.tools.extract(self.packages[m], self.routes[m], self.work / 'made')).read_bytes() for side, m in models.items()}
+            weapons[name] = tree, models
+        drawn = {m for _, models in weapons.values() for m in models.values()}
+        games.source.model_files(sorted(drawn))  # all files of the source in 1 read, which the lines below then take
+        finished = self.finished_models(drawn)
+        for name, (tree, models) in weapons.items():
+            ours = {side: finished[m].read_bytes() for side, m in models.items()}
             made = {side: attachments.names(data) for side, data in ours.items()}
             files = {side: [Path(f).read_bytes() for f in games.source.model_files([m])] for side, m in models.items()}
             errors, notes = attachments.check(tree, made, scripts, files) if made else ([], [])
@@ -563,7 +656,7 @@ class Mod:
     def known_widgets(self):
         """The widgets that the game, the mods in use and this mod have."""
         games = self.games
-        paks = sorted((games.game / redeploy.PAKS_DIR / CLIENT).glob('ui*.rpak'))
+        paks = package_listings.opened(games.game / redeploy.PAKS_DIR / CLIENT, 'ui*.rpak')
         paks += [p for mod in redeploy.scan(games.game)['mods'] if mod['valid'] and mod['enabled']
                  for name in mod['paks'].get(CLIENT, {}).get('preload', ()) if (p := Path(mod['path']) / redeploy.PAKS_DIR / CLIENT / name).is_file()]
         paks += sorted((self.folder / 'paks' / CLIENT).glob('*.rpak'))
@@ -581,10 +674,12 @@ class Mod:
         # Every list is there, also an empty one: the scripts call them. A weapon is in it under each name it has a file for.
         files = self.spec.get('classes', {}).get('files', (CLASS_FILE,))
         lists['Weapons'] = sorted({Path(self.class_file(route, name)).stem for route in files for name in self.guns})
+        if row.get('own_guns'):  # the mod loads the guns of the game itself as well, which some games leave out
+            lists['OwnWeapons'] = self.games.own_guns
         lines = ['// Made by ReSource Universal Tool from what it converted.', *(f'global function {row["prefix"]}_Get{kind}' for kind in lists)]
         lines += [f'global const string {key} = "{self.routes[model]}"' for key, model in row.get('constants', {}).items()]
         for kind, found in lists.items():
-            lines += ['', *effect_registration.asset_list(f'{row["prefix"]}_Get{kind}', found, 'string' if kind == 'Weapons' else 'asset')]
+            lines += ['', *effect_registration.asset_list(f'{row["prefix"]}_Get{kind}', found, 'string' if kind.endswith('Weapons') else 'asset')]
         return {row['file']: ('\n'.join(lines) + '\n', PLAIN)}
 
 
@@ -620,21 +715,24 @@ def make_all(games, mods, output, name):
         raise ValueError('More than 1 mod of this job makes the same gun: ' + ', '.join(twice))
     if any(mod.guns and mod.kind == 'pilot' for mod in mods) and (others := games.left_out(mods)):
         games.report(f'{len(others)} of {len(games.pilot_guns)} pilot weapons of {games.source.data["label"]} are not in this job: {", ".join(others)}')
-    with ThreadPoolExecutor() as pool:
-        named = [pool.submit(mod.name_effects) for mod in mods]
-        made = [pool.submit(mod.make, job) for mod, job in zip(mods, named)]
-        for job in named:
-            job.result()
-        ahead = pool.submit(sounds_ahead, games, mods, bank_owner(mods, name)[1])
-        for job in made:
-            job.result()
-    for mod in mods:
-        used = sorted(set(map(Path, mod.packages.values())))
-        material_identity.name_scripts(mod.folder, games.tools.listed(lacking.loaded(mod.folder)), games.tools.listed(used) if used else [], games.stock_materials)
-    scripts = games.scripts([mod.folder for mod in mods])
-    assets.write_json(games.work / 'attachments.json', {mod.folder.name: mod.check_attachments(scripts) for mod in mods if mod.guns})
-    sounds = add_sounds(games, mods, output, name, ahead.result())
-    lacking.check(games, mods, scripts, sounds)
+    contents = [f'content of {mod.folder.name}' for mod in mods]
+
+    def scripts():
+        for mod in mods:
+            used = sorted(set(map(Path, mod.packages.values())))
+            material_identity.name_scripts(mod.folder, games.tools.listed(lacking.loaded(mod.folder)), games.tools.listed(used) if used else [], games.stock_materials)
+        found = games.scripts([mod.folder for mod in mods])
+        assets.write_json(games.work / 'attachments.json', {mod.folder.name: mod.check_attachments(found) for mod in mods if mod.guns})
+        return found
+
+    # A part that fails keeps only what needs it from being made. The end names all faults and what is missing because of them.
+    step_graph.run([
+        *(step for mod in mods for step in mod.steps()),
+        Step('sound list', lambda: sounds_ahead(games, mods, bank_owner(mods, name)[1]), after=[f'effect names of {mod.folder.name}' for mod in mods]),
+        Step('scripts', scripts, after=contents),
+        Step('sounds', lambda ahead: add_sounds(games, mods, output, name, ahead), reads='sound list', after='scripts'),
+        Step('check', lambda found, sounds: lacking.check(games, mods, found, sounds), reads=('scripts', 'sounds')),
+    ], f'weapons {name}')
 
 
 @rut_job_log.tracked('mod sounds', name=3)
@@ -680,12 +778,13 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog='porting weapons', description='Make a mod folder with complete weapons of Titanfall 2 for your Season 3.')
     parser.add_argument('weapons', nargs='*', help='weapon classes both games have, such as mp_weapon_r97')
     parser.add_argument('--spec', type=Path, help='a file with the operations of the mod, instead of weapon classes')
-    parser.add_argument('--game', type=Path, required=True, help='the Season 3 folder')
+    parser.add_argument('--game', help='the Season 3 folder, else the game chosen in RUT')
     parser.add_argument('--source', type=Path, help='the Titanfall 2 folder; found by itself when left out')
     parser.add_argument('--out', type=Path, required=True, help='a new folder')
     parser.add_argument('--name', required=True, help='the ID of the mod; its own effect and impact names begin with it')
     parser.add_argument('--reuse', action='store_true', help='do not convert the models again that the mods in use already load')
     options = parser.parse_args(argv)
+    options.game = target_games.required(options.game)
     if bool(options.weapons) == bool(options.spec):
         parser.error('Give weapon classes or --spec')
     if options.out.exists():

@@ -150,7 +150,7 @@ ACTIONS = {
     'door': {
         'parse': parse_door,
         'helper': 'doors',
-        'apis': ['IsDoor', 'IsDoorOpen', 'OpenDoor', 'CloseDoor', 'LockDoor', 'UnlockDoor', 'GetEntArrayByScriptName'],
+        'apis': ['IsDoor', 'IsDoorOpen', 'OpenDoor', 'CloseDoor', 'IsCodeDoor', 'SetDoorLocked', 'SetUsePrompts', 'GetEntArrayByScriptName'],
     },
     'sound': {'parse': lambda v: {'alias': _simple(v, 'sound name')}, 'apis': ['EmitSoundOnEntity']},
     'fx': {
@@ -174,7 +174,10 @@ CORE_APIS = [
     'IsBitFlagSet',
     'ExtendedUse',
     'DefaultExtendedUseRui',
-    'CreatePropDynamic',
+    'CreateEntity',
+    'SetValueForModelKey',
+    'SetOrigin',
+    'SetAngles',
     'DispatchSpawn',
     'PrecacheModel',
     'SetScriptName',
@@ -530,8 +533,8 @@ def _action_lines(kind, fields, n):
         call = {
             'open': ['\t\tOpenDoor( door, null )'],
             'close': ['\t\tCloseDoor( door, null )'],
-            'lock': ['\t\tLockDoor( door )'],
-            'unlock': ['\t\tUnlockDoor( door )'],
+            'lock': [f'\t\t{p}_LockDoor( door, true )'],
+            'unlock': [f'\t\t{p}_LockDoor( door, false )'],
             'toggle': [
                 '\t{',
                 '\t\tif ( IsDoorOpen( door ) )',
@@ -650,9 +653,17 @@ def _item_script(doc, parsed, n, level):
     o += ['#if SERVER', f'void function {f}_EntitiesDidLoad()', '{', *guard]
     if item['place'] == 'spawn':
         o += [
-            f'\tentity ent = CreatePropDynamic( ${sq_str(item["model"])}, {sq_vec(item["pos"])}, {sq_vec(item["ang"])}, SOLID_VPHYSICS, -1, false )',
+            # The client reads the script name when the prop arrives, so it is set before the spawn. Not every game's
+            # CreatePropDynamic can leave the spawn to the caller.
+            '\tentity ent = CreateEntity( "prop_dynamic" )',
+            f'\tent.SetValueForModelKey( ${sq_str(item["model"])} )',
+            '\tent.kv.fadedist = -1',
+            '\tent.kv.solid = SOLID_VPHYSICS',
+            f'\tent.SetOrigin( {sq_vec(item["pos"])} )',
+            f'\tent.SetAngles( {sq_vec(item["ang"])} )',
             f'\tent.SetScriptName( {sq_str(sn)} )',
             '\tDispatchSpawn( ent )',
+            f'\tent.SetOrigin( {sq_vec(item["pos"])} ) // the spawn rounds the place to whole units',
             f'\t{f}_Setup( ent )',
         ]
     else:
@@ -862,7 +873,7 @@ def _shared_script(n, helpers):
     if 'cooldown' in helpers:
         o.append(f'global function {p}_Cooldown')
     if 'doors' in helpers:
-        o.append(f'global function {p}_Doors')
+        o += [f'global function {p}_Doors', f'global function {p}_LockDoor']
     if 'move' in helpers:
         o += [f'global function {p}_MoveBy', '', 'struct', '{', '\ttable<entity, entity> movers', '} file']
     if 'cooldown' in helpers:
@@ -895,6 +906,21 @@ def _shared_script(n, helpers):
             '\t\t\tfound.append( door )',
             '\t}',
             '\treturn found',
+            '}',
+            '',
+            '// The game keeps its own lock function private. A code door has a lock, a script door is switched off.',
+            f'void function {p}_LockDoor( entity door, bool locked )',
+            '{',
+            '\tif ( IsCodeDoor( door ) )',
+            '\t{',
+            '\t\tdoor.SetDoorLocked( locked )',
+            '\t\treturn',
+            '\t}',
+            '\tdoor.e.isDisabled = locked',
+            '\tstring prompt = locked ? "#SURVIVAL_LOCKED_DOOR" : door.e.isOpen ? "#SURVIVAL_CLOSE_DOOR" : "#SURVIVAL_OPEN_DOOR"',
+            '\tif ( locked && door.e.isOpen )',
+            '\t\tprompt = "#EMPTY_STRING"',
+            '\tdoor.SetUsePrompts( prompt, prompt )',
             '}',
         ]
     if 'move' in helpers:
@@ -1039,7 +1065,10 @@ def generate(doc, *, game=None, evidence=None):
         if file['path'].endswith('.gnut'):
             for problem in lint_squirrel(file['text']):
                 rep.error(-1, file['path'], 'The script that was made has a mistake: ' + problem)
-    verify_apis(plan, rep, game=game, evidence=evidence)
+    text = '\n'.join(file['text'] for file in files if file['path'].endswith('.gnut'))
+    plain = set(re.findall(r'(?<![\w.])([A-Za-z_]\w*)\s*\(', text))
+    members = set(re.findall(r'\.([A-Za-z_]\w*)\s*\(', text)) - plain
+    verify_apis(plan, rep, game=game, evidence=evidence, members=members)
     result['files'] = files
     return _finish(rep, result)
 
@@ -1060,62 +1089,66 @@ def _used_apis(plan):
 
 
 def _game_functions(game):
-    """Function names defined in, and called by, the installed game scripts."""
+    """What a new script can call in this game, read from its scripts: (functions they share, those and the engine
+    functions they call, those a script keeps to itself). Calling one of the last does not compile."""
     root = Path(game) / 'platform' / 'scripts' / 'vscripts'
     if not root.is_dir():
         raise ValueError('The game scripts are missing. Check the game folder in Settings: ' + str(root))
-    defined, called = set(), set()
+    shared, private, called = set(), set(), set()
     for path in root.rglob('*'):
         if path.suffix not in ('.nut', '.gnut') or not path.is_file():
             continue
         text = path.read_text(encoding='utf-8', errors='replace')
-        defined.update(re.findall(r'\bfunction\s+([A-Za-z_]\w*)\s*\(', text))
+        text = re.sub(r'"(?:\\.|[^"\\\n])*"|//[^\n]*|/\*.*?\*/', ' ', text, flags=re.S)
+        defined = set(re.findall(r'\bfunction\s+([A-Za-z_]\w*)\s*\(', text))
+        if re.search(r'^\s*globalize_all_functions\b', text, flags=re.M):
+            shared |= defined
+        else:
+            own = defined & set(re.findall(r'\bglobal\s+function\s+([A-Za-z_]\w*)', text))
+            shared |= own
+            private |= defined - own
         called.update(re.findall(r'([A-Za-z_]\w*)\s*\(', text))
-    return defined, called
+    return shared, shared | (called - private), private - shared
 
 
-def verify_apis(plan, rep, *, game=None, evidence=None):
-    """Every called function must be a registered native (Squirrel API evidence) or appear in the game scripts."""
+def _engine_names(game, names):
+    """Those of names that the program of this game or a DLL of its SDK holds: functions are registered by name there."""
+    found = set()
+    for path in [Path(game) / 'r5apex.exe', *sorted(Path(game).glob('*.dll'))]:
+        if names - found and path.is_file():
+            data = path.read_bytes()
+            found |= {name for name in names - found if b'\0' + name.encode() + b'\0' in data}
+    return found
+
+
+def verify_apis(plan, rep, *, game=None, evidence=None, members=frozenset()):
+    """Every function the mod calls must be one a script of the chosen game can call. evidence: a list of more engine
+    functions, for those the game's own scripts never call. members: names the mod only calls on an object; a script's
+    own function of the same name has nothing to do with them."""
     apis, custom = _used_apis(plan)
     natives = set()
-    symbols = (
-        Path(evidence)
-        if evidence
-        else Path.home() / '.claude/skills/resource/references/squirrel-registered-api/symbols.jsonl'
-    )
-    if symbols.is_dir():
+    symbols = Path(evidence) if evidence else None
+    if symbols and symbols.is_dir():
         symbols = symbols / 'squirrel-registered-api' / 'symbols.jsonl'
-    if symbols.is_file():
+    if symbols and symbols.is_file():
         for line in symbols.read_text(encoding='utf-8').splitlines():
             if line.strip():
                 row = json.loads(line)
                 if not row.get('source_marks_unimplemented'):
                     natives.add(row['name'])
-    defined = called = set()
-    if game:
-        defined, called = _game_functions(game)
-    if not natives and not game:
+    if not game:
         rep.warn(
             -1,
             'apis',
             'The game functions this mod uses were not checked. Set the game folder in Settings to check them',
         )
         return
-    if game:
-        for api in sorted(apis):
-            if api not in natives and api not in defined and api not in called:
-                rep.error(-1, 'apis', f'This game has no function named {api}, which the mod needs')
-    else:
-        rest = sorted(api for api in apis if api not in natives)
-        if rest:
-            rep.warn(
-                -1, 'apis', 'Not checked: ' + ', '.join(rest) + '. Set the game folder in Settings to check them'
-            )
-    for name in sorted(custom):
-        if game and name not in defined:
-            rep.error(-1, 'apis', f'Run function: the game scripts have no function named {name}')
-        elif not game:
-            rep.warn(-1, 'apis', f'Run function: {name} was not checked. Set the game folder in Settings to check it')
+    shared, callable_names, private = _game_functions(game)
+    missing = apis - natives - callable_names
+    for api in sorted(missing - _engine_names(game, missing - (private - members))):
+        rep.error(-1, 'apis', f'This game has no function named {api} that a mod can call')
+    for name in sorted(custom - shared):
+        rep.error(-1, 'apis', f'Run function: the game scripts share no function named {name}')
 
 
 def _finish(rep, result):

@@ -6,7 +6,6 @@ also cover stop/merge/rundown; buffer size alone is not an output-size guarantee
 
 import csv
 import ctypes
-import io
 import json
 import os
 from pathlib import Path
@@ -19,6 +18,7 @@ import uuid
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'foundation/scripts'))
+import rut_processes  # noqa: E402
 import rut_scratch  # noqa: E402
 
 
@@ -115,15 +115,8 @@ def _is_admin():
     return bool(ctypes.windll.shell32.IsUserAnAdmin())
 
 
-def _process_pid(system, process):
-    result = subprocess.run(
-        [str(system / 'tasklist.exe'), '/FI', 'IMAGENAME eq ' + process, '/FO', 'CSV', '/NH'],
-        capture_output=True,
-        timeout=_tool_timeout(),
-        check=True,
-    )
-    rows = csv.reader(io.StringIO(result.stdout.decode(errors='replace')))
-    pids = [int(row[1]) for row in rows if len(row) >= 2 and row[0].lower() == process.lower() and row[1].isdigit()]
+def _process_pid(process):
+    pids = rut_processes.named([process])
     if len(pids) != 1:
         raise ValueError('Load the map first; exactly one ' + process + ' process must be running')
     return pids[0]
@@ -262,7 +255,7 @@ def capture(
             )
         _guard(out, maximum, reserve)
         system = Path(os.environ['SystemRoot']) / 'System32'
-        pid = _process_pid(system, process)
+        pid = _process_pid(process)
         wpr = _find_wpr(system)
         xperf = _find_xperf(wpr)
         profile_name = PROFILE_NAME

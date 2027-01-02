@@ -5,7 +5,7 @@ does not have come from the target dummy class of the game. Routes and ids depen
 """
 
 import hashlib
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 import re
 
 from pilots import movement_profile, player_settings
@@ -96,12 +96,12 @@ def settings_assets(rows, models, templates, native, modifiers, taken):
 
 def build(rows, models, *, tools, stock, server, work):
     """The pak with these classes, for the package of the game that holds its own ones. models: {source path: route}."""
-    found = player_settings.export(tools, stock, TEMPLATES.values(), work / 'export')
-    missing = [name for name in TEMPLATES.values() if name not in found]
-    if missing:
-        raise ValueError(f'{stock} has no {", ".join(missing)}')
-    templates = {kind: found[name] for kind, name in TEMPLATES.items()}
-    native = movement_profile.native_defaults(server, templates['player']['data']['fields'])
-    with player_settings.RawSettings(stock, work) as raw:
-        assets, layouts = settings_assets(rows, models, templates, native, raw.modifiers(templates['player']), raw.unique_ids)
-    return player_settings.pack(PACK, assets, layouts, work, [stock])
+    with player_settings.StockSettings(tools, Path(stock).parent, work) as own:
+        found = own.export(TEMPLATES.values(), work / 'export')
+        missing = [name for name in TEMPLATES.values() if name not in found]
+        if missing:
+            raise ValueError(f'{Path(stock).parent} has no {", ".join(missing)}')
+        templates = {kind: found[name] for kind, name in TEMPLATES.items()}
+        native = movement_profile.native_defaults(server, templates['player']['data']['fields'])
+        assets, layouts = settings_assets(rows, models, templates, native, own.modifiers(templates['player']), own.unique_ids)
+    return player_settings.pack(PACK, assets, layouts, work, own.packages)

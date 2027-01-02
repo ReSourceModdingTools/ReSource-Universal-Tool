@@ -8,6 +8,9 @@
   "needs": [
     "gpu-debugger"
   ],
+  "needsWhy": {
+    "gpu-debugger": "The CPU times are drawn in the window of the GPU debugger."
+  },
   "plugins": [
     "rscpud"
   ]

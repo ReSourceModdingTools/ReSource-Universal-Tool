@@ -43,90 +43,132 @@ Bytes decode_zstd_rpak(std::span<const uint8_t> source)
 
 namespace
 {
-constexpr std::uint64_t headerSize = 128, assetStride = 80, typeOffset = 76;
-
-// The asset table of a v8 package, without unpacking the pages behind it. The table of a patch names every asset of its
-// chain. Nothing where the table cannot be read alone; that says nothing about its contents.
-std::optional<Bytes> asset_table(const fs::path &path)
+// Where the plain header of a package says that its parts are.
+struct HeadPlaces
 {
-    if (fs::file_size(path) < headerSize)
+    std::uint64_t header, unpacked, // size of the header, total size of the unpacked file
+        lists, mandatory, optional, // the lists of stream paths and their sizes
+        assets, count, stride;      // the asset table
+};
+// header: the first bytes of the package, as many as the shortest header has or more. Nothing for a version that is not
+// known or a file that is cut off.
+std::optional<HeadPlaces> head_places(const View &header)
+{
+    if (header.size() < 88 || header.u32(0) != 0x6b615052)
         return std::nullopt;
-    const auto bytes = read_range(path, 0, headerSize);
+    const auto version = header.u16(4);
+    if ((version != 7 && version != 8) || (version == 8 && header.size() < 128))
+        return std::nullopt;
+    const bool old = version == 7;
+    HeadPlaces at{};
+    at.header = old ? 88 : 128;
+    at.unpacked = header.u64(old ? 40 : 48);
+    at.stride = old ? 72 : 80;
+    const std::uint64_t patches = header.u16(old ? 62 : 80);
+    at.lists = at.header + (patches ? 8 + 18 * patches : 0);
+    at.mandatory = header.u16(old ? 56 : 72);
+    at.optional = old ? 0 : header.u16(74);
+    at.assets = at.lists + at.mandatory + at.optional + 16ull * header.u16(old ? 58 : 76) +
+                12ull * header.u16(old ? 60 : 78) + 8ull * header.u32(old ? 64 : 84);
+    at.count = header.u32(old ? 68 : 88);
+    return at;
+}
+// The unpacked bytes [from, to) of a package, without unpacking what is behind them. The places are chosen from its
+// plain header. Nothing where they cannot be read alone; that says nothing about the contents.
+template <class Places> std::optional<Bytes> leading_bytes(const fs::path &path, Places &&places)
+{
+    const auto stored = fs::file_size(path);
+    const auto bytes = read_range(path, 0, std::min<std::uint64_t>(stored, 128));
     const View header{bytes};
-    if (header.u32(0) != 0x6b615052 || header.u16(4) != 8)
+    const auto head = head_places(header);
+    if (!head)
         return std::nullopt;
+    const auto headerSize = head->header;
     const auto flags = header.u16(6);
     if ((flags & ~0x8101U) || ((flags & 0x8100U) == 0x8100U))
         return std::nullopt;
-    const std::uint64_t patches = header.u16(80);
-    const auto offset = headerSize + (patches ? 8 + 18 * patches : 0) + header.u16(72) + header.u16(74) +
-                        16ull * header.u16(76) + 12ull * header.u16(78) + 8ull * header.u32(84);
-    const auto span = assetStride * header.u32(88);
-    const auto end = offset + span;
-    const auto stored = fs::file_size(path);
-    if (end > header.u64(48) || end > 32ull * 1024 * 1024 || stored != header.u64(24))
+    const auto [from, to] = places(*head);
+    if (to > head->unpacked || to > 32ull * 1024 * 1024 || stored != header.u64(24))
         return std::nullopt;
-
-    Bytes table;
+    if (from == to)
+        return Bytes{};
     if (flags & 0x100U)
     {
         try
         {
-            auto prefix = read_rtech_rpak_prefix(path, end);
-            if (prefix.size() < end)
+            auto prefix = read_rtech_rpak_prefix(path, to);
+            if (prefix.size() < to)
                 return std::nullopt;
-            table.assign(prefix.begin() + static_cast<std::ptrdiff_t>(offset), prefix.end());
+            return Bytes(prefix.begin() + static_cast<std::ptrdiff_t>(from), prefix.end());
         }
         catch (const Error &)
         {
-            // A prefix that cannot be decoded says nothing about the table.
+            // A prefix that cannot be decoded says nothing about the package.
             return std::nullopt;
         }
     }
-    else if (!(flags & 0x8000U))
+    if (!(flags & 0x8000U))
     {
-        if (end > stored)
+        if (to > stored)
             return std::nullopt;
-        table = read_range(path, offset, span);
+        return read_range(path, from, to - from);
     }
-    else
+    // The metadata tables precede the pages. A prefix is sufficient.
+    std::ifstream input(path, std::ios::binary);
+    if (!input.seekg(headerSize))
+        return std::nullopt;
+    std::unique_ptr<ZSTD_DCtx, decltype(&ZSTD_freeDCtx)> context(ZSTD_createDCtx(), ZSTD_freeDCtx);
+    if (!context || ZSTD_isError(ZSTD_DCtx_setParameter(context.get(), ZSTD_d_windowLogMax, 27)))
+        return std::nullopt;
+    Bytes compressed(ZSTD_DStreamInSize());
+    Bytes prefix(static_cast<std::size_t>(to - headerSize));
+    ZSTD_outBuffer decoded{prefix.data(), prefix.size(), 0};
+    while (decoded.pos < decoded.size)
     {
-        // The metadata tables precede the pages. A prefix is sufficient.
-        std::ifstream input(path, std::ios::binary);
-        if (!input.seekg(headerSize))
+        input.read(reinterpret_cast<char *>(compressed.data()), static_cast<std::streamsize>(compressed.size()));
+        if (input.gcount() <= 0)
             return std::nullopt;
-        std::unique_ptr<ZSTD_DCtx, decltype(&ZSTD_freeDCtx)> context(ZSTD_createDCtx(), ZSTD_freeDCtx);
-        if (!context || ZSTD_isError(ZSTD_DCtx_setParameter(context.get(), ZSTD_d_windowLogMax, 27)))
-            return std::nullopt;
-        Bytes compressed(ZSTD_DStreamInSize());
-        Bytes prefix(static_cast<std::size_t>(end - headerSize));
-        ZSTD_outBuffer decoded{prefix.data(), prefix.size(), 0};
-        while (decoded.pos < decoded.size)
+        ZSTD_inBuffer chunk{compressed.data(), static_cast<std::size_t>(input.gcount()), 0};
+        while (chunk.pos < chunk.size && decoded.pos < decoded.size)
         {
-            input.read(reinterpret_cast<char *>(compressed.data()), static_cast<std::streamsize>(compressed.size()));
-            if (input.gcount() <= 0)
+            const auto result = ZSTD_decompressStream(context.get(), &decoded, &chunk);
+            if (ZSTD_isError(result) || (!result && decoded.pos < decoded.size))
                 return std::nullopt;
-            ZSTD_inBuffer chunk{compressed.data(), static_cast<std::size_t>(input.gcount()), 0};
-            while (chunk.pos < chunk.size && decoded.pos < decoded.size)
-            {
-                const auto result = ZSTD_decompressStream(context.get(), &decoded, &chunk);
-                if (ZSTD_isError(result) || (!result && decoded.pos < decoded.size))
-                    return std::nullopt;
-            }
         }
-        const auto start = prefix.begin() + static_cast<std::ptrdiff_t>(offset - headerSize);
-        table.assign(start, prefix.end());
     }
-    return table;
+    return Bytes(prefix.begin() + static_cast<std::ptrdiff_t>(from - headerSize), prefix.end());
+}
+// The asset table, and the size of its rows; the last 4 bytes of a row are the type. The table of a patch names every asset of its chain.
+std::optional<Bytes> asset_table(const fs::path &path, std::size_t &stride)
+{
+    stride = 0;
+    return leading_bytes(path, [&](const HeadPlaces &at) {
+        stride = at.stride;
+        return std::pair{at.assets, at.assets + at.stride * at.count};
+    });
 }
 } // namespace
 
+std::optional<std::array<Bytes, 2>> rpak_stream_lists(const fs::path &path)
+{
+    std::uint64_t mandatory = 0;
+    const auto lists = leading_bytes(path, [&](const HeadPlaces &at) {
+        mandatory = at.mandatory;
+        return std::pair{at.lists, at.lists + at.mandatory + at.optional};
+    });
+    if (!lists)
+        return std::nullopt;
+    const auto middle = lists->begin() + static_cast<std::ptrdiff_t>(mandatory);
+    return std::array{Bytes(lists->begin(), middle), Bytes(middle, lists->end())};
+}
+
 bool rpak_may_contain_type(const fs::path &path, std::string_view type)
 {
-    const auto table = type.size() == 4 ? asset_table(path) : std::nullopt;
+    std::size_t stride = 0;
+    const auto table = type.size() == 4 ? asset_table(path, stride) : std::nullopt;
     if (!table)
         return true;
-    for (std::size_t at = typeOffset; at + type.size() <= table->size(); at += assetStride)
+    for (std::size_t at = stride - 4; at + 4 <= table->size(); at += stride)
     {
         if (std::equal(type.begin(), type.end(), table->begin() + static_cast<std::ptrdiff_t>(at)))
             return true;
@@ -137,18 +179,20 @@ bool rpak_may_contain_type(const fs::path &path, std::string_view type)
 std::vector<RpakAssetId> rpak_asset_ids(const fs::path &path)
 {
     std::vector<RpakAssetId> ids;
-    if (const auto table = asset_table(path))
+    std::size_t stride = 0;
+    if (const auto table = asset_table(path, stride))
     {
         const View view{*table};
-        for (std::size_t at = 0; at + assetStride <= table->size(); at += assetStride)
+        for (std::size_t at = 0; at + stride <= table->size(); at += stride)
         {
-            const auto *type = reinterpret_cast<const char *>(table->data() + at + typeOffset);
+            const auto *type = reinterpret_cast<const char *>(table->data() + at + stride - 4);
             ids.push_back({view.u64(at), std::string(type, std::find(type, type + 4, '\0'))});
         }
         return ids;
     }
     for (const auto &asset : open_rpak_metadata(path).assets)
-        ids.push_back({asset.guid, asset.type});
+        if (!asset.part)
+            ids.push_back({asset.guid, asset.type});
     return ids;
 }
 }

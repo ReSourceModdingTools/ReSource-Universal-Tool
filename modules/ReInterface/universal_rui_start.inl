@@ -296,6 +296,7 @@ class Reads
             {
                 made.set_exception(std::current_exception());
             }
+        rsr::map::map_wait(sample);
         return sample.get();
     }
     std::size_t size()
@@ -642,7 +643,7 @@ class Pictures
         if (!device)
             return;
         if (!std::exchange(begun, true))
-            opening = std::async(std::launch::async, open_page);
+            opening = rsr::map::map_async(open_page);
         try
         {
             if (opening.valid())
@@ -684,7 +685,7 @@ class Pictures
         if (!reading.valid() && !missing.empty())
         {
             busy = std::exchange(missing, {});
-            reading = std::async(std::launch::async, [names = busy, opened = opened, shared = shared, python,
+            reading = rsr::map::map_async([names = busy, opened = opened, shared = shared, python,
                                                       device = Microsoft::WRL::ComPtr<ID3D11Device>(device)] {
                 read_places(names, *opened, *shared, device.Get(), python);
             });
@@ -707,7 +708,7 @@ class Pictures
     {
         const bool any = std::any_of(places.begin(), places.end(),
                                      [](const auto &place) { return !place.second.copies.empty(); });
-        return loading()        ? (any ? std::string() : std::string("Reading RUIs from the installed games"))
+        return loading()        ? (any ? std::string() : std::string("Reading game RUIs"))
                : reason.empty() ? std::string()
                                 : "No picture: " + reason.substr(0, reason.find_first_of("\r\n"));
     }
@@ -837,7 +838,7 @@ class Pictures
         unsigned width = 0, height = 0;
         Bytes texels;
     };
-    template <class T> static bool ready(const std::future<T> &task)
+    template <class T> static bool ready(const rsr::map::Task<T> &task)
     {
         return task.valid() && task.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
     }
@@ -950,7 +951,7 @@ class Pictures
             }
         if (showing.valid() || asked.empty())
             return;
-        showing = std::async(std::launch::async, [all = std::exchange(asked, {}),
+        showing = rsr::map::map_async([all = std::exchange(asked, {}),
                                                   device = Microsoft::WRL::ComPtr<ID3D11Device>(device)]() mutable {
             parallel_for_budgeted(
                 all.size(), [&](std::size_t i) { return package_file_cost(all[i].picture.file); },
@@ -1027,8 +1028,7 @@ class Pictures
             page.AddMember(V(name.c_str(), a), place, a);
         }
         tell = false;
-        keeping = std::async(std::launch::async,
-                             [folder = opened->folder, packages = opened->packages, page = std::move(page),
+        keeping = rsr::map::map_async([folder = opened->folder, packages = opened->packages, page = std::move(page),
                               files = std::exchange(unwritten, {})]() mutable {
                                  // Without a kept picture the next start reads the RUI again; nothing else is lost.
                                  try
@@ -1111,9 +1111,9 @@ class Pictures
     std::vector<Unwritten> unwritten;    // drawn pictures to keep
     std::string reason;                  // the first failure
     bool begun = false, tell = false;    // tell: a place was read that page.json does not have
-    std::future<Opened> opening;
-    std::future<void> reading, keeping;
-    std::future<std::vector<Loaded>> showing;
+    rsr::map::Task<Opened> opening;
+    rsr::map::Task<void> reading, keeping;
+    rsr::map::Task<std::vector<Loaded>> showing;
 };
 
 inline void quad(ImVec2 a, ImVec2 b, ImVec2 c, ImVec2 d, ImU32 color)

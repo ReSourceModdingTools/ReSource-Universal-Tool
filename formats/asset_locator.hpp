@@ -1,4 +1,5 @@
 #pragma once
+#include "foundation/map_parallel.hpp"
 #include "foundation/core.hpp"
 #include <functional>
 #include <span>
@@ -41,10 +42,11 @@ struct MissingAssetDependency
 struct LocatorScanOptions
 {
     // Defaults: one reader per hardware thread, no package-count ceiling (callers may pass one).
-    unsigned workers = (std::max)(1u, std::thread::hardware_concurrency());
-    std::uint64_t resident_budget = 2ull * 1024 * 1024 * 1024; // reader memory reservation (memory safety)
+    unsigned workers = map::map_available_cpus();
+    std::uint64_t resident_budget = 0; // memory of all readers together, 0: what is free beside the reserve
     std::size_t max_packages = (std::numeric_limits<std::size_t>::max)();
     bool recursive = true;
+    fs::path kept_tables; // folder of the package tables that all RUT programs share, empty: the one in the workspace
     // Optional concurrent handoff after indexing. Caller budgets retained images separately.
     std::function<void(Package &&, std::uint64_t)> retain;
     // For GUID-only discovery, a caller can defer unrelated patch chains.
@@ -53,10 +55,13 @@ struct LocatorScanOptions
 struct LocatorProgress
 {
     std::size_t discovered = 0, completed = 0, indexed = 0, reused = 0, rejected = 0, assets = 0;
+    std::size_t kept = 0; // of indexed and outdated: taken from what a RUT program kept of an earlier reading
     std::uint64_t resident = 0, peak_resident = 0;
     bool cancelled = false;
     fs::path current;
     std::vector<std::string> errors;
+    // Patch files of a game that were made for another version of their package. The game cannot use them either.
+    std::vector<std::string> outdated;
 };
 struct LocatorStats
 {
@@ -72,6 +77,9 @@ class AssetLocator
     std::shared_ptr<Impl> impl;
     void ensure() const; /* runs a deferred load_lazily() on first use */
   public:
+    // Packages of an installed game answer only when they lie in 1 of these folders or in a folder that is scanned after
+    // this call. The others stay in the cache, so that choosing their game again reads nothing.
+    void answer_from(std::span<const fs::path> folders);
     // Optional caller budgets; the defaults impose none (the index holds what the packages declare).
     explicit AssetLocator(fs::path cache, std::uint64_t max_cache_bytes = (std::numeric_limits<std::uint64_t>::max)(),
                           std::size_t max_assets = (std::numeric_limits<std::size_t>::max)());

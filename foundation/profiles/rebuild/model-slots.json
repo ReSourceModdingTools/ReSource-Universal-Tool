@@ -1,0 +1,15 @@
+{
+ "schema": "resource-model-slots-v1",
+ "meaning": "How many different models the game can hold on a map, and how many of them the game itself needs (modules/ReBuild/map_requirements.cpp). The limit is read from the programs of the chosen game: the number (size: bytes) at most within bytes behind the instruction that takes the address of the table's name, after the bytes number. storage is used when no program says it, and it is also the highest number a program can raise the table to: the player's side keeps that many models.",
+ "table": "modelprecache",
+ "address": "4C 8D 05",
+ "number": "41 B9",
+ "within": 32,
+ "storage": 4096,
+ "game": 709,
+ "text": "This map uses {map} different models. The game can hold {limit} at once and needs about {game} of them for itself, so the map cannot load. Use the same models more often, or join brush entities.",
+ "evidence": [
+  "r5apex.exe, CServer::CreateEngineStringTables (0x140313650): lea r8, \"modelprecache\"; mov r9d, 0x1000. The client keeps its models in an array of 4,096 in CClientState, so a program that only raises the table does not hold more.",
+  "game: the table of a running R5 Reloaded 2.6.52 without the models of the map, read on 2027-01-02: 709 on mp_rr_desertlands_64k_x_64k (2,452 with its 1,743 brush models) and 704 on a test map with none."
+ ]
+}

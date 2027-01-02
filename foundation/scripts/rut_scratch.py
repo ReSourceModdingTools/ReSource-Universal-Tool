@@ -16,8 +16,7 @@ import sys
 import tempfile
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import copy_context
 from ctypes import wintypes
 from pathlib import Path
@@ -138,9 +137,9 @@ def by_folder(work, items, place):
             run(indexes)
         return results
 
-    from universal_resources import pool_workers
+    from universal_resources import file_threads
 
-    with ThreadPoolExecutor(max(1, pool_workers(None, len(folders), worker_mib=16))) as pool:
+    with file_threads() as pool:
         jobs = [pool.submit(copy_context().run, run, indexes) for indexes in folders.values()]
         try:
             for job in jobs:
@@ -149,6 +148,37 @@ def by_folder(work, items, place):
             for job in jobs:
                 job.cancel()
     return results
+
+
+def link_files(pairs, what):
+    """The same files in a second place: [(file, its new path)], many folders side by side. Replace such a file, never write
+    into it. Where 2 files have 1 new path the first counts, as does a file that is there. what: for the log. Returns how many."""
+    places = {}
+    for source, target in pairs:
+        places.setdefault(os.path.normcase(target), (source, target))
+    for folder in {os.path.dirname(target) for _, target in places.values()}:
+        os.makedirs(folder, exist_ok=True)
+
+    def link(pair):
+        try:
+            os.link(*pair)
+        except FileExistsError:
+            pass
+        except OSError:  # a drive without hard links
+            if not os.path.exists(pair[1]):
+                shutil.copyfile(*pair)
+
+    import rut_job_log
+
+    with rut_job_log.item('links', what) as row:
+        by_folder(link, places.values(), lambda pair: pair[1])
+        row.note(f'{len(places)} files')
+    return len(places)
+
+
+def files_in(folder):
+    """Every file in a folder and the folders in it, as paths in text: many times as fast as Path.rglob."""
+    return [os.path.join(place, name) for place, _, names in os.walk(folder) for name in names]
 
 
 def _delete_read_only(path):
@@ -312,6 +342,17 @@ class TemporaryDirectory:
             # The work itself is done or has an error of its own, and neither may be lost for this.
             print(f'Warning: the temporary folder {self.name} could not be deleted now: {problem}. The next run of RUT deletes it.',
                   file=sys.stderr, flush=True)
+
+    def dropped(self):
+        """Delete the folder for weakref.finalize. Python may call it in the middle of any work of this thread, also while that holds the
+        lock of a pool, so it takes no lock and starts no thread: a run stood still for good when it did. What stays is in the records."""
+        shutil.rmtree(self.name, onexc=_writable_or_later)
+
+
+def _writable_or_later(again, path, _error):
+    with suppress(OSError):
+        os.chmod(path, stat.S_IRWXU)
+        again(path)
 
 
 def folder(prefix, parent=None):

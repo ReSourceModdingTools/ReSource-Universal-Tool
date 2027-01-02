@@ -91,7 +91,25 @@ def _function_bytes(row):
     return sum(known[a['type']]['bytes'] for a in row.get('arguments', []) if a.get('type') in known)
 
 
+# The text in every plugin that lifts the fixed room of script variables (plugins/network_slots/network_slots.hpp).
+ROOM_PLUGIN_MARKER = b'resource-network-slots-unbounded-v1'
+ROOM_PLUGIN_TEXT = 'The server and every client need the plugin {plugin}, because this is more than the game holds by itself'
+
+
+def room_plugin(game):
+    """The enabled plugin of this game that lifts the fixed room of script variables, or None."""
+    import universal_replug
+
+    found = universal_replug.listing(game)
+    for row in found['plugins']:
+        file = Path(found['root']) / row['path']
+        if file.is_file() and ROOM_PLUGIN_MARKER in file.read_bytes():
+            return row['label'] or row['name']
+    return None
+
+
 def capacities():
+    """What the engine holds by itself. Use _limit_state to judge a count against it."""
     limits = {(scope, pool): n for scope, data in PROFILE['scopes'].items() for pool, n in data['capacity'].items()}
     return limits | {
         'definitions': PROFILE['maxDefinitions'],
@@ -100,11 +118,16 @@ def capacities():
     }
 
 
+def _lifted(key):
+    """Whether the plugin lifts this limit: every slot of a variable and the names, not the remote functions."""
+    return isinstance(key, tuple) or key == 'definitions'
+
+
 def _label(key):
     return ' '.join(key) if isinstance(key, tuple) else {'functionBytes': 'remote function bytes'}.get(key, key)
 
 
-def check(definition):
+def check(definition, plugin=None):
     """(errors, warnings) of a definition on its own."""
     errors, warnings = [], []
     if not isinstance(definition, dict) or definition.get('format') != FORMAT:
@@ -180,7 +203,11 @@ def check(definition):
     limits = capacities()
     for key, count in usage(definition).items():
         if key in limits and count > limits[key]:
-            errors.append(f'{_label(key)}: this definition takes {count}, the engine holds {limits[key]}')
+            text = f'{_label(key)}: this definition takes {count}, the engine holds {limits[key]}'
+            if plugin and _lifted(key):
+                warnings.append(f'{text}. {ROOM_PLUGIN_TEXT.format(plugin=plugin)}')
+            else:
+                errors.append(text)
     return errors, warnings
 
 
@@ -209,13 +236,13 @@ def scan(game=None, extra=(), known=None):
     ]
     if not found:
         warnings.append('No script opens the network registration window, so nothing was counted')
-    limits, windows = capacities(), []
+    limits, windows, plugin = capacities(), [], room_plugin(game)
     for row in found:
         pools = []
         for key in limits:
             least, most = row['least'][key], row['most'][key]
             if most:
-                state_text = 'full' if least > limits[key] else 'may not fit' if most > limits[key] else 'fits'
+                state_text = 'fits' if most <= limits[key] else 'needs the plugin' if plugin and _lifted(key) else 'full' if least > limits[key] else 'may not fit'
                 pools.append({'pool': _label(key), 'always': least, 'at_most': most, 'capacity': limits[key], 'state': state_text})
         windows.append({k: row[k] for k in ('side', 'window', 'file', 'line', 'rows')} | {'pools': pools})
         for pool in pools:
@@ -223,12 +250,38 @@ def scan(game=None, extra=(), known=None):
                 warnings.append(
                     f'{row["side"]} {row["window"]}: {pool["pool"]} {pool["always"]} always, {pool["at_most"]} at most, '
                     f'{pool["capacity"]} available'
+                    + (f'. {ROOM_PLUGIN_TEXT.format(plugin=plugin)}' if pool['state'] == 'needs the plugin' else '')
                 )
-    warnings += _differences(found)
+    warnings += _differences(found) + _uncounted(found)
     missing = sorted({name for row in found for name in row['missing']})
     if missing:
         warnings.append(f'{len(missing)} listed scripts could not be read: {", ".join(missing)}')
-    return {'game': str(game), 'windows': windows, 'warnings': warnings, '_found': found}
+    return {'game': str(game), 'room_plugin': plugin, 'windows': windows, 'warnings': warnings, '_found': found}
+
+
+def _uncounted(found):
+    """Registrations whose number or type the scripts alone do not tell, so the counts can be too low."""
+    out = []
+    for row in found:
+        for what, test in (
+            ('run in a loop whose number of rounds only the running game knows and count as 1', lambda r: r['times'] is None),
+            ('have a scope or type only the running game knows and count nowhere', lambda r: r.get('unknown')),
+        ):
+            places = sorted({f'{Path(r["file"]).name} line {r["line"]}' for r in row['rows'] if test(r)})
+            if places:
+                out.append(f'{row["side"]} {row["window"]}: {len(places)} registrations {what}: {", ".join(places)}')
+    return out
+
+
+def _open_ended(rows, key):
+    """Places that may fill this pool with a number of entries the scripts alone do not tell."""
+    scope = key[0] if isinstance(key, tuple) else None
+    return sorted({
+        f'{Path(r["file"]).name} line {r["line"]}'
+        for r in rows
+        if r['kind'] == 'variable' and scope and r['scope'] in (scope, *(() if r['scope'] in PROFILE['scopes'] else (r['scope'],)))
+        and (r.get('unknown') or r['times'] is None and key[1] in PROFILE['types'][r['type']]['slots'])
+    })  # fmt: skip
 
 
 def _differences(found):
@@ -265,10 +318,15 @@ def fit(definition, scanned):
         for key, count in ({} if installed else used).items():
             least, most = window['least'][key] + count, window['most'][key] + count
             text = f'{window["side"]} {window["window"]}: {_label(key)} would hold {least} always, {most} at most, of {limits[key]}'
+            if most > limits[key] and scanned['room_plugin'] and _lifted(key):
+                warnings.append(f'{text}. {ROOM_PLUGIN_TEXT.format(plugin=scanned["room_plugin"])}')
+                continue
             if least > limits[key]:
                 errors.append(text)
             elif most > limits[key]:
                 warnings.append(text)
+            if least <= limits[key] and (open_ended := _open_ended(rows, key)):
+                warnings.append(f'{text}, and more that only the running game counts: {", ".join(open_ended)}. Test it in the game')
     return list(dict.fromkeys(errors)), list(dict.fromkeys(warnings))
 
 
@@ -533,9 +591,10 @@ def run(args):
                 window['registrations'] = len(window.pop('rows'))
         return result
     definition = _load(args.definition)
-    errors, warnings = check(definition)
-    if not errors and args.game is not None:
-        more = fit(definition, scanned := scan(args.game or None))
+    scanned = scan(args.game or None) if args.game is not None else None
+    errors, warnings = check(definition, scanned and scanned['room_plugin'])
+    if not errors and scanned:
+        more = fit(definition, scanned)
         errors, warnings = more[0], warnings + more[1] + scanned['warnings']
     if errors:
         return {'status': 'error', 'errors': errors, 'warnings': warnings}

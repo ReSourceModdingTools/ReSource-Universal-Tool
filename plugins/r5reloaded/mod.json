@@ -1,0 +1,55 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "id": "r5reloaded-engine",
+  "label": "R5 Reloaded Engine",
+  "about": "Gives R5 Reloaded what mods made with RUT need from the engine: no crash when a zipline disappears or when a server with players in it changes the playlist or when a player joins another server after a level of his own, room for 65,535 cosmetic items, as many network variables as the scripts register, the playlists and start settings of mods, and the script functions for debug boxes, bots, colored chat lines and server passwords.",
+  "category": "general",
+  "order": 11,
+  "plugins": [
+    "r5reloaded"
+  ],
+  "neededWhen": [
+    {
+      "about": "4,096 cosmetic items at most",
+      "file": "r5apex.exe",
+      "bytes": "B8 00 10 00 00 8B DA 66 39 05 ?? ?? ?? ?? 48 8B E9 72"
+    },
+    {
+      "about": "A zipline that disappears ends the game",
+      "file": "r5apex.exe",
+      "bytes": "48 83 EC 28 83 B9 1C 0B 00 00 01 4C 8B C1 0F 85",
+      "unlessText": "ZiplineEntityValidation: NULL entity pointer passed",
+      "in": ["*.dll", "bin/x64_retail/*.dll"]
+    },
+    {
+      "about": "The playlists of mods are not read",
+      "unlessText": "Failed to write merged playlist file",
+      "in": ["*.dll", "bin/x64_retail/*.dll"]
+    },
+    {
+      "about": "The start settings of mods are not run",
+      "unlessText": "Autoloaded config: %s (%s)",
+      "in": ["*.dll", "bin/x64_retail/*.dll"]
+    },
+    {
+      "about": "Scripts cannot draw debug boxes",
+      "unlessText": "Clear all debug overlays and boxes",
+      "in": ["*.dll", "bin/x64_retail/*.dll"]
+    },
+    {
+      "about": "Scripts cannot add a bot with a name",
+      "unlessText": "Creates a fake player and returns the edict index",
+      "in": ["*.dll", "bin/x64_retail/*.dll"]
+    },
+    {
+      "about": "Scripts cannot build colored chat lines",
+      "unlessText": "ScriptChatBuilderRainbow",
+      "in": ["*.dll", "bin/x64_retail/*.dll"]
+    },
+    {
+      "about": "Menus cannot ask whether a server has a password",
+      "unlessText": "GetServerHasPassword",
+      "in": ["*.dll", "bin/x64_retail/*.dll"]
+    }
+  ]
+}

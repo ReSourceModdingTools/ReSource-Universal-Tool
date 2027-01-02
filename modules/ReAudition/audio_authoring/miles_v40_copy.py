@@ -11,7 +11,7 @@ import mmap
 import struct
 from pathlib import Path
 
-from bank_states import state_size
+from bank_states import GROUP, GROUP_CURVES, LAYER_CURVES, fitted_play, layout_of, state_size
 from miles_records import expand_event, u16, u32
 from miles_v40_occlusion import NONE, expression, filter_chain, pack_expression, pack_filter_chain, text
 
@@ -19,8 +19,6 @@ PLAY, CHILD, INPUTS, SETTINGS = 0, 8, 11, 13
 # Bit -> the field that holds a curve instead of a number.
 # 0x400: the curve picks the voice class from a table in the record (0x42262).
 PLAY_CURVES = {1: 0x3C, 4: 0x38, 32: 0x50, 64: 0x40, 128: 0x44, 512: 0x48, 0x400: 0x4C}
-GROUP_CURVES = {2: 0x34, 4: 0x3C, 0x200: 0x54}
-LAYER_CURVES = {1: 8, 2: 0x10, 8: 0xC}
 
 
 def _known(flags, fields, what):
@@ -37,6 +35,7 @@ class EventCopies:
             self.data = mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ)
         self.intern, self.expressions, self.chains, self.append = intern, expressions, chains, append
         self.bank, self.states = Path(path).stem, {}
+        self.layout = layout_of(path)  # the plays of this bank are copied into a bank that is written as RUT writes them
         strings, directory = u32(self.data, 0x80), u32(self.data, 0x68)
         rows = struct.iter_unpack('<2I', self.data[directory : directory + 8 * u32(self.data, 0xB0)])
         self.rows = {text(self.data, strings + name).casefold(): at for name, at in rows}
@@ -98,6 +97,7 @@ class EventCopies:
         chain = filter_chain(self.data, u32(play, 0x30))
         struct.pack_into('<I', play, 0x30, pack_filter_chain(chain, self.intern, self.expressions, self.chains, self.append))
         group = 4 * u16(play, 0x72) + 4 * u16(play, 4 * u16(play, 0x7A))
+        self._name(play, group)
         self._curves(play, group, _known(u16(play, group + 0x12), GROUP_CURVES, 'a group'), GROUP_CURVES)
         if play[group + 0x70] & 0x20:
             self._curve(play, group + 0x78)
@@ -107,7 +107,7 @@ class EventCopies:
         for i in range(play[group + 4]):
             layer = 4 * u16(play, 0x74) + 4 * play[group + 6] + 0x20 * i
             self._curves(play, layer, _known(u16(play, layer + 4), LAYER_CURVES, 'a layer'), LAYER_CURVES)
-            self._name(play, layer + 0x18)
+            self._curve(play, layer + 0x18)
             if u32(play, layer) != NONE:
                 first = 4 * u16(play, 0x76) + 4 * u32(play, layer)
                 next_state = self._sources(play, first, first, seen, next_state)
@@ -145,6 +145,7 @@ class EventCopies:
             kind = record[0] & 15
             if kind == PLAY:
                 try:
+                    record = bytearray(fitted_play(record, self.layout, GROUP))
                     next_state = self._play(record, next_state)
                 except ValueError as error:
                     raise ValueError(f'{name} cannot be copied: {error}') from error

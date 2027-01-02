@@ -1,9 +1,12 @@
 """The shared reads of the porter and the packer: ordered threads, 1 view of a project, the work cache and sounds ahead."""
 
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -21,6 +24,7 @@ sys.path[:0] = [
     )
 ]
 import batch_work_cache  # noqa: E402
+import file_facts  # noqa: E402
 import manifest_core  # noqa: E402
 import port_dedup  # noqa: E402
 import port_packages  # noqa: E402
@@ -111,6 +115,62 @@ class SaidTexts(unittest.TestCase):
         # 2 MB of picture data that happens to be printable: read again from each byte, this takes hours.
         data = b'\x01' + b'a' * 2_000_000 + b'\x01Weapon_Fire\0abc\0\x02Pilot_Jump\0'
         self.assertEqual(port_sounds.ended_texts(data, 4), {'Weapon_Fire', 'Pilot_Jump'})
+
+
+class NothingTwice(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+
+    def test_many_threads_list_a_folder_once(self):
+        listed = []
+        links = port_packages._links
+        for name in range(40):
+            (self.root / f'{name}.bin').write_bytes(b'x')
+
+        def count(parent):
+            listed.append(str(parent))
+            time.sleep(0.02)  # so that the others come meanwhile
+            return links(parent)
+
+        with mock.patch.object(port_packages, '_links', count):
+            paths = [self.root / f'{name}.bin' for name in range(40)]
+            real = port_packages.real_paths()
+            with ThreadPoolExecutor(16) as pool:
+                self.assertEqual(list(pool.map(real, paths)), paths)
+        self.assertEqual(len(listed), len(set(listed)))
+
+    def test_what_the_cache_keeps_is_not_read_again_for_its_hash(self):
+        with batch_work_cache.cache_scope(self.root) as root:
+            made = batch_work_cache.cached_bytes('test', {'of': 1}, lambda: b'made' * 1000)
+            blob = next((root / 'test').glob('*.bin'))
+            batch_work_cache._VERIFIED.clear()
+            file_facts.DIGESTS.clear()  # as in another process of the run
+            with mock.patch.object(hashlib, 'file_digest', side_effect=AssertionError('read again')):
+                self.assertEqual(batch_work_cache._sha(blob), hashlib.sha256(made).hexdigest())
+
+    def test_a_half_written_fact_is_not_known(self):
+        file = self.root / 'a.bin'
+        file.write_bytes(b'content')
+        file_facts.made(file, 'sha256', 'x' * 64, self.root)
+        fact = next((self.root / 'facts').iterdir())
+        fact.write_bytes(fact.read_bytes()[:20])
+        file_facts.DIGESTS.clear()
+        self.assertEqual(file_facts.sha256(file, self.root), hashlib.sha256(b'content').hexdigest())
+
+    def test_plan_has_1_texture_per_content_in_the_order_of_the_materials(self):
+        import porting_core
+
+        def texture(path, content):
+            return {'path': path, 'sha256': content, 'bytes': 1}
+
+        rows = [
+            {'_preflight_texture_bindings': [texture('b.dds', '2'), texture('a.vtf', '3')]},
+            {},
+            {'_preflight_texture_bindings': [texture('c.DDS', '2'), texture('d.dds', '1')]},
+        ]
+        self.assertEqual([t['path'] for t in porting_core._textures_to_plan(rows)], ['b.dds', 'd.dds'])
 
 
 if __name__ == '__main__':

@@ -97,7 +97,7 @@ inline void text_within(const Type &t, ImVec2 p, float line, float maxX, ImU32 c
     ui::text_fit(dl(), {std::round(p.x), std::round(p.y + (line - t.size) * .5f)}, maxX, c, s.c_str());
     ImGui::PopFont();
 }
-/* Lines no wider than w. Breaks at spaces; a name also breaks after _ and \ and between its words, and anything
+/* Lines no wider than w. Breaks at spaces; a name also breaks after _, / and \ and between its words, and anything
    breaks where it must. */
 inline std::vector<std::string> wrap(const Type &t, const std::string &s, float w, bool name = false)
 {
@@ -121,7 +121,7 @@ inline std::vector<std::string> wrap(const Type &t, const std::string &s, float 
         const unsigned char last = static_cast<unsigned char>(s[i]);
         i = next;
         if (i < s.size() &&
-            (s[i] == ' ' || (name && (last == '_' || last == '\\' ||
+            (s[i] == ' ' || (name && (last == '_' || last == '\\' || last == '/' ||
                                       (last < 128 && std::islower(last) && s[i] >= 'A' && s[i] <= 'Z')))))
             stop = i;
     }

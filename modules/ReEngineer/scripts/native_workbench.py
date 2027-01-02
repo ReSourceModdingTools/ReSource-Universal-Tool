@@ -8,9 +8,9 @@ import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 
 
 from pathlib import Path
-from concurrent.futures import ThreadPoolExecutor
 import argparse, json, threading, time, re
 import native_analysis as n
+from universal_resources import program_jobs
 
 
 def enrich(directory):
@@ -219,7 +219,7 @@ def main(argv=None):
             with lock:
                 publish()
 
-        with ThreadPoolExecutor(max_workers=a.workers) as pool:
+        with program_jobs('native workbench', a.workers) as pool:
             list(pool.map(job, identity))
         report['passed'] = all(r['status'] == 'complete' for r in report['jobs'])
         n.write(root / 'report.json', report)

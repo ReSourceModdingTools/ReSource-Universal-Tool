@@ -1492,8 +1492,9 @@ RSR_TUTORIAL("remdl.collision", "remdl", "Collision and ragdolls", "Make simple 
 
     t.step("BVH for Apex",
            "A BVH sorts triangles into a tree, so that Apex can find exact hits quickly, such as those of bullets. "
-           "In \"Per-poly collision (BVH)\", you choose whether it comes from the visible mesh or from the simple "
-           "shape. \"BVH file\" uses one you made before. Fill in only 1 of these 2 boxes.")
+           "Leave \"Per-poly collision (BVH)\" empty to use the collision of the recipe. You can also choose the "
+           "visible mesh, the simple shape face by face, shapes that move with the bones, or no collision. "
+           "\"BVH file\" uses one you made before. Fill in only 1 of these 2 boxes.")
         .open("remdl.prepare", "task=compile;input=remdl/crate_plain.qc;" PANELS ";more=1")
         .target("remdl.field.bvh")
         .focus("remdl.field.bvh-file")

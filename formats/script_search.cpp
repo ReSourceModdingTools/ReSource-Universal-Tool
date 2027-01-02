@@ -1,11 +1,10 @@
 // Adapted from our authored Alpha vscript_search_cli.inl. No upstream parser
 // or application scaffolding is incorporated; WRAP bytes use the original core.
 #include "formats/script_search.hpp"
-#include "foundation/job_log.hpp"
+#include "formats/parallel_open.hpp"
 #include "formats/wrap.hpp"
 #include <algorithm>
 #include <mutex>
-#include <thread>
 #include <sstream>
 #include <tuple>
 namespace rsr
@@ -73,7 +72,6 @@ ScriptSearchResult search_scripts(std::span<const Package> packages, ScriptSearc
     };
     std::vector<Outcome> outcomes(scripts.size());
     std::size_t committed = 0, text_bytes = 0;
-    std::atomic_size_t next{0};
     std::mutex mutex;
     const auto commit_ready = [&] { // caller holds mutex
         for (; committed < outcomes.size() && outcomes[committed].done; ++committed)
@@ -101,109 +99,99 @@ ScriptSearchResult search_scripts(std::span<const Package> packages, ScriptSearc
             outcome = {true};
         }
     };
-    unsigned workers =
-        options.threads ? options.threads : std::max(1u, std::thread::hardware_concurrency());
-    workers = static_cast<unsigned>(std::min<std::size_t>(workers, scripts.size()));
-    std::vector<std::jthread> pool;
-    for (unsigned worker = 0; worker < workers; ++worker)
-        pool.emplace_back([&, place = rsr::job_log::here] {
-            const rsr::job_log::Bind bound(place);
-            for (;;)
+    parallel_for_budgeted(
+        scripts.size(), {}, 0,
+        [&](std::size_t job) {
+            if (cancel && cancel->load())
             {
-                if (cancel && cancel->load())
-                {
-                    std::lock_guard lock(mutex);
-                    result.cancelled = true;
-                    return;
-                }
-                const auto job = next.fetch_add(1);
-                if (job >= scripts.size())
-                    return;
-                const auto [pi, ai] = scripts[job];
-                const auto &p = packages[pi];
-                const auto &a = p.assets[ai];
-                Outcome outcome;
-                outcome.done = true;
-                try
-                {
-                    Bytes bytes;
-                    if (a.type == "wrap")
-                    {
-                        if (inspect_wrap(p, a).decoded_size > 64 * 1024 * 1024)
-                            throw Error("Script exceeds 64 MiB search bound");
-                        bytes = read_wrap(p, a);
-                    }
-                    else
-                    {
-                        std::uint64_t size = a.preload.size;
-                        for (const auto &chunk : a.chunks)
-                            size += chunk.expanded;
-                        if (size > 64 * 1024 * 1024)
-                            throw Error("Script exceeds 64 MiB search bound");
-                        auto decoded = export_vpk(p, a, false);
-                        if (decoded.files.size() != 1)
-                            throw Error("VPK script did not produce one file");
-                        bytes = std::move(decoded.files.front().bytes);
-                    }
-                    std::string_view source(reinterpret_cast<const char *>(bytes.data()), bytes.size());
-                    // ASCII folding preserves byte offsets, so fold the whole script once and search line views of
-                    // it instead of allocating a folded copy per line.
-                    std::string folded;
-                    if (!options.case_sensitive)
-                        folded = lower(std::string(source));
-                    const std::string_view haystack = options.case_sensitive ? source : std::string_view(folded);
-                    std::size_t lineStart = 0;
-                    auto &matches = outcome.matches;
-                    std::size_t lineNumber = 1, local_text = 0;
-                    bool &truncated = outcome.truncated;
-                    while (!source.empty())
-                    {
-                        const auto end = source.find('\n');
-                        auto line = source.substr(0, end);
-                        while (!line.empty() && (line.back() == '\r' || line.back() == '\0'))
-                            line.remove_suffix(1);
-                        const auto searchable = haystack.substr(lineStart, line.size());
-                        for (std::size_t column = 0;
-                             (column = searchable.find(needle, column)) != std::string_view::npos;
-                             column += needle.size())
-                        {
-                            if (matches.size() >= options.maximum_matches)
-                            {
-                                truncated = true;
-                                break;
-                            }
-                            const auto stored = std::min(stored_line, line.size());
-                            if (stored > text_budget - local_text)
-                            {
-                                truncated = true;
-                                break;
-                            }
-                            local_text += stored;
-                            matches.push_back({pi, ai, lineNumber, column + 1, std::string(line.substr(0, stored))});
-                            if (line.size() > stored_line)
-                                truncated = true;
-                        }
-                        if (end == source.npos || matches.size() >= options.maximum_matches)
-                            break;
-                        source.remove_prefix(end + 1);
-                        lineStart += end + 1;
-                        ++lineNumber;
-                        if (cancel && cancel->load())
-                            break;
-                    }
-                }
-                catch (const std::exception &e)
-                {
-                    outcome.failed = true;
-                    outcome.matches.clear();
-                    outcome.error = a.name + ": " + e.what();
-                }
                 std::lock_guard lock(mutex);
-                outcomes[job] = std::move(outcome);
-                commit_ready();
+                result.cancelled = true;
+                return;
             }
-        });
-    pool.clear();
+            const auto [pi, ai] = scripts[job];
+            const auto &p = packages[pi];
+            const auto &a = p.assets[ai];
+            Outcome outcome;
+            outcome.done = true;
+            try
+            {
+                Bytes bytes;
+                if (a.type == "wrap")
+                {
+                    if (inspect_wrap(p, a).decoded_size > 64 * 1024 * 1024)
+                        throw Error("Script exceeds 64 MiB search bound");
+                    bytes = read_wrap(p, a);
+                }
+                else
+                {
+                    std::uint64_t size = a.preload.size;
+                    for (const auto &chunk : a.chunks)
+                        size += chunk.expanded;
+                    if (size > 64 * 1024 * 1024)
+                        throw Error("Script exceeds 64 MiB search bound");
+                    auto decoded = export_vpk(p, a, false);
+                    if (decoded.files.size() != 1)
+                        throw Error("VPK script did not produce one file");
+                    bytes = std::move(decoded.files.front().bytes);
+                }
+                std::string_view source(reinterpret_cast<const char *>(bytes.data()), bytes.size());
+                // ASCII folding preserves byte offsets, so fold the whole script once and search line views of
+                // it instead of allocating a folded copy per line.
+                std::string folded;
+                if (!options.case_sensitive)
+                    folded = lower(std::string(source));
+                const std::string_view haystack = options.case_sensitive ? source : std::string_view(folded);
+                std::size_t lineStart = 0;
+                auto &matches = outcome.matches;
+                std::size_t lineNumber = 1, local_text = 0;
+                bool &truncated = outcome.truncated;
+                while (!source.empty())
+                {
+                    const auto end = source.find('\n');
+                    auto line = source.substr(0, end);
+                    while (!line.empty() && (line.back() == '\r' || line.back() == '\0'))
+                        line.remove_suffix(1);
+                    const auto searchable = haystack.substr(lineStart, line.size());
+                    for (std::size_t column = 0;
+                         (column = searchable.find(needle, column)) != std::string_view::npos;
+                         column += needle.size())
+                    {
+                        if (matches.size() >= options.maximum_matches)
+                        {
+                            truncated = true;
+                            break;
+                        }
+                        const auto stored = std::min(stored_line, line.size());
+                        if (stored > text_budget - local_text)
+                        {
+                            truncated = true;
+                            break;
+                        }
+                        local_text += stored;
+                        matches.push_back({pi, ai, lineNumber, column + 1, std::string(line.substr(0, stored))});
+                        if (line.size() > stored_line)
+                            truncated = true;
+                    }
+                    if (end == source.npos || matches.size() >= options.maximum_matches)
+                        break;
+                    source.remove_prefix(end + 1);
+                    lineStart += end + 1;
+                    ++lineNumber;
+                    if (cancel && cancel->load())
+                        break;
+                }
+            }
+            catch (const std::exception &e)
+            {
+                outcome.failed = true;
+                outcome.matches.clear();
+                outcome.error = a.name + ": " + e.what();
+            }
+            std::lock_guard lock(mutex);
+            outcomes[job] = std::move(outcome);
+            commit_ready();
+        },
+        options.threads);
     std::sort(result.matches.begin(), result.matches.end(), [](const auto &a, const auto &b) {
         return std::tie(a.package, a.asset, a.line, a.column) < std::tie(b.package, b.asset, b.line, b.column);
     });

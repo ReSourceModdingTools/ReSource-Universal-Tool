@@ -13,11 +13,14 @@ if (folder := str(rut_paths.ROOT / 'modules/ReDeploy/scripts')) not in sys.path:
     sys.path.append(folder)
 
 import atlas_names  # noqa: E402
+import package_listings  # noqa: E402
 import rui_text_images  # noqa: E402
 import rui_universal_port as rui  # noqa: E402
+import universal_mod_files  # noqa: E402
 import universal_mod_merge as texts  # noqa: E402
 import universal_mod_packs as packs  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
+from pilots import config_edits  # noqa: E402
 from rui_atlas_port import _slice_prefix, build_atlas_recipe  # noqa: E402
 from rui_fonts import face_slots  # noqa: E402
 from rui_native_layout import ARGUMENT_TYPES  # noqa: E402
@@ -138,8 +141,8 @@ def key_caps(game, images, work):
 def own_images(game, images, text_names, work):
     """[UIMG recipe] of the images that widgets of Season 3 still ask for and Season 3 no longer has, under their own names."""
     host = rut_paths.HOST
-    paks = [pak for stem in ('ui', 'common', 'startup') for pak in sorted((game / PAKS).glob(stem + '*.rpak'))]
-    there = {name for pak in paks for atlas in atlas_names.atlases(pak, host) for name in atlas['names']}
+    paks = package_listings.opened(game / PAKS, 'ui*.rpak', 'common*.rpak', 'startup*.rpak')
+    there = atlas_names.target_images(paks, host)
     sheets = {}
     pak = game / PAKS / 'ui.rpak'
     names = [row['name'] for row in rui.list_native_widgets(pak, host) if row['name'].startswith(OWN_IMAGE_GROUPS)]
@@ -154,6 +157,48 @@ def own_images(game, images, text_names, work):
         build_atlas_recipe(sheet, work / 'sheets' / str(at), f'{NAME}_own_{at}', {sprite_hash(i): i for i in found}, image_aliases={i: i for i in found})
         for at, (sheet, found) in enumerate(sheets.items())
     ]
+
+
+# A text key in a script. One that ends in _ and a joined value stands for every key that starts so.
+TEXT_KEY = re.compile(r'"#([A-Za-z0-9_]+)"(\s*\+)?')
+
+
+def used_texts(scripts, known, words):
+    """{key: text} the scripts name, the source game has and this Season 3 has not. known: keys, words: {key: text}, all in lower case."""
+    found = {}
+    for script in scripts:
+        for key, joined in TEXT_KEY.findall(script):
+            key = key.casefold()
+            for name in ([k for k in words if k.startswith(key)] if joined else [key]):
+                if name in words and name not in known:
+                    found[name] = words[name]
+    return found
+
+
+def add_texts(tools, source, game, folder, aliases, work, name):
+    """Gives a mod the texts that its scripts name and this Season 3 does not have, in every language of the source game.
+    name: how the files begin. aliases: {picture in a text: converted picture}."""
+    known = set()
+    for path in sorted((game / 'platform/resource/localization').rglob('*english*.txt')):
+        known |= config_edits.translations(path.read_bytes()).keys()
+    scripts = [decode(p.read_bytes()) for p in sorted(folder.rglob('*')) if p.suffix in ('.gnut', '.nut')]
+    route_of = f'resource/localization/{name}_{{}}.txt'.format
+    written = False
+    for route, path in sorted(source_folder(tools, source, 'resource/r1_', work).items()):
+        language = PurePosixPath(route).stem.removeprefix('r1_')
+        found = used_texts(scripts, known, config_edits.translations(path.read_bytes()))
+        if not found:
+            continue
+        tokens = {key: re.sub(r'%\$([^%]+)%', lambda m: f'%${aliases.get(m[1], m[1])}%', text) for key, text in sorted(found.items())}
+        target = folder / route_of(language)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(universal_mod_files.localization_bytes(universal_mod_files.localization_text(tokens, language)))
+        written = True
+    if written:
+        # The game replaces %language% itself. With a line for each file it loads them all, and the last language wins.
+        manifest = folder / 'mod.vdf'
+        text = manifest.read_text(encoding='utf-8').rstrip()
+        manifest.write_text(f'{text[:-1]}    "LocalizationFiles"\n    {{\n        "{route_of("%language%")}" "1"\n    }}\n}}\n', encoding='utf-8', newline='\n')
 
 
 @rut_job_log.tracked('interface')
@@ -188,7 +233,7 @@ def convert(job):
     report = rui.convert_universal(
         ui, job.work / 'converted', assets=selected, name=NAME, additional_images=wanted, source_images=images,
         layout_options=layout_options(LIST['script_arguments']), more_widgets=keys, more_atlases=[*key_atlases, *own_atlases],
-        faces=face_slots(ui, sorted((job.game / PAKS).glob('ui*.rpak'))), text_names=text_names, on_mesh=on_mesh,
+        faces=face_slots(ui, package_listings.opened(job.game / PAKS, 'ui*.rpak')), text_names=text_names, on_mesh=on_mesh,
     )
     # An image only a map package has is drawn by that map alone; every other one must be there.
     for image in report['missing_images']:
@@ -216,6 +261,13 @@ def installed(game):
     if not path.is_file():
         raise ValueError(f'{path} is missing; install the TF|2 HUD parts first')
     return json.loads(path.read_text(encoding='utf-8'))
+
+
+def settings_names(game):
+    """{widget as a settings file names it: its converted one}, empty without the installed parts."""
+    if not (packs.real(game, FOLDER) / PARTS).is_file():
+        return {}
+    return {f'ui/{widget}': f'ui/{made[0]}' for widget, made in installed(game)['widgets'].items()}
 
 
 def widget_names(game, widgets):

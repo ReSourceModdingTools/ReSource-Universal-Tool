@@ -35,5 +35,4 @@ constexpr ImageSite kImageSites[] = {
     {0x2faac3, "410fb684d59ff2030c", 5}, // Camera job: flags of the mask
     {0x2faad5, "410fb78cd59cf2030c", 5}, // Camera job: mask
 };
-constexpr const char *kHostHash = "40e5bc721cd50341dfce0e7d32419f21d722d56ac2f46f00c83e08f4c1d3955f";
 constexpr const char *kInitPrologue = "48895c240848896c2410";

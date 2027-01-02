@@ -102,7 +102,9 @@ void resolve_payload_strings(Reader &r, const std::vector<U> &refs, const efct_e
             continue;
         const U field = *relocated;
         auto text = r.string(*it);
-        if (r.view.u64(*it + 8) != text.size() + 1 || r.view.u64(*it + 16) != 0 || r.view.u64(*it + 24) != 0)
+        // Size, 1 and size again as in the strings of an element, or only the size.
+        const U size = text.size() + 1, one = r.view.u64(*it + 16), again = r.view.u64(*it + 24);
+        if (r.view.u64(*it + 8) != size || !((!one && !again) || (one == 1 && again == size)))
             throw Error("Unsupported relocated payload string storage metadata");
         std::fill(op.payload.begin() + static_cast<std::ptrdiff_t>(field),
                   op.payload.begin() + static_cast<std::ptrdiff_t>(field + 8), std::uint8_t(0));
@@ -120,11 +122,14 @@ EfctDefinition inspect_efct(const Package &p, const Asset &a)
                     " bytes): it needs rpak 8, efct 2 and a header of 16 bytes");
     Reader r(p);
     r.view.require(a.header.offset, 16);
-    if (r.view.u64(a.header.offset + 8) != 1)
-        throw Error("EFCT data-block count is unsupported");
-    const auto data = r.pointer(a.header.offset, 40).offset;
+    const U blocks = r.view.u64(a.header.offset + 8);
     EfctDefinition result;
     result.guid = a.guid;
+    if (!blocks) // a particle file without effects, as the game ships 1
+        return result;
+    if (blocks != 1)
+        throw Error("EFCT data-block count is unsupported: " + std::to_string(blocks));
+    const auto data = r.pointer(a.header.offset, 40).offset;
     result.name = r.string(data);
     const U count = r.view.u64(data + 16), strings = r.view.u64(data + 32);
     if (!count || count > r.view.size() / 416 || strings > r.view.size() / 8)
@@ -151,7 +156,7 @@ EfctDefinition inspect_efct(const Package &p, const Asset &a)
         element.maximum_particles = r.view.u32(e + 56);
         element.initial_particles = r.view.u32(e + 60);
         element.header = r.bytes(e, 0x140);
-        const auto children = r.view.u64(e + 0x28);
+        const U children = r.view.u32(e + 0x28), scripts = r.view.u32(e + 0x2C);
         if (children > r.view.size() / 12)
             throw Error("EFCT child count exceeds the file");
         if (children)
@@ -166,6 +171,14 @@ EfctDefinition inspect_efct(const Package &p, const Asset &a)
                 element.children.push_back(child);
             }
         }
+        if (scripts > r.view.size() / 8)
+            throw Error("EFCT script count exceeds the file");
+        if (scripts)
+        {
+            const auto table = r.pointer(e + 0x20, scripts * 8).offset;
+            for (U j = 0; j < scripts; ++j)
+                element.scripts.push_back(r.string(table + j * 8));
+        }
         for (U g = 0; g < 6; ++g)
         {
             const auto n = r.view.u64(e + 0x148 + g * 16);
@@ -178,10 +191,15 @@ EfctDefinition inspect_efct(const Package &p, const Asset &a)
             {
                 const auto field = table + j * 8, op = r.pointer(field, 16).offset;
                 const auto index = r.view.u16(op), bytes = r.view.u16(op + 2), offset = r.view.u16(op + 8),
-                           total = r.view.u16(op + 10);
-                if (index >= dictionary.size() || offset < 16 || U(offset) + bytes > total ||
-                    ((U(offset) + bytes + 15) & ~U(15)) != total)
-                    throw Error("EFCT operator dictionary index, payload size or alignment is invalid");
+                           stored = r.view.u16(op + 10);
+                // The size of a record with its padding. The game does not read it, and the packages of Respawn
+                // leave it 0.
+                const U used = U(offset) + bytes, total = stored ? U(stored) : used;
+                if (index >= dictionary.size() || offset < 16 || (stored && ((used + 15) & ~U(15)) != total))
+                    throw Error("EFCT operator " + std::to_string(j) + " of element " + element.name +
+                                " is invalid: name " + std::to_string(index) + " of " +
+                                std::to_string(dictionary.size()) + ", " + std::to_string(bytes) + " bytes at " +
+                                std::to_string(offset) + ", size " + std::to_string(stored));
                 (void)r.pointer(field, total);
                 r.consume(dictionary[index].size() + 1);
                 r.consume(U(offset) + bytes);
@@ -190,7 +208,7 @@ EfctDefinition inspect_efct(const Package &p, const Asset &a)
                 parsed.dictionary_index = index;
                 parsed.payload_offset = offset;
                 parsed.payload_bytes = bytes;
-                parsed.total_bytes = total;
+                parsed.total_bytes = static_cast<std::uint16_t>((used + 15) & ~U(15));
                 parsed.source = {op, total};
                 parsed.prefix = r.bytes(op, offset);
                 parsed.payload = r.bytes(op + offset, bytes);
@@ -217,7 +235,40 @@ EfctDefinition inspect_efct(const Package &p, const Asset &a)
                     refs = relocation_table(p);
                 resolve_payload_strings(r, *refs, profile, op);
             }
+    if (a.part)
+    {
+        // The links to the children are numbers, so they move with the effect.
+        const std::size_t first = a.part - 1;
+        if (first >= result.elements.size())
+            throw Error("EFCT file " + result.name + " has no effect " + std::to_string(a.part));
+        std::rotate(result.elements.begin(), result.elements.begin() + std::ptrdiff_t(first),
+                    result.elements.begin() + std::ptrdiff_t(first) + 1);
+        for (auto &element : result.elements)
+            for (auto &child : element.children)
+                child.index = child.index == first ? 0 : child.index < first ? child.index + 1 : child.index;
+    }
     return result;
+}
+std::vector<std::string> efct_effect_names(const Package &p, const Asset &a)
+{
+    std::vector<std::string> names;
+    Reader r(p);
+    if (a.version != 2 || a.header.size != 16 || r.view.u64(a.header.offset + 8) != 1)
+        return names;
+    const auto data = r.pointer(a.header.offset, 40).offset;
+    const auto file = r.string(data);
+    const U count = r.view.u64(data + 16);
+    if (!count || count > r.view.size() / 416)
+        return names;
+    const auto base = r.pointer(data + 8, count * 416).offset;
+    names.reserve(static_cast<std::size_t>(count));
+    for (U i = 0; i < count; ++i)
+    {
+        names.push_back(r.string(base + i * 416));
+        if (names.back() == file)
+            return {};
+    }
+    return names;
 }
 
 std::string efct_interchange_json(std::span<const Package> packages,
@@ -287,6 +338,9 @@ std::string efct_interchange_json(std::span<const Package> packages,
                 const auto &c = e.children[j];
                 out << "{\"time\":" << c.time << ",\"flags\":" << c.flags << ",\"index\":" << c.index << '}';
             }
+            out << "],\"scripts\":[";
+            for (std::size_t j = 0; j < e.scripts.size(); ++j)
+                out << (j ? "," : "") << json_string(e.scripts[j]);
             out << ']';
             for (std::size_t g = 0; g < 6; ++g)
             {

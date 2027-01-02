@@ -387,8 +387,20 @@ def _design_build(request, host, output, report, default_packer):
 
     from shader_abi_plan import plan_shader_abi
 
-    aliases = derive_aliases(inspect_shader_abi(shaderset), reference_abi['abi'])
-    plan = plan_shader_abi(shaderset, reference, aliases=aliases, preserve_material_buffer=True)
+    candidate = inspect_shader_abi(shaderset)
+    aliases = derive_aliases(candidate, reference_abi['abi'])
+    # The new set is a copy of the reference, so each program stands in the place of the same one there. The input
+    # flags alone do not tell them apart: a set can hold several programs with the same flags.
+    places = {
+        str(row['index']): row['index']
+        for stage in candidate['stages']
+        if stage['stage'] == 'pixel'
+        for row in stage['variants']
+        if row['kind'] == 'standard'
+    }
+    plan = plan_shader_abi(
+        shaderset, reference, aliases=aliases, preserve_material_buffer=True, permutation_map=places
+    )
     plan['aliases'] = aliases
     plan_path = work / 'abi-plan.json'
     _write_new(plan_path, plan)

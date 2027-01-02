@@ -3,6 +3,7 @@
 #include "engine/package_saving.hpp"
 #include "engine/texture_streaming.hpp"
 #include "foundation/close_questions.hpp"
+#include "foundation/map_parallel.hpp"
 #include "foundation/dialogs.hpp"
 #include "foundation/job_log.hpp"
 #include "foundation/local_folder.hpp"
@@ -267,7 +268,7 @@ struct App
     std::map<fs::path, std::shared_ptr<PatchDocument>> documents;
     std::map<fs::path, std::string> saved_changes; // the changes that the last patched copy of a package holds
     bool closing_save = false;                     // Yes was answered when RUT was closed
-    std::jthread worker;
+    rsr::map::StopWorker worker;
     std::mutex mutex;
     std::unique_ptr<Result> result;
     ImGuiAudioPanel audio_panel;
@@ -421,7 +422,7 @@ template <class F> void work(App &a, std::string what, F f)
         return;
     a.busy = true;
     a.work_stop = std::stop_source{};
-    a.worker = std::jthread([&a, what = std::move(what), f = std::move(f)]() mutable {
+    a.worker = rsr::map::StopWorker([&a, what = std::move(what), f = std::move(f)]() mutable {
         auto r = std::make_unique<Result>();
         rsr::job_log::Job log("research", what, a.work_stop.get_token());
         try
@@ -451,6 +452,8 @@ void choose_codec(App &a);
 bool unsaved(const App &a);
 std::string staged_changes(const PatchDocument &doc);
 void load(App &a, std::vector<fs::path> paths, bool editor = false, bool append = false);
+// Another game was chosen: its packages take the place of the same ones of the game before. What the user opened stays.
+void follow_game(App &a, const fs::path &from, const fs::path &to);
 bool auxiliary(std::string_view type);
 std::string cell_text(const DataValue &value);
 std::shared_ptr<Preview> decode(const Snapshot &data, Ref ref, std::shared_ptr<PatchDocument> doc);

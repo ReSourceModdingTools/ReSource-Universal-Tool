@@ -2,6 +2,14 @@
   "schema": "resource-universal-settings-defaults-v1",
   "about": "Defaults and meaning of every universal-settings.json key. A key in universal-settings.json overrides its default here; null means unset. 'environment' lists the RSR_* diagnostic switches: set them in universal-settings.json under \"environment\" (an environment variable of the same name still overrides).",
   "settings": {
+    "preview_volume": {
+      "default": 1,
+      "meaning": "Volume of sound previews, 0 to 1. Set with the volume slider beside the playback buttons"
+    },
+    "preview_loudness_lufs": {
+      "default": -23,
+      "meaning": "Loudness in LUFS that sound previews in ReBuild and ReArmory are brought to, so that all are equally loud"
+    },
     "redeploy": {
       "default": null,
       "meaning": "ReDeploy profile overrides, deep-merged over foundation/profiles/redeploy/mod-system.json (same sections: game, mod_system, ...); a --profile file merges last"
@@ -21,6 +29,26 @@
     "jobLogKeepMegabytes": {
       "default": 2048,
       "meaning": "MB for the logs of all finished jobs together, the oldest go first; null sets no limit"
+    },
+    "jobLogFewCores": {
+      "default": 2,
+      "meaning": "Cores that all programs of a job must keep busy together; below it the log names the step as waste. null switches it off"
+    },
+    "jobLogFewCoresSeconds": {
+      "default": 120,
+      "meaning": "Seconds over which the busy cores of a job are averaged before they count as few"
+    },
+    "jobLogWaitSeconds": {
+      "default": 30,
+      "meaning": "Seconds a job may wait for a lock, memory, a core or an idle program before the log names it as waste; null switches it off"
+    },
+    "jobLogRepeatSeconds": {
+      "default": 30,
+      "meaning": "Seconds the same step, item or command may take again in 1 job, beyond the longest time it ran, before the log names it as waste; null switches it off"
+    },
+    "jobLogFollows": {
+      "default": ["r5apex.exe", "runtime-diagnostics"],
+      "meaning": "Programs and tools that somebody else drives: a job they are part of is not judged by its busy cores, waits and repeats"
     },
     "liveEventsMegabytes": {
       "default": 32,
@@ -59,8 +87,8 @@
       "meaning": "Failed residency uploads retried per texture before it stays at its base mip"
     },
     "textureDecodeCpuShare": {
-      "default": 0.25,
-      "meaning": "Share of logical CPUs used by background texture decode workers (at least 1, at most the native resource lease)"
+      "default": 1.0,
+      "meaning": "Most of the logical CPUs that background texture decoding may use (at least 1 CPU)"
     },
     "blenderFocusWaitMs": {
       "default": 200,
@@ -89,6 +117,26 @@
     "resourcePoolRamAvailableShare": {
       "default": 0.75,
       "meaning": "Share of currently available RAM a single new lease may claim"
+    },
+    "resourcePoolRamReserveShare": {
+      "default": 0.1,
+      "meaning": "Share of physical RAM that stays free for everything else while jobs run side by side; RESOURCE_UNIVERSAL_RAM_RESERVE_MIB replaces it for 1 run"
+    },
+    "resourcePoolUnknownJobShare": {
+      "default": 0.25,
+      "meaning": "Share of the free RAM that a job is taken to need until 1 of its kind was measured"
+    },
+    "resourcePoolSmallWorkShare": {
+      "default": 0.1,
+      "meaning": "Share of the free RAM that the jobs of 1 pool may always take together, also while jobs of others may still take all of it"
+    },
+    "resourcePoolPassShare": {
+      "default": 0.05,
+      "meaning": "Share of the time a program has run during which every job that fits may start before a larger one that waits for memory; after it only those that do not make the larger one wait longer"
+    },
+    "resourcePoolIdleWorkerSeconds": {
+      "default": 15,
+      "meaning": "Worker processes without a job end after this time and give their memory back; the next job starts new ones"
     },
     "resourcePoolVramBudgetShare": {
       "default": 0.75,

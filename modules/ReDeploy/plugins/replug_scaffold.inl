@@ -18,7 +18,7 @@ struct Scaffold
         Create,
         Build
     } step = Step::Features;
-    std::future<Run> job;
+    rsr::map::Task<Run> job;
 };
 Scaffold &scaffold()
 {
@@ -33,7 +33,7 @@ void scaffold_start(Scaffold &f, const Ui &u, const State &s, Scaffold::Step ste
     f.step = step;
     f.error.clear();
     f.text.clear();
-    f.job = std::async(std::launch::async, [python = s.python, a = std::move(a)] { return run(python, a); });
+    f.job = rsr::map::map_async([python = s.python, a = std::move(a)] { return run(python, a); });
 }
 void scaffold_build(Scaffold &f, const Ui &u, const State &s)
 {

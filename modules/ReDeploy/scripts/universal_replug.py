@@ -12,7 +12,7 @@ plugins parts    --game DIR PACK.dll PART=on|off [PART=on|off ...]
 
 Where plugins live, how they are listed and what they must export comes from the game profile
 (foundation/runtime_diagnostics/game-profiles.json). Its components say which plugins go in a subfolder and are loaded
-by another plugin, which go first in the list, and which game files a plugin was made for ("<component>HashFiles").
+by another plugin, which go first in the list.
 A plugins/<name>/plugin.json with "binaries" (a folder of RUT) offers its DLLs for install. Its "data" lists the other
 files the plugin needs in the game, each {"from": file of RUT, "to": path in the game}; they go in and out with the
 first DLL of the plugin. "beside": name instead of "to" puts the file next to that DLL. "make": Python file of RUT
@@ -41,9 +41,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 import rut_scratch  # noqa: E402
+import target_games  # noqa: E402
 
 
 import argparse
+import copy
+import functools
 import contextlib
 import json
 import os
@@ -196,7 +199,21 @@ class Layout:
 
 
 def read_info(path):
-    """The label, description and DLL names a plugin folder gives of itself."""
+    """The label, description and DLL names a plugin folder gives of itself. Read once for each state of the file and of its parts."""
+    path = Path(path)
+
+    def stamps(path):
+        stat = path.stat()
+        try:
+            parts = [entry['plugin'] for entry in json.loads(path.read_text(encoding='utf-8-sig')).get('parts', [])]
+            return ((str(path), stat.st_size, stat.st_mtime_ns), *(row for name in parts for row in stamps(path.parent.parent / name / path.name)))
+        except (ValueError, TypeError, KeyError, AttributeError):
+            return ((str(path), stat.st_size, stat.st_mtime_ns),)  # the reader below says what is wrong with it
+    return copy.deepcopy(_read_info(path, stamps(path)))
+
+
+@functools.lru_cache(256)
+def _read_info(path, _stamps):
     try:
         value = json.loads(path.read_text(encoding='utf-8-sig'))
     except ValueError as error:
@@ -603,18 +620,6 @@ def _game_closed(game):
         raise GameRunning('The game is running. Close it to install, remove or roll back plugins.')
 
 
-def _other_build(layout, name, dll):
-    """Why this plugin will stay off in this game: it holds the hash of the files it was made for. None when it runs."""
-    files = [f for key, _ in layout.known(name) for f in layout.game.get(f'{key}HashFiles', {}).values()]
-    if not files or not dll.is_file():
-        return None
-    body = dll.read_bytes()
-    other = [f for f in files if not ((p := layout.root / f).is_file() and _sha(p).encode() in body)]
-    if not other:
-        return None
-    return f"It was made for another build of {' and '.join(other)}. It stays off and the game keeps its own limits."
-
-
 def _bundled(name):
     """What RUT says about the plugin whose first DLL this is, or None."""
     for info in bundled_plugins()[0]:
@@ -627,7 +632,9 @@ def _data_files(layout, name):
     """The data files RUT has for the plugin this DLL belongs to; they go with the first DLL it lists."""
     info = _bundled(name)
     folder = layout.rel(layout.target(name).parent)
-    return [dict(d, to=f"{folder}/{d['to']}" if d['beside'] else d['to']) for d in info['data']] if info else []
+    rows = [dict(d, to=f"{folder}/{d['to']}" if d['beside'] else d['to']) for d in info['data']] if info else []
+    held = packs.inside(packs.mods_folder(layout.root))  # a pack that was copied from another game holds these mods already
+    return [row for row in rows if not any(Path(layout.root, row['to']).is_relative_to(packs.mods_folder(layout.root) / part) for part in held)]
 
 
 def _make_data(name, data, work):
@@ -683,7 +690,7 @@ def _voices_present(root, rules):
     return packs.real(root, tool.load_rules(ROOT / rules)['install']['manifest']).is_file()
 
 
-def _add_voices(root, rules, source=None):
+def _add_voices(root, rules, source=None, ahead=None):
     """Port the lines into the game. Says what happened and never raises: a plugin without voices still works."""
     try:
         tool = _voice_tool()[0]
@@ -694,7 +701,8 @@ def _add_voices(root, rules, source=None):
             detail = 'The voices added earlier stay.' if kept else 'The plugin works, its characters stay silent.'
             return dict(status='kept' if kept else 'no-source', detail=f'{where} {detail}')
         with contextlib.redirect_stdout(sys.stderr):  # the result of this program is what it prints
-            result = tool.deliver(rules_path=ROOT / rules, bank=bank, game=root)
+            made = ahead.voices(ROOT / rules, bank) if ahead else None
+            result = tool.install(made, ROOT / rules, game=root) if made else tool.deliver(rules_path=ROOT / rules, bank=bank, game=root)
         if result['status'] != 'installed':
             return dict(status='failed', detail=result['status'])
         return dict(status='installed', detail=f"{result['eventsPacked']} voice lines from Titanfall 2 were added.")
@@ -713,12 +721,38 @@ def _remove_voices(root, rules):
         return dict(status='failed', detail=f'The voice lines were not removed: {error}')
 
 
-def refresh_voices(root):
-    """Make the voices that are in the game again, for a changed sound project. Who installed the plugin does not matter."""
+def voices_misfit(root):
+    """Whether a voice bank in the game has its plays as another build of the game reads them (bank_states.misfit()):
+    it was made before RUT wrote banks for the build they are placed in, or the game's build changed under it."""
     root = Path(root)
+    tool = _voice_tool()[0]
+    import bank_states
+    import mod_banks
+
+    ship = root / mod_banks.SHIP
+    own = bank_states.game_layout(ship) if ship.is_dir() else None
+    for info in bundled_plugins()[0]:
+        for rules in _voice_rules(info):
+            manifest = packs.real(root, tool.load_rules(ROOT / rules)['install']['manifest'])
+            if not manifest.is_file():
+                continue
+            for name in json.loads(manifest.read_text(encoding='utf-8')).get('banks', ()):
+                if (bank := ship / f'{name}.mbnk').is_file() and bank_states.is_authored(bank) and bank_states.misfit(bank, own):
+                    return True
+    return False
+
+
+def voices_to_make(root, brought=(), again=True):
+    """[(label of the plugin, rules)] of the voices that refresh_voices() makes."""
     named = {rules: info['label'] for info in bundled_plugins()[0] for rules in _voice_rules(info)}
-    present = [(label, rules) for rules, label in named.items() if _voices_present(root, rules)]
-    return [dict(plugin=label, **_add_voices(root, rules)) for label, rules in present]
+    return [(label, rules) for rules, label in named.items() if rules in brought or again and _voices_present(root, rules)]
+
+
+def refresh_voices(root, brought=(), again=True, ahead=None):
+    """Make the voices that are in the game again, for a changed sound project. Who installed the plugin does not matter.
+    brought: rules of voices that come in now. again: also make those that are there. ahead: merge_ahead.Ahead with voices made before."""
+    root = Path(root)
+    return [dict(plugin=label, **done) for label, rules in voices_to_make(root, brought, again) if (done := _add_voices(root, rules, ahead=ahead))]
 
 
 def _sync_voices(root, before, after):
@@ -728,8 +762,12 @@ def _sync_voices(root, before, after):
         {rules: infos[key]['label'] for key in keys if infos[key] for rules in _voice_rules(infos[key])}
         for keys in (before, after)
     )
-    results = []
+    results, here = [], packs._redeploy().open_batch(root)
     for rules in sorted(had.keys() ^ have.keys()):
+        if here:
+            here.note_voices(rules, rules in have)
+            if rules in have:
+                continue  # made once at the end, for the sound project as the mods of the batch leave it
         done = _add_voices(root, rules) if rules in have else _remove_voices(root, rules)
         if done:
             results.append(dict(plugin=have.get(rules) or had[rules], **done))
@@ -840,6 +878,10 @@ def set_parts(game, name, assignments):
         if _part_name(part) not in known or value.lower() not in ('on', 'off'):
             raise Refused(name, UNSET, f'{text} is not PART=on or PART=off. Its parts: ' + ', '.join(known) + '.')
         states[_part_name(part)] = value.lower() == 'on'
+    now = {_part_name(part['name']): part['on'] for part in _parts_of(layout, name)}
+    states = {part: on for part, on in states.items() if now[part] != on}
+    if not states:
+        return dict(ok=True, parts=_parts_of(layout, name), transaction=None, restart_required=False)
     _game_closed(layout.root)
     with HISTORY.begin(layout.root, 'parts', f"{name}: {', '.join(assignments)}") as txn:
         _write_states(layout, txn, parts, states)
@@ -1000,8 +1042,9 @@ def _install(before, layout, sources, work):
     direct = [name for name in direct if layout.direct / name not in going]
     moves = {path: new for path, new in moves.items() if path not in going}
     _game_closed(layout.root)
-    notes = [dict(plugin=s.name, detail=text) for s in sources if (text := _other_build(layout, s.name, s))]
-    notes += [note for source in sources for note in _make_data(source.name, data[source.name.lower()], work)]
+    notes = [note for source in sources for note in _make_data(source.name, data[source.name.lower()], work)]
+    if problem := _network_problem(layout.root):
+        notes.append(dict(plugin='', detail=problem))
     handed = _hand_over(layout, names, data, owned)
     for source in sources:
         key = source.name.lower()
@@ -1170,6 +1213,23 @@ def remove(game, names):
     )
 
 
+def _network_problem(root):
+    """Why no plugin loads from this folder, or None. A game can forbid Windows to load a DLL from another computer."""
+    from ctypes import windll
+
+    drive = os.path.splitdrive(os.path.realpath(root))[0]
+    if windll.kernel32.GetDriveTypeW(drive + '\\') != 4:  # DRIVE_REMOTE
+        return None
+    for folder in (root, root / 'bin/x64_retail'):
+        for path in sorted(folder.glob('*.dll')):
+            if b'SetProcessMitigationPolicy' in path.read_bytes():
+                return (
+                    f'{root} is on a network drive. This game forbids DLLs from there, so no plugin loads. '
+                    'Move the game to a drive of this PC.'
+                )
+    return None
+
+
 def listing(game):
     """What the game loads, in load order when a list gives one, with who installed it and what a removal does."""
     layout = Layout(game)
@@ -1190,6 +1250,8 @@ def listing(game):
         )
 
     bundled, warnings = bundled_plugins()
+    if problem := _network_problem(layout.root):
+        warnings.insert(0, problem)
     described = {_dll_name(f): info for info in bundled for f in info['files']}
     plugins = []
     loaded = [(name, layout.folder / name) for name in (layout.active() if layout.listed else direct)]
@@ -1201,8 +1263,6 @@ def listing(game):
         if row and (layout.root / row['path']) != target:
             row = None  # RUT's record is about a file of this name in the other plugin folder
         about = describe(target, row)
-        if notice := _other_build(layout, name, target):
-            warnings.append(f"{described.get(_dll_name(name), {}).get('label') or name}: {notice}")
         problem = _removal_problem(layout, row, owned)
         if about['owner'] == 'installer':
             problem = 'The ReSource plugin installer put it in; remove it there, or install it here first.'
@@ -1317,7 +1377,7 @@ def parser():
         ('parts', 'Switch parts of an installed pack on or off', 'Plugin DLL name, then part=on or part=off'),
     ):
         action = actions.add_parser(name, help=text)
-        action.add_argument('--game', required=True, help='Installed game folder')
+        action.add_argument('--game', help='Installed game folder, else the game chosen in RUT')
         action.add_argument('--backup', choices=('on', 'off'), help=BACKUP_HELP)
         if extra:
             action.add_argument('plugins', nargs='+', help=extra)
@@ -1335,6 +1395,7 @@ def parser():
 def main(args):
     opts = parser().parse_args(args)
     try:
+        opts.game = str(target_games.required(opts.game))
         with asked(opts.backup):
             if opts.action == 'install':
                 from universal_mod_archives import opened_plugins

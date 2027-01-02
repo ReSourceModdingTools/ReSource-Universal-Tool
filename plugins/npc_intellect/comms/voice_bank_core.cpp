@@ -13,6 +13,8 @@ namespace npci
 namespace
 {
 constexpr const char* kFormat = "npc-intellect-voice-bank-v1";
+constexpr const char* kPackFormat = "resource-mod-pack-v1"; // written by modules/ReDeploy/scripts/universal_mod_packs.py
+constexpr const char* kPackReceipt = "pack.json";
 
 char folded(char letter)
 {
@@ -162,6 +164,81 @@ bool read_voice_bank(std::string_view text_in, VoiceBank& out, Problems& problem
         }
     out = std::move(bank);
     return true;
+}
+
+ModFile mod_file(const std::filesystem::path& game, const std::string& route)
+{
+    ModFile out;
+    out.path = game / route;
+    const std::size_t first = route.find_first_of("\\/");
+    const std::size_t second = first == std::string::npos ? first : route.find_first_of("\\/", first + 1);
+    if (second == std::string::npos)
+        return out;
+    const std::filesystem::path mods = game / route.substr(0, first);
+    const std::string folder = route.substr(first + 1, second - first - 1);
+    const std::string rest = route.substr(second + 1);
+    std::error_code error;
+    if (std::filesystem::is_directory(mods / folder, error))
+        return out;
+    for (std::filesystem::directory_iterator at(mods, error), end; !error && at != end; at.increment(error))
+    {
+        std::ifstream file(at->path() / kPackReceipt, std::ios::binary);
+        if (!file)
+            continue;
+        const std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        rapidjson::Document receipt;
+        std::string problem, format;
+        if (!parse_json(content, receipt, problem) || !receipt.IsObject() || !text(receipt, "format", format) ||
+            format != kPackFormat)
+            continue;
+        const Json* const parts = member(receipt, "parts");
+        if (!parts || !parts->IsArray())
+            continue;
+        for (const Json& part : parts->GetArray())
+        {
+            std::string name;
+            if (!part.IsObject() || !text(part, "folder", name) || !same_game_path(name, folder))
+                continue;
+            out.pack = at->path().filename().string();
+            const Json* const on = member(part, "on");
+            out.on = !on || !on->IsBool() || on->GetBool();
+            out.path = at->path() / rest;
+            // The pack can have the file by another name.
+            if (const Json* const links = member(receipt, "links"); links && links->IsObject())
+                for (const auto& link : links->GetObject())
+                    if (link.value.IsString() && same_game_path(link.value.GetString(), name + "/" + rest))
+                        out.path = at->path() / link.name.GetString();
+            return out;
+        }
+    }
+    return out;
+}
+
+std::string place_voice_bank(VoiceBank& bank, const std::filesystem::path& game)
+{
+    std::vector<std::string*> routes{&bank.bank_list};
+    for (std::string& file : bank.files)
+        routes.push_back(&file);
+    std::string off;
+    for (std::string* const route : routes)
+    {
+        const ModFile found = mod_file(game, *route);
+        if (found.pack.empty())
+            continue;
+        if (!found.on && off.empty())
+            off = *route + " belongs to a part of " + found.pack + " that is switched off";
+        *route = found.path.lexically_relative(game).string();
+    }
+    return off;
+}
+
+bool other_bank_list(const std::filesystem::path& list, const std::vector<std::string>& banks)
+{
+    std::ifstream file(list, std::ios::binary);
+    if (!file)
+        return false;
+    const std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    return content.find_first_not_of(" \t\r\n") != std::string::npos && content != bank_list_text(banks);
 }
 
 std::string sha256_hex(const unsigned char* bytes, std::size_t size)

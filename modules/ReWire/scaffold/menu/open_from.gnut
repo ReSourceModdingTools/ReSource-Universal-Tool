@@ -1,19 +1,15 @@
 
-void function @NAME@_AddFooterEntry()
+// Another menu gets an entry at its bottom that opens this one.
+void function @NAME@_AddFooterEntry( string from, int button, string label )
 {
-	thread @NAME@_AddFooterEntryThread()
-}
-
-void function @NAME@_AddFooterEntryThread()
-{
-	// By the next frame every menu is registered.
+	// By the next frame every menu is there.
 	WaitFrame()
-	if ( !( "@OPEN_FROM@" in uiGlobal.menus ) )
+	if ( !( from in uiGlobal.menus ) )
 	{
-		printt( "@NAME@: there is no menu @OPEN_FROM@ to open it from" )
+		printt( "@NAME@: there is no menu " + from + " to open it from" )
 		return
 	}
-	AddMenuFooterOption( GetMenu( "@OPEN_FROM@" ), LEFT, @OPEN_BUTTON@, true, "@OPEN_LABEL@", "@TITLE@", @NAME@_OpenFromFooter, @NAME@_CanOpen )
+	AddMenuFooterOption( GetMenu( from ), LEFT, button, true, label, "@TITLE@", @NAME@_OpenFromFooter, @NAME@_CanOpen )
 }
 
 void function @NAME@_OpenFromFooter( var button )

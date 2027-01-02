@@ -49,7 +49,7 @@ Function Export(HMODULE module, const char* name)
 }
 }
 
-void PluginLoader::Load(const fs::path& directory, const char* sdkModule)
+void PluginLoader::Load(const fs::path& directory, const char* sdkModule, const fs::path& sdkPlugins)
 {
     std::error_code error;
     for (fs::directory_iterator file(directory, error), end; !error && file != end; file.increment(error))
@@ -125,6 +125,13 @@ void PluginLoader::Load(const fs::path& directory, const char* sdkModule)
         {
             match->status = Status::LoadFailed;
             match->error = ERROR_NO_UNICODE_TRANSLATION;
+            continue;
+        }
+        // The SDK loads every DLL of its own folder, before or after this one. A launcher that repairs the game can put one
+        // back there that also has a place in the list, and then it would run twice.
+        if (std::error_code missing; !sdkPlugins.empty() && fs::is_regular_file(sdkPlugins / match->filename, missing))
+        {
+            match->status = Status::BySdk;
             continue;
         }
         if (GetModuleHandleW(match->filename.c_str()))

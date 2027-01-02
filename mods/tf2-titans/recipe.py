@@ -64,8 +64,7 @@ def build(job):
                               profile=profile, game=job.game, report=job.report)
     pak, routes = character_models.port(characters, PACK, props=[n for n in present if n not in characters], tools=tools, source=source,
                                    profile=profile, game=job.game, work=job.work / 'models', report=job.report,
-                                   change=lambda manifests: model_looks.add_looks(started.link(manifests), looks, report=job.report,
-                                                                               together=[titans.models([t]) for t in roster]))
+                                   change=tf2port.in_turn(started.link, model_looks.looks_step(looks, job.report, [titans.models([t]) for t in roster])))
     effect_paks = started.paks(routes)
     for platform in profile['port']['platforms']:
         tf2port.stage_paks([pak, *(effect_paks if platform == assets.CLIENT else ())], job.output / FOLDER, platform, game=job.game, report=job.report)

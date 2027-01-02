@@ -9,6 +9,7 @@ global function NpcIntellect_SecuritySwitch
 global function NpcIntellect_SecurityHack
 global function NpcIntellect_SecurityRepaired
 global function NpcIntellect_SecurityDoorForced
+global function NpcIntellect_SetDoorLocked
 global function NpcIntellect_SecuritySay
 global function NpcIntellect_Intercom
 global function NpcIntellect_StartNoise
@@ -816,7 +817,7 @@ void function MakeHackable( Prop prop )
     {
         prop.locked = true // once: a door that was hacked open stays open
         foreach ( entity door in DoorsOf( prop ) )
-            LockDoor( door )
+            NpcIntellect_SetDoorLocked( door, true )
     }
     ent.SetUsable()
     ent.SetUsableByGroup( "pilot" )
@@ -899,7 +900,7 @@ void function DoHack( Prop prop, entity player, string what )
                 prop.lockedDoors.fastremovebyvalue( door )
                 if ( !prop.openedDoors.contains( door ) )
                     prop.openedDoors.append( door )
-                UnlockDoor( door )
+                NpcIntellect_SetDoorLocked( door, false )
                 if ( Number( prop.row, "opens" ) > 0 )
                     OpenDoor( door, player )
             }
@@ -911,7 +912,7 @@ void function DoHack( Prop prop, entity player, string what )
                 if ( prop.lockedDoors.contains( door ) )
                 {
                     prop.lockedDoors.fastremovebyvalue( door )
-                    UnlockDoor( door )
+                    NpcIntellect_SetDoorLocked( door, false )
                     continue
                 }
                 prop.lockedDoors.append( door )
@@ -929,6 +930,34 @@ void function DoHack( Prop prop, entity player, string what )
     }
 }
 
+// As LockDoor and UnlockDoor of sh_doors.nut, which not every version of the game gives to other files.
+void function NpcIntellect_SetDoorLocked( entity door, bool locked )
+{
+    if ( IsCodeDoor( door ) )
+    {
+        door.SetDoorLocked( locked )
+        return
+    }
+    door.e.isDisabled = locked
+    door.Signal( "NpcIntellect_DoorLock" )
+    if ( locked )
+        thread LockedPrompts( door )
+    else if ( door.e.isOpen )
+        door.SetUsePrompts( "#SURVIVAL_CLOSE_DOOR", "#SURVIVAL_CLOSE_DOOR" )
+    else
+        door.SetUsePrompts( "#SURVIVAL_OPEN_DOOR", "#SURVIVAL_OPEN_DOOR" )
+}
+
+// Whether the door is open is known 3 s after it began to move. An open door does not say that it is locked.
+void function LockedPrompts( entity door )
+{
+    door.EndSignal( "OnDestroy" )
+    door.EndSignal( "NpcIntellect_DoorLock" )
+    wait 3.0
+    string prompt = door.e.isOpen ? "#EMPTY_STRING" : "#SURVIVAL_LOCKED_DOOR"
+    door.SetUsePrompts( prompt, prompt )
+}
+
 // A door of the scripts has to be told to shut before it is locked, locked it does nothing.
 void function ShutAndLock( entity door )
 {
@@ -938,7 +967,7 @@ void function ShutAndLock( entity door )
         CloseDoor( door, null )
         WaitFrame()
     }
-    LockDoor( door )
+    NpcIntellect_SetDoorLocked( door, true )
 }
 
 // Soldiers who come across it can put it right, for as long as something of the hack lasts.
@@ -1005,7 +1034,7 @@ bool function NpcIntellect_SecurityRepaired( entity ent, entity soldier )
         foreach ( entity door in prop.lockedDoors )
         {
             if ( IsValid( door ) )
-                UnlockDoor( door )
+                NpcIntellect_SetDoorLocked( door, false )
         }
         prop.silenced.clear()
         prop.openedDoors.clear()
@@ -1379,6 +1408,7 @@ void function NpcIntellect_WatchPlayers()
         return
     file.watching = true
     RegisterSignal( "NpcIntellect_Hacked" )
+    RegisterSignal( "NpcIntellect_DoorLock" )
     RegisterSignal( "NpcIntellect_Repaired" )
     RegisterSignal( "NpcIntellect_SirenOver" )
     RegisterSignal( "NpcIntellect_ChargeOver" )

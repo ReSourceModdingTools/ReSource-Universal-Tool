@@ -863,7 +863,6 @@ def execute(job, host, project, timeout, cancel=None, cache_mode='auto'):
     started = time.perf_counter()
     with log.open('wb') as stream:
         environment = os.environ.copy()
-        environment['RESOURCE_UNIVERSAL_CPU_HINT'] = str(job.get('cpu_hint', 1))
         if cache_mode != 'auto':  # the job itself looks for an earlier result too
             environment['RESOURCE_STAGE_CACHE'] = cache_mode
         child = subprocess.Popen(
@@ -966,7 +965,7 @@ def run(plan, project, host, *, workers='auto', timeout=None, runner=None, cache
     root.mkdir(parents=True, exist_ok=True)
     from universal_resources import cpu_budget
 
-    inner_workers = max(1, cpu_budget() // count)
+    inner_workers = cpu_budget()  # each job may use every core; the jobs at work are counted for the whole PC
     if not Path(project).exists():
         graph.initialize(project)
     stages = {s['id']: {'spec': s, 'status': 'pending', 'jobs': [], 'skippedInputs': []} for s in plan['stages']}
@@ -991,9 +990,12 @@ def run(plan, project, host, *, workers='auto', timeout=None, runner=None, cache
             action = 'export'
         elif job['tool'] in ('models', 'shaders') and job['args'] and Path(job['args'][0]).is_file():
             action = 'convert'
+        began = time.monotonic()
         found = reuse_successful_job(
             project, job['tool'], action, job['args'], job['inputs'], recipe=recipe, cache_mode=cache_mode
         )
+        rut_job_log.kept('pipeline steps', f'{job["tool"]} {action} {job["output"]}',
+                         {'recipe': recipe, 'arguments': job['args'], 'inputs': job['inputs'], 'cache mode': cache_mode}, found, time.monotonic() - began)
         if found:
             return found
         destination = Path(job['output'])
@@ -1134,7 +1136,6 @@ def run(plan, project, host, *, workers='auto', timeout=None, runner=None, cache
                     'suffix': suffix,
                     'args': args,
                     'status': 'queued',
-                    'cpu_hint': inner_workers,
                 }
                 if wires:
                     role = wires.add(job, [r for r in wires.roles if r.job['id'] in origin])

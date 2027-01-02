@@ -1,5 +1,6 @@
 #include "map_editor_internal.hpp"
 #include "foundation/dialogs.hpp"
+#include "foundation/map_parallel.hpp"
 #include "foundation/job_log.hpp"
 #include <set>
 #include <tuple>
@@ -325,15 +326,7 @@ void build_pick_index(Geometry &geometry)
     auto nodes_for = [&](std::uint32_t n) -> std::uint32_t {
         return n <= 8 ? 1 : subtree_nodes.at(n);
     };
-    const unsigned parallel_depth = [] {
-        unsigned d = 0;
-        for (unsigned hw = std::max(1u, std::thread::hardware_concurrency()); (1u << d) < hw * 2 && d < 8; ++d)
-        {
-        }
-        return d;
-    }();
-    auto build_node = [&](auto &&self, std::uint32_t begin, std::uint32_t end, std::uint32_t index,
-                          unsigned depth) -> void {
+    auto build_node = [&](auto &&self, std::uint32_t begin, std::uint32_t end, std::uint32_t index) -> void {
         if (end - begin <= 8)
         {
             PickNode node;
@@ -372,18 +365,14 @@ void build_pick_index(Geometry &geometry)
         const std::uint32_t left = index + 1, right = index + 1 + nodes_for(middle - begin);
         if (end - begin >= 65536)
             pick_index_checkpoint();
-        if (depth < parallel_depth && end - begin >= 32768)
-        {
-            auto job = std::async(std::launch::async,
-                                  [&, begin, middle, left, depth] { self(self, begin, middle, left, depth + 1); });
-            self(self, middle, end, right, depth + 1);
-            job.get();
-        }
+        // Both halves of a large range go to the shared pool: whoever is free takes the second one.
+        const auto half = [&](std::size_t which) {
+            which ? self(self, middle, end, right) : self(self, begin, middle, left);
+        };
+        if (end - begin >= 32768)
+            map::map_parallel_for(2, {}, half);
         else
-        {
-            self(self, begin, middle, left, depth + 1);
-            self(self, middle, end, right, depth + 1);
-        }
+            half(0), half(1);
         auto &node = geometry.pick_nodes[index];
         const auto &l = geometry.pick_nodes[left];
         const auto &r = geometry.pick_nodes[right];
@@ -392,7 +381,7 @@ void build_pick_index(Geometry &geometry)
         node.left = left;
         node.right = right;
     };
-    build_node(build_node, 0, std::uint32_t(geometry.triangles.size()), 0, 0);
+    build_node(build_node, 0, std::uint32_t(geometry.triangles.size()), 0);
 }
 void material_range_count(Geometry &g, std::size_t first, std::size_t count, MaterialKey key,
                           std::uint32_t lod_code = UINT_MAX)
@@ -1321,7 +1310,7 @@ void clear_geometry_deltas(State &s)
 {
     if (s.geometry_deltas.empty())
         return;
-    std::thread([old = std::move(s.geometry_deltas)]() mutable { old.clear(); }).detach();
+    rsr::map::Worker([old = std::move(s.geometry_deltas)]() mutable { old.clear(); }).detach();
     s.geometry_deltas.clear();
     s.geometry_delta_bytes = 0;
 }
@@ -2314,7 +2303,7 @@ template <class S> void build_scene(S &s, Geometry &g, bool defer_models = false
             point_previews.push_back(candidate);
         }
     if (s.effects.model_triangle_budget)
-        std::sort(std::execution::par, point_previews.begin(), point_previews.end(), [](const auto &a, const auto &b) {
+        map::map_parallel_sort(point_previews.begin(), point_previews.end(), {}, [](const auto &a, const auto &b) {
             if (a.selected != b.selected)
                 return a.selected;
             if (a.front != b.front)
@@ -2708,7 +2697,7 @@ template <class S> void build_scene(S &s, Geometry &g, bool defer_models = false
                 sky_origin = point.entity->origin();
             }
         const auto parts =
-            std::clamp<std::size_t>(point_previews.size() / 8192, 1, std::max(1u, std::thread::hardware_concurrency()));
+            std::max<std::size_t>(1, point_previews.size() / 8192);
         struct NameRank
         {
             bool sky, unselected, back;
@@ -2836,7 +2825,7 @@ template <class S> void build_scene(S &s, Geometry &g, bool defer_models = false
                             marker_points[i]};
             }
         });
-        std::sort(std::execution::par, keyed.begin(), keyed.end(), [](const auto &a, const auto &b) {
+        map::map_parallel_sort(keyed.begin(), keyed.end(), {}, [](const auto &a, const auto &b) {
             return a.first != b.first ? a.first < b.first : a.second < b.second;
         });
         for (std::size_t i = 0; i < keyed.size(); ++i)
@@ -3644,9 +3633,9 @@ void build(State &s)
     // during unwinding) instead of terminating.
     {
         auto &g = s.geometry();
-        std::future<decltype(compute_auto_sky(s.editor.document(), g))> sky_worker;
+        rsr::map::Task<decltype(compute_auto_sky(s.editor.document(), g))> sky_worker;
         if (s.effects.projected_sky && !s.wire && !g.props.empty())
-            sky_worker = std::async(std::launch::async, [&s, &g, place = rsr::job_log::here] { const rsr::job_log::Bind bound(place); return compute_auto_sky(s.editor.document(), g); });
+            sky_worker = rsr::map::map_async([&s, &g, place = rsr::job_log::here] { const rsr::job_log::Bind bound(place); return compute_auto_sky(s.editor.document(), g); });
         compute_prop_grid(g.props, g.prop_grid);
         g.prop_grid.serial = g.prop_serial;
         g.prop_hash.valid = false;
@@ -3716,7 +3705,7 @@ void finish_build_job(State &s, bool cancel)
             s.terrain_lod_cache = std::move(job->terrain_lod_cache);
             s.terrain_lod_cache_bytes = job->terrain_lod_cache_bytes;
         }
-        std::thread([discarded = std::move(job)]() mutable { discarded.reset(); }).detach();
+        rsr::map::Worker([discarded = std::move(job)]() mutable { discarded.reset(); }).detach();
         s.rebuild = true;
     }
 } // partial geometry frees off the UI thread
@@ -3860,7 +3849,7 @@ void poll_build(State &s)
     }
     // Release the replaced geometry (up to ~1 GB of vectors and sets) off the UI thread.
     if (retired)
-        std::thread([old = std::move(retired)]() mutable { old.reset(); }).detach();
+        rsr::map::Worker([old = std::move(retired)]() mutable { old.reset(); }).detach();
     std::swap(s.terrain_lod_cache,
               finished->terrain_lod_cache); /* the replaced cache is freed with the job, off the UI thread */
     s.terrain_lod_cache_bytes = finished->terrain_lod_cache_bytes;
@@ -3882,7 +3871,7 @@ void poll_build(State &s)
     pb_t.reset();
     if (s.editor.selection_revision() != finished->selection_revision)
         selection_changed(s);
-    std::thread([job = std::move(finished)]() mutable {
+    rsr::map::Worker([job = std::move(finished)]() mutable {
         job.reset();
     }).detach(); /* selection sets and the old terrain LOD cache: freed off the UI thread (worker already joined) */
 }
@@ -3950,11 +3939,11 @@ void launch_build(State &s)
         s.canvas->snapshot_props(j.install);
     s.geometry_history.set_discard([](std::unique_ptr<Geometry> &&old) {
         if (old)
-            std::thread([g = std::move(old)]() mutable { g.reset(); }).detach();
+            rsr::map::Worker([g = std::move(old)]() mutable { g.reset(); }).detach();
     }); // large geometries free off the UI thread
     // Below-normal priority: the render thread keeps its core while the build runs (its parallel_for helpers inherit
     // it).
-    j.worker = std::thread([&j, defer_models = universal_map_packages_pending()] {
+    j.worker = rsr::map::Worker([&j, defer_models = universal_map_packages_pending()] {
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
         const auto start = std::chrono::steady_clock::now();
         rsr::job_log::Job log("rebuild", "scene of the open map");
@@ -5719,7 +5708,7 @@ const PropPickTree *prop_pick_tree(const Geometry &g)
         auto job = std::make_shared<PropPickState::Job>();
         state.job = job;
         state.job_epoch = state.epoch;
-        std::thread([job, spheres = std::move(spheres), epoch = state.epoch]() mutable {
+        rsr::map::Worker([job, spheres = std::move(spheres), epoch = state.epoch]() mutable {
             job->result = build_prop_pick_tree(std::move(spheres), epoch);
             job->done.store(true, std::memory_order_release);
         }).detach();
@@ -6676,7 +6665,7 @@ void poll_vpk_open(State &s)
     auto path = std::exchange(s.pending_vpk, std::filesystem::path{});
     s.vpk_job_request = s.open_requests;
     s.vpk_job_revision = s.editor.revision();
-    s.vpk_job = std::async(std::launch::async, [path] {
+    s.vpk_job = rsr::map::map_async([path] {
         map::RetailMapVpk vpk;
         std::filesystem::path bsp;
         std::string error;

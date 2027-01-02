@@ -1,6 +1,9 @@
 // Offline BSP build and NavMesh preview jobs. No external processes or window automation.
 #include "foundation/map_naming.hpp"
+#include "foundation/map_parallel.hpp"
 #include "foundation/job_log.hpp"
+#include "foundation/map_vpk_source.hpp"
+#include "foundation/target_game.hpp"
 // The ReBuild Build and NavMesh tool panels draw the controls; this file owns the jobs.
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
@@ -129,7 +132,7 @@ struct Completion
 };
 struct NavJob
 {
-    std::thread worker;
+    rsr::map::Worker worker;
     std::atomic<bool> finished{false};
     std::atomic_bool cancel{false};
     std::atomic<float> progress{0};
@@ -146,7 +149,7 @@ struct State
 {
     MapBuildSettings set;
     std::string error;
-    std::thread worker;
+    rsr::map::Worker worker;
     std::atomic<bool> finished{false};
     std::atomic_bool cancel{false};
     std::atomic<std::size_t> stages{0};
@@ -476,7 +479,7 @@ void begin(State &s, const std::filesystem::path &source_map_path)
     s.mod_requested = set.make_mod;
     s.mod_started = false;
     s.worker =
-        std::thread([owner = &s, snapshot = std::move(snapshot), output = std::move(output), name, revision, bytes,
+        rsr::map::Worker([owner = &s, snapshot = std::move(snapshot), output = std::move(output), name, revision, bytes,
                      started, source_map_path, project_path = std::move(project_path),
                      project_fingerprint = std::move(project_fingerprint), options = std::move(options),
                      cube_work = std::move(cube_work), cube_note = std::move(cube_note)]() mutable {
@@ -488,6 +491,7 @@ void begin(State &s, const std::filesystem::path &source_map_path)
             completion.source_project_path = std::move(project_path);
             completion.source_project_fingerprint = std::move(project_fingerprint);
             rsr::job_log::Job log("rebuild", "build " + name, &owner->cancel);
+            target_games::tell();
             try
             {
                 completion.succeeded = map::bsp::compile_candidate(snapshot, output, name, completion.result,
@@ -907,37 +911,21 @@ std::filesystem::path live_game_root(const std::filesystem::path &chosen, const 
     }
     return chosen;
 }
-// The saved game install, re-read at most once a second because the panel asks every frame.
-std::filesystem::path default_game_folder()
+// A mods folder chosen earlier does not count once it lies in another game than the chosen one.
+bool of_chosen_game(const std::filesystem::path &folder)
 {
-    static std::filesystem::path folder;
-    static ULONGLONG read_at;
-    if (const auto now = GetTickCount64(); !read_at || now - read_at >= 1000)
-    {
-        folder = map::environment_game_folder();
-        read_at = now;
-    }
-    return folder;
+    const auto owner = target_games::holding(folder);
+    return !owner.game || owner == target_games::current();
 }
 } // namespace
 std::filesystem::path map_live_game_folder(const MapLiveTestSettings &settings)
 {
-    if (!settings.game_root.empty())
-        return live_game_root(settings.game_root, settings.executable);
-    // A chosen mods folder inside an install names that install; otherwise the saved install is used.
-    if (!settings.mods_folder.empty())
-    {
-        auto found = live_game_root(settings.mods_folder, settings.executable);
-        std::error_code ec;
-        if (std::filesystem::is_regular_file(found / wide(settings.executable), ec))
-            return found;
-    }
-    const auto saved = default_game_folder();
+    const auto saved = map::watched_game_folder();
     return saved.empty() ? saved : live_game_root(saved, settings.executable);
 }
 std::filesystem::path map_live_mods_folder(const MapLiveTestSettings &settings)
 {
-    if (!settings.mods_folder.empty())
+    if (!settings.mods_folder.empty() && of_chosen_game(settings.mods_folder))
         return settings.mods_folder;
     const auto game = map_live_game_folder(settings);
     return game.empty() ? game : game / "mods";
@@ -964,6 +952,7 @@ void start_map_build(const std::filesystem::path &source_map_path)
 {
     auto &s = ensure();
     poll(s);
+    target_games::hold(&s); // until it is through, also when another game is chosen meanwhile
     try
     {
         begin(s, source_map_path);
@@ -1009,6 +998,7 @@ MapBuildStatus map_build_status()
         status.stage = mod.log.empty() ? "Packing the map into a game mod" : first_line(mod.log.back());
         return status;
     }
+    target_games::release(&s);
     if (!s.error.empty())
     {
         status.has_result = true;
@@ -1051,9 +1041,9 @@ namespace
 {
 struct LiveTest
 {
-    MapLiveTestSettings set; // empty game_root: the saved game install (gamePaks) is used at start
+    MapLiveTestSettings set;
     int stage = 0; // 0 idle, 1 building, 2 installing, 3 finished
-    std::thread worker;
+    rsr::map::Worker worker;
     std::atomic<bool> done{false};
     std::atomic<bool> stop{false}; // set on shutdown: the worker stops waiting for the game
     rsr::game::Follower follower;  // the worker's while it runs
@@ -1129,8 +1119,9 @@ void live_poll(LiveTest &l)
             l.ended = false;
         }
         // The worker gets its own copy of the settings; the panel may edit them while it runs.
-        l.worker = std::thread([&l, set = l.set, mods = map_live_mods_folder(l.set)] {
+        l.worker = rsr::map::Worker([&l, set = l.set, mods = map_live_mods_folder(l.set)] {
             rsr::job_log::Job log("rebuild", "live test " + l.map, &l.stop);
+            target_games::tell();
             std::string out;
             const auto receipt = std::filesystem::temp_directory_path() /
                                  ("rut-live-install-" + std::to_string(GetTickCount64()) + ".json");
@@ -1176,6 +1167,8 @@ void live_poll(LiveTest &l)
             l.worker.join();
         l.stage = 3;
     }
+    if (l.stage == 3)
+        target_games::release(&l);
     // The game runs on, and so does what it tells.
     const auto now = std::chrono::steady_clock::now();
     if (l.stage == 3 && !l.ended && now - l.looked > std::chrono::milliseconds(250))
@@ -1209,6 +1202,7 @@ void start_map_live_test(const std::filesystem::path &source_map_path)
     l.ok = false;
     l.message.clear();
     l.stage = 1;
+    target_games::hold(&l); // the same game is built for, installed into and started
     start_map_build(source_map_path);
     const auto b = map_build_status();
     if (!b.busy && !b.succeeded && b.has_result)
@@ -1320,7 +1314,7 @@ void start_map_navmesh_preview()
     job.finished.store(false, std::memory_order_relaxed);
     job.progress.store(0, std::memory_order_relaxed);
     job.busy = true;
-    job.worker = std::thread(navmesh_job, std::ref(job), editor.document(), s.set, editor.revision());
+    job.worker = rsr::map::Worker(navmesh_job, std::ref(job), editor.document(), s.set, editor.revision());
 }
 void cancel_map_navmesh_preview()
 {
@@ -1460,7 +1454,7 @@ void test_map_compile_panel()
     std::atomic_bool cancelled{false};
     {
         State owner;
-        owner.worker = std::thread([&] {
+        owner.worker = rsr::map::Worker([&] {
             auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
             while (!owner.cancel.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < deadline)
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));

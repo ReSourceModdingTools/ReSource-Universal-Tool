@@ -57,8 +57,9 @@ def read_design(path):
 
 def own_patterns(design, folder):
     """{name in the design: (name in the list, texture file)} in the order of the design."""
-    import dds_header
+    from porting_core import shader_module
 
+    dds_header = shader_module('dds_header')
     found, taken = {}, {}
     for row in design.get('patterns', ()):
         name, leaf = row['name'], slug(row['name'])

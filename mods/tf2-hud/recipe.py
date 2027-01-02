@@ -11,13 +11,15 @@ from pathlib import Path, PurePosixPath
 import rut_paths
 
 HERE = Path(__file__).resolve().parent
-for folder in (HERE, *(rut_paths.ROOT / f for f in ('modules/RePort/porting', 'modules/ReInterface/rui', 'modules/ReDeploy/scripts'))):
+for folder in (HERE, *(rut_paths.ROOT / f for f in ('modules/RePort/porting', 'modules/ReInterface/rui', 'modules/ReBuild/ai_authoring', 'modules/ReDeploy/scripts'))):
     if str(folder) not in sys.path:
         sys.path.insert(0, str(folder))
 
 import ai_settings  # noqa: E402
 import hud_overrides  # noqa: E402
 import hud_scripts  # noqa: E402
+import npc_mods  # noqa: E402
+import package_listings  # noqa: E402
 import rui_crosshair  # noqa: E402
 import rui_hud  # noqa: E402
 import rui_lifetime  # noqa: E402
@@ -30,6 +32,7 @@ from rui_retail_converter import atlas_catalog, sprite_hash, sprite_source  # no
 from weapon_config import parse_keyvalues  # noqa: E402
 
 FOLDER = 'mods/ResourceTitanfallHUD'
+MODELS = 'resource_titanfall_hud_models'
 CLASS = re.compile(r'"([ms]p_\w+)"')
 
 
@@ -43,7 +46,7 @@ def shared_icons(own, source, aliases):
 
 def used_classes(tools, game, work):
     """The weapon classes Season 3 gives to players: its weapon and ability items and its loot table."""
-    pak = game / PAKS / 'common.rpak'
+    paks = package_listings.opened(game / PAKS, 'common*.rpak')
     found = set()
     for index, args in enumerate((
         ('--type', 'stgs', '--match', 'settings/itemflav/loot/*'),
@@ -51,13 +54,13 @@ def used_classes(tools, game, work):
         ('--type', 'dtbl', '--guid', tf2port.name_guid('datatable/survival_loot.rpak')),
     )):
         folder = work / str(index)
-        tf2port.export_data(tools, pak, args, folder)
+        tf2port.export_data(tools, paks, args, folder)
         names = {
             name for path in folder.rglob('*') if path.suffix in ('.json', '.csv') and path.name != 'resource-export.json'
             for name in CLASS.findall(path.read_text(encoding='utf-8'))
         }
         if not names:
-            raise ValueError(f'{pak} names no weapon in {args[-1]}')
+            raise ValueError(f'{game / PAKS} names no weapon in {args[-1]}')
         found |= names
     return found
 
@@ -229,28 +232,6 @@ def titan_data(tools, source, common, weapons, aliases, work, report):
     return hud_scripts.titan_data(titans, fields, DATA['core_displays'], aliases)
 
 
-def localizations(tools, source, game, folder, aliases, work):
-    """The texts that the scripts of this mod name and this Season 3 does not have, in every language of the source game."""
-    known = set()
-    for path in sorted((game / 'platform/resource/localization').rglob('*english*.txt')):
-        known |= config_edits.translations(path.read_bytes()).keys()
-    scripts = [decode(p.read_bytes()) for p in sorted(folder.rglob('*')) if p.suffix in ('.gnut', '.nut')]
-    route_of = 'resource/localization/resource_titanfall_hud_{}.txt'.format
-    written = False
-    for route, path in sorted(rui_hud.source_folder(tools, source, 'resource/r1_', work).items()):
-        language = PurePosixPath(route).stem.removeprefix('r1_')
-        found = hud_scripts.used_texts(scripts, known, config_edits.translations(path.read_bytes()))
-        if not found:
-            continue
-        tokens = {key: re.sub(r'%\$([^%]+)%', lambda m: f'%${aliases.get(m[1], m[1])}%', text) for key, text in sorted(found.items())}
-        name = route_of(language)
-        (folder / name).parent.mkdir(parents=True, exist_ok=True)
-        (folder / name).write_bytes(universal_mod_files.localization_bytes(universal_mod_files.localization_text(tokens, language)))
-        written = True
-    # The game replaces %language% itself. With a line for each file it loads them all, and the last language wins.
-    return [route_of('%language%')] if written else []
-
-
 def named(routes, patterns):
     """The routes {own file of a widget: new file} whose widget fits 1 of the patterns."""
     return {old: new for old, new in routes.items() if any(fnmatchcase(PurePosixPath(old).stem, p) for p in patterns)}
@@ -260,7 +241,11 @@ def write_overrides(job, routes, config_routes, weapons, widths, used, objects):
     platform, target = job.game / 'platform', job.output / FOLDER / 'overrides'
 
     def change(path, edit_text):
-        text, encoding = texts.decode(path.read_bytes())
+        if path.is_file():
+            text, encoding = texts.decode(path.read_bytes())
+        else:
+            name = path.relative_to(platform / npc_mods.SCRIPTS).as_posix()
+            text, encoding = texts.decode(npc_mods.start_season_script(job.game, job.output / FOLDER, name, npc_mods.source_texts(job)).encode('utf-8', 'surrogateescape'))
         newline = '\r\n' if '\r\n' in text else '\n'
         old = text.replace('\r\n', '\n')
         new = edit_text(old)
@@ -274,12 +259,11 @@ def write_overrides(job, routes, config_routes, weapons, widths, used, objects):
         def run(text):
             edit = hud_overrides.Edit(route, text)
             operation(edit)
+            for part in edit.left:
+                job.report(f'Warning: {part}, the rest of it is made')
             return edit.text
 
-        path = platform / route
-        if not path.is_file():
-            raise ValueError(f'{path} is missing')
-        change(path, run)
+        change(platform / route, run)
 
     for route, operation in hud_overrides.scripts(widths, WIDGETS['minimap_object'], objects).items():
         edited(route, operation)
@@ -318,7 +302,7 @@ def build(job):
     restarted = rui_lifetime.restarted_sources(
         hud_scripts.replacements(widgets), ui.with_suffix('.dll'), sorted((job.game / PAKS).glob('ui*.dll'))
     )
-    own_paks = [str(p) for p in sorted((job.game / PAKS).glob('ui*.rpak'))]
+    own_paks = [str(p) for p in package_listings.opened(job.game / PAKS, 'ui*.rpak')]
     own = {hud_scripts.pak(row['name'].casefold()) for row in tools.listed(own_paks) if row['type'] == 'ui'}
     own_icons = hud_icons({p.name: p for p in (job.game / 'platform/scripts/weapons').glob('*.txt')})
     script_aliases = {**aliases, **shared_icons(own_icons, icons, aliases)}
@@ -342,8 +326,5 @@ def build(job):
         overviews(tools, job.game, job.work / 'overviews'), used_classes(tools, job.game, job.work / 'classes'),
         arguments.get(WIDGETS['minimap_object'], ()),
     )
-    written = localizations(tools, source, job.game, job.output / FOLDER, aliases, job.work / 'texts')
-    manifest = job.output / FOLDER / 'mod.vdf'
-    text = manifest.read_text(encoding='utf-8').rstrip()
-    lines = ''.join(f'        "{name}" "1"\n' for name in written)
-    manifest.write_text(f'{text[:-1]}    "LocalizationFiles"\n    {{\n{lines}    }}\n}}\n', encoding='utf-8', newline='\n')
+    npc_mods.port(job, job.output / FOLDER, MODELS, types=False)
+    rui_hud.add_texts(tools, source, job.game, job.output / FOLDER, aliases, job.work / 'texts', 'resource_titanfall_hud')

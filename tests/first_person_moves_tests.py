@@ -164,7 +164,7 @@ class Moves(unittest.TestCase):
                 keeps += [script for edit in (edits if isinstance(edits, list) else ()) if isinstance(edit, dict) and re.search(r'^\^first\w+ = ""\$$', edit.get('to', ''))]
         recipe = (bundled / 'tf2-pilots/recipe.py').read_text(encoding='utf-8')
         self.assertIn('titan/sh_titan_embark.gnut', keeps)
-        self.assertIn('cameras.link(', recipe)
+        self.assertIn('cameras.link)', recipe)
         for script in keeps:
             self.assertIn(f"'scripts/vscripts/{script}'", recipe)
 

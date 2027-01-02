@@ -60,6 +60,8 @@ using MilesEventLayers = std::vector<MilesPlayLayer>;
 bool miles_event_plays_sound(const Package &p, const Asset &a);
 MilesEventLayers resolve_miles_event_layers(const Package &, const Asset &);
 MilesEventChoices resolve_miles_event_sources(const Package &, const Asset &);
+// The actions of a stored event, unpacked to their raw size.
+Bytes miles_event_actions(std::span<const std::uint8_t> packed, std::size_t raw);
 // Miles v40 event action stream shared by decode, silent-event and export paths. An action's byte length:
 // kind 10 is 1 word, every other kind states its word count at +2; throws when it crosses the data.
 std::uint64_t miles_v40_action_length(View data, std::uint64_t at);
@@ -82,6 +84,11 @@ AudioClip mix_audio_clips(std::span<const AudioMixPart>, std::uint32_t sample_ra
 // Optional RAD Audio v1 C-ABI module, selected directly or paired with the
 // configured Bink driver. The licensed decoder implementation is external.
 AudioClip decode_rada_audio(std::span<const std::uint8_t>, const fs::path &module, std::string_view name = {});
+// Factor that brings a clip to the loudness all previews share, without clipping its loudest sample.
+float preview_level(const AudioClip &);
+// Volume every new player starts with, 0 to 1. Kept in the settings once it was changed with save.
+float preview_volume();
+void preview_volume(float gain, bool save);
 class AudioPlayer
 {
     class Impl;
@@ -92,7 +99,8 @@ class AudioPlayer
     ~AudioPlayer();
     AudioPlayer(const AudioPlayer &) = delete;
     AudioPlayer &operator=(const AudioPlayer &) = delete;
-    void play(const AudioClip &);
+    // level scales the samples; preview_level() gives the one that makes sounds equally loud.
+    void play(const AudioClip &, float level = 1);
     void pause();
     void resume();
     void stop();

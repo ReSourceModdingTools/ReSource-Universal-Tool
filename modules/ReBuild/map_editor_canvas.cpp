@@ -2102,7 +2102,7 @@ void Canvas::cull_props(const Geometry &geo, const Camera &cam, unsigned w, unsi
             };
             const std::size_t cells = grid_bounds.size();
             const std::size_t parts =
-                std::clamp<std::size_t>(geo.props.size() / 16384, 1, std::max(1u, std::thread::hardware_concurrency()));
+                std::max<std::size_t>(1, geo.props.size() / 16384);
             std::vector<std::vector<VisibleProp>> part_lists(parts);
             parallel_ranges(parts + solve, 1, [&](std::size_t pb, std::size_t pe) {
                 for (std::size_t part = pb; part < pe; ++part)
@@ -2349,7 +2349,7 @@ void Canvas::cull_props(const Geometry &geo, const Camera &cam, unsigned w, unsi
                 return std::move(result);
             });
         prop_job = task->get_future();
-        RangePool::get().post([task] { (*task)(); });
+        map::map_parallel_post([task] { (*task)(); }, true);
     }
 
 auto Canvas::probe_lit(const NativeShaderInfo &info) -> bool
@@ -2703,7 +2703,8 @@ void Canvas::play_props(const Geometry &geo)
             constexpr std::size_t batch = 8192;
             for (std::size_t i = 0; i < geo.props.size(); i += batch)
                 starts.push_back(i);
-            std::for_each(std::execution::par, starts.begin(), starts.end(), [&](std::size_t first) {
+            parallel_items(starts.size(), [&](std::size_t n) {
+                const auto first = starts[n];
                 for (auto i = first; i < std::min(geo.props.size(), first + batch); ++i)
                 {
                     if (const auto m = geo.props[i].model; m < moves.size() && moves[m])
@@ -2780,7 +2781,7 @@ void Canvas::render_sun_cascades(const Geometry &geo, const Camera &cam, const V
             const auto tp = csm_clock::now();
             const std::size_t n = geo.props.size();
             const std::size_t parts =
-                std::max<std::size_t>(1, std::min<std::size_t>(RangePool::get().workers() + 1, (n + 4095) / 4096));
+                std::max<std::size_t>(1, (n + 4095) / 4096);
             std::vector<std::vector<std::vector<CasterPick>>> part_picks(parts,
                                                                          std::vector<std::vector<CasterPick>>(cascade_count));
             parallel_ranges(parts, 1, [&](std::size_t p0, std::size_t p1) {
@@ -3399,35 +3400,10 @@ Canvas::Canvas(ID3D11Device *d)
         create_screen_face(d);
         const std::string &shader = map_viewport_shader_source();
         ComPtr<ID3DBlob> vb, pb, error;
-        // Bytecode is device independent: every canvas (viewport, sky, captures) reuses one compile per
-        // source/entry/profile.
+        // Every canvas (viewport, sky, captures) reuses one compile per source, entry and profile through the shared
+        // shader cache. It gives each caller a blob of its own: the reference count of a blob is not thread-safe.
         auto compile = [&](const char *source, std::size_t size, const char *unit, const char *entry,
                            const char *profile, ComPtr<ID3DBlob> &output, const char *operation) {
-            static std::mutex cache_mutex;
-            static std::map<std::string, ComPtr<ID3DBlob>> cache;
-            std::string cache_key = std::string(entry) + '\n' + profile + '\n' + std::string(source, size);
-            {
-                std::lock_guard lock(cache_mutex);
-                if (auto hit = cache.find(cache_key); hit != cache.end())
-                {
-                    output = hit->second;
-                    return;
-                }
-            }
-            struct Store
-            {
-                ComPtr<ID3DBlob> &output;
-                std::string &key;
-                bool armed = true;
-                ~Store()
-                {
-                    if (armed && output)
-                    {
-                        std::lock_guard lock(cache_mutex);
-                        cache.emplace(std::move(key), output);
-                    }
-                }
-            } store{output, cache_key};
             error.Reset();
             auto result = rsr::compile_shader_cached(source, size, unit, nullptr, nullptr, entry, profile,
                                                      D3DCOMPILE_ENABLE_STRICTNESS, 0, &output, &error);

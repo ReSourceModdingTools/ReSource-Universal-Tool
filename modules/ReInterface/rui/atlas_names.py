@@ -6,6 +6,7 @@ and the second one searches for it forever: the game hangs when it closes.
 
 from pathlib import Path
 
+import package_listings
 from rui_unpack import open_native_package
 
 
@@ -30,6 +31,21 @@ def atlases(package, decoder=None):
                 names[name] = text or None
             found.append(dict(package=str(package), guid=guid, names=names))
     return found
+
+
+def target_images(targets, decoder, report=print):
+    """The hashes of the image names that the target game has. Patch files that it never opens are left out. A package that
+    cannot be read is reported and the others count: an image that only it has is then made once more."""
+    lists, there = {}, set()
+    for package in map(Path, targets):
+        if package_listings.never_opened(package, lists):
+            report(f'{package.name}: not read, the game never opens this patch file')
+            continue
+        try:
+            there.update(image for atlas in atlases(package, decoder) for image in atlas['names'])
+        except (ValueError, OSError) as error:
+            report(f'Warning: the images of {package.name} were not compared: {error}')
+    return there
 
 
 def shared(found):

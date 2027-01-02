@@ -627,9 +627,10 @@ def build(api, seq, registry, evidence, source_sha, rows, callback=None):
             '\tfile.anchorOrigin = anchors[0].GetOrigin()', '\tfile.anchorAngles = anchors[0].GetAngles()',
         ]
     setup.append(f'\t{fn("PickActors")}()')
-    needed = [a for a, row in s.actors.items() if row.get('required')]
+    missing, needed = [], [a for a, row in s.actors.items() if row.get('required')]
     if needed:
-        setup += ['\tif ( ' + ' || '.join(f'file.pick_{a} < 0' for a in needed) + ' )', '\t\treturn']
+        missing = ['\tif ( ' + ' || '.join(f'file.pick_{a} < 0' for a in needed) + ' )']
+        setup += [*missing, '\t{', f'\t\tprintt( {quote(seq["name"] + ": the scene does not run without an actor it needs")} )', '\t\treturn', '\t}']
     fixed = [r for r in rows if r['role'] != 'actor']
     for row in fixed:
         setup += s.create(row, '\t')
@@ -746,7 +747,7 @@ def build(api, seq, registry, evidence, source_sha, rows, callback=None):
     text += f'void function {fn("Setup")}()\n{{\n' + '\n'.join(setup) + '\n}\n\n'
     text += f'void function {fn("Play")}()\n{{\n' + '\n'.join(play) + '\n}\n\n'
     if loop:
-        arrive = ['\tif ( file.running )', '\t\treturn', '\tfile.running = true', f'\t{fn("Pass")}()', '\tfile.running = false']
+        arrive = [*missing, *(['\t\treturn'] if missing else []), '\tif ( file.running )', '\t\treturn', '\tfile.running = true', f'\t{fn("Pass")}()', '\tfile.running = false']
         text += f'// Plays the scene 1 time and returns when it has ended.\nvoid function {fn("Arrive")}()\n{{\n' + '\n'.join(arrive) + '\n}\n\n'
         text += f'// Call before the level is ready: driver then runs in place of the scene\'s own start.\nvoid function {fn("SetDriver")}( void functionref() driver )\n{{\n\tfile.driver = driver\n}}\n\n'
     text += '\n'.join(s.functions + extra) + '\n'

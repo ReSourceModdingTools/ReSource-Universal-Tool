@@ -4,6 +4,7 @@
 #include <utility>
 #include "formats/imgui_blender.hpp"
 #include "foundation/dialogs.hpp"
+#include "foundation/map_parallel.hpp"
 #include "foundation/job_log.hpp"
 #include <imgui.h>
 #include <misc/cpp/imgui_stdlib.h>
@@ -260,7 +261,7 @@ struct ImGuiBlenderPanel::Impl
         std::string status, error;
     };
     std::shared_ptr<Job> job;
-    std::thread worker;
+    rsr::map::Worker worker;
     ~Impl()
     {
         if (job)
@@ -278,7 +279,7 @@ struct ImGuiBlenderPanel::Impl
         error.clear();
         try
         {
-            worker = std::thread([work, what = std::move(what), action = std::move(action)] {
+            worker = rsr::map::Worker([work, what = std::move(what), action = std::move(action)] {
                 rsr::job_log::Job log("blender", what, &work->cancel);
                 try
                 {

@@ -8,9 +8,25 @@
     "bus_handle": "bus row offset of the live bus handle",
     "authored_control_seek": "RVA of the native authored-control processor used to seek a playing event",
     "layer_gate_function": "RVA of the function whose call is redirected to gate layers (voice allocation in v40, Play in Titanfall 2)",
-    "layer_gate_call": "RVA of the 5-byte call instruction to layer_gate_function; checked before patching"
+    "layer_gate_call": "RVA of the 5-byte call instruction to layer_gate_function; checked before patching",
+    "core_event_rows": "v40 core struct offset of the event row array pointer (0x20 bytes per event)",
+    "core_banks": "v40 core struct offset of the loaded bank pointer array"
   },
   "builds": [
+    {
+      "version": "10.0.62.0",
+      "meaning": "R5 Reloaded runtime (bank v40)",
+      "driver_project": "0xb0",
+      "project_bus_rows": "0x6d8",
+      "project_bus_count": "0x6e0",
+      "bus_row_size": "0x80",
+      "bus_handle": "0x8",
+      "authored_control_seek": "0x47430",
+      "layer_gate_function": "0x46100",
+      "layer_gate_call": "0x4a2fd",
+      "core_event_rows": "0x8a8",
+      "core_banks": "0xbb0"
+    },
     {
       "version": "10.0.62.0.RSPN27",
       "meaning": "Apex Season 3 DEVSDK runtime (bank v40)",
@@ -21,7 +37,9 @@
       "bus_handle": "0x8",
       "authored_control_seek": "0x41060",
       "layer_gate_function": "0x4dd50",
-      "layer_gate_call": "0x44687"
+      "layer_gate_call": "0x44687",
+      "core_event_rows": "0x8c8",
+      "core_banks": "0xbd0"
     },
     {
       "version": "10.0.10",

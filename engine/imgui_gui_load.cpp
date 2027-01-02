@@ -303,6 +303,37 @@ bool research_confirm_close(HWND owner)
         return unsaved(*a) ? CloseAnswer::Stopped : CloseAnswer::Done;
     });
 }
+void follow_game(App &a, const fs::path &from, const fs::path &to)
+{
+    std::vector<fs::path> paths;
+    bool moved = false;
+    std::size_t missing = 0;
+    {
+        std::lock_guard lock(hand_opened_mutex);
+        for (const auto &p : a.data->packages)
+        {
+            if (hand_opened.contains(package_key(p.path)))
+                continue;
+            const auto inside = fs::absolute(p.path).lexically_relative(from);
+            if (inside.empty() || *inside.begin() == "..")
+            {
+                paths.push_back(p.path);
+                continue;
+            }
+            moved = true;
+            std::error_code ec;
+            if (!to.empty() && fs::is_regular_file(to / inside, ec))
+                paths.push_back(to / inside);
+            else
+                ++missing;
+        }
+    }
+    if (!moved)
+        return;
+    load(a, std::move(paths), true);
+    if (missing)
+        a.message(counted(missing, "package") + " of the game before " + (missing == 1 ? "is" : "are") + " not in the chosen one.");
+}
 void load(App &a, std::vector<fs::path> paths, bool editor, bool append)
 {
     if (!editor)

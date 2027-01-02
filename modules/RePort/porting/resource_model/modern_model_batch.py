@@ -1,6 +1,6 @@
 """Original bounded scheduling for explicitly identified modern model pairs."""
 
-from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from concurrent.futures import FIRST_COMPLETED, wait
 from pathlib import Path
 import hashlib
 import json
@@ -8,6 +8,7 @@ import json
 from .binary import FormatError
 from .bundle import asset_path
 from .concurrency import discard_pool, process_pool, resolve_execution
+from .ready_jobs import threads
 from .identity import asset_guid
 from .input_files import decode_control, read_input
 from .modern_model import preflight_model12_1_resources
@@ -151,7 +152,7 @@ def convert_modern_model_batch(plan_file, *, workers=None, backend=None):
         peak = 1
     else:
         if settings['backend'] == 'thread':
-            pool, shared = ThreadPoolExecutor(max_workers=settings['workers'], thread_name_prefix='modern-model'), False
+            pool, shared = threads(settings['workers']), False
         else:
             # Borrow the port run's spawn pool; in-flight work stays bounded by settings['workers'].
             pool, shared = process_pool(settings['workers'])

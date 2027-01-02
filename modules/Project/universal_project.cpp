@@ -1,6 +1,7 @@
 // Project workspace and its capture fixtures, compiled as their own translation unit (was universal_project_ui.inl part 2).
 #define RUT_UNIVERSAL_TU_PROJECT
 #include "foundation/dialogs.hpp"
+#include "foundation/map_parallel.hpp"
 #include "app/universal_internal.hpp"
 #include "app/universal_project_internal.hpp"
 #include "foundation/ui_tutorial.hpp"
@@ -120,7 +121,7 @@ struct ProjectUi
     std::map<std::string, std::string> follow;           /* a rewired job and the newer run that took over from it */
     std::vector<unsigned> staleProducers;
     std::deque<ProjectChange> undo, redo;
-    std::future<void> saving;
+    rsr::map::Task<void> saving;
     bool saveCommands = false; /* the saved wires are from before workflows could run them */
     bool editsUnread = false, rebuild = false, whole = false, canOverview = false;
     std::string framedFocus;
@@ -3468,6 +3469,8 @@ void project_workspace_ui(State &s)
         s.projectLoadedFile.clear();
     }
     const bool busy = project_busy(s) || s.projectAwaiting;
+    if (!busy && !project_ui().captureDemo && s.projectLoadedFile == s.projectFile && !s.projectFile.empty())
+        universal_ask_game_of(path_utf8(s.projectFile), "project", [] {});
     auto &v = project_ui();
     const auto &m = pui::met();
     project_tutorial(s, v);

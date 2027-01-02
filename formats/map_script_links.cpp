@@ -721,7 +721,7 @@ struct Game
         if (engine.contains(name))
             return true;
         for (const auto i : natives.named(name))
-            if (natives.entries[i].name == name && natives.entries[i].kind != "method")
+            if (natives.entries[i].name == name && natives.entries[i].kind != "method" && !natives.entries[i].absent)
                 return true;
         return false;
     }
@@ -1100,7 +1100,7 @@ std::shared_ptr<const Game> game_index(const fs::path &folder)
             all.push_back(std::move(d));
         }
     }
-    game->natives = script_api::build({});
+    game->natives = script_api::build({}, folder);
     std::map<std::string, std::size_t> unknown;
     for (const auto &u : units)
         for (const auto &c : u.calls)

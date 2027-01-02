@@ -10,6 +10,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'modules/ReInterface/rui'))
+from weapon_config import parse_keyvalues  # noqa: E402
+
 
 from map_naming import is_map_name
 import copy
@@ -22,7 +25,15 @@ import re
 from universal_map_tf2_s3_entities import text_budget
 
 
-def restore(bootstrap_path, output, *, map_name, playlist=None):
+def playlists(game):
+    """The names of the playlists that a game has, from its own file."""
+    file = Path(game) / 'platform/playlists_r5_patch.txt'
+    rows = parse_keyvalues(file.read_text(encoding='utf-8-sig', errors='replace')).nodes
+    return [row.key.value for top in rows for part in top.children if part.key.value.casefold() == 'playlists'
+            for row in part.children]
+
+
+def restore(bootstrap_path, output, *, map_name, playlist=None, game=None):
     source = Path(bootstrap_path).resolve(strict=True)
     if source.stat().st_size > text_budget():
         raise ValueError('Spawn bootstrap exceeds the available memory')
@@ -32,8 +43,13 @@ def restore(bootstrap_path, output, *, map_name, playlist=None):
         raise ValueError('Player spawn restoration needs a source bootstrap')
     if not is_map_name(map_name):
         raise ValueError('Invalid explicit map name')
-    if playlist is not None and not re.fullmatch(r'[a-zA-Z0-9_]{1,80}', playlist):
-        raise ValueError('Playlist must be an existing named SDK playlist')
+    if playlist is not None:
+        if not game:
+            raise ValueError('A playlist needs the folder of the game that has it (--game-root)')
+        names = {name.casefold(): name for name in playlists(game)}
+        if playlist.casefold() not in names:
+            raise ValueError(f'{game} has no playlist {playlist}. It has: {", ".join(sorted(names.values()))}')
+        playlist = names[playlist.casefold()]
     result = copy.deepcopy(original)
     selected = {row['entity'] for row in result['entities']}
     classes = {'info_spawnpoint_human', 'info_spawnpoint_human_start'}

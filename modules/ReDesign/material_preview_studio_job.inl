@@ -89,7 +89,7 @@ Step studio_job(Service &s, Gpu &g, Job &job, const Mesh &mesh, const std::vecto
     if (!g.studio_renderer)
     {
         if (!g.studio_start.valid())
-            g.studio_start = std::async(std::launch::async, [device = g.device] {
+            g.studio_start = rsr::map::map_async([device = g.device] {
                 return std::make_unique<studio_render::Renderer>(device.Get());
             });
         if (!blocking && g.studio_start.wait_for(std::chrono::seconds(0)) != std::future_status::ready)

@@ -68,9 +68,10 @@ bool environment_details(State &s, const Entity &e)
         }
     }
     else if (name == "env_sun")
-        inspector_note("Not shown in the 3D view", "The sun shown there comes from light_environment.");
+        inspector_note("Does nothing in Season 3", "The sun of the map is light_environment. You can delete this one.");
     else if (name == "light_environment")
-        inspector_note("Sun of the map", "The 3D view takes the sun and sky light from the first one.");
+        inspector_note("Sun of the map", "Turn it to move the sun. Where it stands does not matter. The 3D view uses "
+                                         "the first one.");
     else
     {
         inspector_note("What the 3D view shows", "The sky uses the fog of the world when useworldfog or forceontosky is on. "

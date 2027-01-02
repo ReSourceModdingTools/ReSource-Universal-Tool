@@ -1,5 +1,7 @@
+#include "foundation/load_trace.hpp"
 #include "foundation/map_vpk_source.hpp"
 #include "foundation/runtime_settings.hpp"
+#include "foundation/target_game.hpp"
 #include "foundation/publish_rename.hpp"
 #include "formats/parallel_open.hpp"
 #include "foundation/core.hpp"
@@ -89,22 +91,9 @@ std::shared_ptr<const rapidjson::Document> read_settings()
     }
     return read;
 }
-std::map<std::string, std::string> dependencies()
-{
-    std::map<std::string, std::string> deps;
-    const auto settings = read_settings();
-    const auto &j = *settings;
-    if (j.IsObject() && j.HasMember("dependencies") && j["dependencies"].IsObject())
-        for (auto it = j["dependencies"].MemberBegin(); it != j["dependencies"].MemberEnd(); ++it)
-            if (it->value.IsString())
-                deps[it->name.GetString()] = it->value.GetString();
-    return deps;
-}
 fs::path game_folder()
 {
-    auto deps = dependencies();
-    auto it = deps.find("gamePaks");
-    return it == deps.end() || it->second.empty() ? fs::path{} : normalize_game_install(from_utf8(it->second));
+    return target_games::folder();
 }
 std::wstring widen(std::string_view s)
 {
@@ -395,8 +384,78 @@ std::filesystem::path normalize_game_install(std::filesystem::path root)
         root = root.parent_path();
     return root;
 }
+std::vector<std::string> game_module_paks(const fs::path &game)
+{
+    struct Module
+    {
+        fs::path file;
+        std::uintmax_t size = 0;
+        fs::file_time_type time;
+        bool operator==(const Module &) const = default;
+    };
+    std::vector<Module> modules;
+    for (const auto &folder : {game, game / L"bin" / L"x64_retail"})
+    {
+        std::error_code ec;
+        for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec))
+        {
+            std::error_code e;
+            const auto kind = lower(it->path().extension().wstring());
+            if ((kind == L".dll" || kind == L".exe") && it->is_regular_file(e))
+                modules.push_back({it->path(), it->file_size(e), it->last_write_time(e)});
+        }
+    }
+    static std::mutex mutex;
+    static std::map<fs::path, std::pair<std::vector<Module>, std::vector<std::string>>> kept;
+    const std::lock_guard lock(mutex);
+    auto &known = kept[game];
+    if (known.first == modules)
+        return known.second;
+    const auto names_in = [](const Bytes &bytes) {
+        constexpr std::string_view ending = ".rpak";
+        const std::string_view text(reinterpret_cast<const char *>(bytes.data()), bytes.size());
+        std::set<std::string> names;
+        for (std::size_t at = 0; (at = text.find(ending, at)) != text.npos; at += ending.size())
+        {
+            auto begin = at;
+            while (begin && (std::isalnum(static_cast<unsigned char>(text[begin - 1])) || text[begin - 1] == '_'))
+                --begin;
+            if (begin != at && at + ending.size() < text.size() && text[at + ending.size()] == '\0')
+                {
+                std::string name(text.substr(begin, at - begin));
+                std::ranges::transform(name, name.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+                names.insert(std::move(name));
+            }
+        }
+        return names;
+    };
+    // What the program names depends on the kind of level; what a module adds to that is loaded with every one.
+    std::set<std::string> added, program;
+    for (const auto &module : modules)
+    {
+        try
+        {
+            (lower(module.file.extension().wstring()) == L".exe" ? program : added).merge(names_in(read_file(module.file)));
+        }
+        catch (const std::exception &e)
+        {
+            rsr::load_trace("assets: the packages that " + utf8(module.file.filename()) + " loads are unknown: " + e.what());
+        }
+    }
+    std::error_code ec;
+    std::erase_if(added, [&](const std::string &name) {
+        return program.contains(name) || !fs::is_regular_file(game / L"paks" / L"Win64" / from_utf8(name + ".rpak"), ec);
+    });
+    known = {std::move(modules), {added.begin(), added.end()}};
+    return known.second;
+}
+std::shared_ptr<const rapidjson::Document> settings_now() // for foundation/target_game.cpp
+{
+    return read_settings();
+}
 std::filesystem::path environment_game_folder()
 {
+    target_games::say();
     return game_folder();
 }
 std::vector<fs::path> chosen_source_folders()
@@ -436,23 +495,14 @@ bool may_run_code_from(const fs::path &path)
 }
 std::filesystem::path watched_game_folder()
 {
-    static std::mutex lock;
-    static std::optional<fs::file_time_type> read;
-    static fs::path folder;
-    std::error_code error;
-    const auto written = fs::last_write_time(settings_file(), error);
-    const std::lock_guard guard(lock);
-    if (!read || *read != written)
-    {
-        folder = game_folder();
-        read = written;
-    }
-    return folder;
+    return game_folder(); // the settings are only read again after their file changed
 }
 std::string game_folder_missing_text()
 {
-    return "No game was found on this PC. Choose its folder in Settings, or run: resource_universal.exe setup --game "
-           "<folder>";
+    const auto choice = target_games::current();
+    return (choice.game ? choice.game->label + " was" : std::string("No game was")) +
+           (choice.game ? " not found on this PC, and the files of another game are not used in its place. " : " found on this PC. ") +
+           "Choose its folder in Settings, or run: resource_universal.exe setup --game <folder>";
 }
 bool is_map_vpk_path(const fs::path &path)
 {
@@ -676,7 +726,10 @@ bool ensure_apex_map_asset_sidecar(const fs::path &bsp, std::string &error)
     if (!fs::is_directory(paks, ec))
         return true;
     // Map package first, then shared packages; identical duplicates resolve to the first provider.
-    std::vector<std::wstring> stems{lower(bsp.stem().wstring()), L"common_mp", L"common", L"common_early"};
+    std::vector<std::wstring> stems{lower(bsp.stem().wstring())};
+    for (const auto &name : game_module_paks(game))
+        stems.push_back(widen(name));
+    stems.insert(stems.end(), {L"common_mp", L"common", L"common_early"});
     std::vector<fs::path> providers;
     for (const auto &stem : stems)
     {
@@ -703,7 +756,9 @@ bool ensure_apex_map_asset_sidecar(const fs::path &bsp, std::string &error)
         }
         return o;
     };
-    std::string json = "{\"schema\":\"resource-map-editor-assets-v1\",\"providers\":[";
+    const auto *made_for = target_games::recognise(game);
+    std::string json = "{\"schema\":\"resource-map-editor-assets-v1\"," +
+                       (made_for ? "\"game\":\"" + made_for->id + "\"," : std::string{}) + "\"providers\":[";
     for (std::size_t i = 0; i < providers.size(); ++i)
     {
         if (i)

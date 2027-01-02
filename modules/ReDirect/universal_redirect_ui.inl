@@ -754,8 +754,8 @@ std::string locator_cache()
 /* The game's lists, the clip schema and the empty scene are independent worker runs: all start at once. */
 Registry read_registry(const std::string &python, const std::vector<std::string> &inspect)
 {
-    auto schema = std::async(std::launch::async, [&python] { return run(python, {"sequence", "schema"}); });
-    auto fresh = std::async(std::launch::async, [&python] { return run(python, {"sequence", "new"}); });
+    auto schema = rsr::map::map_async([&python] { return run(python, {"sequence", "schema"}); });
+    auto fresh = rsr::map::map_async([&python] { return run(python, {"sequence", "new"}); });
     Registry r;
     r.inspect = run(python, inspect);
     r.schema = schema.get();
@@ -768,7 +768,7 @@ void start_registry(Ui &u, const State &s)
         return;
     u.registryError.clear();
     u.registryJob =
-        std::async(std::launch::async, [python = s.python, args = inspect_args(s)] { return read_registry(python, args); });
+        rsr::map::map_async([python = s.python, args = inspect_args(s)] { return read_registry(python, args); });
 }
 /* The worker reads a file: the live document goes to a private temp folder. Relative preview paths resolve
    against the saved project folder through --project-dir. */
@@ -847,7 +847,7 @@ Check run_check(const std::string &python, const std::string &file, unsigned lon
     std::vector<std::string> p = {"sequence", "preview-data", "--input", file, "--no-locator"};
     p.insert(p.end(), sources.begin(), sources.end());
     /* validate and preview-data only read the scratch file: run them side by side. */
-    auto preview = std::async(std::launch::async, [&python, &p] { return run(python, p); });
+    auto preview = rsr::map::map_async([&python, &p] { return run(python, p); });
     c.validate = run(python, a);
     c.preview = preview.get();
     return c;
@@ -943,7 +943,7 @@ void schedule_package_preview(Ui &u, State &s)
     if (auto root = game_root(s); !root.empty() && root != u.indexedRoot)
     {
         u.indexRoot = root;
-        u.indexJob = std::async(std::launch::async, [] { return run_index(); });
+        u.indexJob = rsr::map::map_async([] { return run_index(); });
         return;
     }
     auto key = package_key(u);
@@ -962,7 +962,7 @@ void schedule_package_preview(Ui &u, State &s)
         return;
     }
     u.pkgKey = std::move(key);
-    u.pkgJob = std::async(std::launch::async, [python = s.python, file, sources = sources_of(u, s)] {
+    u.pkgJob = rsr::map::map_async([python = s.python, file, sources = sources_of(u, s)] {
         return run_package_preview(python, file, sources);
     });
 }
@@ -993,7 +993,7 @@ void schedule_check(Ui &u, State &s)
     const auto python = s.python;
     const auto mode = u.entityMode;
     const auto sources = sources_of(u, s);
-    u.checkJob = std::async(std::launch::async, [=] { return run_check(python, file, rev, full, mode, sources); });
+    u.checkJob = rsr::map::map_async([=] { return run_check(python, file, rev, full, mode, sources); });
 }
 void set_doc(Ui &u, J &&d, const std::string &path, bool dirty)
 {
@@ -2819,7 +2819,7 @@ struct GameAssets
     std::set<std::string> asked, added;
     std::set<std::uint64_t> owners; /* assets whose missing dependencies are followed */
     std::vector<std::string> waiting;
-    std::shared_future<std::pair<std::vector<std::string>, std::vector<std::uint64_t>>> job;
+    rsr::map::SharedTask<std::pair<std::vector<std::string>, std::vector<std::uint64_t>>> job;
     const void *scanned = nullptr; /* package set the last dependency pass saw */
     int polled = -1;
 };
@@ -2862,8 +2862,7 @@ void want_game_assets(const std::vector<std::string> &names = {})
     if (g.waiting.empty() && !rescan)
         return;
     g.scanned = set.get();
-    g.job = std::async(std::launch::async,
-                       [names = std::exchange(g.waiting, {}), owners = g.owners, set] {
+    g.job = rsr::map::map_async([names = std::exchange(g.waiting, {}), owners = g.owners, set] {
                            std::pair<std::vector<std::string>, std::vector<std::uint64_t>> out;
                            try
                            {
@@ -2920,7 +2919,7 @@ const std::vector<std::string> *model_list(Ui &u)
     {
         u.modelNamesStamp = locator_stamp_now();
         auto &next = u.modelNames.valid() ? u.modelNamesNext : u.modelNames;
-        next = std::async(std::launch::async, [] {
+        next = rsr::map::map_async([] {
                    static const std::string_view suffixes[]{".rmdl", ".mdl"};
                    return scene_locator()->names_ending(suffixes);
                }).share();
@@ -3018,7 +3017,7 @@ void model_sources_request(Ui &u, std::vector<std::string> unresolved)
         u.modelSourcesJob = {};
     }
     if (!unresolved.empty() && !u.modelSourcesJob.valid())
-        u.modelSourcesJob = std::async(std::launch::async, [wanted = std::move(unresolved)] {
+        u.modelSourcesJob = rsr::map::map_async([wanted = std::move(unresolved)] {
                                 std::map<std::string, std::string> out;
                                 try
                                 {
@@ -4441,7 +4440,7 @@ fs::path data_file(const Ui &u, const std::string &ref)
     }
     return c.file ? p : fs::path{};
 }
-std::shared_future<Package> open_cached(const fs::path &path);
+rsr::map::SharedTask<Package> open_cached(const fs::path &path);
 ActorModel load_actor_model(const std::string &ref, const fs::path &file,
                             const std::shared_ptr<const std::vector<Package>> &packages)
 {
@@ -4643,15 +4642,15 @@ PackSet open_packs(const std::vector<std::string> &paths)
     return r;
 }
 /* Package files opened for scene closures, shared by every closure job (each file is opened once). */
-std::shared_future<Package> open_cached(const fs::path &path)
+rsr::map::SharedTask<Package> open_cached(const fs::path &path)
 {
     static std::mutex m;
-    static std::map<fs::path, std::shared_future<Package>> cache;
+    static std::map<fs::path, rsr::map::SharedTask<Package>> cache;
     std::lock_guard g(m);
     auto it = cache.find(path);
     if (it == cache.end())
     {
-        auto job = std::async(std::launch::async, [path] { return rsr::map::open_package_file(path); });
+        auto job = rsr::map::map_async([path] { return rsr::map::open_package_file(path); });
         it = cache.emplace(path, job.share()).first;
     }
     return it->second;
@@ -4744,7 +4743,7 @@ PackSet package_closure(std::shared_ptr<const std::vector<Package>> base, std::v
                     if (readable != c.end())
                         want[readable->source.package].push_back(missing[i]);
                 }
-                std::vector<std::pair<fs::path, std::shared_future<Package>>> jobs;
+                std::vector<std::pair<fs::path, rsr::map::SharedTask<Package>>> jobs;
                 for (auto &[path, ids] : want)
                     jobs.push_back({path, open_cached(path)});
                 for (auto &[path, job] : jobs)
@@ -5036,7 +5035,7 @@ std::weak_ptr<const std::vector<Package>> &scene_packages()
 struct AssetNames
 {
     std::string key;
-    std::shared_future<std::shared_ptr<const std::vector<std::string>>> job;
+    rsr::map::SharedTask<std::shared_ptr<const std::vector<std::string>>> job;
     std::shared_ptr<const std::vector<std::string>> names;
     bool failed = false;
 };
@@ -5053,8 +5052,7 @@ const std::vector<std::string> *asset_names(Ui &u, const V *kind, std::string &w
         l.key = key;
         l.names.reset();
         l.failed = false;
-        l.job = std::async(std::launch::async,
-                           [type, loaded, bank]() -> std::shared_ptr<const std::vector<std::string>> {
+        l.job = rsr::map::map_async([type, loaded, bank]() -> std::shared_ptr<const std::vector<std::string>> {
                                std::set<std::string> found;
                                auto take = [&](const Package &p) {
                                    for (auto &x : p.assets)
@@ -5186,7 +5184,7 @@ void viewport(Ui &u, State &s)
             key += p + "\n";
         auto it = vp.packs.find(key);
         if (it == vp.packs.end())
-            it = vp.packs.emplace(key, std::async(std::launch::async, [paths] { return open_packs(paths); }).share())
+            it = vp.packs.emplace(key, rsr::map::map_async([paths] { return open_packs(paths); }).share())
                      .first;
         if (!ready(it->second))
             notes.push_back(
@@ -5268,11 +5266,9 @@ void viewport(Ui &u, State &s)
             if (it == vp.models.end())
                 it = vp.models
                          .emplace(key, source == 2
-                                           ? std::async(std::launch::async,
-                                                        [set, guid, ref] { return load_package_model(set, guid, ref); })
+                                           ? rsr::map::map_async([set, guid, ref] { return load_package_model(set, guid, ref); })
                                                  .share()
-                                           : std::async(std::launch::async,
-                                                        [ref, file, packages] {
+                                           : rsr::map::map_async([ref, file, packages] {
                                                             return load_actor_model(ref, file, packages);
                                                         })
                                                  .share())
@@ -5341,7 +5337,7 @@ void viewport(Ui &u, State &s)
                         if (added.insert(p.path).second)
                             base->push_back(p);
             it = vp.closures
-                     .emplace(key, std::async(std::launch::async, [base, seeds] {
+                     .emplace(key, rsr::map::map_async([base, seeds] {
                                        return package_closure(base, seeds);
                                    }).share())
                      .first;
@@ -5491,14 +5487,12 @@ void viewport(Ui &u, State &s)
                         {
                             auto model = shown[k].model;
                             it = vp.clips
-                                     .emplace(key, guid ? std::async(std::launch::async,
-                                                                     [scene, guid, sequence, model] {
+                                     .emplace(key, guid ? rsr::map::map_async([scene, guid, sequence, model] {
                                                                          return load_package_clip(scene, guid, sequence,
                                                                                                   model);
                                                                      })
                                                               .share()
-                                                        : std::async(std::launch::async,
-                                                                     [sequence, rseq, rig, model, packages] {
+                                                        : rsr::map::map_async([sequence, rseq, rig, model, packages] {
                                                                          return load_actor_clip(sequence, rseq, rig,
                                                                                                 model, packages);
                                                                      })
@@ -5549,8 +5543,7 @@ void viewport(Ui &u, State &s)
                         const auto g = shown[k].guid;
                         it = vp.clips
                                  .emplace(key,
-                                          std::async(std::launch::async,
-                                                     [scene, g, model] { return load_default_clip(scene, g, model); })
+                                          rsr::map::map_async([scene, g, model] { return load_default_clip(scene, g, model); })
                                               .share())
                                  .first;
                     }
@@ -6993,7 +6986,7 @@ void draw(State &s)
 {
     /* The asset index loads and builds its lookup tables in the background as soon as the module opens, so the first
        model, animation list or picker does not wait for it. */
-    static const auto warm = std::async(std::launch::async, [] { (void)scene_locator()->find_guid(0); }).share();
+    static const auto warm = rsr::map::map_async([] { (void)scene_locator()->find_guid(0); }).share();
     auto &u = view();
     tips::frame_begin();
     {

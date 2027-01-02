@@ -36,7 +36,7 @@ nav::RayFn gameRay = nullptr;
 
 void writeLog(const std::string &message)
 {
-    std::ofstream(gameRoot / "platform/ResourceNpcNavRay.log", std::ios::app) << message << '\n';
+    std::ofstream(plugin_output::own_file(gameRoot / "platform/ResourceNpcNavRay.log"), std::ios::app) << message << '\n';
 }
 void line(const std::string &message)
 {
@@ -142,10 +142,15 @@ unsigned char *nearMemory(std::size_t size)
 extern "C" __declspec(dllexport) std::uint32_t ResourceNavRay(void *query, std::uint32_t start, const float *from,
                                                               const float *to, void *filter, nav::RayHit *hit)
 {
-    static plugin_output::Counter rays("rays");
+    static plugin_output::Counter rays("rays"), whole("rays_past_the_first_polygon");
     if (rays.hit())
         plugin_output::detail("%llu rays asked", static_cast<unsigned long long>(rays.count()));
-    return nav::whole_ray(gameRay, query, start, from, to, filter, hit);
+    bool wentOn = false;
+    const auto answer = nav::whole_ray(gameRay, query, start, from, to, filter, hit, &wentOn);
+    if (wentOn && whole.hit())
+        plugin_output::log("%llu rays that ended at the first polygon went on to their end, the last one %s",
+                           static_cast<unsigned long long>(whole.count()), hit->t > 1.0f ? "is free" : "meets a wall");
+    return answer;
 }
 
 namespace
@@ -195,11 +200,6 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
     plugin_output::start("ResourceNpcNavRay");
     const auto program = modulePath(nullptr);
     gameRoot = program.parent_path();
-    if (_wcsicmp(program.filename().c_str(), L"r5apex.exe") != 0)
-    {
-        plugin_output::log("Nothing to do: this program is not the game's client");
-        return true;
-    }
     sites.clear();
     profileRow.clear();
     const auto profile = gameRoot / "platform" / std::filesystem::path(plugin_output::file()).replace_extension(L".profile");

@@ -1,0 +1,1909 @@
+{
+  "note": "Every operation of RUT and what it is measured on. A new operation or type is a new row. scope assets: {guids} of 1 type of the packages, run = the host's export with args. scope files: every file is 1 try. scope game: 1 run for the whole game.",
+  "sample": 24,
+  "read_with": [
+    "arig",
+    "font",
+    "shds",
+    "uimg"
+  ],
+  "any_order": [
+    "subt"
+  ],
+  "assets": [
+    {
+      "id": "list",
+      "do": "list"
+    },
+    {
+      "id": "read payload",
+      "do": "validate"
+    },
+    {
+      "id": "export",
+      "do": "export"
+    },
+    {
+      "id": "export raw",
+      "do": "export",
+      "args": [
+        "--raw"
+      ]
+    },
+    {
+      "id": "convert to png",
+      "do": "export",
+      "args": [
+        "--texture-format",
+        "png"
+      ],
+      "types": [
+        "txtr",
+        "uimg"
+      ]
+    },
+    {
+      "id": "convert to cast",
+      "do": "export",
+      "args": [
+        "--model-format",
+        "cast"
+      ],
+      "types": [
+        "mdl_",
+        "arig",
+        "aseq"
+      ]
+    },
+    {
+      "id": "convert to smd",
+      "do": "export",
+      "args": [
+        "--model-format",
+        "smd"
+      ],
+      "types": [
+        "mdl_",
+        "arig",
+        "aseq"
+      ]
+    },
+    {
+      "id": "convert to rmax",
+      "do": "export",
+      "args": [
+        "--model-format",
+        "rmax"
+      ],
+      "types": [
+        "mdl_"
+      ]
+    },
+    {
+      "id": "collision as obj",
+      "do": "export",
+      "args": [
+        "--model-format",
+        "obj"
+      ],
+      "types": [
+        "mdl_"
+      ],
+      "absent": "has no bounded triangles|requires a native RPAK model with declared physics"
+    },
+    {
+      "id": "collision as stl",
+      "do": "export",
+      "args": [
+        "--model-format",
+        "stl"
+      ],
+      "types": [
+        "mdl_"
+      ],
+      "absent": "has no bounded triangles|requires a native RPAK model with declared physics"
+    },
+    {
+      "id": "decompile to qc",
+      "do": "export",
+      "args": [
+        "--model-format",
+        "qc"
+      ],
+      "types": [
+        "mdl_"
+      ],
+      "sample": 8
+    },
+    {
+      "id": "export with what it needs",
+      "do": "export",
+      "args": [
+        "--with-dependencies"
+      ],
+      "sample": 2,
+      "each": true
+    },
+    {
+      "id": "put into a package and read back",
+      "do": "put"
+    },
+    {
+      "id": "take out of a package",
+      "do": "take"
+    },
+    {
+      "id": "pack from the export and read back",
+      "do": "build",
+      "sample": 8,
+      "export": {
+        "arig": [
+          "--with-dependencies"
+        ]
+      },
+      "sample_of": {
+        "arig": 1
+      },
+      "types": "packable"
+    },
+    {
+      "id": "edit file written and packed again",
+      "do": "steps",
+      "types": [
+        "efct"
+      ],
+      "steps": [
+        [
+          "{host}",
+          "efct-unpack",
+          "{file}",
+          "--asset",
+          "{guid}",
+          "{out}/a.json"
+        ],
+        [
+          "{host}",
+          "efct-pack",
+          "{out}/a.json",
+          "{out}/a.rpak"
+        ]
+      ]
+    },
+    {
+      "id": "model data",
+      "do": "steps",
+      "types": [
+        "mdl_"
+      ],
+      "sample": 8,
+      "steps": [
+        [
+          "{host}",
+          "export",
+          "{file}",
+          "--guid",
+          "{guid}",
+          "--out",
+          "{out}/x"
+        ],
+        [
+          "{rut}",
+          "studio",
+          "model-metadata",
+          "find:x/**/*.rmdl"
+        ]
+      ]
+    },
+    {
+      "id": "bone lines",
+      "do": "steps",
+      "types": [
+        "mdl_"
+      ],
+      "sample": 8,
+      "steps": [
+        [
+          "{host}",
+          "export",
+          "{file}",
+          "--guid",
+          "{guid}",
+          "--out",
+          "{out}/x"
+        ],
+        [
+          "{rut}",
+          "studio",
+          "-definebones",
+          "find:x/**/*.rmdl"
+        ]
+      ]
+    },
+    {
+      "id": "decompile and compile again",
+      "do": "steps",
+      "types": [
+        "mdl_"
+      ],
+      "sample": 6,
+      "steps": [
+        [
+          "{host}",
+          "export",
+          "{file}",
+          "--guid",
+          "{guid}",
+          "--out",
+          "{out}/x"
+        ],
+        [
+          "{rut}",
+          "studio",
+          "decompile",
+          "--out",
+          "{out}/d",
+          "find:x/**/*.rmdl"
+        ],
+        [
+          "{rut}",
+          "studio",
+          "compile",
+          "--target",
+          "apex-s3",
+          "--out",
+          "{out}/c",
+          "find:d/**/*.qc"
+        ]
+      ]
+    },
+    {
+      "id": "collision as a mesh",
+      "do": "steps",
+      "types": [
+        "mdl_"
+      ],
+      "sample": 8,
+      "steps": [
+        [
+          "{host}",
+          "export",
+          "{file}",
+          "--guid",
+          "{guid}",
+          "--out",
+          "{out}/x"
+        ],
+        [
+          "{rut}",
+          "studio",
+          "collision-export",
+          "--out",
+          "{out}/d",
+          "find:x/**/*.rmdl"
+        ]
+      ],
+      "absent": "has no supported native PHY collision"
+    },
+    {
+      "id": "BVH read",
+      "do": "steps",
+      "types": [
+        "mdl_"
+      ],
+      "sample": 8,
+      "steps": [
+        [
+          "{host}",
+          "export",
+          "{file}",
+          "--guid",
+          "{guid}",
+          "--out",
+          "{out}/x"
+        ],
+        [
+          "{rut}",
+          "studio",
+          "bvh-inspect",
+          "find:x/**/*.rmdl"
+        ]
+      ],
+      "absent": "has no embedded Apex BVH"
+    },
+    {
+      "id": "BVH as a mesh",
+      "do": "steps",
+      "types": [
+        "mdl_"
+      ],
+      "sample": 8,
+      "steps": [
+        [
+          "{host}",
+          "export",
+          "{file}",
+          "--guid",
+          "{guid}",
+          "--out",
+          "{out}/x"
+        ],
+        [
+          "{rut}",
+          "studio",
+          "bvh-export",
+          "--out",
+          "{out}/d",
+          "find:x/**/*.rmdl"
+        ]
+      ],
+      "absent": "has no embedded Apex BVH"
+    },
+    {
+      "id": "simple collision",
+      "do": "steps",
+      "types": [
+        "mdl_"
+      ],
+      "sample": 4,
+      "steps": [
+        [
+          "{host}",
+          "export",
+          "{file}",
+          "--guid",
+          "{guid}",
+          "--out",
+          "{out}/x"
+        ],
+        [
+          "{rut}",
+          "studio",
+          "decompile",
+          "--out",
+          "{out}/d",
+          "--mesh-only",
+          "find:x/**/*.rmdl"
+        ],
+        [
+          "{rut}",
+          "studio",
+          "collision-simplify",
+          "--out",
+          "{out}/c",
+          "find:d/**/*.smd"
+        ]
+      ]
+    },
+    {
+      "id": "new QC from a mesh",
+      "do": "steps",
+      "types": [
+        "mdl_"
+      ],
+      "sample": 4,
+      "steps": [
+        [
+          "{host}",
+          "export",
+          "{file}",
+          "--guid",
+          "{guid}",
+          "--out",
+          "{out}/x"
+        ],
+        [
+          "{rut}",
+          "studio",
+          "decompile",
+          "--out",
+          "{out}/d",
+          "--mesh-only",
+          "find:x/**/*.rmdl"
+        ],
+        [
+          "{rut}",
+          "studio",
+          "qc",
+          "--out",
+          "{out}/c",
+          "find:d/**/*.smd"
+        ]
+      ]
+    },
+    {
+      "id": "prop settings",
+      "do": "steps",
+      "types": [
+        "mdl_"
+      ],
+      "sample": 4,
+      "steps": [
+        [
+          "{host}",
+          "export",
+          "{file}",
+          "--guid",
+          "{guid}",
+          "--out",
+          "{out}/x"
+        ],
+        [
+          "{rut}",
+          "prop-data",
+          "read",
+          "find:x/**/*.rmdl"
+        ]
+      ]
+    },
+    {
+      "id": "sequence data",
+      "do": "steps",
+      "types": [
+        "aseq"
+      ],
+      "sample": 8,
+      "steps": [
+        [
+          "{host}",
+          "export",
+          "{file}",
+          "--guid",
+          "{guid}",
+          "--out",
+          "{out}/x"
+        ],
+        [
+          "{rut}",
+          "studio",
+          "sequence-metadata",
+          "find:x/**/*.rseq"
+        ]
+      ]
+    },
+    {
+      "id": "decompile to an editable animation",
+      "do": "steps",
+      "types": [
+        "arig"
+      ],
+      "sample": 2,
+      "steps": [
+        [
+          "{host}",
+          "export",
+          "{file}",
+          "--guid",
+          "{guid}",
+          "--rig-animations",
+          "--out",
+          "{out}/x"
+        ],
+        [
+          "{rut}",
+          "studio",
+          "decompile-animation",
+          "--rig",
+          "find:x/**/*.rrig",
+          "--out",
+          "{out}/d",
+          "find:x/**/*.rseq"
+        ]
+      ]
+    }
+  ],
+  "packages": [
+    {
+      "id": "flatten and read back",
+      "do": "flatten",
+      "pick": "patched",
+      "sample": 3
+    },
+    {
+      "id": "export whole package",
+      "do": "export-all",
+      "pick": "smallest",
+      "sample": 12
+    }
+  ],
+  "game": [
+    {
+      "id": "index the packages",
+      "type": "RPAK",
+      "run": [
+        "{host}",
+        "index",
+        "{game}/paks/Win64",
+        "--cache",
+        "{out}/index.bin"
+      ]
+    },
+    {
+      "id": "reference materials",
+      "type": "matl",
+      "run": [
+        "{host}",
+        "material-references",
+        "part-versions",
+        "--report",
+        "{out}/refs.json"
+      ]
+    },
+    {
+      "id": "water materials",
+      "type": "matl",
+      "run": [
+        "{host}",
+        "water-materials",
+        "{paks}"
+      ]
+    },
+    {
+      "id": "effect report",
+      "type": "efct",
+      "run": [
+        "{host}",
+        "efct-report",
+        "{paks}",
+        "--report",
+        "{out}/e.json"
+      ]
+    },
+    {
+      "id": "installed games found",
+      "type": "game",
+      "run": [
+        "{python}",
+        "{worker}",
+        "--host",
+        "{host}",
+        "redeploy",
+        "scan",
+        "--game",
+        "{game}"
+      ]
+    },
+    {
+      "id": "list",
+      "type": "VPK",
+      "run": [
+        "{host}",
+        "list",
+        "{vpks}",
+        "--no-auto-dependencies"
+      ]
+    },
+    {
+      "id": "read all files with their checksum",
+      "type": "VPK",
+      "run": [
+        "{host}",
+        "validate",
+        "{vpks}",
+        "--payloads"
+      ]
+    },
+    {
+      "id": "behavior list",
+      "type": "NPC settings",
+      "run": [
+        "{python}",
+        "{worker}",
+        "--host",
+        "{host}",
+        "ai-data",
+        "list",
+        "--root",
+        "{game}"
+      ]
+    }
+  ],
+  "files": [
+    {
+      "type": "VTF",
+      "id": "convert to dds",
+      "vpk": "*.vtf",
+      "sample": 60,
+      "steps": [
+        [
+          "{host}",
+          "texture",
+          "{file}",
+          "--out",
+          "{out}/a.dds"
+        ]
+      ]
+    },
+    {
+      "type": "BSP",
+      "id": "read",
+      "vpk": "*.bsp",
+      "with": "*",
+      "packages": 4,
+      "steps": [
+        [
+          "{host}",
+          "map-bsp-inventory",
+          "{file}"
+        ]
+      ]
+    },
+    {
+      "type": "BSP",
+      "id": "decompile to an editable map",
+      "vpk": "*.bsp",
+      "with": "*",
+      "packages": 4,
+      "steps": [
+        [
+          "{host}",
+          "map-import-bsp",
+          "{file}",
+          "{out}/m.rmap"
+        ]
+      ]
+    },
+    {
+      "type": "navmesh",
+      "id": "read",
+      "vpk": "*.nm",
+      "sample": 40,
+      "steps": [
+        [
+          "{host}",
+          "map-navmesh-validate",
+          "{file}"
+        ]
+      ]
+    },
+    {
+      "type": "AIN",
+      "id": "read",
+      "vpk": "*.ain",
+      "sample": 40,
+      "steps": [
+        [
+          "{host}",
+          "map-ai-graph-validate",
+          "{file}"
+        ]
+      ]
+    },
+    {
+      "type": "weapon script",
+      "id": "read",
+      "glob": "platform/scripts/weapons/*.txt",
+      "holds": "(?im)^\\s*\"?WeaponData\\b",
+      "steps": [
+        [
+          "{python}",
+          "{worker}",
+          "--host",
+          "{host}",
+          "rearmory",
+          "load",
+          "{file}"
+        ]
+      ],
+      "sample": 40
+    },
+    {
+      "type": "weapon script",
+      "id": "validate",
+      "glob": "platform/scripts/weapons/*.txt",
+      "holds": "(?im)^\\s*\"?WeaponData\\b",
+      "steps": [
+        [
+          "{python}",
+          "{worker}",
+          "--host",
+          "{host}",
+          "rearmory",
+          "validate",
+          "{file}"
+        ]
+      ],
+      "sample": 40
+    },
+    {
+      "type": "weapon script",
+      "id": "stats",
+      "glob": "platform/scripts/weapons/mp_weapon*.txt",
+      "steps": [
+        [
+          "{python}",
+          "{worker}",
+          "--host",
+          "{host}",
+          "rearmory",
+          "stats",
+          "{file}"
+        ]
+      ],
+      "sample": 24
+    },
+    {
+      "type": "weapon script",
+      "id": "write and read back",
+      "glob": "platform/scripts/weapons/*.txt",
+      "holds": "(?im)^\\s*\"?WeaponData\\b",
+      "sample": 24,
+      "same": "a.txt",
+      "steps": [
+        [
+          "{python}",
+          "{worker}",
+          "--host",
+          "{host}",
+          "rearmory",
+          "write-text",
+          "{file}",
+          "--text-file",
+          "{file}",
+          "--output",
+          "{out}/a.txt"
+        ]
+      ]
+    },
+    {
+      "type": "localization",
+      "id": "read",
+      "vpk": "resource/localization/*.txt",
+      "glob": "platform/resource/localization/*.txt",
+      "sample": 24,
+      "steps": [
+        [
+          "{python}",
+          "{worker}",
+          "--host",
+          "{host}",
+          "relocalize",
+          "load",
+          "{file}"
+        ]
+      ]
+    },
+    {
+      "type": "localization",
+      "id": "edit and read back",
+      "vpk": "resource/localization/*.txt",
+      "glob": "platform/resource/localization/*.txt",
+      "sample": 12,
+      "steps": [
+        [
+          "{python}",
+          "{worker}",
+          "--host",
+          "{host}",
+          "relocalize",
+          "edit",
+          "{file}",
+          "--set",
+          "RUT_PARITY=x",
+          "--out",
+          "{out}/a.txt"
+        ],
+        [
+          "{python}",
+          "{worker}",
+          "--host",
+          "{host}",
+          "relocalize",
+          "load",
+          "{out}/a.txt"
+        ]
+      ]
+    },
+    {
+      "type": "NPC settings",
+      "id": "read",
+      "glob": "platform/scripts/aisettings/*.txt",
+      "sample": 24,
+      "steps": [
+        [
+          "{python}",
+          "{worker}",
+          "--host",
+          "{host}",
+          "ai-data",
+          "settings",
+          "--root",
+          "{game}",
+          "--name",
+          "{stem}"
+        ]
+      ]
+    },
+    {
+      "type": "any file",
+      "id": "pack into an RPAK",
+      "glob": "platform/playlists*.txt",
+      "steps": [
+        [
+          "{host}",
+          "wrap-pak",
+          "{dir}/scripts/weapons",
+          "--out",
+          "{out}/a.rpak"
+        ],
+        [
+          "{host}",
+          "validate",
+          "{out}/a.rpak",
+          "--payloads",
+          "--no-auto-dependencies"
+        ]
+      ]
+    },
+    {
+      "type": "interface RUI",
+      "id": "rebuild and compare",
+      "pak_type": "ui",
+      "packages": 3,
+      "steps": [
+        [
+          "{python}",
+          "{worker}",
+          "--host",
+          "{host}",
+          "rui",
+          "validate-batch",
+          "{file}"
+        ]
+      ]
+    },
+    {
+      "type": "sound bank",
+      "id": "list events",
+      "glob": "audio/ship/general.mbnk",
+      "steps": [
+        [
+          "{python}",
+          "{worker}",
+          "--host",
+          "{host}",
+          "audio",
+          "stock-list",
+          "{dir}/audio.mprj",
+          "{file}"
+        ]
+      ]
+    },
+    {
+      "type": "interface RUI",
+      "id": "list",
+      "pak_type": "ui",
+      "packages": 2,
+      "steps": [
+        [
+          "{rut}",
+          "rui",
+          "list",
+          "{file}"
+        ]
+      ]
+    },
+    {
+      "type": "interface RUI",
+      "id": "decompile all and compile again",
+      "pak_type": "ui",
+      "packages": 2,
+      "steps": [
+        [
+          "{rut}",
+          "rui",
+          "decompile-batch",
+          "{file}",
+          "--output",
+          "{out}/d"
+        ],
+        [
+          "{rut}",
+          "rui",
+          "recompile-batch",
+          "{out}/d",
+          "--output",
+          "{out}/r"
+        ]
+      ]
+    },
+    {
+      "type": "localization",
+      "id": "compare",
+      "glob": "platform/resource/localization/*.txt",
+      "vpk": "resource/localization/*.txt",
+      "sample": 4,
+      "steps": [
+        [
+          "{rut}",
+          "relocalize",
+          "compare",
+          "{file}",
+          "{file}"
+        ]
+      ]
+    },
+    {
+      "type": "localization",
+      "id": "join",
+      "glob": "platform/resource/localization/*.txt",
+      "vpk": "resource/localization/*.txt",
+      "sample": 4,
+      "steps": [
+        [
+          "{rut}",
+          "relocalize",
+          "merge",
+          "{file}",
+          "{file}",
+          "--out",
+          "{out}/m.txt"
+        ]
+      ]
+    },
+    {
+      "type": "localization",
+      "id": "check",
+      "glob": "platform/resource/localization/*.txt",
+      "vpk": "resource/localization/*.txt",
+      "sample": 4,
+      "steps": [
+        [
+          "{rut}",
+          "relocalize",
+          "check",
+          "{file}"
+        ]
+      ]
+    },
+    {
+      "type": "weapon script",
+      "id": "edit",
+      "glob": "platform/scripts/weapons/mp_weapon*.txt",
+      "holds": "(?im)^\\s*\"?WeaponData\\b",
+      "sample": 8,
+      "steps": [
+        [
+          "{rut}",
+          "rearmory",
+          "edit",
+          "{file}",
+          "--set",
+          "WeaponData/parity_test=1",
+          "--output",
+          "{out}/a.txt"
+        ],
+        [
+          "{rut}",
+          "rearmory",
+          "diff",
+          "{file}",
+          "{out}/a.txt"
+        ]
+      ]
+    },
+    {
+      "type": "weapon script",
+      "id": "new weapon project and export",
+      "glob": "platform/scripts/weapons/mp_weapon*.txt",
+      "holds": "(?im)^\\s*\"?WeaponData\\b",
+      "sample": 8,
+      "steps": [
+        [
+          "{rut}",
+          "rearmory",
+          "import",
+          "{file}",
+          "--project",
+          "{out}/p.json"
+        ],
+        [
+          "{rut}",
+          "rearmory",
+          "project",
+          "{out}/p.json"
+        ],
+        [
+          "{rut}",
+          "rearmory",
+          "export",
+          "{out}/p.json",
+          "--output",
+          "{out}/e"
+        ]
+      ]
+    },
+    {
+      "type": "weapon script",
+      "id": "settings the game knows",
+      "glob": "platform/scripts/weapons/mp_weapon*.txt",
+      "holds": "(?im)^\\s*\"?WeaponData\\b",
+      "sample": 2,
+      "steps": [
+        [
+          "{rut}",
+          "rearmory",
+          "schema",
+          "{file}"
+        ]
+      ]
+    },
+    {
+      "type": "weapon table",
+      "id": "blast",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "rearmory",
+          "table",
+          "--table",
+          "blast",
+          "--game",
+          "{game}"
+        ]
+      ]
+    },
+    {
+      "type": "weapon table",
+      "id": "viewkick",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "rearmory",
+          "table",
+          "--table",
+          "viewkick",
+          "--game",
+          "{game}"
+        ]
+      ]
+    },
+    {
+      "type": "weapon table",
+      "id": "damage",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "rearmory",
+          "table",
+          "--table",
+          "damage",
+          "--game",
+          "{game}"
+        ]
+      ]
+    },
+    {
+      "type": "weapon table",
+      "id": "damage_flags",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "rearmory",
+          "table",
+          "--table",
+          "damage_flags",
+          "--game",
+          "{game}"
+        ]
+      ]
+    },
+    {
+      "type": "weapon table",
+      "id": "impact",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "rearmory",
+          "table",
+          "--table",
+          "impact",
+          "--game",
+          "{game}"
+        ]
+      ]
+    },
+    {
+      "type": "weapon table",
+      "id": "status",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "rearmory",
+          "table",
+          "--table",
+          "status",
+          "--game",
+          "{game}"
+        ]
+      ]
+    },
+    {
+      "type": "weapon table",
+      "id": "ammo_pool",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "rearmory",
+          "table",
+          "--table",
+          "ammo_pool",
+          "--game",
+          "{game}"
+        ]
+      ]
+    },
+    {
+      "type": "weapon table",
+      "id": "cooldown",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "rearmory",
+          "table",
+          "--table",
+          "cooldown",
+          "--game",
+          "{game}"
+        ]
+      ]
+    },
+    {
+      "type": "weapon table",
+      "id": "ammo_suck",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "rearmory",
+          "table",
+          "--table",
+          "ammo_suck",
+          "--game",
+          "{game}"
+        ]
+      ]
+    },
+    {
+      "type": "NPC settings",
+      "id": "keys",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "ai-data",
+          "schema",
+          "--root",
+          "{game}"
+        ]
+      ]
+    },
+    {
+      "type": "NPC settings",
+      "id": "choices",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "ai-data",
+          "choices",
+          "--root",
+          "{game}"
+        ]
+      ]
+    },
+    {
+      "type": "dialogue",
+      "id": "functions",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "dialogue",
+          "catalog",
+          "--game",
+          "{game}"
+        ]
+      ]
+    },
+    {
+      "type": "dialogue",
+      "id": "new document and export",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "dialogue",
+          "new",
+          "--mod",
+          "parity.test",
+          "--out",
+          "{out}/d.json"
+        ],
+        [
+          "{rut}",
+          "dialogue",
+          "check",
+          "{out}/d.json",
+          "--game",
+          "{game}"
+        ],
+        [
+          "{rut}",
+          "dialogue",
+          "export",
+          "{out}/d.json",
+          "--game",
+          "{game}",
+          "--out",
+          "{out}/e"
+        ]
+      ]
+    },
+    {
+      "type": "scene",
+      "id": "new, check and export",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "sequence",
+          "new",
+          "--name",
+          "parity_test",
+          "--output",
+          "{out}/s.json"
+        ],
+        [
+          "{rut}",
+          "sequence",
+          "validate",
+          "--game",
+          "{game}",
+          "--input",
+          "{out}/s.json"
+        ],
+        [
+          "{rut}",
+          "sequence",
+          "export",
+          "--game",
+          "{game}",
+          "--input",
+          "{out}/s.json",
+          "--out",
+          "{out}/e"
+        ]
+      ]
+    },
+    {
+      "type": "prompt",
+      "id": "new, check and export",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "interact",
+          "new",
+          "--mod",
+          "parity.test",
+          "--out",
+          "{out}/p.rutinteract.json"
+        ],
+        [
+          "{rut}",
+          "interact",
+          "validate",
+          "--doc",
+          "{out}/p.rutinteract.json",
+          "--game",
+          "{game}"
+        ],
+        [
+          "{rut}",
+          "interact",
+          "export",
+          "--doc",
+          "{out}/p.rutinteract.json",
+          "--game",
+          "{game}",
+          "--out",
+          "{out}/e"
+        ]
+      ]
+    },
+    {
+      "type": "network",
+      "id": "read the game",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "resync",
+          "scan",
+          "--game",
+          "{game}"
+        ]
+      ]
+    },
+    {
+      "type": "network",
+      "id": "new, check and export",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "resync",
+          "new",
+          "--id",
+          "parity_test",
+          "--output",
+          "{out}/n.json"
+        ],
+        [
+          "{rut}",
+          "resync",
+          "validate",
+          "{out}/n.json",
+          "--game",
+          "{game}"
+        ],
+        [
+          "{rut}",
+          "resync",
+          "generate",
+          "{out}/n.json",
+          "--game",
+          "{game}",
+          "--output",
+          "{out}/e"
+        ]
+      ]
+    },
+    {
+      "type": "menu script",
+      "id": "new",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "script-scaffold",
+          "menu",
+          "--mod",
+          "{out}/mod",
+          "--name",
+          "parity_menu",
+          "--id",
+          "parity.test",
+          "--author",
+          "Parity",
+          "--game",
+          "{game}"
+        ]
+      ]
+    },
+    {
+      "type": "HUD script",
+      "id": "new",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "rui-project",
+          "new",
+          "--output",
+          "{out}/w.json"
+        ],
+        [
+          "{rut}",
+          "script-scaffold",
+          "hud",
+          "--mod",
+          "{out}/mod",
+          "--name",
+          "parity_hud",
+          "--id",
+          "parity.test",
+          "--author",
+          "Parity",
+          "--project",
+          "find:w.json",
+          "--game",
+          "{game}"
+        ]
+      ]
+    },
+    {
+      "type": "widget project",
+      "id": "new, check and preview",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "rui-project",
+          "new",
+          "--output",
+          "{out}/w.json"
+        ],
+        [
+          "{rut}",
+          "rui-project",
+          "validate",
+          "--input",
+          "{out}/w.json"
+        ],
+        [
+          "{rut}",
+          "rui-project",
+          "preview",
+          "--input",
+          "{out}/w.json"
+        ]
+      ]
+    },
+    {
+      "type": "plugin",
+      "id": "new project",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "plugin-scaffold",
+          "new",
+          "--name",
+          "ParityTest",
+          "--out",
+          "{out}/p",
+          "--features",
+          "convar",
+          "--game",
+          "{game}"
+        ]
+      ]
+    },
+    {
+      "type": "plugin",
+      "id": "list of the game",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "plugins",
+          "list",
+          "--game",
+          "{game}"
+        ]
+      ]
+    },
+    {
+      "type": "prop",
+      "id": "settings the game knows",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "prop-data",
+          "schema",
+          "--game",
+          "{game}"
+        ]
+      ]
+    },
+    {
+      "type": "shader design",
+      "id": "features and families",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "shader-design",
+          "features"
+        ],
+        [
+          "{rut}",
+          "shader-design",
+          "families"
+        ]
+      ]
+    },
+    {
+      "type": "exposure",
+      "id": "build from the game",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "source-exposure",
+          "from-games",
+          "--target-game",
+          "{game}",
+          "--output-dir",
+          "{out}/e"
+        ]
+      ]
+    },
+    {
+      "type": "bloom",
+      "id": "build from the game",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "source-bloom",
+          "from-games",
+          "--target-game",
+          "{game}",
+          "--output-dir",
+          "{out}/e"
+        ]
+      ]
+    },
+    {
+      "type": "effect",
+      "id": "new from a template",
+      "once": true,
+      "steps": [
+        [
+          "{host}",
+          "efct-new",
+          "--template",
+          "blank",
+          "--name",
+          "parity_test",
+          "--out",
+          "{out}/e.rpak",
+          "--force"
+        ],
+        [
+          "{host}",
+          "validate",
+          "{out}/e.rpak",
+          "--payloads",
+          "--no-auto-dependencies"
+        ]
+      ]
+    },
+    {
+      "type": "game program",
+      "id": "read parts",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "native-analysis",
+          "inspect-artifact",
+          "--help"
+        ]
+      ]
+    },
+    {
+      "type": "mods",
+      "id": "shipped mods for this game",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "bundled",
+          "list",
+          "--game",
+          "{game}"
+        ]
+      ]
+    },
+    {
+      "type": "mods",
+      "id": "conflicts",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "redeploy",
+          "conflicts",
+          "--game",
+          "{copy}"
+        ]
+      ]
+    },
+    {
+      "type": "mods",
+      "id": "missing assets",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "redeploy",
+          "missing",
+          "--game",
+          "{copy}"
+        ]
+      ]
+    },
+    {
+      "type": "sound bank",
+      "id": "events of a map bank",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "audio",
+          "variants",
+          "suffixes",
+          "--root",
+          "{game}"
+        ]
+      ]
+    },
+    {
+      "type": "sound bank",
+      "id": "export and import an event",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "audio",
+          "stock-list",
+          "{game}/audio/ship/audio.mprj",
+          "{game}/audio/ship/general.mbnk",
+          "--find",
+          "ui_menu"
+        ]
+      ]
+    },
+    {
+      "type": "sound bank",
+      "id": "inputs",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "audio",
+          "inputs"
+        ]
+      ]
+    },
+    {
+      "type": "BSP",
+      "id": "lumps",
+      "vpk": "*.bsp",
+      "with": "*",
+      "packages": 2,
+      "steps": [
+        [
+          "{rut}",
+          "native-analysis",
+          "bsp-lumps",
+          "--input",
+          "{file}"
+        ]
+      ]
+    },
+    {
+      "type": "BSP",
+      "id": "materials of a map",
+      "vpk": "*.bsp",
+      "with": "*",
+      "packages": 2,
+      "steps": [
+        [
+          "{host}",
+          "map-material-plan",
+          "{file}"
+        ]
+      ]
+    },
+    {
+      "type": "BSP",
+      "id": "check",
+      "vpk": "*.bsp",
+      "with": "*",
+      "packages": 2,
+      "steps": [
+        [
+          "{host}",
+          "map-validate-candidate",
+          "{file}"
+        ]
+      ]
+    },
+    {
+      "type": "BSP",
+      "id": "navmesh from a map",
+      "vpk": "*.bsp",
+      "with": "*",
+      "packages": 2,
+      "steps": [
+        [
+          "{host}",
+          "map-navmesh-from-bsp",
+          "{file}",
+          "{stem}",
+          "{out}/n"
+        ]
+      ]
+    },
+    {
+      "type": "weapon script",
+      "id": "new, copy",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "rearmory",
+          "new",
+          "--project",
+          "{out}/p.json",
+          "--weapon",
+          "mp_weapon_parity"
+        ],
+        [
+          "{rut}",
+          "rearmory",
+          "duplicate",
+          "{out}/p.json",
+          "--to",
+          "{out}/q.json",
+          "--weapon",
+          "mp_weapon_parity2"
+        ],
+        [
+          "{rut}",
+          "rearmory",
+          "workspace",
+          "{out}"
+        ]
+      ]
+    },
+    {
+      "type": "weapon table",
+      "id": "edit",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "rearmory",
+          "new",
+          "--project",
+          "{out}/p.json",
+          "--weapon",
+          "mp_weapon_parity"
+        ],
+        [
+          "{rut}",
+          "rearmory",
+          "table-edit",
+          "{out}/p.json",
+          "--table",
+          "blast",
+          "--game",
+          "{game}",
+          "--ops",
+          "[]"
+        ]
+      ]
+    },
+    {
+      "type": "widget script",
+      "id": "templates",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "rui",
+          "export-callback-template",
+          "--output",
+          "{out}/c.cpp"
+        ],
+        [
+          "{rut}",
+          "script-scaffold",
+          "list"
+        ],
+        [
+          "{rut}",
+          "plugin-scaffold",
+          "features"
+        ]
+      ]
+    },
+    {
+      "type": "dialogue",
+      "id": "schema",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "dialogue",
+          "schema"
+        ]
+      ]
+    },
+    {
+      "type": "network",
+      "id": "schema",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "resync",
+          "schema"
+        ]
+      ]
+    },
+    {
+      "type": "localization",
+      "id": "missing references",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "relocalize",
+          "refs",
+          "{game}/platform/resource/localization",
+          "--scan",
+          "{game}/platform/scripts/vscripts/ui"
+        ]
+      ]
+    },
+    {
+      "type": "game program",
+      "id": "parts of the file",
+      "once": true,
+      "steps": [
+        [
+          "{rut}",
+          "native-analysis",
+          "inspect-artifact",
+          "--input",
+          "{game}/r5apex.exe",
+          "--out",
+          "{out}/a.json"
+        ]
+      ]
+    },
+    {
+      "type": "RPAK",
+      "id": "what an export needs",
+      "pak_type": "ui",
+      "packages": 1,
+      "steps": [
+        [
+          "{host}",
+          "plan",
+          "{file}",
+          "--match",
+          "*"
+        ]
+      ]
+    },
+    {
+      "type": "RPAK",
+      "id": "inspect",
+      "pak_type": "ui",
+      "packages": 1,
+      "steps": [
+        [
+          "{host}",
+          "inspect",
+          "{file}"
+        ]
+      ]
+    }
+  ],
+  "not_measured": {
+    "dedupe-streams": "writes the package it is given in place, needs a package of its own",
+    "runtime-diagnostics.*|map-soak.*|rui preview-live|native-analysis (live-snapshot|runtime-trace|debug-control|perf-.*|correlate-runtime|focus-rva)|efct-probe": "needs a running game",
+    "redeploy .*|plugins .*|bundled .*|tf2port .*|map-package-mod|map-mod-to-rpak|camos.*|menu-lighting": "writes into a game, needs a test copy",
+    "mods .*": "talks to the mod site or to mod archives, no file of a game",
+    "cleanup.*|jobs|pipeline.*|project.*|capabilities|setup|help|self-test|map-editor": "works on files of RUT only",
+    "maps .*|map-tf2-.*|particles (source-.*|port|convert)|porting .*|materials.*|models|shaders|conversion-batch": "its input is a Source or Titanfall file",
+    "native-analysis .*|native-audit": "reads the game program only, the same file on both games",
+    "map-recover-bsp": "its input is a Titanfall 2 map"
+  }
+}

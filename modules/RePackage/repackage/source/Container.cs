@@ -37,6 +37,7 @@ public sealed class PakBuilder
     private sealed record OutputPlan(string Destination, string Directory, StreamTarget[] Streams,
         string? StarMapPath, byte[] MandatoryPaths, byte[] OptionalPaths, long[] MandatoryOffsets, long[] OptionalOffsets,
         PackageLayout Layout);
+    private sealed record StreamFile(long Size, List<PiecedFile.Piece> Pieces, Dictionary<long, StarMap.WrittenBlock> Blocks);
     private sealed record StagedFile(string Destination, string Temporary, string Backup);
     internal sealed record StagedPackage(IReadOnlyList<string> Files, StarMap.WrittenArchive[] Archives, string? StarMapPath);
 
@@ -47,6 +48,7 @@ public sealed class PakBuilder
     private readonly Dictionary<PakPtr, PakPtr> relocations = [];
     private readonly Dictionary<(ulong Base, ushort Mod), ulong> skinMods = [];
     private readonly Dictionary<PakPtr, ulong> references = [];
+    private StarMap.Digest[]? mandatoryDigests, optionalDigests;
 
     public PakBuilder(int version = 8)
     {
@@ -227,8 +229,10 @@ public sealed class PakBuilder
         string? map = includeStarMap ? plan.StarMapPath : null;
         var outputs = plan.Streams.Select(s => s.Destination)
             .Concat(map is null ? [] : new[] { map }).Append(plan.Destination).ToArray();
-        StarMap.WrittenArchive[] archives = plan.Streams.Select(stream =>
-            new StarMap.WrittenArchive(stream.Reference, stream.Destination, stream.Optional)).ToArray();
+        StreamFile[] files = plan.Streams.Select(stream =>
+            PlaceStreams(stream, stream.Optional ? plan.OptionalOffsets : plan.MandatoryOffsets)).ToArray();
+        StarMap.WrittenArchive[] archives = plan.Streams.Select((stream, index) =>
+            new StarMap.WrittenArchive(stream.Reference, stream.Destination, stream.Optional, files[index].Blocks)).ToArray();
         string operation = Guid.NewGuid().ToString("N");
         var staged = outputs.Select((output, index) => new StagedFile(output,
             Path.Combine(plan.Directory, $".repackage-{operation}-{index}.new"),
@@ -241,14 +245,14 @@ public sealed class PakBuilder
                 locks.Add(FileLock.Hold(output));
             }
 
-            Parallel.For(0, plan.Streams.Length, i =>
+            JobLog.Timed("write " + Path.GetFileName(plan.Destination), () => SharedCores.For(files.Length + 1, i =>
             {
-                StreamTarget target = plan.Streams[i];
-                long[] offsets = target.Optional ? plan.OptionalOffsets : plan.MandatoryOffsets;
-                WriteStream(staged[i].Temporary, target, offsets);
-            });
-            WritePackage(staged[^1].Temporary, plan.Layout, plan.MandatoryPaths, plan.OptionalPaths,
-                plan.MandatoryOffsets, plan.OptionalOffsets);
+                if (i < files.Length)
+                    PiecedFile.Write(staged[i].Temporary, files[i].Size, files[i].Pieces);
+                else
+                    WritePackage(staged[^1].Temporary, plan.Layout, plan.MandatoryPaths, plan.OptionalPaths,
+                        plan.MandatoryOffsets, plan.OptionalOffsets);
+            }));
             if (map is not null)
             {
                 StarMap.WrittenArchive[] bankInputs = archives.Select((archive, index) => archive with
@@ -455,7 +459,7 @@ public sealed class PakBuilder
             byte[]? payload = optional ? assets[i].OptionalStream : assets[i].Stream;
             if (payload is null)
                 continue;
-            StarMap.Hit? hit = StreamCache?.Find(payload, optional, reference =>
+            StarMap.Hit? hit = StreamCache?.Find(payload, Digests(optional)[i], optional, reference =>
                 !outputNames.Contains(ArchiveName(reference)) &&
                 (archiveSlots.ContainsKey(reference) || archivePaths.Count < maximumPaths));
             if (hit is StarMap.Hit match)
@@ -505,67 +509,70 @@ public sealed class PakBuilder
         return (mandatory, optional);
     }
 
-    private void WriteStream(string path, StreamTarget target, long[] offsets)
+    // The digest of every payload of a kind, made once: it finds equal payloads here, those of a stream cache and those a StarMap lists.
+    private StarMap.Digest[] Digests(bool optional)
     {
-        using var output = new OutputFile(path, FileAccess.Write);
-        using var writer = new BinaryWriter(output, Encoding.UTF8, leaveOpen: true);
-        writer.Write("SRPk"u8);
-        writer.Write(1);
-        byte[] headerPadding = new byte[StreamAlignment - 8];
-        Array.Fill(headerPadding, (byte)0xCB);
-        writer.Write(headerPadding);
-
-        var footer = new List<(long Offset, long Size)>();
-        var priorBlocks = new Dictionary<string, List<(long Offset, byte[] Bytes)>>();
-        byte[] padding = new byte[StreamAlignment];
-        var keys = new string?[assets.Count];
-        Parallel.For(0, assets.Count, index =>
+        ref StarMap.Digest[]? known = ref optional ? ref optionalDigests : ref mandatoryDigests;
+        if (known is null || known.Length != assets.Count)
         {
-            byte[]? payload = target.Optional ? assets[index].OptionalStream : assets[index].Stream;
-            if (payload is not null && offsets[index] < 0)
-                keys[index] = Convert.ToHexString(SHA256.HashData(payload));
-        });
+            var made = new StarMap.Digest[assets.Count];
+            SharedCores.For(assets.Count, index =>
+            {
+                if ((optional ? assets[index].OptionalStream : assets[index].Stream) is byte[] payload)
+                    made[index] = StarMap.HashPayload(payload);
+            });
+            known = made;
+        }
+        return known;
+    }
+
+    // Gives every payload that is not in another archive its place in this one, equal payloads the same.
+    private StreamFile PlaceStreams(StreamTarget target, long[] offsets)
+    {
+        var digests = Digests(target.Optional);
+        var placed = new Dictionary<(long Size, StarMap.Digest Digest), List<(long Offset, byte[] Bytes)>>();
+        var pieces = new List<PiecedFile.Piece>();
+        var blocks = new Dictionary<long, StarMap.WrittenBlock>();
+        long end = StreamAlignment;
         for (int index = 0; index < assets.Count; index++)
         {
             byte[]? payload = target.Optional ? assets[index].OptionalStream : assets[index].Stream;
             if (payload is null || offsets[index] >= 0)
                 continue;
-            string key = keys[index]!;
-            if (!priorBlocks.TryGetValue(key, out var matches))
+            long paddedLength = Align(payload.Length, StreamAlignment);
+            if (!placed.TryGetValue((paddedLength, digests[index]), out var matches))
+                placed.Add((paddedLength, digests[index]), matches = []);
+            int equal = matches.FindIndex(match => payload.AsSpan().SequenceEqual(match.Bytes));
+            if (equal >= 0)
             {
-                matches = [];
-                priorBlocks.Add(key, matches);
-            }
-            long reusedOffset = -1;
-            foreach (var match in matches)
-            {
-                if (payload.AsSpan().SequenceEqual(match.Bytes))
-                {
-                    reusedOffset = match.Offset;
-                    break;
-                }
-            }
-            if (reusedOffset >= 0)
-            {
-                offsets[index] = reusedOffset | (uint)target.Slot;
+                offsets[index] = matches[equal].Offset | (uint)target.Slot;
                 continue;
             }
-            long offset = output.Position;
-            long paddedLength = Align(payload.Length, StreamAlignment);
-            writer.Write(payload);
-            writer.Write(padding.AsSpan(0, (int)(paddedLength - payload.Length)));
-            footer.Add((offset, paddedLength));
-            matches.Add((offset, payload));
-            offsets[index] = offset | (uint)target.Slot;
+            PiecedFile.Add(pieces, end, payload);
+            matches.Add((end, payload));
+            blocks.Add(end, new(paddedLength, digests[index]));
+            offsets[index] = end | (uint)target.Slot;
+            end += paddedLength;
         }
-        foreach (var entry in footer)
+        byte[] header = new byte[StreamAlignment];
+        Array.Fill(header, (byte)0xCB);
+        "SRPk\u0001\0\0\0"u8.CopyTo(header);
+        PiecedFile.Add(pieces, 0, header);
+        byte[] footer = StreamFooter(blocks.Select(block => (block.Key, block.Value.Size)).ToArray());
+        PiecedFile.Add(pieces, end, footer);
+        return new StreamFile(end + footer.Length, pieces, blocks);
+    }
+
+    internal static byte[] StreamFooter(IReadOnlyList<(long Offset, long Size)> blocks)
+    {
+        byte[] footer = new byte[checked(blocks.Count * 16 + 8)];
+        for (int i = 0; i < blocks.Count; i++)
         {
-            writer.Write(entry.Offset);
-            writer.Write(entry.Size);
+            BinaryPrimitives.WriteInt64LittleEndian(footer.AsSpan(i * 16), blocks[i].Offset);
+            BinaryPrimitives.WriteInt64LittleEndian(footer.AsSpan(i * 16 + 8), blocks[i].Size);
         }
-        writer.Write((long)footer.Count);
-        writer.Flush();
-        output.Flush(flushToDisk: true);
+        BinaryPrimitives.WriteInt64LittleEndian(footer.AsSpan(blocks.Count * 16), blocks.Count);
+        return footer;
     }
 
     private void WritePackage(string path, PackageLayout layout, byte[] mandatoryPaths, byte[] optionalPaths,
@@ -577,8 +584,8 @@ public sealed class PakBuilder
         long size = headerSize + (long)mandatoryPaths.Length + optionalPaths.Length + 16L * layout.Segments.Length +
             12L * layout.Pages.Count + 8L * layout.Relocations.Length + (long)assetSize * assets.Count + 8L * layout.Uses.Count +
             4L * layout.Dependents.Count + layout.Pages.Sum(page => (long)page.Size);
-        using var output = new OutputFile(path, FileAccess.Write);
-        using var writer = new BinaryWriter(output, Encoding.UTF8, leaveOpen: true);
+        using var tables = new MemoryStream();
+        using var writer = new BinaryWriter(tables, Encoding.UTF8, leaveOpen: true);
         var header = new byte[headerSize];
         "RPak"u8.CopyTo(header);
         BinaryPrimitives.WriteUInt16LittleEndian(header.AsSpan(4), (ushort)Version);
@@ -645,37 +652,35 @@ public sealed class PakBuilder
             WritePointer(writer, ptr);
         foreach (int dependent in layout.Dependents)
             writer.Write(dependent);
-        WritePayload(writer, layout);
-        if (output.Position != size)
-            throw new IOException("Package length differs from its serialized size.");
         writer.Flush();
-        output.Flush(flushToDisk: true);
+        if (tables.Length + layout.Pages.Sum(page => (long)page.Size) != size)
+            throw new IOException("Package length differs from its serialized size.");
+        var pieces = new List<PiecedFile.Piece>();
+        PiecedFile.Add(pieces, 0, tables.ToArray());
+        AddPayload(pieces, tables.Length, layout);
+        PiecedFile.Write(path, size, pieces);
     }
 
-    private void WritePayload(BinaryWriter writer, PackageLayout layout)
+    private void AddPayload(List<PiecedFile.Piece> pieces, long offset, PackageLayout layout)
     {
-        var pageFixups = relocations.OrderBy(entry => entry.Key.Offset).ToLookup(entry => (int)entry.Key.Page);
-        byte[] zeros = new byte[StreamAlignment];
+        var pageFixups = relocations.ToLookup(entry => (int)entry.Key.Page);
         foreach (DiskPage page in layout.Pages)
         {
-            uint end = 0;
-            foreach (int block in page.Blocks)
+            pieces.Add(new(offset, page.Size, target =>
             {
-                uint start = layout.Placement[block].Offset;
-                writer.Write(zeros.AsSpan(0, (int)(start - end)));
-                byte[] data = pages[block].Data;
-                int cursor = 0;
-                foreach (var item in pageFixups[block])
+                foreach (int block in page.Blocks)
                 {
-                    int offset = (int)item.Key.Offset;
-                    writer.Write(data.AsSpan(cursor, offset - cursor));
-                    WritePointer(writer, Place(item.Value, layout.Placement));
-                    cursor = offset + 8;
+                    Span<byte> data = target[(int)layout.Placement[block].Offset..];
+                    pages[block].Data.CopyTo(data);
+                    foreach (var item in pageFixups[block])
+                    {
+                        PakPtr place = Place(item.Value, layout.Placement);
+                        BinaryPrimitives.WriteInt32LittleEndian(data[(int)item.Key.Offset..], place.Page);
+                        BinaryPrimitives.WriteUInt32LittleEndian(data[((int)item.Key.Offset + 4)..], place.Offset);
+                    }
                 }
-                writer.Write(data.AsSpan(cursor));
-                end = start + (uint)data.Length;
-            }
-            writer.Write(zeros.AsSpan(0, page.Size - (int)end));
+            }));
+            offset += page.Size;
         }
     }
 

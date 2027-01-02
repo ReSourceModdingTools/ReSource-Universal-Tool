@@ -132,25 +132,82 @@ def decode_entries(entries, cache):
             decoded[key] = data
     if not packed:
         return decoded, None
+    # All of them as the chunks of 1 entry: 1 file to write, read and delete instead of thousands.
+    sizes = [len(entry["preload"]) + sum(chunk[3] for chunk in entry["chunks"]) for _key, entry in packed]
+    crc = 0
+    for (_key, entry), size in zip(packed, sizes):
+        crc = _joined_crc(crc, entry["crc"], size)
+    (whole,), _error = _decoded_by_host([(crc, b"", [part for _key, entry in packed for part in _parts(entry)])], cache)
+    if whole is not None and len(whole) == sum(sizes):
+        whole, at = memoryview(whole), 0
+        for (key, entry), size in zip(packed, sizes):
+            data, at = bytes(whole[at : at + size]), at + size
+            if zlib.crc32(data) == entry["crc"]:
+                decoded[key] = data
+        return decoded, None
+    # 1 damaged entry refuses the whole: each on its own, so that the others are still read.
+    rows = [(entry["crc"], entry["preload"], _parts(entry, False)) for _key, entry in packed]
+    found, error = _decoded_by_host(rows, cache)
+    decoded.update((key, data) for (key, _entry), data in zip(packed, found) if data is not None)
+    return decoded, error
+
+
+def _parts(entry, preload=True):
+    """(stored bytes, decoded size) of the chunks of an entry, with its preload bytes as a stored chunk before them."""
+    parts = [(entry["preload"], len(entry["preload"]))] if preload and entry["preload"] else []
+    return parts + [(data, chunk[3]) for chunk, data in zip(entry["chunks"], entry["stored"])]
+
+
+def _joined_crc(first, second, size):
+    """zlib.crc32(a + b) from crc32(a), crc32(b) and len(b): the crc of a goes on over size zero bytes (zlib's crc32_combine)."""
+
+    def times(matrix, vector):
+        total = 0
+        for row in matrix:
+            if not vector:
+                break
+            if vector & 1:
+                total ^= row
+            vector >>= 1
+        return total
+
+    while len(_ZEROS) < size.bit_length():
+        _ZEROS.append([times(_ZEROS[-1], row) for row in _ZEROS[-1]])
+    for bit in range(size.bit_length()):
+        if size >> bit & 1:
+            first = times(_ZEROS[bit], first)
+    return first ^ second
+
+
+def _one_zero_byte(value):
+    for _ in range(8):
+        value = value >> 1 ^ (0xEDB88320 if value & 1 else 0)
+    return value
+
+
+_ZEROS = [[_one_zero_byte(1 << bit) for bit in range(32)]]  # for 1, 2, 4, 8 ... zero bytes: what each bit of a crc turns into
+
+
+def _decoded_by_host(rows, cache):
+    """([decoded bytes, None where it could not be read], error) of [(crc, preload, [(stored bytes, decoded size)])]."""
     extension = VPK["decode_suffix"].lstrip(".").encode("utf-8")
-    tree, body = bytearray(extension + b"\0"), bytearray()
-    for number, (_key, entry) in enumerate(packed):
-        tree += b"%d\0entry\0" % number + struct.pack("<IH", entry["crc"], len(entry["preload"]))
-        for (_, _, stored, size), data in zip(entry["chunks"], entry["stored"]):
-            tree += struct.pack("<HIHQQQ", _EMBEDDED, 0, 0, len(body), stored, size)
-            body += data
-        tree += struct.pack("<H", _END) + entry["preload"] + b"\0"
+    tree, size = bytearray(extension + b"\0"), 0
+    for number, (crc, preload, parts) in enumerate(rows):
+        tree += b"%d\0entry\0" % number + struct.pack("<IH", crc, len(preload))
+        for data, whole in parts:
+            tree += struct.pack("<HIHQQQ", _EMBEDDED, 0, 0, size, len(data), whole)
+            size += len(data)
+        tree += struct.pack("<H", _END) + preload + b"\0"
     tree += b"\0\0"
     error = None
     with rut_scratch.TemporaryDirectory(dir=cache) as work:
         package, out = Path(work) / ("entries" + VPK["directory_suffix"]), Path(work) / "out"
-        package.write_bytes(MAGIC + struct.pack("<III", VPK["respawn_version"], len(tree), len(body)) + tree + body)
+        with package.open("wb") as file:
+            file.write(MAGIC + struct.pack("<III", VPK["respawn_version"], len(tree), size) + tree)
+            file.writelines(data for _crc, _preload, parts in rows for data, _whole in parts)
         try:
             run_host(["export", package, "--all", "--out", out])
         except (OSError, ValueError) as failure:
             error = str(failure)
-        for number, (key, _entry) in enumerate(packed):
-            file = out / str(number) / ("entry" + VPK["decode_suffix"])
-            if file.is_file():
-                decoded[key] = file.read_bytes()
-    return decoded, error
+        files = [out / str(number) / ("entry" + VPK["decode_suffix"]) for number in range(len(rows))]
+        return [file.read_bytes() if file.is_file() else None for file in files], error

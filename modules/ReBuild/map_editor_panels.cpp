@@ -1,4 +1,5 @@
 #include "foundation/dialogs.hpp"
+#include "foundation/map_parallel.hpp"
 #include "map_editor_internal.hpp"
 #include "map_cheat_sheet.hpp"
 #include "map_script_outliner.hpp"
@@ -1325,7 +1326,7 @@ static void start_move_universe(State &s)
     s.move_universe_job_key = key;
     // The worker drops its document and sources itself: the last reference to a replaced snapshot would otherwise be
     // released (a whole document freed) on the editing thread when the result is taken.
-    s.move_universe_job = std::async(std::launch::async, [document = std::move(document),
+    s.move_universe_job = rsr::map::map_async([document = std::move(document),
                                                           sources = move_sources(s, true)]() mutable {
         auto universe = MoveCollider::build_universe(*document, sources);
         document.reset();
@@ -1394,7 +1395,7 @@ void prepare_move_snap(State &s)
         s.move_targets_tree.wait(); // its worker reads the targets replaced here
     s.move_targets = std::move(targets);
     // Snap candidates are found through a tree once a worker built it (the first frames scan the list).
-    s.move_targets_tree = std::async(std::launch::async, [targets = std::span<const MoveSnapBounds>(s.move_targets)] {
+    s.move_targets_tree = rsr::map::map_async([targets = std::span<const MoveSnapBounds>(s.move_targets)] {
                               MoveBoundsTree tree;
                               tree.build(targets);
                               return tree;
@@ -2235,7 +2236,7 @@ bool prepare_auto_sky(State &s)
         {
             s.auto_sky_job_origin = in.camera.origin;
             s.auto_sky_job_serial = g.prop_serial;
-            s.auto_sky_job = std::async(std::launch::async, [in = std::move(in)]() mutable {
+            s.auto_sky_job = rsr::map::map_async([in = std::move(in)]() mutable {
                 SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
                 return finish_auto_sky(std::move(in));
             });

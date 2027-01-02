@@ -9,6 +9,7 @@
 #include "engine/preview_canvas_input.hpp"
 #include "misc/cpp/imgui_stdlib.h"
 #include "foundation/dialogs.hpp"
+#include "foundation/map_parallel.hpp"
 #include "foundation/keybindings.hpp"
 #include <windows.h>
 #include <commdlg.h>
@@ -39,7 +40,7 @@ struct MapBakedScenePanelState::Impl
 {
     std::string path, status;
     std::shared_ptr<Job> job;
-    std::thread worker;
+    rsr::map::Worker worker;
     std::shared_ptr<const BakedSceneSnapshot> scene, pending;
     std::unique_ptr<MapBakedSceneCanvas> canvas;
     ID3D11Device *device{};
@@ -91,7 +92,7 @@ struct MapBakedScenePanelState::Impl
             return;
         const auto source = path_utf8(path);
         auto next = std::make_shared<Job>();
-        worker = std::thread([next, source] {
+        worker = rsr::map::Worker([next, source] {
             try
             {
                 auto scene = std::make_shared<BakedSceneSnapshot>();

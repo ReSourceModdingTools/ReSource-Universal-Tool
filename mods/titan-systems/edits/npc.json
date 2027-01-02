@@ -16,7 +16,7 @@
 		},
 		{
 			"in": "CreateNPCTitan",
-			"at": "^//SetTitanSettings\\(",
+			"at": "^(//)?\\s*SetTitanSettings\\(",
 			"do": "replace",
 			"text": [
 				"\tResourceTF2Titan_SetSettings( npc.ai.titanSettings, settings, settingsMods )"
@@ -181,6 +181,16 @@
 			"to": "SoulTitanCore_SetNextAvailableTime"
 		},
 		{
+			"in": "InitSoul",
+			"at": "^soul\\.SetShieldHealth\\(",
+			"do": "replace",
+			"to": "^soul\\.SetShieldHealthMax\\(",
+			"text": [
+				"\tsoul.SetShieldHealthMax( titanShieldHealth )",
+				"\tsoul.SetShieldHealth( titanShieldHealth )"
+			]
+		},
+		{
 			"in": "SetPlayerLostTitanTime",
 			"at": "^player\\.s\\.lostTitanTime = ",
 			"do": "replace",
@@ -222,13 +232,33 @@
 			"do": "uncomment"
 		},
 		{
-			"in": "NPCTitanNextMode",
-			"at": "^if \\( !SoulHasPassive",
-			"do": "uncomment",
-			"to": "return",
-			"words": {
-				"SoulHasPassive( soul, ePassives.PAS_ENHANCED_TITAN_AI )": "ResourceTF2Titan_HasPassive( soul, \"pas_enhanced_titan_ai\" )"
-			}
+			"or": [
+				[
+					{
+						"in": "NPCTitanNextMode",
+						"do": "revive"
+					},
+					{
+						"in": "NPCTitanNextMode",
+						"at": "^if \\( !SoulHasPassive\\(",
+						"do": "replace",
+						"text": [
+							"\tif ( !ResourceTF2Titan_HasPassive( soul, \"pas_enhanced_titan_ai\" ) && PROTO_AutoTitansDisabled() )"
+						]
+					}
+				],
+				[
+					{
+						"in": "NPCTitanNextMode",
+						"at": "^if \\( !SoulHasPassive",
+						"do": "uncomment",
+						"to": "return",
+						"words": {
+							"SoulHasPassive( soul, ePassives.PAS_ENHANCED_TITAN_AI )": "ResourceTF2Titan_HasPassive( soul, \"pas_enhanced_titan_ai\" )"
+						}
+					}
+				]
+			]
 		},
 		{
 			"in": "NPCTitanSetBehaviorForMode",
@@ -250,105 +280,312 @@
 			"to": "^\\}$"
 		},
 		{
-			"in": "AutoTitanShouldSpeak",
-			"at": "^//if \\( owner\\.s\\.autoTitanLastEngageCallout ==",
-			"do": "replace",
-			"text": [
-				"\tif ( !( \"autoTitanLastEngageCallout\" in owner.s ) )",
-				"\t{",
-				"\t\towner.s.autoTitanLastEngageCallout <- null",
-				"\t\towner.s.autoTitanLastEngageCalloutTime <- 0.0",
-				"\t}",
-				"",
-				"\tif ( owner.s.autoTitanLastEngageCallout == aliasSuffix )",
-				"\t{",
-				"\t\t// just did this line, so significant time has to pass before we will use it again",
-				"\t\treturn Time() > owner.s.autoTitanLastEngageCalloutTime + 28",
-				"\t}",
-				"",
-				"\t// this is a new line, so just make sure we haven't spoken too recently",
-				"\treturn Time() > owner.s.autoTitanLastEngageCalloutTime + 7"
-			],
-			"to": "^return Time\\(\\)$"
-		},
-		{
-			"in": "SetupAutoTitan",
-			"at": "^//#if SP$",
-			"do": "replace",
-			"text": [
-				"\tnpcTitan.SetUsePrompts( ResourceTF2TitanData_Label( \"#HOLD_TO_EMBARK\" ), ResourceTF2TitanData_Label( \"#PRESS_TO_EMBARK\" ) )"
-			],
-			"to": "^#endif$"
-		},
-		{
-			"in": "SetupAutoTitan",
-			"at": "^npcTitan\\.EnableNPCFlag\\( NPC_ALLOW_PATROL",
-			"do": "replace",
-			"text": [
-				"\tnpcTitan.DisableNPCFlag( NPC_ALLOW_PATROL | NPC_ALLOW_INVESTIGATE )",
-				"\tnpcTitan.EnableNPCFlag( NPC_NEW_ENEMY_FROM_SOUND )"
-			],
-			"to": "^//npcTitan\\.EnableNPCFlag"
-		},
-		{
-			"in": "SetupAutoTitan",
-			"at": "^SPMP_UpdateNPCProficiency",
-			"do": "uncomment",
-			"words": {
-				"SPMP_UpdateNPCProficiency(": "UpdateNPCForAILethality("
-			}
-		},
-		{
-			"in": "bt_OnUse",
-			"at": "^thread PlayerEmbarksTitan",
-			"do": "replace",
-			"text": [
-				"\t// Titanfall 2 knows only the use key. Season 3 also sends its second one here.",
-				"\tif ( !( useInputFlags & ( USE_INPUT_DEFAULT | USE_INPUT_LONG ) ) || !PlayerCanEmbarkTitan( user, bt ) )",
-				"\t\treturn",
-				"",
-				"\tvar embark = FindBestEmbark( user, bt, false )",
-				"\tif ( embark == null )",
-				"\t\treturn",
-				"",
-				"\tprintt( \"[Embark] starts from use\", user, bt, \"flags\", useInputFlags, \"animated\", user.Anim_IsActive(), \"rides\", IsValid( user.GetParent() ) )",
-				"\tthread PlayerEmbarksTitan( user, bt, expect table( embark ) )"
+			"or": [
+				[
+					{
+						"in": "AutoTitanShouldSpeak",
+						"do": "revive"
+					},
+					{
+						"in": "AutoTitanShouldSpeak",
+						"at": "^entity owner$",
+						"do": "replace",
+						"text": []
+					},
+					{
+						"in": "AutoTitanShouldSpeak",
+						"at": "^if \\( owner\\.s\\.autoTitanLastEngageCallout ==",
+						"do": "before",
+						"text": [
+							"\tif ( !( \"autoTitanLastEngageCallout\" in owner.s ) )",
+							"\t{",
+							"\t\towner.s.autoTitanLastEngageCallout <- null",
+							"\t\towner.s.autoTitanLastEngageCalloutTime <- 0.0",
+							"\t}",
+							""
+						]
+					},
+					{
+						"in": "AutoTitanShouldSpeak",
+						"at": "^return$",
+						"do": "replace",
+						"text": [
+							"\t\t\treturn false"
+						]
+					}
+				],
+				[
+					{
+						"in": "AutoTitanShouldSpeak",
+						"at": "^//if \\( owner\\.s\\.autoTitanLastEngageCallout ==",
+						"do": "replace",
+						"text": [
+							"\tif ( !( \"autoTitanLastEngageCallout\" in owner.s ) )",
+							"\t{",
+							"\t\towner.s.autoTitanLastEngageCallout <- null",
+							"\t\towner.s.autoTitanLastEngageCalloutTime <- 0.0",
+							"\t}",
+							"",
+							"\tif ( owner.s.autoTitanLastEngageCallout == aliasSuffix )",
+							"\t{",
+							"\t\t// just did this line, so significant time has to pass before we will use it again",
+							"\t\treturn Time() > owner.s.autoTitanLastEngageCalloutTime + 28",
+							"\t}",
+							"",
+							"\t// this is a new line, so just make sure we haven't spoken too recently",
+							"\treturn Time() > owner.s.autoTitanLastEngageCalloutTime + 7"
+						],
+						"to": "^return Time\\(\\)$"
+					}
+				]
 			]
 		},
 		{
-			"in": "SetPlayerPetTitan",
-			"at": "^string settings = GetSoulPlayerSettings",
-			"do": "replace",
-			"text": [
-				"\tasset settings = GetSoulPlayerSettings( soul )",
-				"\tif ( ResourceTF2Titan_KeepsTitle( settings ) )",
-				"\t{",
-				"\t\tnpcTitan.SetTitle( GetGlobalSettingsString( settings, \"printName\" ) )",
-				"\t}",
-				"\telse if ( ResourceTF2Titan_HasPassive( soul, \"pas_enhanced_titan_ai\" ) )",
-				"\t{",
-				"\t\tnpcTitan.SetTitle( ResourceTF2TitanData_Label( \"#NPC_AUTO_TITAN_ENHANCED\" ) )",
-				"\t}",
-				"\telse",
-				"\t{",
-				"\t\tnpcTitan.SetTitle( ResourceTF2TitanData_Label( \"#NPC_AUTO_TITAN\" ) )"
-			],
-			"to": "^npcTitan\\.SetTitle\\( \"#NPC_AUTO_TITAN\" \\)"
+			"in": "PlayAutoTitanConversation",
+			"at": "^if \\( !AutoTitanShouldSpeak\\(",
+			"to": "return",
+			"do": "uncomment"
 		},
 		{
-			"in": "CreateTitanModelAndSkinSetup",
-			"at": "^string settings = npc",
-			"do": "replace",
-			"text": [
-				"\tasset settings = npc.ai.titanSettings.titanSetFile",
-				"\t// Season 3 does not change the model of an NPC that has spawned. Titanfall 2 gives it the model of its AI settings' class then, so it gets that one here.",
-				"\tvar settingsOfAI = Dev_GetAISettingByKeyField_Global( npc.GetAISettingsName(), \"npc_titan_player_settings\" )",
-				"\tif ( settingsOfAI != null && settingsOfAI != \"\" )",
-				"\t\tsettings = ResourceTF2Titan_Settings( expect string( settingsOfAI ) )",
-				"",
-				"\tasset model = GetGlobalSettingsAsset( settings, \"bodyModel\" )"
-			],
-			"to": "^asset model = "
+			"or": [
+				[
+					{
+						"in": "SetupAutoTitan",
+						"do": "revive"
+					},
+					{
+						"in": "SetupAutoTitan",
+						"at": "^#if SP$",
+						"to": "^npcTitan\\.SetUsableByGroup",
+						"do": "replace",
+						"text": [
+							"\tnpcTitan.SetUsePrompts( ResourceTF2TitanData_Label( \"#HOLD_TO_EMBARK\" ), ResourceTF2TitanData_Label( \"#PRESS_TO_EMBARK\" ) )",
+							"\tnpcTitan.SetUsableByGroup( \"owner pilot\" )"
+						]
+					},
+					{
+						"in": "SetupAutoTitan",
+						"at": "^SPMP_UpdateNPCProficiency",
+						"do": "replace",
+						"text": [
+							"\tUpdateNPCForAILethality( npcTitan )",
+							"\tAddCallback_OnUseEntity( npcTitan, bt_OnUse )"
+						]
+					}
+				],
+				[
+					{
+						"in": "SetupAutoTitan",
+						"at": "^//#if SP$",
+						"do": "replace",
+						"text": [
+							"\tnpcTitan.SetUsePrompts( ResourceTF2TitanData_Label( \"#HOLD_TO_EMBARK\" ), ResourceTF2TitanData_Label( \"#PRESS_TO_EMBARK\" ) )"
+						],
+						"to": "^#endif$"
+					},
+					{
+						"in": "SetupAutoTitan",
+						"at": "^npcTitan\\.EnableNPCFlag\\( NPC_ALLOW_PATROL",
+						"do": "replace",
+						"text": [
+							"\tnpcTitan.DisableNPCFlag( NPC_ALLOW_PATROL | NPC_ALLOW_INVESTIGATE )",
+							"\tnpcTitan.EnableNPCFlag( NPC_NEW_ENEMY_FROM_SOUND )"
+						],
+						"to": "^//npcTitan\\.EnableNPCFlag"
+					},
+					{
+						"in": "SetupAutoTitan",
+						"at": "^SPMP_UpdateNPCProficiency",
+						"do": "uncomment",
+						"words": {
+							"SPMP_UpdateNPCProficiency(": "UpdateNPCForAILethality("
+						}
+					}
+				]
+			]
+		},
+		{
+			"or": [
+				[
+					{
+						"in": "bt_OnUse",
+						"at": "^thread PlayerEmbarksTitan",
+						"do": "replace",
+						"text": [
+							"\t// Titanfall 2 knows only the use key. Season 3 also sends its second one here.",
+							"\tif ( !( useInputFlags & ( USE_INPUT_DEFAULT | USE_INPUT_LONG ) ) || !PlayerCanEmbarkTitan( user, bt ) )",
+							"\t\treturn",
+							"",
+							"\tvar embark = FindBestEmbark( user, bt, false )",
+							"\tif ( embark == null )",
+							"\t\treturn",
+							"",
+							"\tprintt( \"[Embark] starts from use\", user, bt, \"flags\", useInputFlags, \"animated\", user.Anim_IsActive(), \"rides\", IsValid( user.GetParent() ) )",
+							"\tthread PlayerEmbarksTitan( user, bt, expect table( embark ) )"
+						]
+					}
+				],
+				[
+					{
+						"in": "",
+						"do": "lacks",
+						"at": "function bt_OnUse"
+					},
+					{
+						"in": "",
+						"at": "^(//)?function SetupAutoTitan\\(",
+						"do": "before",
+						"text": [
+							"void function bt_OnUse( entity bt, entity user, int useInputFlags )",
+							"{",
+							"\t// Titanfall 2 knows only the use key. Season 3 also sends its second one here.",
+							"\tif ( !( useInputFlags & ( USE_INPUT_DEFAULT | USE_INPUT_LONG ) ) || !PlayerCanEmbarkTitan( user, bt ) )",
+							"\t\treturn",
+							"",
+							"\tvar embark = FindBestEmbark( user, bt, false )",
+							"\tif ( embark == null )",
+							"\t\treturn",
+							"",
+							"\tprintt( \"[Embark] starts from use\", user, bt, \"flags\", useInputFlags, \"animated\", user.Anim_IsActive(), \"rides\", IsValid( user.GetParent() ) )",
+							"\tthread PlayerEmbarksTitan( user, bt, expect table( embark ) )",
+							"}",
+							""
+						]
+					}
+				]
+			]
+		},
+		{
+			"or": [
+				[
+					{
+						"in": "SetPlayerPetTitan",
+						"do": "revive"
+					},
+					{
+						"in": "SetPlayerPetTitan",
+						"at": "^string settings = ",
+						"to": "^if \\( maintainTitle",
+						"do": "replace",
+						"text": [
+							"\tasset settings = GetSoulPlayerSettings( soul )",
+							"\tif ( ResourceTF2Titan_KeepsTitle( settings ) )"
+						]
+					},
+					{
+						"in": "SetPlayerPetTitan",
+						"at": "^string title = ",
+						"to": "^npcTitan\\.SetTitle\\( title \\)",
+						"do": "replace",
+						"text": [
+							"\t\tnpcTitan.SetTitle( GetGlobalSettingsString( settings, \"printName\" ) )"
+						]
+					},
+					{
+						"in": "SetPlayerPetTitan",
+						"at": "^else if \\( SoulHasPassive\\(",
+						"do": "replace",
+						"text": [
+							"\telse if ( ResourceTF2Titan_HasPassive( soul, \"pas_enhanced_titan_ai\" ) )"
+						]
+					},
+					{
+						"in": "SetPlayerPetTitan",
+						"at": "^npcTitan\\.SetTitle\\( \"#NPC_AUTO_TITAN_ENHANCED\" \\)",
+						"do": "replace",
+						"text": [
+							"\t\tnpcTitan.SetTitle( ResourceTF2TitanData_Label( \"#NPC_AUTO_TITAN_ENHANCED\" ) )"
+						]
+					},
+					{
+						"in": "SetPlayerPetTitan",
+						"at": "^npcTitan\\.SetTitle\\( \"#NPC_AUTO_TITAN\" \\)",
+						"do": "replace",
+						"text": [
+							"\t\tnpcTitan.SetTitle( ResourceTF2TitanData_Label( \"#NPC_AUTO_TITAN\" ) )"
+						]
+					}
+				],
+				[
+					{
+						"in": "SetPlayerPetTitan",
+						"at": "^string settings = GetSoulPlayerSettings",
+						"do": "replace",
+						"text": [
+							"\tasset settings = GetSoulPlayerSettings( soul )",
+							"\tif ( ResourceTF2Titan_KeepsTitle( settings ) )",
+							"\t{",
+							"\t\tnpcTitan.SetTitle( GetGlobalSettingsString( settings, \"printName\" ) )",
+							"\t}",
+							"\telse if ( ResourceTF2Titan_HasPassive( soul, \"pas_enhanced_titan_ai\" ) )",
+							"\t{",
+							"\t\tnpcTitan.SetTitle( ResourceTF2TitanData_Label( \"#NPC_AUTO_TITAN_ENHANCED\" ) )",
+							"\t}",
+							"\telse",
+							"\t{",
+							"\t\tnpcTitan.SetTitle( ResourceTF2TitanData_Label( \"#NPC_AUTO_TITAN\" ) )"
+						],
+						"to": "^npcTitan\\.SetTitle\\( \"#NPC_AUTO_TITAN\" \\)"
+					}
+				]
+			]
+		},
+		{
+			"or": [
+				[
+					{
+						"in": "CreateTitanModelAndSkinSetup",
+						"do": "revive"
+					},
+					{
+						"in": "CreateTitanModelAndSkinSetup",
+						"at": "^string settings = npc",
+						"to": "^asset model = ",
+						"do": "replace",
+						"text": [
+							"\tasset settings = npc.ai.titanSettings.titanSetFile",
+							"\t// Season 3 does not change the model of an NPC that has spawned. Titanfall 2 gives it the model of its AI settings' class then, so it gets that one here.",
+							"\tvar settingsOfAI = Dev_GetAISettingByKeyField_Global( npc.GetAISettingsName(), \"npc_titan_player_settings\" )",
+							"\tif ( settingsOfAI != null && settingsOfAI != \"\" )",
+							"\t\tsettings = ResourceTF2Titan_Settings( expect string( settingsOfAI ) )",
+							"",
+							"\tasset model = GetGlobalSettingsAsset( settings, \"bodyModel\" )"
+						]
+					},
+					{
+						"in": "CreateTitanModelAndSkinSetup",
+						"at": "^case \\$\"models/titans/buddy/",
+						"to": "^case \\$\"models/titans/medium/sp_titan_medium_wraith",
+						"do": "replace",
+						"text": [
+							"\t\t\tcase $\"mdl/titans/buddy/titan_buddy.rmdl\":",
+							"\t\t\tcase $\"mdl/titans/light/sp_titan_light_locust.rmdl\":",
+							"\t\t\tcase $\"mdl/titans/light/sp_titan_light_raptor.rmdl\":",
+							"\t\t\tcase $\"mdl/titans/heavy/sp_titan_heavy_deadbolt.rmdl\":",
+							"\t\t\tcase $\"mdl/titans/heavy/sp_titan_heavy_ogre.rmdl\":",
+							"\t\t\tcase $\"mdl/titans/medium/sp_titan_medium_ajax.rmdl\":",
+							"\t\t\tcase $\"mdl/titans/medium/sp_titan_medium_wraith.rmdl\":"
+						]
+					}
+				],
+				[
+					{
+						"in": "CreateTitanModelAndSkinSetup",
+						"at": "^string settings = npc",
+						"do": "replace",
+						"text": [
+							"\tasset settings = npc.ai.titanSettings.titanSetFile",
+							"\t// Season 3 does not change the model of an NPC that has spawned. Titanfall 2 gives it the model of its AI settings' class then, so it gets that one here.",
+							"\tvar settingsOfAI = Dev_GetAISettingByKeyField_Global( npc.GetAISettingsName(), \"npc_titan_player_settings\" )",
+							"\tif ( settingsOfAI != null && settingsOfAI != \"\" )",
+							"\t\tsettings = ResourceTF2Titan_Settings( expect string( settingsOfAI ) )",
+							"",
+							"\tasset model = GetGlobalSettingsAsset( settings, \"bodyModel\" )"
+						],
+						"to": "^asset model = "
+					}
+				]
+			]
 		},
 		{
 			"in": "",
@@ -360,29 +597,188 @@
 			}
 		},
 		{
-			"in": "CreateTitanBattery",
-			"at": "^entity battery = null",
-			"do": "replace",
-			"text": [
-				"\tentity battery = ResourceTF2Titan_CreateBattery( origin )"
+			"or": [
+				[
+					{
+						"in": "CreateTitanBattery",
+						"do": "revive"
+					},
+					{
+						"in": "CreateTitanBattery",
+						"at": "^(//)?entity battery = Rodeo_CreateBatteryPack",
+						"to": "^(//)?battery\\.SetOrigin",
+						"do": "replace",
+						"text": [
+							"\tentity battery = ResourceTF2Titan_CreateBattery( origin )",
+							"\tbattery.SetOrigin( origin )"
+						]
+					}
+				],
+				[
+					{
+						"in": "CreateTitanBattery",
+						"at": "^entity battery = null",
+						"do": "replace",
+						"text": [
+							"\tentity battery = ResourceTF2Titan_CreateBattery( origin )"
+						]
+					}
+				]
 			]
 		},
 		{
-			"in": "ResetTitanLoadoutFromPrimary",
-			"at": "^Assert\\( titan\\.IsTitan",
+			"or": [
+				[
+					{
+						"in": "ResetTitanLoadoutFromPrimary",
+						"do": "revive"
+					},
+					{
+						"in": "ResetTitanLoadoutFromPrimary",
+						"at": "^TitanLoadoutDef ornull",
+						"to": "^if \\( titanLoadout == null \\)$",
+						"do": "replace",
+						"text": [
+							"\t\tTitanLoadoutDef titanLoadout",
+							"\t\tif ( !ResourceTF2Titan_FillLoadoutForPrimary( titanLoadout, weapon.GetWeaponClassName() ) )"
+						]
+					},
+					{
+						"in": "ResetTitanLoadoutFromPrimary",
+						"at": "^expect TitanLoadoutDef",
+						"do": "replace",
+						"text": []
+					},
+					{
+						"in": "ResetTitanLoadoutFromPrimary",
+						"at": "^ReplaceTitanLoadoutWhereDifferent\\(",
+						"do": "replace",
+						"text": [
+							"\t\tResourceTF2Titan_ReplaceLoadout( titan, titanLoadout )"
+						]
+					},
+					{
+						"in": "ResetTitanLoadoutFromPrimary",
+						"at": "^Remote_CallFunction_Replay\\( titan, \"ServerCallback_UpdateTitanModeHUD\"",
+						"do": "replace",
+						"text": []
+					}
+				],
+				[
+					{
+						"in": "ResetTitanLoadoutFromPrimary",
+						"at": "^Assert\\( titan\\.IsTitan",
+						"do": "uncomment",
+						"to": "^\\t\\tbreak",
+						"words": {
+							"TitanLoadoutDef ornull titanLoadout = GetTitanLoadoutForPrimary( weapon.GetWeaponClassName() )": "TitanLoadoutDef titanLoadout",
+							"if ( titanLoadout == null )": "if ( !ResourceTF2Titan_FillLoadoutForPrimary( titanLoadout, weapon.GetWeaponClassName() ) )",
+							"\n\t\texpect TitanLoadoutDef( titanLoadout )": "",
+							"ReplaceTitanLoadoutWhereDifferent(": "ResourceTF2Titan_ReplaceLoadout(",
+							"\n\t\t\tRemote_CallFunction_Replay( titan, \"ServerCallback_UpdateTitanModeHUD\" )": ""
+						}
+					},
+					{
+						"in": "ResetTitanLoadoutFromPrimary",
+						"at": "^\\}$",
+						"do": "uncomment"
+					}
+				]
+			]
+		},
+		{
+			"or": [
+				[
+					{
+						"in": "AutoTitanDestroyedCheck",
+						"do": "revive"
+					},
+					{
+						"in": "AutoTitanDestroyedCheck",
+						"at": "^SetActiveTitanLoadoutIndex",
+						"do": "replace",
+						"text": []
+					},
+					{
+						"in": "AutoTitanDestroyedCheck",
+						"at": "^if \\( GAMETYPE == SST",
+						"to": "^return$",
+						"do": "replace",
+						"text": []
+					},
+					{
+						"in": "AutoTitanDestroyedCheck",
+						"at": "^switch \\( Riff_TitanAvailability",
+						"to": "^\\}$",
+						"do": "replace",
+						"text": []
+					}
+				],
+				[
+					{
+						"in": "AutoTitanDestroyedCheck",
+						"do": "live"
+					}
+				]
+			]
+		},
+		{
+			"or": [
+				[
+					{
+						"in": "SetupNPC_TitanTitle",
+						"do": "revive"
+					},
+					{
+						"in": "SetupNPC_TitanTitle",
+						"at": "^#if R1_VGUI_MINIMAP$",
+						"to": "^#endif$",
+						"do": "replace",
+						"text": []
+					}
+				],
+				[
+					{
+						"in": "SetupNPC_TitanTitle",
+						"do": "live"
+					}
+				]
+			]
+		},
+		{
+			"or": [
+				[
+					{
+						"in": "SpawnTitanBatteryOnDeath",
+						"do": "revive"
+					}
+				],
+				[
+					{
+						"in": "SpawnTitanBatteryOnDeath",
+						"do": "live"
+					}
+				]
+			]
+		},
+		{
+			"in": "ResetTitanBuildTime",
+			"at": "^if \\( player\\.IsTitan\\(\\) \\)$",
+			"to": "^\\s*\\}$",
+			"do": "uncomment"
+		},
+		{
+			"in": "ResetTitanBuildTime",
+			"at": "^player\\.SetTitanBuildTime\\( (GetTitanBuildTime\\( player \\)|0) \\)$",
 			"do": "uncomment",
-			"to": "^\\t\\tbreak",
 			"words": {
-				"TitanLoadoutDef ornull titanLoadout = GetTitanLoadoutForPrimary( weapon.GetWeaponClassName() )": "TitanLoadoutDef titanLoadout",
-				"if ( titanLoadout == null )": "if ( !ResourceTF2Titan_FillLoadoutForPrimary( titanLoadout, weapon.GetWeaponClassName() ) )",
-				"\n\t\texpect TitanLoadoutDef( titanLoadout )": "",
-				"ReplaceTitanLoadoutWhereDifferent(": "ResourceTF2Titan_ReplaceLoadout(",
-				"\n\t\t\tRemote_CallFunction_Replay( titan, \"ServerCallback_UpdateTitanModeHUD\" )": ""
+				"GetTitanBuildTime( player )": "0"
 			}
 		},
 		{
-			"in": "ResetTitanLoadoutFromPrimary",
-			"at": "^\\}$",
+			"in": "SpawnTitanBattery",
+			"at": "^vector origin = batteryRef\\.GetOrigin\\(\\)$",
+			"to": "^\\s*batteryRef\\.Destroy\\(\\)$",
 			"do": "uncomment"
 		}
 	],
@@ -424,13 +820,26 @@
 			"do": "uncomment"
 		},
 		{
-			"in": "PlayersTitanHotdrops",
-			"at": "^int markerIndex",
-			"do": "replace",
-			"text": [
-				"\t// The player who calls the Titan in shows its own marker, as in Titanfall 2."
-			],
-			"to": "^EffectSetControlPointVector"
+			"or": [
+				[
+					{
+						"in": "PlayersTitanHotdrops",
+						"do": "lacks",
+						"at": "markerIndex"
+					}
+				],
+				[
+					{
+						"in": "PlayersTitanHotdrops",
+						"at": "^int markerIndex",
+						"do": "replace",
+						"text": [
+							"\t// The player who calls the Titan in shows its own marker, as in Titanfall 2."
+						],
+						"to": "^EffectSetControlPointVector"
+					}
+				]
+			]
 		},
 		{
 			"in": "PlayersTitanHotdrops",
@@ -448,11 +857,24 @@
 			"do": "uncomment"
 		},
 		{
-			"in": "PlayersTitanHotdrops",
-			"at": "^markerFx\\.Destroy",
-			"do": "replace",
-			"text": [
-				"\t// landed"
+			"or": [
+				[
+					{
+						"in": "PlayersTitanHotdrops",
+						"do": "lacks",
+						"at": "markerFx"
+					}
+				],
+				[
+					{
+						"in": "PlayersTitanHotdrops",
+						"at": "^markerFx\\.Destroy",
+						"do": "replace",
+						"text": [
+							"\t// landed"
+						]
+					}
+				]
 			]
 		},
 		{
@@ -462,13 +884,26 @@
 			"to": "^\\t\\t\\}"
 		},
 		{
-			"in": "PlayersTitanHotdrops",
-			"at": "^SetStanceStand\\(",
-			"do": "replace",
-			"text": [
-				"\t// It stays on its knee until a player climbs in or its own behavior stands it up."
-			],
-			"to": "^waitthread PlayAnimGravity"
+			"or": [
+				[
+					{
+						"in": "PlayersTitanHotdrops",
+						"do": "lacks",
+						"at": "SetStanceStand"
+					}
+				],
+				[
+					{
+						"in": "PlayersTitanHotdrops",
+						"at": "^SetStanceStand\\(",
+						"do": "replace",
+						"text": [
+							"\t// It stays on its knee until a player climbs in or its own behavior stands it up."
+						],
+						"to": "^waitthread PlayAnimGravity"
+					}
+				]
+			]
 		},
 		{
 			"in": "",
@@ -489,6 +924,15 @@
 		}
 	],
 	"_utility.gnut": [
+		{
+			"in": "RandomizeHead",
+			"at": "^var numOfHeads =",
+			"do": "after",
+			"text": [
+				"\tif ( numOfHeads <= 0 )",
+				"\t\treturn"
+			]
+		},
 		{
 			"in": "ShieldModifyDamage",
 			"at": "^float shieldDamage$",
@@ -521,6 +965,16 @@
 			"do": "replace",
 			"text": [
 				"\tentity bubbleShield = ResourceTF2Titan_CreateBubbleShield( titan.GetTeam(), origin, angles, titan, 9999 )"
+			]
+		},
+		{
+			"in": "WaitUntilTitanStandsOrDies",
+			"at": "^if \\( titan\\.GetTitanSoul\\(\\)\\.GetStance\\(\\) == STANCE_STAND \\)$",
+			"do": "replace",
+			"text": [
+				"\t\t// A player who embarks takes the soul over: the Titan that waited here has none any more.",
+				"\t\tentity soul = titan.GetTitanSoul()",
+				"\t\tif ( !IsValid( soul ) || soul.GetStance() == STANCE_STAND )"
 			]
 		}
 	],
@@ -933,15 +1387,46 @@
 			"words": {
 				"SoulHasPassive( soul, ePassives.PAS_ENHANCED_TITAN_AI )": "ResourceTF2Titan_HasPassive( soul, \"pas_enhanced_titan_ai\" )"
 			}
+		},
+		{
+			"in": "",
+			"at": "^waitthread TitanStandUp\\( titan \\)$",
+			"to": "^return true$",
+			"do": "replace",
+			"done": "^return soul\\.GetStance\\(\\) > STANCE_KNEELING",
+			"text": [
+				"\t\t\twaitthread TitanStandUp( titan )",
+				"\t\t\treturn soul.GetStance() > STANCE_KNEELING // still down: wait for a change instead of trying again at once"
+			]
 		}
 	],
 	"sh_utility_all.gnut": [
 		{
-			"in": "GetAllowedPlayerTitanSettings",
-			"at": "^return \\[\\]//TODO",
-			"do": "replace",
-			"text": [
-				"\treturn ResourceTF2Titan_All()"
+			"or": [
+				[
+					{
+						"in": "GetAllowedPlayerTitanSettings",
+						"at": "^return \\[\\]//TODO",
+						"do": "replace",
+						"text": [
+							"\treturn ResourceTF2Titan_All()"
+						]
+					}
+				],
+				[
+					{
+						"in": "GetAllowedPlayerTitanSettings",
+						"at": "^return \\[\\]$",
+						"do": "replace",
+						"text": [
+							"#if UI",
+							"\treturn []",
+							"#else",
+							"\treturn ResourceTF2Titan_All()",
+							"#endif"
+						]
+					}
+				]
 			]
 		},
 		{
@@ -961,14 +1446,27 @@
 			]
 		},
 		{
-			"in": "GetTitanCharacterNameFromSetFile",
-			"at": "^var result = \"BT-7274\"",
-			"do": "replace",
-			"text": [
-				"\tvar result = null",
-				"#if !UI",
-				"\tresult = ResourceTF2Titan_CharacterName( ResourceTF2Titan_Settings( setFile ) )",
-				"#endif"
+			"or": [
+				[
+					{
+						"in": "GetTitanCharacterNameFromSetFile",
+						"at": "^var result = \"BT-7274\"",
+						"do": "replace",
+						"text": [
+							"\tvar result = null",
+							"#if !UI",
+							"\tresult = ResourceTF2Titan_CharacterName( ResourceTF2Titan_Settings( setFile ) )",
+							"#endif"
+						]
+					}
+				],
+				[
+					{
+						"in": "",
+						"do": "lacks",
+						"at": "^string function GetTitanCharacterNameFromSetFile"
+					}
+				]
 			]
 		}
 	],
@@ -1026,13 +1524,353 @@
 	],
 	"_utility_shared.nut": [
 		{
-			"in": "TitanDamageRewardsTitanCoreTime",
-			"at": "^if \\( GetCurrentPlaylistVarInt\\( \"titan_core_from_titan_damage\", 0 \\)",
-			"do": "replace",
-			"text": [
-				"\t// Titanfall 2 has 1 in the defaults of its playlists, Season 3 does not name the setting there.",
-				"\tif ( GetCurrentPlaylistVarInt( \"titan_core_from_titan_damage\", 1 ) != 0 )"
+			"or": [
+				[
+					{
+						"in": "TitanDamageRewardsTitanCoreTime",
+						"at": "^if \\( GetCurrentPlaylistVarInt\\( \"titan_core_from_titan_damage\", 0 \\)",
+						"do": "replace",
+						"text": [
+							"\t// Titanfall 2 has 1 in the defaults of its playlists, Season 3 does not name the setting there.",
+							"\tif ( GetCurrentPlaylistVarInt( \"titan_core_from_titan_damage\", 1 ) != 0 )"
+						]
+					}
+				],
+				[
+					{
+						"in": "TitanDamageRewardsTitanCoreTime",
+						"do": "has",
+						"at": "^if \\( GetCurrentPlaylistVarInt\\( \"titan_core_from_titan_damage\", 1 \\)"
+					}
+				]
 			]
+		},
+		{
+			"or": [
+				[
+					{
+						"in": "",
+						"do": "has",
+						"at": "^bool function PROTO_AutoTitansDisabled"
+					}
+				],
+				[
+					{
+						"in": "",
+						"do": "has",
+						"at": "^globalize_all_functions$"
+					},
+					{
+						"in": "",
+						"at": "^bool function TitanDamageRewardsTitanCoreTime\\(",
+						"do": "before",
+						"text": [
+							"// A playlist can switch the computer of a Titan off.",
+							"bool function PROTO_AutoTitansDisabled()",
+							"{",
+							"\treturn GetCurrentPlaylistVarInt( \"always_enable_autotitans\", 1 ) == 0",
+							"}",
+							""
+						]
+					}
+				]
+			]
+		}
+	],
+	"mp/_base_gametype.gnut": [
+		{
+			"or": [
+				[
+					{
+						"in": "IsProtectedFromFriendlyFire_MP",
+						"at": "^if \\( ent\\.IsNPC\\(\\) && ent\\.ai\\.preventOwnerDamage \\)$",
+						"do": "replace",
+						"done": "^if \\( ent\\.IsNPC\\(\\) && ent\\.ai\\.preventOwnerDamage && \\( attacker == ent\\.GetOwner",
+						"text": [
+							"\t// Only its owner cannot hurt it: everyone else can.",
+							"\tif ( ent.IsNPC() && ent.ai.preventOwnerDamage && ( attacker == ent.GetOwner() || attacker == ent.GetBossPlayer() ) )"
+						]
+					}
+				],
+				[
+					{
+						"in": "IsProtectedFromFriendlyFire_MP",
+						"at": "^if \\( ent\\.IsNPC\\(\\) && ent\\.ai\\.preventOwnerDamage",
+						"do": "lacks"
+					}
+				]
+			]
+		},
+		{
+			"or": [
+				[
+					{
+						"in": "DamageIgnoresFriendlyFire",
+						"at": "^case eDamageSourceId\\.mp_titanweapon_stun_laser:",
+						"do": "has"
+					}
+				],
+				[
+					{
+						"in": "DamageIgnoresFriendlyFire",
+						"at": "^case eDamageSourceId\\.damagedef_defensive_bombardment:$",
+						"do": "after",
+						"text": [
+							"\t\tcase eDamageSourceId.suicideSpectreAoE:",
+							"\t\tcase eDamageSourceId.mp_titanweapon_stun_laser: // for energy transfer functionality. Preventing FF damage in the callback.",
+							"\t\tcase eDamageSourceId.mp_titanability_smoke: // For FD Vanguard Shield Upgrades. Preventing FF damage in the callback."
+						]
+					}
+				]
+			]
+		},
+		{
+			"or": [
+				[
+					{
+						"in": "ScriptCallback_ShouldEntTakeDamage",
+						"at": "^if \\( IsTitanWithinBubbleShield\\( ent \\)",
+						"do": "has"
+					}
+				],
+				[
+					{
+						"in": "ScriptCallback_ShouldEntTakeDamage",
+						"at": "^if \\( \\(inflictor != null\\) \\)$",
+						"do": "before",
+						"text": [
+							"\tif ( ent.IsTitan() )",
+							"\t{",
+							"\t\tconst int BULLET_VORTEX_FLAGS = (DF_VORTEX_REFIRE | DF_BULLET)",
+							"\t\tif ( ((damageType & BULLET_VORTEX_FLAGS) == BULLET_VORTEX_FLAGS) && (ent == attacker) )",
+							"\t\t\treturn false\t// don't let vortex-refiring titan hit themselves with bullet or bullet splash damage",
+							"",
+							"\t\tif ( IsTitanWithinBubbleShield( ent ) && TitanHasBubbleShieldWeapon( ent ) && !(damageType & DF_DOOMED_HEALTH_LOSS) )",
+							"\t\t\treturn false",
+							"\t}",
+							"",
+							"\tif ( IsTitanCrushDamage( damageInfo ) && attacker.IsPhaseShifted() )",
+							"\t\treturn false",
+							""
+						]
+					}
+				]
+			]
+		},
+		{
+			"or": [
+				[
+					{
+						"in": "HandleLocationBasedDamage",
+						"at": "^else if \\( IsSuperSpectre\\( ent \\) \\)$",
+						"do": "has"
+					}
+				],
+				[
+					{
+						"in": "HandleLocationBasedDamage",
+						"at": "^\\*/$",
+						"to": "^if \\( isValidHeadShot \\)$",
+						"do": "replace",
+						"text": [
+							"\t*/",
+							"\tif ( ent.IsTitan() )",
+							"\t{",
+							"\t\tdamageMult_location = GetCriticalScaler( ent, damageInfo )",
+							"\t}",
+							"\telse if ( isValidHeadShot )"
+						]
+					}
+				]
+			]
+		}
+	],
+	"mp/_codecallbacks.gnut": [
+		{
+			"or": [
+				[
+					{
+						"in": "CodeCallback_DamagePlayerOrNPC",
+						"at": "^bool entIsTitan = ent\\.IsTitan\\(\\)$",
+						"do": "has"
+					}
+				],
+				[
+					{
+						"in": "CodeCallback_DamagePlayerOrNPC",
+						"at": "^bool entIsNPC = ent\\.IsNPC\\(\\)$",
+						"do": "after",
+						"text": [
+							"\tbool entIsTitan = ent.IsTitan()"
+						]
+					},
+					{
+						"in": "CodeCallback_DamagePlayerOrNPC",
+						"at": "^if \\( \\( IsAirDrone\\( ent \\) \\) && \\( DamageInfo_GetDamageSourceIdentifier\\( damageInfo \\) in level\\._empForcedCallbacks \\) \\)$",
+						"do": "before",
+						"text": [
+							"\tif ( DamageInfo_GetDamageSourceIdentifier( damageInfo ) == damagedef_titan_step )",
+							"\t\tHandleFootstepDamage( ent, damageInfo )",
+							""
+						]
+					},
+					{
+						"in": "CodeCallback_DamagePlayerOrNPC",
+						"at": "^string attackerClassName = attacker\\.GetClassName\\(\\)$",
+						"do": "before",
+						"text": [
+							"\t\tif ( attacker.IsTitan() && IsValid( attacker.GetTitanSoul() ) )",
+							"\t\t\tDamageInfo_ScaleDamage( damageInfo, 1.0 + StatusEffect_GetSeverity( attacker.GetTitanSoul(), eStatusEffect.titan_damage_amp ) )",
+							""
+						]
+					},
+					{
+						"in": "CodeCallback_DamagePlayerOrNPC",
+						"at": "^if \\( entIsPlayer \\)$",
+						"do": "before",
+						"text": [
+							"\tTitanDamage titanDamage"
+						]
+					},
+					{
+						"in": "CodeCallback_DamagePlayerOrNPC",
+						"at": "^PlayerTookDamage\\( ent, damageInfo, attacker, inflictor, damageSourceId \\)$",
+						"do": "replace",
+						"text": [
+							"\t\tPlayerTookDamage( ent, damageInfo, attacker, inflictor, damageSourceId, titanDamage )",
+							"",
+							"\t\tif ( entIsTitan )",
+							"\t\t{",
+							"\t\t\tsavedDamage = DamageInfo_GetDamage( damageInfo )",
+							"\t\t\tif ( savedDamage == 0 )",
+							"\t\t\t{",
+							"\t\t\t\tEarnMeterDamageConversion( damageInfo, attacker, ent, 0, titanDamage )",
+							"\t\t\t\treturn",
+							"\t\t\t}",
+							"\t\t}",
+							"\t\telse",
+							"\t\t\tent.SetCloakFlicker( 0.5, 0.65 )",
+							"\t}",
+							"\telse if ( entIsTitan )",
+							"\t{",
+							"\t\tbool clearedDamage",
+							"",
+							"\t\tif ( ent.ai.buddhaMode )",
+							"\t\t{",
+							"\t\t\tfloat currentDamage = DamageInfo_GetDamage( damageInfo )",
+							"\t\t\tint remainingHealth = ent.GetHealth()",
+							"",
+							"\t\t\tif ( currentDamage >= remainingHealth - ( DOOMED_MIN_HEALTH + 1 ) )",
+							"\t\t\t{",
+							"\t\t\t\tcurrentDamage = max( remainingHealth - ( DOOMED_MIN_HEALTH + 1 ), 0 )",
+							"\t\t\t\tDamageInfo_SetDamage( damageInfo, currentDamage )",
+							"\t\t\t\tclearedDamage = currentDamage == 0",
+							"\t\t\t}",
+							"\t\t}",
+							"",
+							"\t\tif ( !clearedDamage )",
+							"\t\t{",
+							"\t\t\tTitan_NPCTookDamage( ent, damageInfo, titanDamage )",
+							"\t\t\tsavedDamage = DamageInfo_GetDamage( damageInfo )",
+							"\t\t}"
+						],
+						"to": "^ent\\.SetCloakFlicker\\( 0\\.5, 0\\.65 \\)$"
+					},
+					{
+						"in": "CodeCallback_DamagePlayerOrNPC",
+						"at": "^if \\( attackerIsPlayer && entIsPlayer \\)$",
+						"do": "replace",
+						"text": [
+							"\t\tif ( attackerIsPlayer && entIsTitan )",
+							"\t\t{",
+							"\t\t\tPlayerDealtTitanDamage( attacker, ent, savedDamage, damageInfo )",
+							"",
+							"\t\t\tentity entSoul = ent.GetTitanSoul()",
+							"\t\t\tif ( attacker.p.currentTargetPlayerOrSoul_Ent != entSoul )",
+							"\t\t\t{",
+							"\t\t\t\tattacker.p.currentTargetPlayerOrSoul_Ent = entSoul",
+							"\t\t\t\tTitanVO_TellPlayersThatAreAlsoFightingThisTarget( attacker, entSoul )",
+							"\t\t\t}",
+							"\t\t\tattacker.p.currentTargetPlayerOrSoul_LastHitTime = Time()",
+							"\t\t}",
+							"\t\telse if ( attackerIsPlayer && entIsPlayer )"
+						]
+					},
+					{
+						"in": "CodeCallback_DamagePlayerOrNPC",
+						"at": "^attacker\\.Signal\\( \"DamagedPlayerOrNPC\" \\)$",
+						"do": "before",
+						"text": [
+							"\tEarnMeterDamageConversion( damageInfo, attacker, ent, savedDamage, titanDamage )",
+							"",
+							"\tif ( entIsTitan )",
+							"\t{",
+							"\t\tTitanDamageFlinch( ent, damageInfo )",
+							"",
+							"\t\tif ( TitanDamageRewardsTitanCoreTime() && entIsPlayer && attacker.GetTeam() != ent.GetTeam() )",
+							"\t\t\tAddCreditToTitanCoreBuilderForTitanDamageReceived( ent, savedDamage )",
+							"\t}",
+							"",
+							"\tif ( entIsPlayer && !entIsTitan )",
+							"\t\tPilotDamageFlinch( ent, damageInfo )",
+							""
+						]
+					},
+					{
+						"in": "EarnMeterDamageConversion",
+						"at": "^void function EarnMeterDamageConversion\\( var damageInfo, entity attacker, entity ent, float savedDamage \\)$",
+						"do": "replace",
+						"text": [
+							"void function EarnMeterDamageConversion( var damageInfo, entity attacker, entity ent, float savedDamage, TitanDamage titanDamage )"
+						]
+					},
+					{
+						"in": "PlayerTookDamage",
+						"at": "^void function PlayerTookDamage\\( entity player, var damageInfo, entity attacker, entity inflictor, int damageSourceId \\)$",
+						"do": "replace",
+						"text": [
+							"void function PlayerTookDamage( entity player, var damageInfo, entity attacker, entity inflictor, int damageSourceId, TitanDamage titanDamage )"
+						]
+					},
+					{
+						"in": "PlayerTookDamage",
+						"at": "^var takenDamage = Wallrun_PlayerTookDamage\\( player, damageInfo, attacker \\)$",
+						"do": "replace",
+						"text": [
+							"\tbool isTitan = player.IsTitan()",
+							"\tif ( isTitan )",
+							"\t\tTitan_PlayerTookDamage( player, damageInfo, attacker, critHit, titanDamage )",
+							"\telse",
+							"\t{",
+							"\t\tvar takenDamage = Wallrun_PlayerTookDamage( player, damageInfo, attacker )",
+							"",
+							"\t\tif( takenDamage != null )",
+							"\t\t\tshieldDamage = expect int( takenDamage )",
+							"\t}"
+						],
+						"to": "^shieldDamage = expect int\\( takenDamage \\)$"
+					},
+					{
+						"in": "PlayerTookDamage",
+						"at": "^if \\( IsAlive\\( player \\) \\)$",
+						"do": "before",
+						"text": [
+							"\t// Titan_PlayerTookDamage clears the damage of a doomed Titan that ejects by itself; the client still gets the hit",
+							"\tif ( isTitan && DamageInfo_GetDamage( damageInfo ) == 0 && titanDamage.doomedNow )",
+							"\t\tTellClientPlayerTookDamage( player, damageInfo, attacker, eModSourceID, damageType, damageSourceId )",
+							""
+						]
+					}
+				]
+			]
+		}
+	],
+	"_codecallbacks_common.gnut": [
+		{
+			"in": "CodeCallback_DamageEntity",
+			"at": "^if \\( DamageInfo_GetDamageSourceIdentifier\\( damageInfo \\) == damagedef_titan_step \\)$",
+			"to": "HandleFootstepDamage\\( ent, damageInfo \\)$",
+			"do": "uncomment"
 		}
 	]
 }

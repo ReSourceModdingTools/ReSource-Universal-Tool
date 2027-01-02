@@ -1,4 +1,5 @@
 import argparse
+import ctypes
 import hashlib
 import json
 import math
@@ -846,6 +847,36 @@ def stream_files(exe, root):
     assert not (built / "packed.rpak").read_bytes()[7] & 0x80
 
 
+def transfers(command):
+    """Runs the command and returns the bytes it read from and wrote to files by calls."""
+    class Counters(ctypes.Structure):
+        _fields_ = [(name, ctypes.c_ulonglong) for name in ("reads", "writes", "others", "read", "written", "other")]
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
+        said = process.stdout.read()
+        assert process.wait(timeout=60) == 0, said
+        counters = Counters()
+        assert ctypes.WinDLL("kernel32").GetProcessIoCounters(ctypes.c_void_p(int(process._handle)), ctypes.byref(counters))
+    return counters.read, counters.written
+
+
+def read_once(exe, root):
+    """Streamed data is read once and is not read back for the StarMap; large files are not written by 1 call after another."""
+    (root / "texture").mkdir()
+    source = mipmapped(4096)
+    for number in range(4):
+        (root / f"texture/big{number}.dds").write_bytes(source[:-4] + struct.pack("<I", number))
+    manifest = root / "build.json"
+    manifest.write_text(json.dumps({
+        "name": "once", "version": 8, "assetsDir": ".", "outputDir": "built", "createdTime": BUILT,
+        "streamFileMandatory": "once.starpak", "streamFileOptional": "once.opt.starpak",
+        "files": [{"_type": "txtr", "_path": f"texture/big{number}.rpak"} for number in range(4)]}), encoding="utf-8")
+    read, written = transfers([str(exe), str(manifest)])
+    assert read < 4 * len(source) * 1.25, (read, len(source))
+    assert written < len(source) / 4, (written, len(source))
+    stored = sum(file.stat().st_size for file in (root / "built").glob("*.starpak"))
+    assert stored > len(source) / 2, stored
+
+
 def compressed_content(exe, root):
     """What is compressed comes back equal, and data with equal parts gets as small as with other encoders."""
     pick = random.Random(1)
@@ -886,7 +917,7 @@ def compressed_content(exe, root):
         assert sizes[name, 3] <= most, (name, sizes[name, 3])
 
 
-def model_files(meshes, bones=4, checksum=0x51, palette=(0, 1), most=None, order=None):
+def model_files(meshes, bones=4, checksum=0x51, palette=(0, 1), most=None, order=None, rows=None):
     """A studio header, a VG and a PHY of 1 model. meshes: how many vertices each mesh has. order: the numbers of the
     meshes as the studio header lists them."""
     studio = bytearray(548)
@@ -906,10 +937,13 @@ def model_files(meshes, bones=4, checksum=0x51, palette=(0, 1), most=None, order
     bones_at = 224
     meshes_at = bones_at + 8
     lod_at = meshes_at + 72 * len(meshes)
+    rows_at = lod_at + 8
+    rows = len(meshes) if rows is None else rows  # texture streaming rows, 1 for each mesh
     group = bytearray(224)
     struct.pack_into("<4s3I", group, 0, b"0tVG", 1, 0, 4096)
     struct.pack_into("<2q", group, 16, bones_at, len(palette))
     struct.pack_into("<2q", group, 32, meshes_at, len(meshes))
+    struct.pack_into("<2q", group, 96, rows_at, rows)
     struct.pack_into("<2q", group, 112, lod_at, 1)
     group += bytes(palette).ljust(8, b"\0")
     for count in meshes:
@@ -943,10 +977,11 @@ def files_of_another_model(exe, root):
     outside = bytearray(group)
     struct.pack_into("<q", outside, 32, 1 << 40)
     for other, reason in (
-        (model_files([10])[1], "it has 1 meshes and the model has 2"),
+        (model_files([10], rows=2)[1], "it has 1 meshes and the model has 2"),
         (model_files([10, 21])[1], "mesh 1 has 21 vertices and the model has 20"),
         (model_files([10, 20], palette=(0, 4))[1], "it uses bone 4 and the model has 4"),
         (bytes(outside), "has a table outside the file"),
+        (model_files([10, 20], rows=1)[1], "has 1 texture streaming rows for 2 meshes"),
     ):
         error = build(False, vg=other).stderr
         assert reason in error and "one.vg" in error, error
@@ -1067,6 +1102,8 @@ def main():
         stream_files(args.executable, Path(directory))
     with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
         compressed_content(args.executable, Path(directory))
+    with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
+        read_once(args.executable, Path(directory))
     with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
         material_slots(args.executable, Path(directory))
     with tempfile.TemporaryDirectory(prefix="repackage-") as directory:

@@ -990,38 +990,28 @@ bool compute_map_preview_lighting_gpu(const CompileResult &scene, const MapGpuCo
         staged.device_id = device.desc.DeviceId;
         staged.triangle_count = triangles.size();
         staged.light_count = lights.size();
-        // Immutable DXBC is safe across devices and threads. C++ static
-        // initialization serializes first compilation; a failure can retry.
         // The traversal stack is sized to the measured tree depth. It lives in indexable temp registers,
         // whose D3D11 total is D3D11_COMMONSHADER_TEMP_REGISTER_COUNT (1 register per element).
         need(stack_depth <= D3D11_COMMONSHADER_TEMP_REGISTER_COUNT,
              "GPU lighting visibility stack exceeds the D3D11 shader temp register limit");
-        // Immutable DXBC is safe across devices and threads; one compile per array sizing.
-        static std::mutex bytecode_lock;
-        static std::map<std::size_t, ComPtr<ID3DBlob>> bytecode_cache;
+        // The shared shader cache compiles once per array sizing and gives each caller a blob of its own: the
+        // reference count of a blob is not thread-safe.
         ComPtr<ID3DBlob> bytecode;
         {
-            std::lock_guard guard(bytecode_lock);
-            auto &cached = bytecode_cache[stack_depth];
-            if (!cached)
+            ComPtr<ID3DBlob> diagnostics;
+            const std::string depth_text = std::to_string(stack_depth);
+            const D3D_SHADER_MACRO defines[] = {{"STACK_DEPTH", depth_text.c_str()}, {nullptr, nullptr}};
+            HRESULT compiled = rsr::compile_shader_cached(
+                shader_source, sizeof(shader_source) - 1, "resource-map-lighting", defines, nullptr, "main",
+                "cs_5_0", D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &bytecode, &diagnostics);
+            if (FAILED(compiled))
             {
-                ComPtr<ID3DBlob> diagnostics;
-                const std::string depth_text = std::to_string(stack_depth);
-                const D3D_SHADER_MACRO defines[] = {{"STACK_DEPTH", depth_text.c_str()}, {nullptr, nullptr}};
-                HRESULT compiled = rsr::compile_shader_cached(
-                    shader_source, sizeof(shader_source) - 1, "resource-map-lighting", defines, nullptr, "main",
-                    "cs_5_0", D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &cached, &diagnostics);
-                if (FAILED(compiled))
-                {
-                    cached.Reset();
-                    std::string reason = diagnostics
-                                             ? std::string(static_cast<const char *>(diagnostics->GetBufferPointer()),
-                                                           diagnostics->GetBufferSize())
-                                             : "Unknown HLSL compiler failure";
-                    throw std::runtime_error("GPU lighting shader compilation failed: " + reason);
-                }
+                std::string reason = diagnostics
+                                         ? std::string(static_cast<const char *>(diagnostics->GetBufferPointer()),
+                                                       diagnostics->GetBufferSize())
+                                         : "Unknown HLSL compiler failure";
+                throw std::runtime_error("GPU lighting shader compilation failed: " + reason);
             }
-            bytecode = cached;
         }
         ComPtr<ID3D11ComputeShader> shader;
         check(device.device->CreateComputeShader(bytecode->GetBufferPointer(), bytecode->GetBufferSize(), nullptr,
@@ -1572,31 +1562,22 @@ std::unique_ptr<MapGpuVisibility> MapGpuVisibility::create(const CompileResult &
         }
         impl->radius = float(radius);
         impl->device = make_device(options);
-        static std::mutex bytecode_lock;
-        static std::map<std::size_t, ComPtr<ID3DBlob>> bytecode_cache;
         ComPtr<ID3DBlob> bytecode;
         {
-            std::lock_guard guard(bytecode_lock);
-            auto &cached = bytecode_cache[stack_depth];
-            if (!cached)
+            ComPtr<ID3DBlob> diagnostics;
+            const std::string depth_text = std::to_string(stack_depth);
+            const D3D_SHADER_MACRO defines[] = {{"STACK_DEPTH", depth_text.c_str()}, {nullptr, nullptr}};
+            if (FAILED(rsr::compile_shader_cached(visibility_source, sizeof(visibility_source) - 1,
+                                                  "resource-map-visibility", defines, nullptr, "main", "cs_5_0",
+                                                  D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0,
+                                                  &bytecode, &diagnostics)))
             {
-                ComPtr<ID3DBlob> diagnostics;
-                const std::string depth_text = std::to_string(stack_depth);
-                const D3D_SHADER_MACRO defines[] = {{"STACK_DEPTH", depth_text.c_str()}, {nullptr, nullptr}};
-                if (FAILED(rsr::compile_shader_cached(visibility_source, sizeof(visibility_source) - 1,
-                                                      "resource-map-visibility", defines, nullptr, "main", "cs_5_0",
-                                                      D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0,
-                                                      &cached, &diagnostics)))
-                {
-                    cached.Reset();
-                    throw std::runtime_error(
-                        "GPU visibility shader compilation failed: " +
-                        (diagnostics ? std::string(static_cast<const char *>(diagnostics->GetBufferPointer()),
-                                                   diagnostics->GetBufferSize())
-                                     : std::string("Unknown HLSL compiler failure")));
-                }
+                throw std::runtime_error(
+                    "GPU visibility shader compilation failed: " +
+                    (diagnostics ? std::string(static_cast<const char *>(diagnostics->GetBufferPointer()),
+                                               diagnostics->GetBufferSize())
+                                 : std::string("Unknown HLSL compiler failure")));
             }
-            bytecode = cached;
         }
         auto &device = impl->device;
         check(device.device->CreateComputeShader(bytecode->GetBufferPointer(), bytecode->GetBufferSize(), nullptr,

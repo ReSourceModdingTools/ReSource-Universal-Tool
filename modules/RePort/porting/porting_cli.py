@@ -659,6 +659,14 @@ def capabilities():
 
 
 def execute(args, emit, cancel):
+    """Any command, with worker processes for the steps that can use them. They start with the first such step."""
+    from resource_model.concurrency import model_batch
+
+    with model_batch():
+        return _execute(args, emit, cancel)
+
+
+def _execute(args, emit, cancel):
     if args.command == 'privatize':
         from private_guid import privatize
 
@@ -761,7 +769,8 @@ def execute(args, emit, cancel):
         manifest, data = core.merge_projects(
             sources, output, args.name, deduplicate=args.deduplicate, link=args.link, view=view, emit=emit
         )
-        packages.prepare_packing_inputs(manifest, data['assetsDir'], view=view)
+        if not args.pack:  # pack() checks the same
+            packages.prepare_packing_inputs(manifest, data['assetsDir'], view=view)
         report = output / 'deduplication.json'
         result = {
             'schema': 'resource-port-merge-v1',
@@ -774,10 +783,18 @@ def execute(args, emit, cancel):
         if report.is_file():
             result['deduplication'] = read_json(report)
         if args.pack:
-            package = packages.pack(data, deps['repak'], manifest, emit=emit, cancel=cancel)
-            checked = packages.validate_package(
-                package, deps['rsx'], output / 'validation', expected_assets=data, emit=emit, cancel=cancel
+            package, (validation,) = packages.pack_and_check(
+                data,
+                deps['repak'],
+                manifest,
+                deps['rsx'],
+                output / 'validation',
+                emit=emit,
+                cancel=cancel,
+                view=view,
+                check_textures=True,
             )
+            checked = validation.result()
             if checked.get('external_references') and not args.allow_external:
                 raise ValueError(
                     'The merged RPAK retains unresolved external dependencies. Use --allow-external only when matching '
@@ -810,10 +827,10 @@ def execute(args, emit, cancel):
         # Validate dependency configuration before creating control directories.
         need_packing_tools(deps)
         reports.mkdir(parents=True, exist_ok=True)
-        package = packages.pack(data, deps['repak'], reports / 'build.json', emit=emit, cancel=cancel)
-        checked = packages.validate_package(
-            package, deps['rsx'], reports / 'validation', expected_assets=data, emit=emit, cancel=cancel
+        package, (validation,) = packages.pack_and_check(
+            data, deps['repak'], reports / 'build.json', deps['rsx'], reports / 'validation', emit=emit, cancel=cancel
         )
+        checked = validation.result()
         if checked.get('external_references') and not args.allow_external:
             raise ValueError(
                 'The packed RPAK retains unresolved external dependencies. Use --allow-external only when matching '
@@ -1063,6 +1080,10 @@ def main(argv=None):
     except (ValueError, OSError, RuntimeError) as error:
         code = 130 if cancel.is_set() else 3 if isinstance(error, ValueError) else 4
         result = {'status': 'cancelled' if code == 130 else 'failed', 'error': str(error)}
+        if refused := getattr(error, 'refused', None):
+            result['failed'] = refused
+        elif code == 4 and not getattr(error, 'of_assets', False):
+            result['cause'] = 'program'  # a file, a program or memory, and no asset that was refused
     except Exception as error:
         # No check of a file or a format raises these: the code itself is wrong, so other settings must not hide it.
         traceback.print_exc()

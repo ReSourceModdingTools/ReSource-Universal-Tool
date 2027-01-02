@@ -1934,7 +1934,7 @@
          "id": "mods.files.cfg_autoload_cfg",
          "row": [
           "cfg/autoload/*.cfg",
-          "Commands that run at the start"
+          "Commands that run at the start (R5 Reloaded runs them with the R5 Reloaded plugin that RUT installs)"
          ],
          "source": "book filesystem-vpk-mods-config-5.2, X02-9.5"
         },

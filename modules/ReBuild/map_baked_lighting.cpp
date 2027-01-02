@@ -2,6 +2,7 @@
 // in docs/map-editor-baked-lighting.md; no third-party implementation is used.
 #include "formats/map_baked_lighting.hpp"
 #include "foundation/job_log.hpp"
+#include "foundation/map_parallel.hpp"
 #include "formats/map_lighting_volumes.hpp"
 #include "modules/ReBuild/map_baked_bounce.hpp"
 #include "modules/ReBuild/map_baked_cache.hpp"
@@ -976,8 +977,7 @@ Bytes probe_tree(std::vector<Ref> &refs, unsigned first, unsigned end, unsigned 
         build_probe_tree(refs, nodes, 0, first, end, depth, along);
         return nodes;
     }
-    auto beside = std::async(std::launch::async,
-                             rsr::job_log::carried(
+    auto beside = rsr::map::map_async(rsr::job_log::carried(
                                  [&] { return probe_tree(refs, first, split.mid, depth + 1, share, split.axis); }));
     const auto high = probe_tree(refs, split.mid, end, depth + 1, share, split.axis);
     const auto low = beside.get();

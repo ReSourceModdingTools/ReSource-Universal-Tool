@@ -1,7 +1,9 @@
 """Packs: several installed mods as 1, and back. Usage: python tests/mod_packs_tests.py"""
 
 import json
+import os
 from pathlib import Path
+import shutil
 import sys
 import tempfile
 import threading
@@ -23,7 +25,7 @@ def catalog(folder):
     value = {
         'format': packs.FORMAT, 'author': 'a', 'version': '1', 'leave_out': ['*.bak'],
         'combine': [{'files': 'paks/*/preload.rson', 'how': 'arrays'}, {'files': 'needs.json', 'how': 'json'}, {'files': 'aliases.txt', 'how': 'lines'}],
-        'one_per_mod': ['scripts/audio/banks.rson', 'mods/*/scripts/levels/settings/*'],
+        'while_playing': ['left.rson'], 'one_per_mod': ['scripts/audio/banks.rson', 'mods/*/scripts/levels/settings/*'],
         'packs': [{'id': 'Test.Pack', 'folder': 'MPack', 'label': 'The pack', 'about': 'Parts.', 'parts': [
             {'bundled': 'one'}, {'mod': 'Part.Two', 'label': 'Two'}, {'mod': 'Part.Three'}, {'mod': 'Part.Gone'}]}],
     }
@@ -102,6 +104,19 @@ class Packs(unittest.TestCase):
         redeploy.rollback(self.game, out['transaction'])
         self.assertEqual(self.files(), self.flat)
 
+    def test_a_pack_copied_without_its_parts_says_what_it_holds(self):
+        """A plugin that brings a script mod must not put it beside the pack that has it: the game would load its scripts twice."""
+        import types
+        import universal_replug as replug
+        packs.pack(self.game)
+        self.assertEqual(packs.inside(self.mods), {})
+        shutil.rmtree(self.parts)
+        self.assertEqual(packs.inside(self.mods), {'bone': 'MPack', 'ctwo': 'MPack'})
+        layout = types.SimpleNamespace(root=self.game, rel=lambda p: 'plugins', target=lambda name: self.game / 'plugins' / name)
+        rows = [{'to': f'mods/{name}/mod.vdf', 'beside': False} for name in ('BOne', 'Other')]
+        with mock.patch.object(replug, '_bundled', return_value={'data': rows}):
+            self.assertEqual([row['to'] for row in replug._data_files(layout, 'x.dll')], ['mods/Other/mod.vdf'])
+
     def test_scan_shows_the_parts(self):
         before = redeploy.scan(self.game)
         packs.pack(self.game)
@@ -125,6 +140,15 @@ class Packs(unittest.TestCase):
         redeploy.set_enabled(self.game, 'Test.Pack', True)
         self.assertEqual({m['folder']: m['enabled'] for m in redeploy.scan(self.game)['mods']}, {'BOne': True, 'CTwo': False, 'Own': True, 'ZThree': True})
 
+    def test_a_part_put_there_by_hand_counts_everywhere(self):
+        packs.pack(self.game, ['mpack'])
+        home = packs._home(self.game) / packs.FLAT
+        home.write_bytes(redeploy.without_status(home.read_text(), 'Part.Two').encode())
+        self.assertNotIn('part.two', redeploy._status_values(home.read_text()))
+        self.assertEqual(redeploy._status_values(redeploy.decoded(packs.status(self.game)))['part.two'], redeploy.STATUS['write_enabled'])
+        self.assertIn('Part.Two', [m['id'] for m in redeploy._mounted(self.game, redeploy.decoded(packs.status(self.game)))])
+        self.assertTrue(next(r for r in packs._rows(self.game, []) if r['id'] == 'Part.Two')['on'])
+
     def test_what_the_game_writes_is_kept(self):
         packs.pack(self.game)
         (self.mods / 'mods.vdf').write_text('"ModList"\n{\n\t"Test.Pack"\t"0"\n\t"User.Own"\t"0"\n\t"New.Mod"\t"1"\n}\n')
@@ -143,9 +167,49 @@ class Packs(unittest.TestCase):
         new.replace(pack / 'scripts/vscripts/one.gnut')
         (pack / 'aliases.txt').write_text('mine')
         (pack / 'added.txt').write_text('added')
+        (pack / 'left.rson').write_text('of a game that crashed')
         packs.unpack_packs(self.game)
         self.assertEqual((self.mods / 'BOne/scripts/vscripts/one.gnut').read_text(), 'changed')
         self.assertEqual({p.name: p.read_text() for p in (packs._home(self.game) / 'kept/MPack').iterdir()}, {'aliases.txt': 'mine', 'added.txt': 'added'})
+
+    def put(self, path, text, later=0):
+        new = path.with_name('new.tmp')
+        new.write_bytes(text.encode())
+        if later:
+            os.utime(new, ns=(path.stat().st_mtime_ns + later,) * 2)
+        new.replace(path)
+
+    def test_a_change_in_a_part_is_not_undone_by_the_pack(self):
+        packs.pack(self.game)
+        self.put(self.parts / 'BOne/scripts/vscripts/one.gnut', 'new part')
+        (self.parts / 'CTwo/resource/two.txt').unlink()
+        said = packs.unpack_packs(self.game)
+        self.assertEqual((self.mods / 'BOne/scripts/vscripts/one.gnut').read_text(), 'new part')
+        self.assertFalse((self.mods / 'CTwo/resource/two.txt').exists())
+        self.assertTrue(any('one.gnut' in line for line in said['warnings']), said)
+
+    def test_a_change_on_both_sides_keeps_both(self):
+        for noted in (True, False):  # False: a pack made before the times were noted
+            with self.subTest(noted=noted):
+                packs.pack(self.game)
+                receipt = self.mods / 'MPack/pack.json'
+                if not noted:
+                    receipt.write_text(json.dumps({k: v for k, v in json.loads(receipt.read_text()).items() if k != 'stamps'}))
+                self.put(self.parts / 'BOne/scripts/vscripts/one.gnut', 'part', 10 ** 10)
+                self.put(self.mods / 'MPack/scripts/vscripts/one.gnut', 'pack', 2 * 10 ** 10)
+                said = packs.unpack_packs(self.game)
+                self.assertEqual((self.mods / 'BOne/scripts/vscripts/one.gnut').read_text(), 'pack')
+                self.assertEqual([p.read_text() for p in (packs._home(self.game) / 'kept').rglob('one.gnut')], ['part'])
+                self.assertTrue(any('one.gnut' in line for line in said['warnings']), said)
+                shutil.rmtree(packs._home(self.game) / 'kept')
+
+    def test_a_copied_game_with_new_times_changes_nothing(self):
+        packs.pack(self.game)
+        for path in list((self.mods / 'MPack').rglob('*')):
+            if path.is_file():
+                self.put(path, path.read_bytes().decode(), 10 ** 10)
+        packs.unpack_packs(self.game)
+        self.assertEqual(self.files(), self.flat)
 
     def test_a_part_that_does_not_fit_stays_a_mod(self):
         (self.mods / 'CTwo/paks/Win64').mkdir(parents=True)
@@ -201,6 +265,17 @@ class Packs(unittest.TestCase):
         self.assertIn('fresh.txt', self.view())
         self.assertNotIn('scripts/vscripts/one.gnut', self.view())
         self.assertFalse((self.mods / 'BOne').exists())
+
+    def test_files_left_at_the_place_of_a_part_do_not_take_it_over(self):
+        """A sound list alone at mods/<part> once put 17 whole parts aside."""
+        packs.pack(self.game)
+        left = self.mods / 'BOne/scripts/audio/banks.rson'
+        left.parent.mkdir(parents=True)
+        left.write_text('left')
+        warnings = packs.unpack(self.game)
+        self.assertTrue((self.mods / 'BOne/mod.vdf').is_file())
+        self.assertFalse(left.exists())
+        self.assertTrue(any('so it is no mod' in text for text in warnings))
 
     def test_the_order_of_assets(self):
         rows = [{'folder': 'A', 'pack': None}, {'folder': 'B', 'pack': {'folder': 'ZPack'}}, {'folder': 'C', 'pack': None}]

@@ -32,7 +32,7 @@ std::string profileRow; // the last one read, for the message when it is wrong
 
 void writeLog(const std::string &message)
 {
-    std::ofstream(gameRoot / "platform/ResourceNpcFacing.log", std::ios::app) << message << '\n';
+    std::ofstream(plugin_output::own_file(gameRoot / "platform/ResourceNpcFacing.log"), std::ios::app) << message << '\n';
 }
 void line(const std::string &message)
 {
@@ -122,11 +122,6 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
     plugin_output::start("ResourceNpcFacing");
     const auto program = modulePath(nullptr);
     gameRoot = program.parent_path();
-    if (_wcsicmp(program.filename().c_str(), L"r5apex.exe") != 0)
-    {
-        plugin_output::log("Nothing to do: this program is not the game's client");
-        return true;
-    }
     sites.clear();
     profileRow.clear();
     const auto profile = gameRoot / "platform" / std::filesystem::path(plugin_output::file()).replace_extension(L".profile");

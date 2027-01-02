@@ -51,6 +51,7 @@ void ListPlugins(const CCommand&)
         case PluginLoader::Status::Disabled: break;
         case PluginLoader::Status::Loaded: status = "loaded"; break;
         case PluginLoader::Status::InPack: status = "in_pack"; problem = "A plugin loaded before it has it inside and runs it. Take its line out of plugins.txt"; break;
+        case PluginLoader::Status::BySdk: status = "loaded_by_sdk"; break;
         case PluginLoader::Status::Missing: status = "missing"; problem = "plugins.txt names it, but the file is not there"; break;
         case PluginLoader::Status::LoadFailed: status = "load_failed"; problem = "Windows could not load the DLL"; break;
         case PluginLoader::Status::MissingEntry: status = "no_entry"; problem = "The DLL has no PluginInstance_OnLoad"; break;
@@ -190,7 +191,7 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char*, const c
         g_pCVar = nullptr;
         return Refuse(std::string("The console command ") + commandName + " could not be registered");
     }
-    loader.Load(directory, sdkModule);
+    loader.Load(directory, sdkModule, directory.parent_path() / L"plugins");
     ListPlugins(CCommand{});
     // Lines a plugin kept because it printed them before the SDK was there.
     AskPlugins("connect", "");

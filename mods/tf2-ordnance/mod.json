@@ -5,8 +5,7 @@
   "category": "titanfall2",
   "order": 70,
   "needs": [
-    "core-script-overrides",
-    "vmt-materials"
+    "core-script-overrides"
   ],
   "sources": [
     "tf2"

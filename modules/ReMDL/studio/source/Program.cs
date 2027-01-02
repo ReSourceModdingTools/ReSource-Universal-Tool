@@ -29,12 +29,12 @@ static partial class StudioCompiler
                 remdl append --target tf2|apex-s3|both --out DIR [--jobs N]
                     [--outputs rmdl,rrig,rseq | --animation-assets]
                     [--collision-proxy box|kdop18|kdop26 [--collision-padding N] | --collision-file FILE.smd]
-                    [--bvh render|collision|bones | --bvh-file FILE.bvh.json|FILE.bvh-recipe.json]
+                    [--bvh render|collision|bones|none | --bvh-file FILE.bvh.json|FILE.bvh-recipe.json]
                     [--surface-list surfaceproperties_manifest.txt] input.qc -- SOURCES...
                 remdl compile --target tf2|apex-s3|both --out DIR [--jobs N]
                     [--outputs rmdl,rrig,rseq | --animation-assets]
                     [--collision-proxy box|kdop18|kdop26 [--collision-padding N] | --collision-file FILE.smd]
-                    [--bvh render|collision|bones | --bvh-file FILE.bvh.json|FILE.bvh-recipe.json]
+                    [--bvh render|collision|bones|none | --bvh-file FILE.bvh.json|FILE.bvh-recipe.json]
                     [--surface-list surfaceproperties_manifest.txt] input.qc
                 remdl decompile --out DIR [--jobs N] [--vg FILE] [--phy FILE] [--modelname PATH] [--definebone]
                     [--mesh-only] [--no-collision] [--no-bvh] input.mdl|input.rmdl
@@ -225,10 +225,11 @@ static partial class StudioCompiler
             }
             bool defineBone = options.ContainsKey("--definebone");
             string? modelName = options.GetValueOrDefault("--modelname");
-            int jobs = Environment.ProcessorCount;
+            int jobs = SharedCores.Count;
             if (options.TryGetValue("--jobs", out string? jobText)
                 && (!int.TryParse(jobText, NumberStyles.None, CultureInfo.InvariantCulture, out jobs) || jobs < 1))
                 throw new FormatException("--jobs must be a positive integer.");
+            SharedCores.AtMost(jobs);
             if (mode is "compile-rig" or "compile-animation")
             {
                 CompileApexAnimationSources(input, output, jobs, mode == "compile-rig");
@@ -342,8 +343,15 @@ static partial class StudioCompiler
                         throw new FormatException("--bvh applies only to Apex Season 3 output.");
                     if (bvhMode == "bones" && target == "both")
                         throw new FormatException("--bvh bones applies only to Apex Season 3 output.");
-                    asset = bvhMode == "bones" ? AddBoneCollision(asset) : GenerateApexBvh(asset, bvhMode);
+                    asset = bvhMode switch
+                    {
+                        "bones" => AddBoneCollision(asset),
+                        "none" => asset with { EmbeddedBvh = null },
+                        _ => GenerateApexBvh(asset, bvhMode)
+                    };
                 }
+                else if (target != "tf2")
+                    asset = AddAuthoredCollision(asset, name);
                 if (target != "tf2" && asset.EmbeddedBvh is { } collision)
                     asset = asset with
                     {
@@ -595,10 +603,9 @@ static partial class StudioCompiler
         if (jobs == 1)
             return EmitTf(name, asset, false).Concat(EmitApex(name, asset, autoAnimationAssets)).ToDictionary();
 
-        Task<IReadOnlyDictionary<string, byte[]>> tf = Task.Run(() => EmitTf(name, asset, jobs > 2));
-        Task<IReadOnlyDictionary<string, byte[]>> apex = Task.Run(() => EmitApex(name, asset, autoAnimationAssets));
-        Task.WhenAll(tf, apex).GetAwaiter().GetResult();
-        return tf.Result.Concat(apex.Result).ToDictionary();
+        IReadOnlyDictionary<string, byte[]>? tf = null, apex = null;
+        SharedCores.Together(() => tf = EmitTf(name, asset, jobs > 2), () => apex = EmitApex(name, asset, autoAnimationAssets));
+        return tf!.Concat(apex!).ToDictionary();
     }
 
     // Characters that need the token grammar: quoting, braces and comments.

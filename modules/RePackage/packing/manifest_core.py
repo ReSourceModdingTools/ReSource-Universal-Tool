@@ -1134,7 +1134,11 @@ def _beside(data, output):
 
 def contents(state):
     """What a saved list would hold, as a short text to compare. It works for a list with problems too."""
-    return hashlib.sha256(json.dumps(_manifest_data(state), sort_keys=True).encode()).hexdigest()
+    data = _manifest_data(state)
+    for k in ('assetsDir', 'outputDir'):
+        if data.get(k):  # A saved list finds its folders again as the disk spells them: the same folder is no change.
+            data[k] = os.path.normcase(Path(data[k]).resolve())
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
 def open_manifest(state, path, *, map_io=map, view=None):
@@ -1363,13 +1367,12 @@ if __name__ == '__main__':
     requestpath = Path(sys.argv[2])
     # The native host seeds a fresh session with entries only; every key it leaves out takes the engine default.
     state = {**initial(), **(read_json(statepath) if statepath.exists() else {})}
-    from concurrent.futures import ThreadPoolExecutor
-    from modules.RePort.porting.resource_model.concurrency import available_workers
+    from universal_resources import file_threads
 
     try:
         request = read_json(requestpath)
         # Asset inspection and discovery are file-bound; map keeps row order deterministic.
-        with ThreadPoolExecutor(available_workers()) as pool, rut_job_log.build_job(state, request):
+        with file_threads() as pool, rut_job_log.build_job(state, request):
             state = run(state, request, map_io=pool.map)
     except Exception as ex:
         state['status'] = 'Error: ' + str(ex)

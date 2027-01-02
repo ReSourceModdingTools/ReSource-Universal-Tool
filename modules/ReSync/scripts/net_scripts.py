@@ -212,7 +212,7 @@ class Scripts:
         self.side = side
         self.known = {name: name == side for name in ('SERVER', 'CLIENT', 'UI')} | dict(known or {})
         self.functions, self.globals, self.missing = {}, {}, []
-        self.aliases = {}
+        self.aliases, self.numbers, self.enums, self.constants = {}, {}, {}, set()
         cache = {} if cache is None else cache
         loaded = []
         for source in sources:
@@ -242,8 +242,96 @@ class Scripts:
                 if [t.text for t in row[i : i + 2]] == ['const', 'bool'] and row[i + 3].text == '=':
                     self.known.setdefault(row[i + 2].text, {'true': True, 'false': False}.get(row[i + 4].text))
         for path, optional, row in loaded:
-            self._functions(path, preprocess(row, self.known), optional)
+            row = preprocess(row, self.known)
+            self._numbers(row)
+            self._functions(path, row, optional)
         self._aliases()
+
+    def _numbers(self, row):
+        """Whole-number constants and enum members, which decide how often a loop runs."""
+        for i in range(len(row) - 3):
+            if row[i].text == 'const' and row[i].kind == 'name':
+                at = i + (1 if row[i + 2].text == '=' else 2)
+                if at + 2 < len(row) and row[at + 1].text == '=':
+                    end = at + 2
+                    while end < len(row) and row[end].line == row[at].line and row[end].text not in (';', '//'):
+                        end += 1
+                    self.constants.add(row[at].text)
+                    self.numbers.setdefault(row[at].text, row[at + 2 : end])
+            elif row[i].text == 'enum' and row[i + 1].kind == 'name' and row[i + 2].text == '{':
+                members, value, at, end = {}, -1, i + 3, matching(row, i + 2)
+                while at < end:
+                    if row[at].kind == 'name':
+                        stop = at + 1
+                        while stop < end and row[stop].text != ',' and (row[stop].line == row[at].line or row[stop - 1].text == '='):
+                            stop += 1
+                        given = row[at + 2 : stop] if row[at + 1].text == '=' else None
+                        before = None if value is None else value + 1
+                        value = before if given is None else self.number(given, members)
+                        members[row[at].text] = value
+                        at = stop
+                    else:
+                        at += 1
+                self.enums.setdefault(row[i + 1].text, members)
+
+    def number(self, row, names=None, depth=0):
+        """The whole number an expression of numbers, constants and enum members stands for, else None."""
+        parts, i = [], 0
+        while i < len(row):
+            token = row[i]
+            if token.kind == 'number' and re.fullmatch(r'0[xX][0-9a-fA-F]+|\d+', token.text):
+                parts.append(str(int(token.text, 0) if token.text[:2].lower() == '0x' else int(token.text)))
+            elif token.kind == 'name':
+                if i + 2 < len(row) and row[i + 1].text == '.' and token.text in self.enums:
+                    value = self.enums[token.text].get(row[i + 2].text)
+                    if value is None and [t.text for t in row[i + 2 : i + 5]] == ['len', '(', ')']:
+                        value, i = len(self.enums[token.text]), i + 2
+                    i += 2
+                elif names and token.text in names:
+                    value = names[token.text]
+                else:
+                    held = self.numbers.get(token.text) if depth < 16 else None
+                    value = None if held is None else self.number(held, None, depth + 1)
+                if value is None:
+                    return None
+                parts.append(f'({value})')
+            elif token.text in ('+', '-', '*', '(', ')'):
+                parts.append(token.text)
+            else:
+                return None
+            i += 1
+        try:
+            return int(eval(''.join(parts), {'__builtins__': {}})) if parts else None
+        except (SyntaxError, TypeError):
+            return None
+
+    def times(self, word, head):
+        """How often the body of a loop runs, or None when only the running game knows."""
+        if word == 'foreach':
+            at = next((i for i, t in enumerate(head) if t.text == 'in'), None)
+            over = head[at + 1 :] if at is not None else []
+            if len(over) == 1 and over[0].text in self.enums:
+                return len(self.enums[over[0].text])
+            return len(arguments(over, 0, len(over) - 1)) if over and over[0].text == '[' and matching(over, 0) == len(over) - 1 else None
+        if word != 'for':
+            return None
+        parts = [[]]
+        for token in head:
+            parts.append([]) if token.text == ';' else parts[-1].append(token)
+        equals = next((i for i, t in enumerate(parts[0]) if t.text == '='), 0)
+        if len(parts) != 3 or not equals or len(parts[1]) < 3:
+            return None
+        name, step = parts[0][equals - 1].text, plain(parts[2])
+        compare = re.match(r'[<>]=?', plain(parts[1][1:3]))
+        move = {f'{name}++': 1, f'++{name}': 1, f'{name}--': -1, f'--{name}': -1}.get(step)
+        if move is None and (by := re.fullmatch(re.escape(name) + r'([+-])=(\d+)', step)):
+            move = int(by[1] + by[2])
+        if parts[1][0].text != name or not compare or not move:
+            return None
+        first, last = self.number(parts[0][equals + 1 :]), self.number(parts[1][1 + len(compare[0]) :])
+        if first is None or last is None or (compare[0][0] == '<') != (move > 0):
+            return None
+        return len(range(first, last + ((1 if move > 0 else -1) if compare[0][1:] else 0), move))
 
     def _functions(self, path, row, optional):
         i = 0
@@ -314,6 +402,14 @@ def alternatives(nodes):
     return out
 
 
+def repeated(node, times):
+    """The node in a loop: times runs, or None when the number is known only in the running game."""
+    rows = [{**row, 'repeated': True, 'times': times and row['times'] and times * row['times']} for row in node['rows']]
+    if times is None:
+        return alternatives([{**node, 'rows': rows}, empty()])
+    return {part: Counter({k: n * times for k, n in node[part].items() if n * times}) for part in ('least', 'most')} | {'rows': rows}
+
+
 def called_names(scripts):
     """{function: names it calls}."""
     return {
@@ -347,31 +443,40 @@ class Walk:
         for (home, target), callbacks in self.hooks.items():
             for function, called in calls.items():
                 if function.file == home and any(t.text == target for t in function.body):
-                    called |= {callback.name for callback in callbacks}
+                    called |= {callback.name for _, callback in callbacks}
         targets = {NATIVES['variable'], NATIVES['modCallbacks'], *NATIVES['functions'], *scripts.aliases}
         self.useful = reaching(calls, targets)
 
     def _hooks(self):
-        """{list name: [functions]} for lists of callbacks that a script fills through an adder and runs later."""
+        """{list name: [(key, function)]} for lists of callbacks that a script fills through an adder and runs later.
+
+        The key tells the lists of a table apart, such as 1 list for each game mode; it is None for a single list.
+        """
         adders = {}
         for name, found in self.scripts.functions.items():
             for function in found:
                 texts = [t.text for t in function.body]
                 for i in range(len(texts) - 5):
                     if texts[i + 1 : i + 4] == ['.', 'append', '('] and texts[i + 4] in function.parameters and texts[i + 5] == ')':
-                        adders[name] = (texts[i], function.parameters.index(texts[i + 4]), function.file)
+                        keyed = [n for n, p in enumerate(function.parameters) if i > 3 and texts[i - 4 : i] == ['[', p, ']', '.']]
+                        adders[name] = (texts[i], function.parameters.index(texts[i + 4]), function.file, keyed)
         hooks = {}
         for found in self.scripts.functions.values():
             for function in found:
                 body = function.body
                 for i in range(len(body) - 1):
                     if body[i].text in adders and body[i + 1].text == '(':
-                        target, position, home = adders[body[i].text]
+                        target, position, home, keyed = adders[body[i].text]
                         given = arguments(body, i + 1, matching(body, i + 1))
                         if position < len(given) and len(given[position]) == 1:
                             callback = self.scripts.find(given[position][0].text, function.file)
-                            if callback and callback not in hooks.setdefault((home, target), []):
-                                hooks[home, target].append(callback)
+                            key = None
+                            if keyed and keyed[0] < len(given):
+                                named = plain(given[keyed[0]])
+                                # A variable names another list in each function; a text or a constant names the same one everywhere.
+                                key = named if literal(given[keyed[0]]) is not None or named in self.scripts.constants else (named, function)
+                            if callback and (key, callback) not in hooks.setdefault((home, target), []):
+                                hooks[home, target].append((key, callback))
         return hooks
 
     def function(self, function):
@@ -429,14 +534,19 @@ class Walk:
             end = matching(row, i + 1)
             head, _ = self._block(row[i + 2 : end], home)
             if word == 'foreach' and (called := self._hook(row, i + 2, end, home)):
-                nodes = [alternatives([self.function(f), empty()]) for f in called]
+                lists = {}
+                for key, function in called:
+                    lists.setdefault(key, []).append(alternatives([self.function(function), empty()]))
+                nodes = [*lists.pop(None, []), alternatives([*map(joined, lists.values()), empty()])]
                 return joined([head, *nodes]), self._skip(row, end + 1), False, False
             if end + 1 >= len(row):
                 return head, end + 1, False, False
             body, after, leaves, always = self._body(row, end + 1, home)
             if word != 'if':
-                body['rows'] = [{**r, 'repeated': True} for r in body['rows']]
-                return joined([head, alternatives([body, empty()])]), after, leaves, False
+                # A loop that may be left early has no sure number of runs, only a highest one.
+                times = self.scripts.times(word, row[i + 2 : end])
+                body = repeated(body, times)
+                return joined([head, alternatives([body, empty()]) if leaves else body]), after, leaves, False
             if after < len(row) and row[after].text == 'else':
                 other, after, leaves2, always2 = self._body(row, after + 1, home)
                 return joined([head, alternatives([body, other])]), after, leaves or leaves2, always and always2
@@ -496,7 +606,7 @@ class Walk:
             return None
         target = words[len(words) - 1 - words[::-1].index('in') + 1 :]
         # The list may be a member, as in file.callbacks.
-        return self.hooks.get((home.file, target[-1])) if target and re.fullmatch(r'\w+(\.\w+)*', ''.join(target)) else None
+        return self.hooks.get((home.file, target[-1])) if target and re.fullmatch(r'\w+(\.\w+|\[[^\]]*\])*', ''.join(target)) else None
 
     def _switch(self, row, home):
         starts, i = [], 0
@@ -575,6 +685,7 @@ class Walk:
             'line': token.line,
             'always': True,
             'repeated': False,
+            'times': 1,
         }
         node = empty()
         if native == NATIVES['variable']:

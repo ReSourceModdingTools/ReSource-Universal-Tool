@@ -20,67 +20,10 @@ struct Audio
     }
     void measure()
     {
-        // K weighting on the mono analysis signal. ITU-R BS.1770 specifies the shelf and
-        // high-pass coefficients below at 48 kHz, so the signal is resampled to that rate.
-        constexpr double kWeightingRate = 48000;
-        struct Stage
-        {
-            double b0, b1, b2, a1, a2, z1 = 0, z2 = 0;
-            double process(double x)
-            {
-                double out = b0 * x + z1;
-                z1 = b1 * x - a1 * out + z2;
-                z2 = b2 * x - a2 * out;
-                return out;
-            }
-        };
-        Stage shelf{1.53512485958697, -2.69169618940638, 1.19839281085285, -1.69065929318241, .73248077421585};
-        Stage highPass{1, -2, 1, -1.99004745483398, .99007225036621};
-        auto loudness = [](double energy) {
-            return float(-.691 + 10 * std::log10(std::max(1e-10, energy)));
-        };
         // Each call measures the whole signal afresh; a repeated call must not append a second history.
         shortTerm.clear();
         interpolatedPeak = maximum;
-        integrated = -100;
-        if (pcm.empty() || rate <= 0)
-            return;
-        std::vector<double> sums{0}, windows;
-        double energy = 0;
-        const auto frames = std::max<std::int64_t>(1, std::int64_t(double(length) * kWeightingRate));
-        for (std::int64_t i = 0; i < frames; ++i)
-        {
-            double index = double(i) * rate / kWeightingRate;
-            size_t k = std::min(pcm.size() - 1, size_t(index));
-            double x = std::lerp(double(pcm[k]), double(pcm[std::min(k + 1, pcm.size() - 1)]), index - k);
-            double y = highPass.process(shelf.process(x));
-            energy += y * y;
-            if ((i + 1) % 4800 && i + 1 != frames)
-                continue;
-            sums.push_back(energy);
-            const auto n = std::int64_t(sums.size()) - 1;
-            const auto first = std::max<std::int64_t>(0, n - 30);
-            shortTerm.push_back(loudness((energy - sums[size_t(first)]) / double(i + 1 - first * 4800)));
-            if (n >= 4 || frames < 19200 && i + 1 == frames)
-            {
-                const auto start = std::max<std::int64_t>(0, n - 4);
-                double e = (energy - sums[size_t(start)]) / double(i + 1 - start * 4800);
-                if (loudness(e) > -70)
-                    windows.push_back(e);
-            }
-        }
-        auto average = [&](double cutoff) {
-            double total = 0;
-            int n = 0;
-            for (double value : windows)
-                if (value >= cutoff)
-                {
-                    total += value;
-                    ++n;
-                }
-            return total / std::max(n, 1);
-        };
-        integrated = loudness(average(average(0) * .1));
+        integrated = rsr::measure_loudness(pcm, rate, double(length), &shortTerm);
         for (size_t i = 1; i + 2 < pcm.size(); i++)
         {
             float a = pcm[i - 1], b = pcm[i], c = pcm[i + 1], d = pcm[i + 2];
@@ -267,11 +210,11 @@ struct Bank
     }
 } native;
 Bank (*bankReader)(const String &) = nullptr;
-std::future<Bank> opening;
-std::future<Audio> decoding;
+rsr::map::Task<Bank> opening;
+rsr::map::Task<Audio> decoding;
 String openingFile;
 bool bankSidecar = false;                    // native read runs beside the Miles service open
-std::vector<std::future<Bank>> retiredBanks; // superseded reads finish off the UI thread
+std::vector<rsr::map::Task<Bank>> retiredBanks; // superseded reads finish off the UI thread
 void retireBank()
 {
     if (opening.valid())
@@ -282,7 +225,7 @@ void readBank(const String &file, bool sidecar)
     retireBank();
     bankSidecar = sidecar;
     openingFile = file;
-    opening = std::async(std::launch::async, [read = bankReader, file] {
+    opening = rsr::map::map_async([read = bankReader, file] {
         return rsr::job_log::run("audio", "read " + file, nullptr, [&] {
             return rsr::job_log::item("bank", file, [&] { return read(file); }, false);
         });
@@ -345,7 +288,7 @@ void requestOverview(size_t id)
     decodingId = id;
     decodeGeneration = generation;
     overviewOnly = true;
-    decoding = std::async(std::launch::async, native.decode, id);
+    decoding = rsr::map::map_async(native.decode, id);
 }
 void pollBank()
 {
@@ -453,17 +396,17 @@ void pollBank()
         decodeGeneration = generation;
         decodingId = requested;
         overviewOnly = false;
-        decoding = std::async(std::launch::async, native.decode, requested);
+        decoding = rsr::map::map_async(native.decode, requested);
     }
 }
-std::future<Audio> analysis;
+rsr::map::Task<Audio> analysis;
 String analysedFile;
 void readWave()
 {
     if (!analysis.valid() && !path.empty())
     {
         analysedFile = path;
-        analysis = std::async(std::launch::async, Audio::read, path);
+        analysis = rsr::map::map_async(Audio::read, path);
     }
 }
 void pollWave()

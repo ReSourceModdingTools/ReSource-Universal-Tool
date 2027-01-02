@@ -23,6 +23,7 @@ TEXT = re.compile(r'"(?:[^"\\\n]|\\.)*"')
 GLOBAL = re.compile(r'(?m)^[ \t]*global[ \t]+(?:(const|enum|struct|function|typedef)\b[ \t]*)?([^\n={(]*)')
 WORD = re.compile(r'\b[A-Za-z_]\w*\b')
 BASE = re.compile(r'(?im)^[ \t]*#base[ \t]+"([^"]+)"')
+ROW = re.compile(r'(?m)^[ \t]*"?([A-Za-z_]\w*)"?[ \t]+"([A-Za-z_]\w*)"')
 SCRIPTS, SETTINGS = ('.nut', '.gnut'), ('.txt',)
 SCRIPT_ROOT, PAK_ROOT = 'scripts/vscripts/', 'scripts/'
 
@@ -47,24 +48,41 @@ def defined(text):
     return out
 
 
-def read(roots):
-    """{'globals', 'words', 'files', 'bases', 'texts'}: what the files below these folders define and use."""
-    out = {'globals': set(), 'words': {}, 'files': set(), 'bases': {}, 'texts': {}}
+def callback_keys(rows, functions):
+    """The settings that name a script function, learned from the rows {(key, value)} of the game's own files and its functions."""
+    return {key.casefold() for key, value in rows if value in functions}
+
+
+def paths(roots):
+    """{path below scripts/: [files]} of the scripts and settings below these folders."""
+    out = {}
     for root in map(Path, roots):
         for path in sorted((root / 'scripts').rglob('*')) + sorted((root / 'overrides/scripts').rglob('*')):
-            kind = path.suffix.casefold()
-            if kind not in SCRIPTS + SETTINGS or not path.is_file() or (rel := _rest(path, root)) is None:
-                continue
-            text = COMMENT.sub('', _read(path))
-            texts = {t[1:-1].casefold() for t in TEXT.findall(text)}
-            out['texts'].setdefault(rel, set()).update(texts)
-            if kind in SETTINGS:
-                out['files'].add(rel)
-                out['bases'].setdefault(rel, set()).update(b.replace('\\', '/').casefold() for b in BASE.findall(text))
-                continue
-            bare = TEXT.sub('""', text)
-            out['globals'] |= defined(bare)
-            out['words'].setdefault(rel, set()).update(WORD.findall(bare))
+            if path.suffix.casefold() in SCRIPTS + SETTINGS and path.is_file() and (rel := _rest(path, root)) is not None:
+                out.setdefault(rel, []).append(path)
+    return out
+
+
+def read(roots):
+    """{'globals', 'words', 'files', 'bases', 'texts'}: what the files below these folders define and use."""
+    return read_files(paths(roots))
+
+
+def read_files(found):
+    """read() for the files that paths() lists."""
+    out = {'globals': set(), 'words': {}, 'files': set(), 'bases': {}, 'texts': {}, 'rows': {}}
+    for rel, path in ((rel, path) for rel, files in found.items() for path in files):
+        text = COMMENT.sub('', _read(path))
+        texts = {t[1:-1].casefold() for t in TEXT.findall(text)}
+        out['texts'].setdefault(rel, set()).update(texts)
+        if rel.endswith(SETTINGS):
+            out['files'].add(rel)
+            out['rows'].setdefault(rel, set()).update(ROW.findall(text))
+            out['bases'].setdefault(rel, set()).update(b.replace('\\', '/').casefold() for b in BASE.findall(text))
+            continue
+        bare = TEXT.sub('""', text)
+        out['globals'] |= defined(bare)
+        out['words'].setdefault(rel, set()).update(WORD.findall(bare))
     return out
 
 
@@ -75,7 +93,11 @@ def _stems(files):
 def uses(groups, stock, shared=()):
     """[{'from', 'to', 'kind', 'file', 'names'}] for groups {name: [mod folders]}. stock: the folder with the game's own scripts folder.
     shared: the groups that are always there. What they have too is no use of another group."""
-    own, found = read([stock]), {name: read(roots) for name, roots in groups.items()}
+    return between({name: read(roots) for name, roots in groups.items()}, read([stock]), shared)
+
+
+def between(found, own, shared=()):
+    """uses() for what read() gives: found for each group, own for the game."""
     known, out = _stems(own['files']), []
     for name, one in found.items():
         mine = _stems(one['files'])

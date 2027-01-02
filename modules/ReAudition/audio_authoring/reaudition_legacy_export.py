@@ -7,10 +7,8 @@ taken only when the stream holds a complete matching Bink header and packet
 graph, for shared and per-language sources alike. Original banks are never changed.
 """
 
-from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
-import os
 from pathlib import Path
 import struct
 
@@ -18,6 +16,7 @@ from miles_v40_pack import Recording, bink_info
 from reaudition_stock_catalog import load_stock_catalog, read_project, u32
 from reaudition_stock_import import safe_alias
 from reaudition_tf2 import SourceReader, source_names
+from universal_resources import file_threads
 
 
 def open_sources(bank, language=None):
@@ -126,7 +125,7 @@ def export_sources(bank, output, find="", names=None, *, resume=False, language=
             descriptorOffset=source.descriptor_offset,
         )
 
-    with ThreadPoolExecutor(os.cpu_count()) as pool:
+    with file_threads() as pool:
         rows = list(pool.map(export, wanted))
     report = dict(
         schema="reverberate-retail-source-export-v1",

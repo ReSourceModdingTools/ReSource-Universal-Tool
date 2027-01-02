@@ -153,7 +153,7 @@ def parse(data):
 
 
 def read(path):
-    with Path(path).open('rb') as stream:
+    with Path(path).open('rb', buffering=0) as stream:  # the header only, not what fills a buffer
         return parse(stream.read(148))
 
 

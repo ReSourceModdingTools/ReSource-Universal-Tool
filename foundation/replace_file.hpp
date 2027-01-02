@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <filesystem>
+#include <source_location>
 #include <span>
 
 namespace rsr
@@ -12,7 +13,8 @@ namespace rsr
 class FileReplacement
 {
   public:
-    FileReplacement(const std::filesystem::path &target, std::span<const std::uint8_t> bytes);
+    FileReplacement(const std::filesystem::path &target, std::span<const std::uint8_t> bytes,
+                    const std::source_location &where = std::source_location::current());
     ~FileReplacement();
     FileReplacement(const FileReplacement &) = delete;
     FileReplacement &operator=(const FileReplacement &) = delete;
@@ -21,5 +23,6 @@ class FileReplacement
   private:
     std::filesystem::path target_, temporary_;
 };
-void replace_file(const std::filesystem::path &target, std::span<const std::uint8_t> bytes);
+void replace_file(const std::filesystem::path &target, std::span<const std::uint8_t> bytes,
+                  const std::source_location &where = std::source_location::current());
 }

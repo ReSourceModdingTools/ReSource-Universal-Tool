@@ -21,7 +21,10 @@ void function ResourceTF2Smoke_Collision( entity projectile, vector pos, vector 
         return
     table collision = { pos = pos, normal = normal, hitEnt = hitEnt, hitbox = hitbox }
     // The projectile stays as the source of the damage.
-    projectile.Hide()
+#if CLIENT
+    if ( projectile.IsClientOnly() ) // The engine hides the server's projectile for everyone.
+#endif
+        projectile.Hide()
     bool planted = PlantStickyEntity( projectile, collision, <90,0,0> )
 #if SERVER
     bool airborneFX = !planted || ( IsValid( hitEnt ) && ( hitEnt.IsPlayer() || hitEnt.IsTitan() || hitEnt.IsNPC() ) )

@@ -8,10 +8,8 @@ is made from the user's own game files and stays on this computer.
 """
 
 from collections import Counter, defaultdict
-from concurrent.futures import ThreadPoolExecutor
 import fnmatch
 import json
-import os
 from pathlib import Path
 import re
 import shutil
@@ -22,6 +20,7 @@ import rut_paths
 from miles_s3_mod import game_running, install_files, uninstall_files
 from miles_v13_import import LegacyBank, export_map_events
 from reaudition_legacy_export import describe_source, open_sources, read_source
+from universal_resources import file_threads
 
 DEFAULT_RULES = ("profile", "voice-rules.json")
 INDEX_FORMAT = "miles-voice-lines-index-v1"
@@ -175,7 +174,7 @@ def event_rows(bank, reader, catalog, events, rules):
         except (KeyError, ValueError, OSError, IndexError, struct.error) as error:
             return None, str(error) or type(error).__name__
 
-    with ThreadPoolExecutor(os.cpu_count()) as pool:
+    with file_threads() as pool:
         read = dict(zip(wanted, pool.map(heard_in, wanted.values())))
     silent = {name: quiet for name, (quiet, error) in read.items() if error is None}
     for row in rows.values():
@@ -474,6 +473,20 @@ def game_folder(game=None):
 
 def uninstall(rules_path=None, game=None):
     return uninstall_files(game_folder(game), load_rules(rules_path)["install"]["manifest"])
+
+
+def settings_read(rules_path=None):
+    """The files of the game, as patterns, that deliver() reads beside its sounds."""
+    movement = load_rules(rules_path).get("movement")
+    return [movement["settings"]] if movement else []
+
+
+def install(result, rules_path=None, *, game):
+    """Put a package that deliver(install=False) made into this game. The sound project must still be the one it was made for."""
+    package, manifest = Path(result["package"]), load_rules(rules_path)["install"]["manifest"]
+    install_files(game_folder(game), package, manifest, json.loads((package / manifest).read_text(encoding="utf-8")))
+    shutil.rmtree(package)
+    return {**result, "status": "installed", "package": None}
 
 
 def deliver(transcripts=None, rules_path=None, *, bank=None, language=None, game=None, name=None, catalog_path=None,

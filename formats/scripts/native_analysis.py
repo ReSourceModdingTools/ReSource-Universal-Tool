@@ -14,13 +14,14 @@ import rut_scratch  # noqa: E402
 
 
 import rut_paths
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import as_completed
 from collections import Counter, defaultdict
 from pathlib import Path
 import argparse, bisect, hashlib, html, json, os, re, shutil, sqlite3, struct, sys, time, subprocess, functools, itertools
 
 HOME = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'modules/RePort/porting'))
+from universal_resources import find_runner, program_jobs
 from native_feature_audit import PEImage, isolated_decode, TRUSTED_CAPSTONE_SHA256
 
 VERSION = 'resource-native-workbench-v1.0'
@@ -45,7 +46,8 @@ def _setting(key, default):
 
 def resource_budget(workers, threads, memory_mib=0, oversubscribe=False):
     """Admission estimates reserve host RAM; these are not an OS sandbox."""
-    from modules.RePort.porting.resource_model.concurrency import available_workers, available_memory
+    find_runner()
+    from resource_model.concurrency import available_workers, available_memory
 
     cpus = available_workers()
     available = max(0, (available_memory() or 0) // 1024**2)
@@ -480,7 +482,8 @@ def analyze(
     out.mkdir(parents=True, exist_ok=False)
     if (max_functions is not None and max_functions < 1) or threads < 1:
         raise ValueError('The number of functions and the number of threads must be at least 1')
-    from modules.RePort.porting.resource_model.concurrency import available_workers
+    find_runner()
+    from resource_model.concurrency import available_workers
 
     cpus = available_workers()
     workers = workers or min(8, max(1, cpus // threads))
@@ -627,7 +630,7 @@ def analyze(
                 pass
         return binary, ranges, False, index
 
-    with ThreadPoolExecutor(max_workers=workers) as pool:
+    with program_jobs('disassemble', workers) as pool:
         futures = {pool.submit(execute, job): job for job in jobs}
         for future in as_completed(futures):
             item = futures[future]

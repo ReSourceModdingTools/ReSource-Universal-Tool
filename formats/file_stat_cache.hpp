@@ -33,5 +33,8 @@ void read_companion_range_into(const fs::path &path, std::uint64_t offset, std::
 fs::path cached_companion_path(const std::wstring &key, const std::function<fs::path()> &resolve);
 // streaming_companion() with its result kept for the running batch.
 fs::path cached_streaming_companion(const fs::path &package, std::string_view declared);
+// Whether a companion is there, and how often the disk was asked for that.
+bool companion_exists(const fs::path &path);
+std::size_t companion_probe_count();
 CachedFileStat cached_file_stat(const std::filesystem::path &path); // defined in rpak_texture.cpp
 }

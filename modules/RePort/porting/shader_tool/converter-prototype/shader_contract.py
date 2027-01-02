@@ -2,6 +2,7 @@
 
 from hashlib import sha256
 import json
+import os
 import struct
 
 from inspect_msw import inspect
@@ -80,11 +81,11 @@ def source_path(root, data, alias=None):
     if not 0 < guid < 1 << 64:
         raise ValueError('Source shaderSet GUID is outside its native field.')
     directory = root / 'shaderset'
-    found = {
-        path.resolve()
-        for path in (directory / f'0x{guid:016X}.msw', directory / f'0x{guid:016x}.msw')
-        if path.is_file() and path.resolve().is_relative_to(root)
-    }
+    found = set()
+    for name in dict.fromkeys(map(os.path.normcase, (f'0x{guid:016X}.msw', f'0x{guid:016x}.msw'))):
+        path = directory / name
+        if path.is_file() and (path := path.resolve()).is_relative_to(root):
+            found.add(path)
     if not found and (root / '.port-reports' / 'source-evidence.json').is_file():
         from port_packages import load_source_evidence
 

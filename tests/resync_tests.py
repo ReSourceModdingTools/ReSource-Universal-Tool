@@ -68,7 +68,49 @@ def game_scripts(folder, text=INIT):
     return Path(folder) / 'platform'
 
 
+LOOPS = """
+enum eSide { L = 0, C, R = 2, _COUNT }
+const int ROUNDS = 4
+void function Setup()
+{
+    Remote_BeginRegisteringFunctions()
+    for ( int i = eSide.L; i <= eSide.R; i++ )
+        RegisterNetworkedVariable( format( "a%d", i ), SNDC_GLOBAL, SNVT_BIG_INT )
+    for ( int i = ROUNDS; i > 0; i -= 2 )
+        RegisterNetworkedVariable( format( "b%d", i ), SNDC_GLOBAL, SNVT_TIME )
+    foreach ( string name in Names() )
+        RegisterNetworkedVariable( name, SNDC_GLOBAL, SNVT_BOOL )
+    foreach ( func in file.modes[ Mode() ].inits )
+        func()
+    Remote_EndRegisteringFunctions()
+}
+void function AddInit( string mode, void functionref() func )
+{
+    file.modes[mode].inits.append( func )
+}
+void function ModeOne() { string mode = "one"; AddInit( mode, First ); AddInit( mode, Second ) }
+void function ModeTwo() { string mode = "two"; AddInit( mode, First ) }
+void function First() { RegisterNetworkedVariable( "first", SNDC_GLOBAL, SNVT_ENTITY ) }
+void function Second() { RegisterNetworkedVariable( "second", SNDC_GLOBAL, SNVT_ENTITY ) }
+"""
+
+
 class Reading(unittest.TestCase):
+    def test_loops_and_lists_of_a_mode_count_every_run(self):
+        with tempfile.TemporaryDirectory() as folder:
+            found = net_scripts.scan([game_scripts(folder, LOOPS)])
+            uncounted = resync._uncounted(found)
+        row = found[0]
+        self.assertEqual((row['least']['SNDC_GLOBAL', 'int32s'], row['most']['SNDC_GLOBAL', 'int32s']), (3, 3))
+        self.assertEqual(row['least']['SNDC_GLOBAL', 'times'], 2)
+        self.assertEqual((row['least']['SNDC_GLOBAL', 'bools'], row['most']['SNDC_GLOBAL', 'bools']), (0, 1))
+        self.assertEqual((row['least']['SNDC_GLOBAL', 'entities'], row['most']['SNDC_GLOBAL', 'entities']), (0, 2))
+        self.assertIn('init.gnut line 12', uncounted[0])
+        # A pool that fits by what the scripts tell still names the rows only the running game counts.
+        row = {'name': 'n', 'kind': 'variable', 'scope': 'SNDC_GLOBAL', 'type': 'kind', 'unknown': True, 'times': 1, 'file': 'a.nut', 'line': 5}
+        self.assertEqual(resync._open_ended([row], ('SNDC_GLOBAL', 'ranges')), ['a.nut line 5'])
+        self.assertEqual(resync._open_ended([row], ('SNDC_PLAYER_GLOBAL', 'ranges')), [])
+
     def test_counts_follow_branches(self):
         with tempfile.TemporaryDirectory() as folder:
             found = {row['side']: row for row in net_scripts.scan([game_scripts(folder)])}
@@ -120,6 +162,19 @@ class Definitions(unittest.TestCase):
                 ]
                 errors, _ = resync.check({'format': resync.FORMAT, 'prefix': 'p', 'variables': rows})
                 self.assertTrue(any(pool in text for text in errors), (scope, kind))
+
+
+    def test_plugin_lifts_the_room_of_variables_only(self):
+        rows = [{'name': f'v{n}', 'scope': scope, 'type': 'SNVT_BOOL'} for n in range(2) for scope in resync.PROFILE['scopes']]
+        rows = [row | {'name': f'{row["name"]}_{n}'} for n, row in enumerate(rows * 40)]
+        definition = {'format': resync.FORMAT, 'prefix': 'p', 'variables': rows}
+        self.assertTrue(resync.check(definition)[0])
+        errors, warnings = resync.check(definition, 'Engine Room')
+        self.assertEqual(errors, [])
+        self.assertTrue(any('every client need the plugin Engine Room' in line for line in warnings))
+        calls = [{'name': f'f{n}', 'window': 'x'} for n in range(resync.PROFILE['functions']['maxCount'] + 1)]
+        errors, _ = resync.check(definition | {'functions': calls}, 'Engine Room')
+        self.assertTrue(any(line.startswith('functions: ') for line in errors))
 
 
 class Generation(unittest.TestCase):

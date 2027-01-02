@@ -2345,7 +2345,6 @@ void attach(HWND__ *window, IDropTarget *drop, std::function<void(const fs::path
     ClientToScreen(window, &middle);
     seam::pointer(middle);
     SetFocus(window);
-    seam::mute();
     ImGui::GetCurrentContext()->TestEngineHookItems = true;
     ui::tutorial::g_observer = &observer;
     auto &platform = ImGui::GetPlatformIO();

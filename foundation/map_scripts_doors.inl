@@ -6,6 +6,15 @@ struct VaultScript
     std::string code, start; // server code, and its line in ResourceMap_ServerInit
 };
 constexpr std::string_view vault_functions = R"RUT(
+// A key on the ground that players see from afar, as the game drops its own.
+entity function ResourceMap_SpawnKey( string item, vector origin )
+{
+    entity key = SpawnGenericLoot( item, origin + <0, 0, 2> )
+    if ( IsValid( key ) )
+        SURVIVAL_Loot_DisableNetworkDistanceCullingManaged( key )
+    return key
+}
+
 void function ResourceMap_VaultKey( string item, vector origin, float respawn )
 {
     if ( !SURVIVAL_Loot_IsRefValid( item ) )
@@ -15,7 +24,7 @@ void function ResourceMap_VaultKey( string item, vector origin, float respawn )
     }
     while ( true )
     {
-        entity key = SpawnVaultKey( item, origin )
+        entity key = ResourceMap_SpawnKey( item, origin )
         if ( IsValid( key ) )
             WaitSignal( key, "OnDestroy" )
         if ( respawn <= 0.0 )
@@ -56,7 +65,8 @@ void function ResourceMap_VaultReset( string item, vector origin, float radiusSq
             doors.append( door )
     }
 
-    while ( IsValid( panel ) && IsVaultPanelLocked( panel ) )
+    // The game's own panel dissolves when the vault is opened.
+    while ( IsValid( panel ) )
         wait 0.25
     wait 2.0
 
@@ -72,7 +82,7 @@ void function ResourceMap_VaultReset( string item, vector origin, float radiusSq
                 if ( !IsValid( door ) || !IsDoorOpen( door ) )
                     continue
                 closed = false
-                UnlockDoor( door )
+                door.SetDoorLocked( false )
                 CloseDoor( door, null )
             }
             wait 1.0
@@ -80,7 +90,7 @@ void function ResourceMap_VaultReset( string item, vector origin, float radiusSq
         foreach ( entity door in doors )
         {
             if ( IsValid( door ) )
-                LockDoor( door )
+                door.SetDoorLocked( true )
         }
 
         entity next = CreatePropDynamic( panelModel, panelOrigin, panelAngles, SOLID_VPHYSICS )

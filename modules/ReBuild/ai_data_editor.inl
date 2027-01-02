@@ -166,7 +166,7 @@ inline void start(Panel &p, std::vector<std::string> args, const std::string &op
     p.landed = std::move(landed);
     p.failed = std::move(failed);
     p.job = std::make_shared<Job>();
-    std::thread([job = p.job, args = std::move(args), ops]() mutable {
+    rsr::map::Worker([job = p.job, args = std::move(args), ops]() mutable {
         std::filesystem::path file;
         try
         {

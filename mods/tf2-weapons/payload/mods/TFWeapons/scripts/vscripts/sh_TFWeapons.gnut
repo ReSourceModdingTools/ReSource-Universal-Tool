@@ -28,6 +28,9 @@ void function ClientCodeCallback_TFWeapons_ModInit()
 		getroottable().resourcePortedWeapons.append( weaponClass )
 		getroottable().resourceDevWeapons[ weaponClass ] <- "Titanfall 2"
 	}
+	// The guns of the game itself that Titanfall 2 has too: not every game loads them on its own.
+	foreach ( string weaponClass in TFWeapons_GetOwnWeapons() )
+		PrecacheWeapon( weaponClass )
 	#if CLIENT
 		AddCallback_OnClientScriptInit( TFWeapons_StartChargeGlow )
 	#endif

@@ -243,6 +243,7 @@ entity function NpcIntellect_AmpedWall( entity npc, vector place, string animati
 
     vector origin = ground.endPos - forward * ( NPC_INTELLECT_WALL_DEPTH - 1.0 ) - <0, 0, 1>
     entity wall = CreatePropDynamic( NPC_INTELLECT_WALL_MODEL, origin, AnglesCompose( angles, <0, 180, 0> ), SOLID_VPHYSICS )
+    wall.Highlight_Enable() // a sonar can only highlight what was made ready at its creation
     wall.kv.contents = (CONTENTS_WINDOW)
     wall.kv.CollisionGroup = TRACE_COLLISION_GROUP_BLOCK_WEAPONS_AND_PHYSICS
     // What goes out through it is stronger, what comes in stays outside.

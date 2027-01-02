@@ -76,7 +76,7 @@ void log(const std::string &message) noexcept
     try
     {
         const std::lock_guard lock(logMutex);
-        static std::ofstream out(logPath, std::ios::trunc);
+        static std::ofstream out(plugin_output::own_file(logPath), std::ios::trunc);
         out << "ms=" << GetTickCount64() - started << ' ' << message << '\n';
         out.flush();
         plugin_output::report(message);

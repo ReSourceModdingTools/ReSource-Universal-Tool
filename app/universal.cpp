@@ -4,12 +4,14 @@
 #include "formats/parallel_open.hpp"
 #include "formats/scratch.hpp"
 #include "foundation/background.hpp"
+#include "foundation/map_parallel.hpp"
 #include "foundation/dialogs.hpp"
 #include "foundation/job_log.hpp"
 #include "foundation/runtime_settings.hpp"
 #include "foundation/publish_rename.hpp"
 #include "foundation/replace_file.hpp"
 #include "foundation/spawn.hpp"
+#include "foundation/target_game.hpp"
 #include "formats/settings.hpp"
 #include <cstdio>
 #include "engine/ui_panes.hpp"
@@ -185,11 +187,13 @@ bool flag(const V &v, const char *key)
 }
 // Game profiles are data owned by modules: every modules/<module>/game-profiles.json declares its games
 // (id, label, executable, supported components, optional aliases) and component labels. No game is named in code.
-// Install discovery is data too: a root is an environment folder plus a relative path; registry entries name
-// a key and its install-path values.
+// Install discovery is data too: a root is an environment folder, or the folder that a registry value names, plus a
+// relative path. A launcher that lets the user move its library names the folder in a settings file of its own:
+// that file (relative to the folder) and its key come before the folder itself. Registry entries name a key and its
+// install-path values.
 struct EnvRoot
 {
-    std::string env, path;
+    std::string env, path, key, value, file, setting;
 };
 struct RegistryEntry
 {
@@ -229,8 +233,20 @@ std::vector<EnvRoot> env_roots(const V &v, const char *key)
     std::vector<EnvRoot> out;
     if (v.IsObject() && v.HasMember(key) && v[key].IsArray())
         for (auto &e : v[key].GetArray())
-            if (auto env = str(e, "env"); !env.empty())
-                out.push_back({env, str(e, "path")});
+            if (EnvRoot root{str(e, "env"), str(e, "path"), str(e, "key"), str(e, "value"), str(e, "file"), str(e, "setting")};
+                !root.env.empty() || !root.key.empty())
+                out.push_back(std::move(root));
+    return out;
+}
+GameDiscovery game_discovery(const V &d)
+{
+    GameDiscovery out;
+    out.folderNames = strings(d, "folderNames");
+    out.libraryRoots = env_roots(d, "libraryRoots");
+    if (d.IsObject() && d.HasMember("registry") && d["registry"].IsArray())
+        for (auto &r : d["registry"].GetArray())
+            if (auto key = str(r, "key"); !key.empty())
+                out.registry.push_back({key, strings(r, "values")});
     return out;
 }
 const GameProfiles &game_profiles()
@@ -267,15 +283,7 @@ const GameProfiles &game_profiles()
                                         (key[0] == 'c' ? g.components : g.aliases).push_back(v.GetString());
                         if (it->value.IsObject() && it->value.HasMember("discovery") &&
                             it->value["discovery"].IsObject())
-                        {
-                            const auto &d = it->value["discovery"];
-                            g.discovery.folderNames = strings(d, "folderNames");
-                            g.discovery.libraryRoots = env_roots(d, "libraryRoots");
-                            if (d.HasMember("registry") && d["registry"].IsArray())
-                                for (auto &r : d["registry"].GetArray())
-                                    if (auto key = str(r, "key"); !key.empty())
-                                        g.discovery.registry.push_back({key, strings(r, "values")});
-                        }
+                            g.discovery = game_discovery(it->value["discovery"]);
                         out.games.push_back(std::move(g));
                     }
                 if (d.HasMember("discovery") && d["discovery"].IsObject())
@@ -388,6 +396,28 @@ const std::string &python_in_use()
         throw Error(rsr::python_missing_text());
     return s.python;
 }
+bool start_job_report(const std::string &id)
+{
+    try
+    {
+        std::wstring cmd;
+        for (const auto &part : {wide(python_in_use()), std::wstring(L"-B"), rsr::script_path(L"universal_worker.py").wstring(),
+                                 std::wstring(L"--host"), executable().wstring(), std::wstring(L"jobs"),
+                                 std::wstring(L"--report"), wide(id)})
+            cmd += (cmd.empty() ? L"" : L" ") + quote(part);
+        STARTUPINFOW start{sizeof(start)};
+        PROCESS_INFORMATION started{};
+        if (!spawn_process(nullptr, cmd.data(), CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS, root().c_str(), start, started))
+            return false;
+        CloseHandle(started.hThread);
+        CloseHandle(started.hProcess);
+        return true;
+    }
+    catch (const std::exception &) // no Python is set up: "jobs --report" writes it later
+    {
+        return false;
+    }
+}
 int process(const std::vector<std::string> &args, const std::string &given, std::string *output, State *owner,
             const std::string &projectFile, bool mergeStderr, const std::string *input)
 {
@@ -476,6 +506,7 @@ int process(const std::vector<std::string> &args, const std::string &given, std:
     char b[8192];
     DWORD n;
     std::string eventBuffer;
+    std::optional<rsr::map::PermitPause> pause(std::in_place); // the core belongs to the program now
     while (ReadFile(rd, b, sizeof(b), &n, nullptr) && n)
     {
         std::string chunk(b, n);
@@ -519,6 +550,7 @@ int process(const std::vector<std::string> &args, const std::string &given, std:
     }
     CloseHandle(rd);
     WaitForSingleObject(pi.hProcess, INFINITE);
+    pause.reset();
     DWORD code = 2;
     GetExitCodeProcess(pi.hProcess, &code);
     ui::job_log::ended(pi.dwProcessId, code);
@@ -689,18 +721,73 @@ void merge_settings(const J &own, const std::vector<const char *> &owned)
         d.Parse((before = read(file)).c_str());
     if (d.HasParseError() || !d.IsObject())
         d.SetObject();
+    // The game's folder is changed by choosing a game alone (save_game_choice): what this process knows of it can be older.
+    const auto in_use = d.HasMember("dependencies") ? str(d["dependencies"], "gamePaks") : std::string{};
     for (const char *name : owned)
         if (const auto at = d.FindMember(name); at != d.MemberEnd())
             d.EraseMember(at); // keeps the order of the others
     auto &a = d.GetAllocator();
     for (auto it = own.MemberBegin(); it != own.MemberEnd(); ++it)
         d.AddMember(V(it->name, a), V(it->value, a), a);
+    if (d.HasMember("dependencies") && d["dependencies"].IsObject())
+    {
+        d["dependencies"].RemoveMember("gamePaks");
+        if (!in_use.empty())
+            d["dependencies"].AddMember("gamePaks", V(in_use.c_str(), a), a);
+    }
     if (const auto text = json(d); text != before)
         write(file, text);
 }
+/* The choice of the game: its id and folder, and the folders of games that are not the chosen one. Others that save at the
+   same time wait: every save of this process runs in order. */
+rsr::map::SharedTask<void> save_game_choice(State &s, std::optional<std::string> id, std::string folder,
+                                          std::map<std::string, std::string> folders)
+{
+    if (id)
+        s.deps["gamePaks"] = folder;
+    s.settingsSave = rsr::map::map_async([before = std::move(s.settingsSave), id = std::move(id),
+                                                     folder = std::move(folder), folders = std::move(folders)]() mutable {
+                         if (before.valid())
+                             before.wait();
+                         before = {};
+                         std::scoped_lock lock(rsr::user_settings_mutex);
+                         const auto file = rsr::workspace_root() / "universal-settings.json";
+                         std::string old;
+                         J d;
+                         if (fs::exists(file))
+                             d.Parse((old = read(file)).c_str());
+                         if (d.HasParseError() || !d.IsObject())
+                             d.SetObject();
+                         auto &a = d.GetAllocator();
+                         const auto object = [&](const char *name) -> V & {
+                             if (!d.HasMember(name) || !d[name].IsObject())
+                             {
+                                 d.RemoveMember(name);
+                                 d.AddMember(V(name, a), V(rapidjson::kObjectType), a);
+                             }
+                             return d[name];
+                         };
+                         const auto put = [&](V &in, const std::string &name, const std::string &value) {
+                             if (in.HasMember(name.c_str()))
+                                 in[name.c_str()] = V(value.c_str(), a);
+                             else
+                                 in.AddMember(V(name.c_str(), a), V(value.c_str(), a), a);
+                         };
+                         for (const auto &[game, at] : folders)
+                             put(object("games"), game, at);
+                         if (id)
+                         {
+                             put(d, "game", *id);
+                             put(object("dependencies"), "gamePaks", folder);
+                         }
+                         if (const auto text = json(d); text != old)
+                             write(file, text);
+                     }).share();
+    return s.settingsSave;
+}
 /* Saves what the settings are now, on a thread of its own: writing safely waits for the disk, which can take seconds
    while jobs keep it busy. Saves run in the order they were asked for. */
-std::shared_future<void> save_settings(State &s)
+rsr::map::SharedTask<void> save_settings(State &s)
 {
     J d(rapidjson::kObjectType);
     std::vector<const char *> owned{"python",       "projectFile",  "dependencies",    "shell",
@@ -756,7 +843,7 @@ std::shared_future<void> save_settings(State &s)
     }
     if (auto it = s.values.find("squirrel_re/workspace"); it != s.values.end())
         d.AddMember("squirrelWorkspace", V(it->second.c_str(), a), a);
-    s.settingsSave = std::async(std::launch::async, [before = std::move(s.settingsSave), own = std::move(d),
+    s.settingsSave = rsr::map::map_async([before = std::move(s.settingsSave), own = std::move(d),
                                                      owned = std::move(owned)]() mutable {
                          if (before.valid())
                              before.wait();
@@ -780,6 +867,7 @@ std::shared_ptr<State::JobRun> enqueue(State &s, std::vector<std::string> args, 
     if (args.empty())
         return nullptr;
     State::QueuedJob job{std::move(args), job_page(s.page)};
+    job.game = target_games::token();
     if (recordInProject)
     {
         job.settings = save_settings(s);
@@ -844,7 +932,7 @@ void tick(State &s)
         return;
     if (s.worker.joinable())
     {
-        if (WaitForSingleObject(s.worker.native_handle(), 0) != WAIT_OBJECT_0)
+        if (!s.worker.ended())
             return;
         s.worker.join();
         job_queue::settle(s, s.current, s.result);
@@ -894,8 +982,10 @@ void tick(State &s)
         run->state = State::JobRun::Running;
     }
     auto python = s.python;
-    s.worker = std::thread([&s, args = std::move(args), python, page, looks,
-                            projectFile = std::move(projectFile), run, now, saved = std::move(item.settings)] {
+    s.worker = rsr::map::Worker([&s, args = std::move(args), python, page, looks,
+                            projectFile = std::move(projectFile), run, now, saved = std::move(item.settings),
+                            game = std::move(item.game)] {
+        const target_games::Pin pin(game);
         int code = 2;
         std::string report;
         try
@@ -2949,6 +3039,9 @@ bool universal_command(const std::vector<std::string> &args)
                       "shader-design",
                       "menu-lighting",
                       "runtime-diagnostics",
+                      "map-soak",
+                      "map-collision",
+                      "model-collision",
                       "source-bloom",
                       "source-customization",
                       "camos",
@@ -3061,6 +3154,11 @@ void universal_map_menu()
     if (!universal_map_editor_active())
         return;
     ui::ModuleAccent accent(current_module(state()));
+    if (const auto file = map::map_assets_document_file(); !file.empty())
+        universal_ask_game_of(file, "map", [&] {
+            auto document = file;
+            map::map_assets_open_document(document.replace_extension().replace_extension()); // X.rmap.assets.json
+        });
     push_map_editor_style();
     if (ImGui::BeginMainMenuBar())
     {
@@ -3175,13 +3273,13 @@ void universal_decompile_rui(const std::string &package, const std::string &asse
     s.focus = false;
     s.focusFrames = 0;
 }
-void universal_edit_efct(const std::string &package, const std::string &asset_guid)
+void universal_edit_efct(const std::string &package, const std::string &asset_guid, std::uint32_t part)
 {
     auto &s = state();
     if (!s.loaded)
         load(s);
     s.page = EfctEditorPage;
-    EfctEditorWorkspace::request_edit(package, asset_guid);
+    EfctEditorWorkspace::request_edit(package, asset_guid, part);
     s.error.clear();
     s.workspace = true;
     s.open = true;
@@ -3237,22 +3335,76 @@ void universal_save_game_install(std::string path)
     auto &s = state();
     if (!s.loaded)
         load(s);
-    s.deps["gamePaks"] = std::move(path);
-    settings(s);
+    const auto *game = target_games::recognise(map::normalize_game_install(path_utf8(path)));
+    std::map<std::string, std::string> folders;
+    if (game)
+        folders[game->id] = path;
+    save_game_choice(s, game ? game->id : std::string{}, std::move(path), std::move(folders)).get();
     if (installed_asset_index_status().version)
         refresh_installed_asset_index(); // it was made for another folder
 }
+bool universal_choose_game(std::string_view id)
+{
+    auto &s = state();
+    if (!s.loaded)
+        load(s);
+    const auto *game = target_games::find(id);
+    if (!game)
+        return false;
+    const auto folder = universal_game_folder(*game);
+    std::map<std::string, std::string> folders;
+    if (!folder.empty())
+        folders[game->id] = folder;
+    save_game_choice(s, game->id, folder, std::move(folders)).get();
+    if (installed_asset_index_status().version)
+        refresh_installed_asset_index();
+    return !folder.empty();
+}
+void universal_keep_game_folder(const std::string &path)
+{
+    if (path.empty())
+        return;
+    if (const auto *game = target_games::recognise(map::normalize_game_install(path_utf8(path)));
+        game && !target_games::saved_folders().contains(game->id))
+        save_game_choice(state(), std::nullopt, {}, {{game->id, path}}).get();
+}
+std::string universal_game_folder(const target_games::Target &game)
+{
+    const auto saved = target_games::saved_folders();
+    if (const auto at = saved.find(game.id); at != saved.end())
+        if (const auto folder = map::normalize_game_install(path_utf8(at->second)); target_games::recognise(folder) == &game)
+            return at->second;
+    return universal_find_game(game);
+}
 void universal_find_game_install()
 {
+    const auto choice = target_games::saved();
     std::error_code ec;
-    if (const auto saved = map::environment_game_folder(); !saved.empty() && fs::is_directory(saved, ec))
+    if (!choice.folder.empty() && fs::is_directory(choice.folder, ec))
+    {
+        // Settings from before there was a choice: the folder in use says which game it is.
+        if (choice.game && !target_games::saved_folders().contains(choice.game->id))
+            universal_save_game_install(path_text(choice.folder, false));
         return;
+    }
+    if (choice.game) // never another game than the chosen one
+    {
+        if (!universal_game_folder(*choice.game).empty())
+            universal_choose_game(choice.game->id);
+        return;
+    }
+    for (const auto &game : target_games::all())
+        if (const auto found = universal_game_folder(game); !found.empty())
+            return universal_save_game_install(found);
     if (const auto &found = map::rb_entity_game_folder_s3(); !found.empty())
         universal_save_game_install(path_text(found, false));
 }
 int universal_setup(const std::vector<std::string> &args)
 {
-    const std::string usage = "Usage: setup [--game <folder>] [--python <python.exe>]";
+    std::string names;
+    for (const auto &game : target_games::all())
+        names += (names.empty() ? "" : ", ") + game.id;
+    const std::string usage = "Usage: setup [--game <folder or name>] [--python <python.exe>]\nNames: " + names;
     if (args.size() == 2 && (args[1] == "--help" || args[1] == "-h"))
     {
         std::cout << usage << "\nShows the game folder and the Python in use. Name one only when RUT did not find it itself.\n";
@@ -3266,7 +3418,9 @@ int universal_setup(const std::vector<std::string> &args)
         if (i + 1 >= args.size() || (args[i] != "--game" && args[i] != "--python"))
             throw Error(usage);
         const auto path = fs::absolute(path_utf8(args[i + 1]));
-        if (args[i] == "--game")
+        if (const auto *game = args[i] == "--game" ? target_games::find(args[i + 1]) : nullptr)
+            universal_choose_game(game->id);
+        else if (args[i] == "--game")
         {
             if (!map::rb_entity_game_in_s3(path))
                 throw Error("No Apex Season 3 game is in " + path_text(path, false));
@@ -3283,12 +3437,162 @@ int universal_setup(const std::vector<std::string> &args)
     const auto game = map::environment_game_folder();
     std::error_code ec;
     const bool found = !game.empty() && fs::is_directory(game, ec);
-    std::cout << "Game: " << (found ? path_text(game, false) : map::game_folder_missing_text()) << "\n"
+    std::cout << "Game: " << (found ? universal_game_label() + ", " + path_text(game, false) : map::game_folder_missing_text()) << "\n"
               << "Python: " << (s.python.empty() ? rsr::python_missing_text() : s.python) << "\n";
     return found && !s.python.empty() ? 0 : 2;
 }
+namespace
+{
+HKEY registry_hive(const std::string &name)
+{
+    static const std::pair<const char *, HKEY> hives[] = {{"HKEY_LOCAL_MACHINE", HKEY_LOCAL_MACHINE},
+                                                          {"HKEY_CURRENT_USER", HKEY_CURRENT_USER},
+                                                          {"HKEY_CLASSES_ROOT", HKEY_CLASSES_ROOT},
+                                                          {"HKEY_USERS", HKEY_USERS}};
+    for (const auto &[n, h] : hives)
+        if (name == n)
+            return h;
+    return nullptr;
+}
+// The folders a registry value names, 1 per hive; programs of 32 bits write to a view of their own.
+std::vector<fs::path> registry_folders(const std::string &key, const std::string &value)
+{
+    std::vector<fs::path> out;
+    const auto wide_key = path_utf8(key).wstring(), name = path_utf8(value).wstring();
+    for (const auto &h : game_profiles().registryHives)
+        if (auto root = registry_hive(h))
+            for (const DWORD view : {RRF_SUBKEY_WOW6464KEY, RRF_SUBKEY_WOW6432KEY})
+            {
+                DWORD bytes = 0;
+                if (RegGetValueW(root, wide_key.c_str(), name.c_str(), RRF_RT_REG_SZ | view, nullptr, nullptr, &bytes) !=
+                        ERROR_SUCCESS ||
+                    bytes < sizeof(wchar_t))
+                    continue;
+                std::wstring text(bytes / sizeof(wchar_t), L'\0');
+                if (RegGetValueW(root, wide_key.c_str(), name.c_str(), RRF_RT_REG_SZ | view, nullptr, text.data(),
+                                 &bytes) != ERROR_SUCCESS)
+                    continue;
+                text.resize(wcsnlen(text.c_str(), text.size()));
+                out.emplace_back(text);
+            }
+    return out;
+}
+std::vector<fs::path> library_folders(const EnvRoot &r)
+{
+    std::vector<fs::path> bases, out;
+    if (auto *base = r.env.empty() ? nullptr : _wgetenv(path_utf8(r.env).wstring().c_str()))
+        bases.emplace_back(base);
+    if (!r.key.empty())
+        for (auto &folder : registry_folders(r.key, r.value))
+            bases.push_back(std::move(folder));
+    for (const auto &base : bases)
+    {
+        if (!r.file.empty())
+        {
+            std::ifstream in(base / path_utf8(r.file));
+            for (std::string line; std::getline(in, line);)
+                if (line.starts_with(r.setting + "="))
+                {
+                    auto folder = line.substr(r.setting.size() + 1);
+                    while (!folder.empty() && std::isspace(static_cast<unsigned char>(folder.back())))
+                        folder.pop_back();
+                    if (!folder.empty())
+                    {
+                        // UTF-8, or the code page of Windows as the old settings file calls write it.
+                        const bool utf8 = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, folder.data(),
+                                                              static_cast<int>(folder.size()), nullptr, 0) > 0;
+                        out.push_back((utf8 ? path_utf8(folder) : fs::path(folder)) / path_utf8(r.path));
+                    }
+                }
+        }
+        out.push_back(base / path_utf8(r.path));
+    }
+    return out;
+}
+// Every folder that may hold a game with this discovery data.
+std::vector<fs::path> discovered_folders(const GameDiscovery &discovery)
+{
+    std::vector<fs::path> out;
+    // Every launcher-library install folder is a candidate; none is named.
+    for (const auto &r : discovery.libraryRoots)
+        for (const auto &library : library_folders(r))
+        {
+            std::error_code ec;
+            for (fs::directory_iterator it(library, ec), end; !ec && it != end; it.increment(ec))
+                if (it->is_directory(ec))
+                    out.push_back(it->path());
+        }
+    if (!discovery.folderNames.empty())
+    {
+        std::vector<fs::path> stores;
+        for (const auto &library : steamLibraries())
+            stores.push_back(library / "steamapps/common");
+        for (const auto &r : game_profiles().storeRoots)
+            for (auto &p : library_folders(r))
+                stores.push_back(std::move(p));
+        for (const auto &store : stores)
+            for (const auto &name : discovery.folderNames)
+                out.push_back(store / path_utf8(name));
+    }
+    for (const auto &entry : discovery.registry)
+        for (const auto &value : entry.values)
+            for (const auto &folder : registry_folders(entry.key, value))
+                out.push_back(folder);
+    return out;
+}
+}
+std::string universal_game_label()
+{
+    const auto choice = target_games::current();
+    if (choice.game)
+        return choice.game->label;
+    std::error_code ec;
+    for (const auto &g : game_profiles().games)
+        if (!choice.folder.empty() && !g.executable.empty() && fs::is_regular_file(choice.folder / path_utf8(g.executable), ec))
+            return g.label.empty() ? g.id : g.label;
+    return {};
+}
+static std::optional<std::pair<fs::path, fs::path>> game_move;
+std::optional<std::pair<fs::path, fs::path>> universal_take_game_move()
+{
+    return std::exchange(game_move, std::nullopt);
+}
+void universal_follow_game()
+{
+    auto &s = state();
+    static std::optional<fs::path> last;
+    const auto folder = target_games::folder();
+    if (last == folder)
+        return;
+    const bool changed = last.has_value();
+    if (changed && !last->empty())
+        game_move = {game_move ? game_move->first : *last, folder}; // 2 changes before anyone asked are 1
+    last = folder;
+    s.deps["gamePaks"] = path_text(folder, false);
+    if (changed && installed_asset_index_status().version)
+        refresh_installed_asset_index(); // it was made for another folder
+}
+// The installed game, looked for in its own places first, then in those of its profile. Empty when there is none.
+std::string universal_find_game(const target_games::Target &game)
+{
+    const auto look = [&](const GameDiscovery &discovery) -> std::string {
+        for (const auto &folder : discovered_folders(discovery))
+            if (target_games::recognise(folder) == &game)
+                return path_text(folder, false);
+        return {};
+    };
+    J own;
+    own.Parse(game.discovery.c_str());
+    if (auto found = own.HasParseError() ? std::string{} : look(game_discovery(own)); !found.empty())
+        return found;
+    const auto *profile = game_profile(game.profile);
+    return profile ? look(profile->discovery) : std::string{};
+}
 // Install candidates of every profiled game, from the discovery data in modules/*/game-profiles.json;
-// callers validate each candidate by its content. The folders the user chose for the source games come last.
+// callers validate each candidate by its content. chosen: only what the user chose may answer. Of the game chosen in
+// Settings that is its folder alone, never another install of the same game: what only that one has would be missing for
+// everybody else. The folders chosen for the source games come last.
+// A chosen game that is not installed is not replaced by another one.
 std::vector<std::string> universal_game_candidates(bool chosen)
 {
     std::vector<std::string> paths;
@@ -3299,61 +3603,22 @@ std::vector<std::string> universal_game_candidates(bool chosen)
         if (std::find(paths.begin(), paths.end(), text) == paths.end())
             paths.push_back(std::move(text));
     };
-    auto env_root = [](const EnvRoot &r) -> fs::path {
-        auto *base = _wgetenv(path_utf8(r.env).wstring().c_str());
-        return base ? fs::path(base) / path_utf8(r.path) : fs::path{};
-    };
-    const auto &profiles = game_profiles();
-    auto hive = [](const std::string &name) -> HKEY {
-        static const std::pair<const char *, HKEY> hives[] = {{"HKEY_LOCAL_MACHINE", HKEY_LOCAL_MACHINE},
-                                                              {"HKEY_CURRENT_USER", HKEY_CURRENT_USER},
-                                                              {"HKEY_CLASSES_ROOT", HKEY_CLASSES_ROOT},
-                                                              {"HKEY_USERS", HKEY_USERS}};
-        for (const auto &[n, h] : hives)
-            if (name == n)
-                return h;
-        return nullptr;
-    };
-    std::vector<fs::path> stores;
-    for (const auto &library : steamLibraries())
-        stores.push_back(library / "steamapps/common");
-    for (const auto &r : profiles.storeRoots)
-        if (auto p = env_root(r); !p.empty())
-            stores.push_back(p);
-    for (const auto &g : profiles.games)
+    const auto choice = chosen ? target_games::current() : target_games::Choice{};
+    const auto &game = choice.folder;
+    for (const auto &g : game_profiles().games)
     {
-        // Every launcher-library install folder is a candidate; none is named.
-        for (const auto &r : g.discovery.libraryRoots)
+        if (std::error_code ec; !game.empty() && !g.executable.empty() && fs::is_regular_file(game / path_utf8(g.executable), ec))
         {
-            std::error_code ec;
-            auto library = env_root(r);
-            if (library.empty())
-                continue;
-            for (fs::directory_iterator it(library, ec), end; !ec && it != end; it.increment(ec))
-                if (it->is_directory(ec))
-                    add(it->path());
+            add(game);
+            continue;
         }
-        for (const auto &store : stores)
-            for (const auto &name : g.discovery.folderNames)
-                add(store / path_utf8(name));
-        for (const auto &h : profiles.registryHives)
-            if (auto root = hive(h))
-                for (const auto &entry : g.discovery.registry)
-                    for (const auto &value : entry.values)
-                    {
-                        const auto key = path_utf8(entry.key).wstring(), name = path_utf8(value).wstring();
-                        DWORD bytes = 0;
-                        if (RegGetValueW(root, key.c_str(), name.c_str(), RRF_RT_REG_SZ, nullptr, nullptr, &bytes) !=
-                                ERROR_SUCCESS ||
-                            bytes < sizeof(wchar_t))
-                            continue;
-                        std::wstring text(bytes / sizeof(wchar_t), L'\0');
-                        if (RegGetValueW(root, key.c_str(), name.c_str(), RRF_RT_REG_SZ, nullptr, text.data(),
-                                         &bytes) != ERROR_SUCCESS)
-                            continue;
-                        text.resize(wcsnlen(text.c_str(), text.size()));
-                        add(fs::path(text));
-                    }
+        // None of the games that can be chosen answers for the chosen one.
+        if (const auto &all = target_games::all(); (choice.game || !game.empty()) && std::any_of(all.begin(), all.end(), [&](const auto &t) {
+                return game_profile(t.profile) == &g;
+            }))
+            continue;
+        for (const auto &folder : discovered_folders(g.discovery))
+            add(folder);
     }
     if (chosen)
         for (const auto &folder : map::chosen_source_folders())
@@ -4318,6 +4583,7 @@ void game_folder_prompt(State &s)
         open = game || s.python.empty();
         (void)installed_asset_index(); // starts bringing the index of the game files up to date
     }
+    game = game && game_missing(); // found or chosen meanwhile, also with the choice in the menu bar
     if (!open)
         return;
     const char *title = "Set up RUT";
@@ -4326,9 +4592,11 @@ void game_folder_prompt(State &s)
     if (ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings))
     {
         ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetFontSize() * 30);
-        ImGui::TextUnformatted(game ? "No Apex Season 3 game was found. Choose the folder it is installed in. You can "
-                                      "change it later in Settings."
-                                    : "No Python 3.12 or later was found. Choose python.exe. You can change it later in "
+        const auto *wanted = target_games::current().game;
+        const auto missing = (wanted ? wanted->label + " was not found" : std::string("No Apex Season 3 game was found")) +
+                             ". Choose the folder it is installed in. You can change it later in Settings.";
+        ImGui::TextUnformatted(game ? missing.c_str() :
+                                    "No Python 3.12 or later was found. Choose python.exe. You can change it later in "
                                       "Settings.");
         if (const auto &saved = s.deps["gamePaks"]; game && !saved.empty())
             ImGui::TextDisabled("Current folder: %s", saved.c_str());
@@ -4474,9 +4742,11 @@ void universal_draw(const std::function<void()> &application_settings, ID3D11Dev
         if (!map_preview_mode && !universal_host_hibernating())
         {
             source_games::poll();
+            redeploy::renew(s);
             if (device)
                 AtlasWorkspace::collect(device);
             EfctEditorWorkspace::collect(s);
+            universal_follow_game();
             tick(s);
             if (!ui::tutorial::running())
                 remember_page_action(s);

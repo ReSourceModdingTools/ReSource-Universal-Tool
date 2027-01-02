@@ -375,6 +375,22 @@ class GameLacks(Mods):
             self.assertEqual(text, texts[0])
         self.assertFalse(redeploy.merge(self.game)['changed'])
 
+    def test_each_mod_brings_the_names_it_uses_itself_as_another_can_be_switched_off(self):
+        route, line = self.V + '_remote_functions_mp.gnut', '\tRegisterNetworkedVariable( "coreAvailableFrac", SNDC_TITAN_SOUL, SNVT_FLOAT_RANGE, 0.0, 0.0, 1.0 )\n'
+        body = 'void function RemoteFunctions_Init_Begin()\n{\n\t_RegisteringFunctions = true\n%s\n}\n'
+        self.write(self.game / 'platform' / route, body % '')
+        self.write(self.top / 'ModOne/overrides' / route, body % line)  # as an earlier install left it
+        for mod in ('ModOne', 'ModTwo'):
+            self.write(self.top / mod / self.V / f'{mod}.nut', f'void function {mod}_Init()\n{{\n\ta = GetSoulNet( "coreAvailableFrac" )\n}}\n')
+            self.write(self.top / mod / 'overrides/scripts/w.txt', WEAPON.replace('1', '2'))
+            modrebase.carry(self.top / mod, self.game, redeploy.OVERRIDES)
+            self.mod(mod, 0, {})
+        redeploy.merge(self.game)
+        texts = [(self.game / f'mods/{mod}/overrides' / route).read_text() for mod in ('ModOne', 'ModTwo')]
+        self.assertEqual(texts[0], texts[1])
+        self.assertEqual([texts[0].count(f'( "{name}"') for name in ('coreAvailableFrac', 'titanAvailableBits')], [1, 1])
+        self.assertFalse(redeploy.merge(self.game)['changed'])
+
     def test_an_override_equal_to_the_file_it_was_made_from_gives_the_files_of_the_game(self):
         route, other = self.V + 'sh_leech.gnut', self.top / 'other'
         made, own = 'void function Leech()\n{\n\tint pose = 1\n}\n', 'void function Leech()\n{\n\tint pose = 2\n\tint more = 3\n}\n'

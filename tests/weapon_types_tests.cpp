@@ -2,7 +2,9 @@
 // and after the patch, for every weapon type. The executable is mapped, never started.
 // Usage: weapon_types_tests <r5apex.exe>
 #include "../plugins/engine_capacity/weapon_types.hpp"
+#include <algorithm>
 #include <cstdio>
+#include <iterator>
 #include <string>
 #include <utility>
 using resource::assettracker::WeaponTypes;
@@ -178,6 +180,41 @@ struct Game
     }
     static inline std::uint64_t names[0x8000];
 };
+// Places in the whole program that still take weapon 255 for "no weapon" in the weapon field of an object: a comparison
+// or a store with the number in the instruction, or with a register that got it shortly before.
+std::string left(std::uintptr_t host)
+{
+    constexpr std::uint32_t fields[] = {0x11fc, 0x1590, 0x16a0, 0x1310, 0x12f8}; // loot and weapon: server, client
+    constexpr std::uint32_t old = WeaponTypes::stockTypes - 1;
+    constexpr std::size_t reach = 64;
+    const auto at = [&](std::size_t offset) { return reinterpret_cast<const unsigned char *>(host + offset); };
+    const auto u32 = [&](std::size_t offset) {
+        std::uint32_t value;
+        std::memcpy(&value, at(offset), 4);
+        return value;
+    };
+    const auto *nt = reinterpret_cast<const IMAGE_NT_HEADERS *>(at(u32(0x3c)));
+    const auto text = *IMAGE_FIRST_SECTION(nt);
+    std::string found;
+    for (std::size_t i = text.VirtualAddress + reach, end = i + text.Misc.VirtualSize - 2 * reach; i < end; ++i)
+    {
+        const auto field = u32(i + 2);
+        if (at(i)[1] >> 6 != 2 || std::find(std::begin(fields), std::end(fields), field) == std::end(fields))
+            continue;
+        const auto code = at(i)[0];
+        bool bad = (code == 0x81 || code == 0xc7) && u32(i + 6) == old;
+        if ((code == 0x39 || code == 0x3b || code == 0x89) && at(i)[-1] == 0x66)
+            for (std::size_t back = i - reach; back < i; ++back)
+                bad |= at(back)[0] == (0xb8 | (at(i)[1] >> 3 & 7)) && u32(back + 1) == old;
+        if (bad)
+        {
+            char where[16];
+            std::snprintf(where, sizeof(where), " %zx", i);
+            found += where;
+        }
+    }
+    return found;
+}
 // Every way through a slot gives back what went in.
 unsigned wrong(const Game &game, unsigned weapons)
 {
@@ -285,10 +322,13 @@ try
     const Game stock{run, 0xff};
     check(!wrong(stock, 255), "unpatched: 255 weapon types");
     check(wrong(stock, 256) != 0, "unpatched: not the 256th");
+    check(!left(host).empty(), "unpatched: weapon 255 is \"no weapon\"");
     for (auto &patch : patches)
         write(patch.address, patch.after.data(), patch.after.size());
     weapons.Publish();
     check(weapons.Active(), "patch is in place");
+    const auto places255 = left(host);
+    check(places255.empty(), "patched: nothing in the program takes weapon 255 for \"no weapon\"" + places255);
     const Game more{run, WeaponTypes::none};
     check(!wrong(more, WeaponTypes::none), "patched: " + std::to_string(WeaponTypes::none) + " weapon types");
     const Slot empty{*reinterpret_cast<const std::uint32_t *>(host + 0xd8f895)};

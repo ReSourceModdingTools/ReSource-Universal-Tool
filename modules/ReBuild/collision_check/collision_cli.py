@@ -10,10 +10,10 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 import rut_paths
+import rut_scratch
 
 rut_paths.bootstrap()
 
@@ -65,7 +65,7 @@ def table(opts, settings, folder):
 
 def run(opts):
     settings = json.loads(SETTINGS.read_text(encoding='utf-8'))
-    with tempfile.TemporaryDirectory(prefix='rut-collision-') as folder:
+    with rut_scratch.TemporaryDirectory(prefix='rut-collision-') as folder:
         facts, rows = table(opts, settings, folder)
     placed = facts.pop('placed')
     kinds = collections.Counter(i['kind'] for i in facts['issues'])

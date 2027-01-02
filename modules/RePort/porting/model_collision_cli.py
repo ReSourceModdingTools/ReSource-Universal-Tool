@@ -9,7 +9,6 @@ import os
 from pathlib import Path
 import struct
 import sys
-import tempfile
 
 import rut_job_log
 import rut_scratch
@@ -40,7 +39,7 @@ def _surfaces(target, source):
 
     if not source:
         return _load_catalogs(surface_manifest=target)
-    with tempfile.TemporaryDirectory(prefix='rut-surfaces-') as folder:
+    with rut_scratch.TemporaryDirectory(prefix='rut-surfaces-') as folder:
         cache = Path(folder) / 'surfaces.json'
         create_surface_cache(source, cache, engine_profile='titanfall2')
         resolve_titanfall2_surface_cache(cache)

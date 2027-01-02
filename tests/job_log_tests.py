@@ -51,6 +51,7 @@ class Jobs(unittest.TestCase):
         self.space = Path(self.temp.name)
         self.env = {**os.environ, 'RUT_WORKSPACE': str(self.space)}
         self.env.pop(log.VARIABLE, None)
+        self.env.pop('RUT_SETTINGS', None)  # the settings of this test, not those of the shell that starts it
 
     def begin(self, body, args='()'):
         script = self.space / 'work.py'
@@ -487,6 +488,7 @@ class NativeJobs(unittest.TestCase):
         self.space = Path(self.temp.name)
         self.env = {**os.environ, 'RUT_WORKSPACE': str(self.space)}
         self.env.pop(log.VARIABLE, None)
+        self.env.pop('RUT_SETTINGS', None)  # the settings of this test, not those of the shell that starts it
 
     def run_case(self, name, code=0, **env):
         done = subprocess.run([str(EXE), 'job-log-self-test', name], env={**self.env, **env}, capture_output=True, text=True, timeout=120)

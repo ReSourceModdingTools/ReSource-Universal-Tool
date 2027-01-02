@@ -317,7 +317,8 @@ def _additions(game, root, have, rules, closed, there):
 
 def _registrations(game, mods, texts, rules, used):
     """{mod folder: bytes} and their route: the script that registers names, with the names that mods use and neither the game nor a mod registers.
-    texts: {mod folder: {path: text}}. Every mod that uses 1 of them brings all that are missing, in the same order, so that mods agree."""
+    texts: {mod folder: {path: text}}. Every mod that uses 1 of them brings all that are missing, in the same order, so that mods agree.
+    A line that RUT gave another mod doesn't count as there: the user can switch that mod off."""
     from ai_authoring.npc_mods import edit_script
 
     rule = json.loads(ADDITIONS.read_text(encoding='utf-8'))['registered']
@@ -325,7 +326,8 @@ def _registrations(game, mods, texts, rules, used):
     if game_file(game, route, rules) is None:
         return route, out
     plain = {root: names.strip_comments('\n'.join(files.values())) for root, files in texts.items()}
-    have = {m[2] for text in plain.values() for line in text.split('\n') if (m := names.REGISTERS.match(line))}
+    given = {row['line'] for row in rule['names'].values()}
+    have = {m[2] for text in plain.values() for line in text.split('\n') if line.strip() not in given and (m := names.REGISTERS.match(line))}
     made = used.loaded.union(*(names.MAKES.findall(text) for text in plain.values()))
     lines = {name: row['line'] for name, row in rule['names'].items()
              if name not in have and not used.registered(name) and (not row.get('function') or name in made)}
@@ -335,6 +337,7 @@ def _registrations(game, mods, texts, rules, used):
     for name, root, bases, overrides, now, new in mods:
         if takes_part(root) and reads.search(plain[root]):
             text, encoding = modmerge.decode(new.get(route) or (overrides[route] if route in overrides else game_file(game, route, rules)).read_bytes())
+            text = '\n'.join(line for line in text.split('\n') if line.strip() not in lines.values())
             out[root] = modmerge.encode(edit_script(text, [{'in': rule['in'], 'at': rule['after'], 'do': 'after', 'text': [f'\t{line}' for line in lines.values()]}]), encoding)
     return route, out
 

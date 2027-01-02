@@ -1899,18 +1899,20 @@ def set_enabled(game, ident, enabled, force=False):
     rel = f'{MODS_DIR}/{STATUS_LIST}'
     path = game / rel
     raw = path.read_bytes() if path.is_file() else None
-    before, asleep = decoded(raw) if raw is not None else None, None
+    before = decoded(raw) if raw is not None else None
     if (pack := packs.named(ident)) and pack['id'] in packs.wanted(game):  # all its parts; those that were off stay off when it comes back
-        text, asleep = packs.switch(game, before, pack, enabled)
-        was, now = _status_values(before), _status_values(text)
-        mods = [m for m in state['mods'] if was.get(m['id'].casefold()) != now.get(m['id'].casefold())]
+        text, slept, asleep = packs.switch(game, before, None, pack, enabled)
+        mods = []
         mod = {'folder': pack['folder'], 'id': pack['id']}
     else:
         mod = _find(state['mods'], ident)
         mods = [m for m in state['mods'] if m['id'].casefold() == mod['id'].casefold()]
-        text = status_text(before, mod['id'], enabled)
+        text, slept, asleep = packs.switch(game, before, mod['id'], None, enabled)
         if not mod['valid']:
             raise ValueError(f'{mod["folder"]} is skipped by the game ({"; ".join(mod["problems"])}). Fix its mod.vdf first.')
+    shared = [m['folder'] for m in mods]
+    was, now = _status_values(before) if before is not None else {}, _status_values(text)
+    mods += [m for m in state['mods'] if m not in mods and was.get(m['id'].casefold()) != now.get(m['id'].casefold())]
     same = [m['folder'] for m in mods]
     # Slots another loaded mod reads and only this status change leaves empty (or this mod reads and nothing loaded fills).
     if enabled:
@@ -1929,13 +1931,15 @@ def set_enabled(game, ident, enabled, force=False):
     unchecked = _unread_texts(game, unread, own.values())
     _game_closed(game)
     data = _encode_like(raw or b'', text)
-    if raw == data:
-        return {'ok': True, 'changed': False, 'mod': mod['folder'], 'id': mod['id'], 'enabled': enabled, 'transaction': None, 'shares_status_with': same}
+    waits = list(packs.waits(text, asleep).values())
+    if raw == data and asleep == slept:
+        return {'ok': True, 'changed': False, 'mod': mod['folder'], 'id': mod['id'], 'enabled': enabled, 'transaction': None, 'shares_status_with': same,
+                'warnings': waits}
     project = _project_hash(game)
     with _begin(game, 'enable' if enabled else 'disable', mod['id']) as txn:
         merged, needed = _finish(game, txn, raw, text)
-        if asleep is not None:
-            txn.change(packs.home_route(packs.ASLEEP), asleep)
+        if asleep != slept:
+            txn.change(packs.home_route(packs.ASLEEP), packs.as_json(asleep) if asleep else None)
     voices = refresh_voices(game, project)
     warnings = [text + ('; enable one of them too, the game crashes on an empty slot' if enabled else '; it now reads an empty slot and the game crashes on use')
                 for text in broken] + needed + unchecked
@@ -1946,8 +1950,9 @@ def set_enabled(game, ident, enabled, force=False):
             warnings.append(f'{row["folder"]}: {loose} loose files stay on the GAME search path while disabled (SDK code read; paks, scripts and overrides stop)')
         if not enabled and row['required']:
             warnings.append(f'{row["id"]} is listed in {MODS_DIR}/{REQUIRED_LIST}')
-    if asleep is None and len(same) > 1:
-        warnings.append('The status list is keyed by id; this also applies to ' + ', '.join(f for f in same if f != mod['folder']))
+    if len(shared) > 1:
+        warnings.append('The status list is keyed by id; this also applies to ' + ', '.join(f for f in shared if f != mod['folder']))
+    warnings += waits
     return {
         'ok': True, 'changed': True, 'mod': mod['folder'], 'id': mod['id'], 'enabled': enabled,
         'transaction': txn.id, 'backup': str(txn.folder), 'shares_status_with': same, 'warnings': warnings, 'breaks': breaks,

@@ -140,6 +140,33 @@ class Packs(unittest.TestCase):
         redeploy.set_enabled(self.game, 'Test.Pack', True)
         self.assertEqual({m['folder']: m['enabled'] for m in redeploy.scan(self.game)['mods']}, {'BOne': True, 'CTwo': False, 'Own': True, 'ZThree': True})
 
+    def test_what_needs_a_mod_is_off_as_long_as_it_is(self):
+        (self.mods / 'BOne/paks/Win64/one.rpak').unlink()  # not a real package
+        folder = packs.CATALOG.parent
+        for name, ident, needs in (('three', 'Part.Three', []), ('own', 'User.Own', ['one', 'three', 'not-there-yet']), ('not-there-yet', 'No.Such', [])):
+            (folder / name).mkdir()
+            (folder / name / 'mod.json').write_text(json.dumps({'label': name.title(), 'mods': [ident], 'needs': needs}))
+        on = lambda: {m['folder'] for m in redeploy.scan(self.game)['mods'] if m['enabled']}  # noqa: E731
+        switch = lambda name, value: redeploy.set_enabled(self.game, name, value)  # noqa: E731
+        packs.pack(self.game)
+        switch('ZThree', True)
+        self.assertEqual(on(), {'BOne', 'CTwo', 'Own', 'ZThree'})
+        value = switch('ZThree', False)
+        self.assertEqual(on(), {'BOne', 'CTwo'})
+        self.assertIn('Own is off as long as Three is off, which it needs', value['warnings'])
+        self.assertEqual(self.said()['user.own'], '0')
+        self.assertIn('Own is off as long as Three is off, which it needs', switch('Own', True)['warnings'])
+        self.assertEqual(on(), {'BOne', 'CTwo'})
+        switch('Test.Pack', False)
+        switch('ZThree', True)
+        self.assertEqual(on(), {'ZThree'})  # One is still off
+        switch('BOne', True)
+        self.assertEqual(on(), {'BOne', 'Own', 'ZThree'})
+        switch('ZThree', False)
+        self.assertTrue(switch('Own', False)['changed'])  # by the user: it does not come back by itself
+        switch('ZThree', True)
+        self.assertEqual(on(), {'BOne', 'ZThree'})
+
     def test_a_part_put_there_by_hand_counts_everywhere(self):
         packs.pack(self.game, ['mpack'])
         home = packs._home(self.game) / packs.FLAT

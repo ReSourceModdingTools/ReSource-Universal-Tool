@@ -15,7 +15,8 @@ A part is off: its files are not in the pack. A part that cannot be in a pack st
 
     <packs dir>/packs.json    which packs are wanted. The only file a transaction holds: undoing it takes the packs apart
     <packs dir>/flat.vdf      mods.vdf with the parts, and packed.vdf: the one with the packs, as written
-    <packs dir>/asleep.json   the parts that are off because their pack was switched off
+    <packs dir>/asleep.json   the parts that are off because their pack was switched off, and below WAITING the mods that are off
+                              only because a mod they need is off
     <packs dir>/kept          files that somebody changed or added in a pack and that belong to no part
 """
 
@@ -43,6 +44,7 @@ RECEIPT, RECEIPT_FORMAT = 'pack.json', 'resource-mod-pack-v1'
 WANTED, FLAT, PACKED, ASLEEP = 'packs.json', 'flat.vdf', 'packed.vdf', 'asleep.json'
 PARTS, BUILDING, KEPT = 'parts', 'building', 'kept'
 STREAMS = ('.starpak',)
+WAITING = '*'  # no mod id, so no pack has it
 
 
 def _redeploy():
@@ -93,7 +95,16 @@ def _catalog(file, stamp, _bundled):
                     raise ValueError(f"{file}: {ident} is in 2 packs, {taken[ident.casefold()]} and {pack['id']}")
                 members.setdefault(ident.casefold(), {'id': ident, **row})
         pack['members'] = members
+    value['needs'] = _needs(entries)
     return value
+
+
+def _needs(entries):
+    """{mod id, case folded: {id, label, needs: {label: [mod ids, case folded]}}} by the needs that the bundled mods declare."""
+    mods = {name: json.loads(path.read_text(encoding='utf-8-sig')) for name, path in entries.items()}
+    held = {name: [i.casefold() for i in mod.get('mods') or ()] for name, mod in mods.items()}
+    return {ident.casefold(): {'id': ident, 'label': mod['label'], 'needs': {mods[n]['label']: held[n] for n in mod.get('needs') or () if held.get(n)}}
+            for mod in mods.values() for ident in mod.get('mods') or ()}
 
 
 def catalog(file=None):
@@ -248,7 +259,7 @@ def _flat_status(game):
         if value == before.get(ident):
             continue
         if ident not in packs:
-            text = redeploy.status_text(text, ident, on(value))
+            text, asleep = _switch_mod(text, asleep, ident, on(value))
         elif ident in before and on(value) != on(before[ident]):
             text, asleep = _switch(text, asleep, packs[ident], on(value))
     return redeploy._encode_like(flat or b'', text) if text is not None else None, asleep
@@ -275,7 +286,8 @@ def _switch(text, asleep, pack, enabled):
     redeploy = _redeploy()
     values, asleep = redeploy._status_values(text), dict(asleep)
     listed = [m for key, m in pack['members'].items() if key in values]
-    on = [m['id'] for m in listed if redeploy.switched_on(values[m['id'].casefold()])]
+    waiting = {i.casefold() for i in asleep.get(WAITING, ())}
+    on = [m['id'] for m in listed if redeploy.switched_on(values[m['id'].casefold()]) or m['id'].casefold() in waiting]
     if enabled:
         change = [] if on else asleep.get(pack['id']) or [m['id'] for m in listed]
         asleep.pop(pack['id'], None)
@@ -283,9 +295,46 @@ def _switch(text, asleep, pack, enabled):
         change = on
         if on:
             asleep[pack['id']] = on
+    return _with_needs(text, asleep, change, enabled)
+
+
+def _switch_mod(text, asleep, ident, enabled):
+    return _with_needs(text, asleep, [ident], enabled)
+
+
+def _with_needs(text, asleep, change, enabled):
+    """Switch these mods, and with them what needs them: a mod with a need that is installed and off cannot work, its scripts name
+    what is not there. So it is off as long as that need is, and on again with it."""
+    redeploy, asleep = _redeploy(), dict(asleep)
     for ident in change:
         text = redeploy.status_text(text, ident, enabled)
+    values, needs = redeploy._status_values(text), catalog()['needs']
+    state = {ident: redeploy.switched_on(value) for ident, value in values.items()}
+    changed = {i.casefold() for i in change}
+    waiting = {i.casefold() for i in asleep.pop(WAITING, ())} & state.keys() - changed
+    state.update(dict.fromkeys(waiting, True))
+    wait = set()
+    while lost := [i for i, on in state.items() if on and i in needs and _off(needs[i], state)]:
+        wait.update(lost)
+        state.update(dict.fromkeys(lost, False))
+    for ident in sorted(wait | waiting):
+        text = redeploy.status_text(text, needs[ident]['id'] if ident in needs else ident, state[ident])
+    if wait:
+        asleep[WAITING] = sorted(needs[i]['id'] for i in wait)
     return text, asleep
+
+
+def _off(row, state):
+    """The labels of the needs that are installed and off."""
+    return [label for label, mods in row['needs'].items() if any(state.get(m) is False for m in mods)]
+
+
+def waits(text, asleep):
+    """{mod id: text} of the mods that are off because of a need, after switch()."""
+    redeploy, needs = _redeploy(), catalog()['needs']
+    state = {ident: redeploy.switched_on(value) for ident, value in redeploy._status_values(text).items()}
+    return {i: f"{needs[i.casefold()]['label']} is off as long as {' and '.join(_off(needs[i.casefold()], state))} is off, which it needs"
+            for i in asleep.get(WAITING, ()) if i.casefold() in needs}
 
 
 def status(game):
@@ -293,10 +342,11 @@ def status(game):
     return _flat_status(game)[0]
 
 
-def switch(game, text, pack, enabled):
-    """(status list text, bytes of asleep.json) with a pack switched. Inside flat()."""
-    text, asleep = _switch(text, _json(_home(game) / ASLEEP, {}), pack, enabled)
-    return text, _bytes(asleep)
+def switch(game, text, ident, pack, enabled):
+    """(status list text, asleep.json as it was, as it will be) with a mod, or a pack, switched, and what needs it. Inside flat()."""
+    before = _json(_home(game) / ASLEEP, {})
+    text, asleep = _switch(text, before, pack, enabled) if pack else _switch_mod(text, before, ident, enabled)
+    return text, before, asleep
 
 
 def holds(game, ident):
@@ -613,7 +663,7 @@ def _settings_text(data, pack, parts, priority):
 # ---------------------------------------------------------------- making and taking apart
 
 
-def _bytes(value):
+def as_json(value):
     return (json.dumps(value, indent=2, ensure_ascii=False) + '\n').encode()
 
 
@@ -664,7 +714,7 @@ def _make(game, value):
             'stamps': {rel: _stamp(stage / rel) for rel in value['links']},  # tells later which side of a link was changed
             'made': {rel: sha256(stage / rel) for rel in value['texts']},
         }
-        (stage / RECEIPT).write_bytes(_bytes(receipt))
+        (stage / RECEIPT).write_bytes(as_json(receipt))
         parts.mkdir(parents=True)
         for row in value['parts']:
             rut_scratch.publish(row['root'], parts / row['folder'])
@@ -799,7 +849,7 @@ def unpack(game):
     shutil.rmtree(home / BUILDING, ignore_errors=True)
     if raw is not None:
         _put(mods / redeploy.STATUS_LIST, raw)
-    _put(home / ASLEEP, _bytes(asleep) if asleep else None)
+    _put(home / ASLEEP, as_json(asleep) if asleep else None)
     _put(home / FLAT, None)
     _put(home / PACKED, None)
     return warnings
@@ -903,7 +953,7 @@ def _want(game, ids, action, out):
     inside = os.path.normcase(os.path.abspath(_mods(game))) in _open
     with flat(game) as report:
         with redeploy._begin(Path(game), action, ', '.join(ids) or 'packs') as txn:
-            txn.change(home_route(WANTED), _bytes({'packs': ids}) if ids else None)
+            txn.change(home_route(WANTED), as_json({'packs': ids}) if ids else None)
     if inside:  # the packs are made where the block around this one ends, once for all its changes
         return {**out, 'transaction': txn.id, 'backup': str(txn.folder)}
     made = {row['id'] for row in report['packs']}
